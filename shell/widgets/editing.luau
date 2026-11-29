@@ -142,11 +142,11 @@ end
 local function decorate_target(document,item,target,host,hovered,outlined)
     local p=target.props
     if item.widget~="pill" then click_to_inspect(target,item) end
-    p.fill=hovered and ui.alpha("primary",.025) or p.fill
+    p.fill=hovered and ui.alpha("primaryVivid",.025) or p.fill
     p.selected=outlined or p.selected==true
     if outlined then
         p.border_width=sp.hairline*1.5
-        p.border_color="primary"
+        p.border_color="primaryVivid"
     end
     if hovered then
         target.children=target.children or {}
@@ -178,8 +178,8 @@ function M.decorate(document,item,node)
     if item.widget~="pill" and type(node.props)=="table" and node.props.drag_payload~=nil then
         click_to_inspect(node,item)
     end
-    local props={id=key,padding=0,fill=hovered and ui.alpha("primary",.025) or "transparent",
-        selected=outlined,border_width=outlined and sp.hairline*1.5 or 0,border_color="primary",radius=kit.tokens.radii.small,node}
+    local props={id=key,padding=0,fill=hovered and ui.alpha("primaryVivid",.025) or "transparent",
+        selected=outlined,border_width=outlined and sp.hairline*1.5 or 0,border_color="primaryVivid",radius=kit.tokens.radii.small,node}
     if p.width~=nil then props.width=p.width end
     if p.height~=nil then props.height=p.height end
     if p.shrink~=nil then props.shrink=p.shrink end

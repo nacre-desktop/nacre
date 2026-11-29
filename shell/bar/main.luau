@@ -63,7 +63,7 @@ if c.islands then
         local count=48
         for i=1,count do
             local at=(i-.5)/count
-            local colour=at<=.5 and ui.tint("primary","secondary",at*2) or ui.tint("secondary","tertiary",(at-.5)*2)
+            local colour=at<=.5 and ui.tint("primaryVivid","secondaryVivid",at*2) or ui.tint("secondaryVivid","tertiaryVivid",(at-.5)*2)
             row[i]=ui.Box{id="s"..i,width=0,grow=1,height=1,fill=ui.alpha(colour,.6*math.min(1,at/.09,(1-at)/.22))}
         end
         -- The 1 px dark under-line (a fuller orient thread over a dark under-stroke reads on bright skies), fading
@@ -80,7 +80,7 @@ if c.islands then
     -- key carries the counter, so each bump starts a fresh run; 0 shows none.
     local stamp=ui.resolve_for_check(ui.bind("bar.wallpaper_applied")) or 0
     if stamp>0 then
-        local glow=ui.tint("primary",{255,255,255,255},.4)
+        local glow=ui.tint("primaryVivid",{255,255,255,255},.4)
         local slices,slice_width=9,170/9
         for _,sign in {1,-1} do
             local run={id="glint"..sign,position="absolute",left=width/2-13-85,top=22,width=170,height=2.5,direction="row",

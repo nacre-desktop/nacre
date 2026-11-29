@@ -90,7 +90,7 @@ if visible then
         fill=ui.alpha("surfaceContainerHigh",scan_on and 1 or .4),aria_label=ui.bind("bluetooth.scan_label"),on_activate=scan_on and ui.action("bluetooth.scan") or nil,
         ui.Row{id="scan-row",width=inner_w,height=24,gap=T.spacing.xs,align="center",justify="center",
             ui.Text{id="scan-icon",text=scanning and "bluetooth_searching" or "search",family="Material Symbols Rounded",
-                font_size=T.icons.medium*4/3,width=T.icons.medium*4/3,height=24,shrink=0,color=scanning and "primary" or (scan_on and "onSurface" or "onSurfaceVariant")},
+                font_size=T.icons.medium*4/3,width=T.icons.medium*4/3,height=24,shrink=0,color=scanning and "primaryVivid" or (scan_on and "onSurface" or "onSurfaceVariant")},
             ui.Text{id="scan-label",text=ui.bind("bluetooth.scan_label"),height=24,width=inner_w-T.icons.medium*4/3-T.spacing.xs,text_align="center",font_size=CAPTION,
                 color=scan_on and "onSurface" or "onSurfaceVariant"}}})
     -- docked, the control centre's Bluetooth row switch is the power switch

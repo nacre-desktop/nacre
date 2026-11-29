@@ -20,7 +20,7 @@ local header_height=title_height+caption_height+T.spacing.xs
 local heading_width=content-T.spacing.huge-T.spacing.md
 add(ui.Row{id="header",height=header_height,width=content,gap=T.spacing.md,align="center",
     ui.Text{id="icon",text="package_2",family="Material Symbols Rounded",font_size=T.icons.large*4/3,
-        width=T.spacing.huge,height=T.spacing.huge,shrink=0,color=get("status.ready") and "primary" or "onSurfaceVariant"},
+        width=T.spacing.huge,height=T.spacing.huge,shrink=0,color=get("status.ready") and "primaryVivid" or "onSurfaceVariant"},
     ui.Column{id="heading",height=header_height,width=heading_width,gap=T.spacing.xs,
         ui.Text{id="summary",text=ui.bind("status.updates_summary"),width=heading_width,font_size=title,height=title_height,color="onSurface"},
         ui.Text{id="checked",text=ui.bind("status.updates_checked"),width=heading_width,font_size=caption,height=caption_height,color="onSurfaceVariant"},

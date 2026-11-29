@@ -41,7 +41,7 @@ local function desktop(props,_settings,_data)
                 count~="" and ui.Text{id="packages-label",text="packages",width=0,grow=1,height=24,font_size=kit.tokens.text.body*4/3,color="onSurface"} or nil},
             ui.Text{id="checked",text=checked,width="fill",height=20,font_size=kit.tokens.text.caption*4/3,color=visual.secondary},
             kit.Button{id="update",text="Update now",height=42,padding_left=kit.tokens.spacing.lg,padding_right=kit.tokens.spacing.lg,
-                fill="primary",color="onPrimary",radius=21,focus_on_pointer=false,on_activate=open and ui.action("updates.open") or nil}}
+                fill="primaryVivid",color="onPrimaryVivid",radius=21,focus_on_pointer=false,on_activate=open and ui.action("updates.open") or nil}}
     })
 end
 local function style(title,preferred,render)

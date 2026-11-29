@@ -91,8 +91,12 @@ pub(crate) fn live_colors() -> Option<[[u8; 4]; 3]> {
 pub fn set_live_palette(palette: &std::collections::BTreeMap<String, [u8; 4]>) -> bool {
     let (Some(fill), Some(primary), Some(secondary)) = (
         palette.get("surface"),
-        palette.get("primary"),
-        palette.get("secondary"),
+        palette
+            .get("primaryVivid")
+            .or_else(|| palette.get("primary")),
+        palette
+            .get("secondaryVivid")
+            .or_else(|| palette.get("secondary")),
     ) else {
         return false;
     };
@@ -501,8 +505,8 @@ impl Chrome {
                     | Attachment::Attached(Edge::Left | Edge::Right)
             ),
             fill: colors.get("surface")?,
-            primary: colors.get("primary")?,
-            secondary: colors.get("secondary")?,
+            primary: colors.get("primaryVivid")?,
+            secondary: colors.get("secondaryVivid")?,
             ink: crate::pearls::Ink::new(colors).ok(),
         })
     }

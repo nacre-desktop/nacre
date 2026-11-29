@@ -43,7 +43,7 @@ if rows>0 then
         local row_content={ui.Text{id="device-name-"..i,text=item.name,width=220,height=16,font_size=T.text.caption*4/3,color="onSurface"}}
         if item.battery~="" then
             table.insert(row_content,ui.Row{id="device-battery-"..i,width=54,height=16,gap=4,align="center",
-                ui.Text{id="battery-icon-"..i,text="battery_full",family="Material Symbols Rounded",width=16,height=16,font_size=16,color="primary"},
+                ui.Text{id="battery-icon-"..i,text="battery_full",family="Material Symbols Rounded",width=16,height=16,font_size=16,color="primaryVivid"},
                 ui.Text{id="battery-level-"..i,text=item.battery,width=34,height=16,font_size=T.text.caption*1.2,color="onSurface"},
             })
         end

@@ -1253,6 +1253,52 @@ fn centre(h: &Harness, id_part: &str) -> (f32, f32) {
     (r.x + r.w / 2., r.y + r.h / 2.)
 }
 
+/// Orient faithful colour (L1): an ON chip (the Do-not-disturb pill) fills with the vivid accent.
+#[test]
+fn an_on_chip_fills_with_the_vivid_accent() -> bead_test::Result<()> {
+    let mut palette: Json = serde_json::from_slice(&std::fs::read(root().join("palette.json"))?)?;
+    palette["colours"]["primaryVivid"] = json!("ff00ff");
+    palette["colours"]["onPrimaryVivid"] = json!("000000");
+    let path = std::env::temp_dir().join(format!("vivid-control-{}.json", std::process::id()));
+    std::fs::write(&path, palette.to_string())?;
+    let mut out = base();
+    out.insert("cc.detail".into(), Value::Text("dnd".into()));
+    let Value::List(items) = out["cc.src"].clone() else {
+        panic!()
+    };
+    let on: Vec<Json> = items
+        .iter()
+        .map(|item| {
+            let mut item = item.clone();
+            item["on"] = json!(true);
+            item
+        })
+        .collect();
+    out.insert("cc.src".into(), Value::list(on));
+    out.insert("cc.page".into(), Value::Text("detail".into()));
+    out.entry("view.width".into())
+        .or_insert(Value::Number(480.));
+    let h = Harness::load(
+        &root(),
+        Path::new("control/main.luau"),
+        &path,
+        out,
+        bead_test::Config {
+            width: 544,
+            height: 704,
+            scale: 1.,
+        },
+    );
+    std::fs::remove_file(&path).ok();
+    let h = h?;
+    assert!(
+        h.scene().primitives.iter().any(|p| matches!(p,
+            bead::render::Primitive::Rounded { fill, .. } if fill[..3] == [255, 0, 255])),
+        "no chip or switch track takes the vivid accent"
+    );
+    Ok(())
+}
+
 #[test]
 fn control_center_pages_match_goldens() -> bead_test::Result<()> {
     for scale in [1., 1.5] {

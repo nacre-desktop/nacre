@@ -57,7 +57,7 @@ local function resize_handle(document,item)
         preferred_height=style.preferred_height}
     return ui.Button{id="resize-"..tostring(item.iid),position="absolute",right=0,bottom=0,
         width=kit.tokens.spacing.xl,height=kit.tokens.spacing.xl,padding=0,radius=kit.tokens.radii.small,
-        fill="surfaceContainerHighest",hover_fill=ui.alpha("primary",.24),focus_on_pointer=false,
+        fill="surfaceContainerHighest",hover_fill=ui.alpha("primaryVivid",.24),focus_on_pointer=false,
         aria_label="Resize "..tostring(package.title),drag_payload={source},on_drag=ui.action("widgets.drag"),
         ui.Text{id="resize-glyph",text="south_east",family="Material Symbols Rounded",
             font_size=kit.tokens.icons.small,width=kit.tokens.spacing.xl,height=kit.tokens.spacing.xl,

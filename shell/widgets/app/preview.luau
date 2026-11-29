@@ -117,7 +117,7 @@ function M.render_bar(document,width,height,factor,selected,selected_group)
         if node and item.widget==selected and (selected_group==nil or (item.group or item.iid)==selected_group) then
             node.props=node.props or {}
             node.props.border_width=2
-            node.props.border_color="primary"
+            node.props.border_color="primaryVivid"
             node.props.radius=kit.tokens.radii.small
         end
         -- N0233: like the live bar (registry.renderer), copies get their own id scope.

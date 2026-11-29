@@ -43,7 +43,7 @@ local shown=ui.animate("osd-shown",get("osd.open") and 1 or 0,0.001,"linear")
 -- A sampled marker (row 83): a level step moves the fill with layout only, no Luau per frame.
 local fill=level and ui.animated("osd-level",value,shown>=1 and 0.12 or 0,"out-cubic") or nil
 local dim=muted or (spec.toggle==true and value<=0)
-local tint=dim and "onSurfaceVariant" or (spec.tint and spec.tint[label]) or "primary"
+local tint=dim and "onSurfaceVariant" or (spec.tint and spec.tint[label]) or "primaryVivid"
 local number=muted and ui.tr("bead.osd.muted") or tostring(math.floor(value*100+.5))
 -- The value column always fits "100", so the bar keeps its length while the level moves.
 local value_w=level and math.ceil(math.max(ui.text_width("100",SANS,VALUE),ui.text_width(number,SANS,VALUE))*BOLD) or 0
@@ -77,5 +77,5 @@ return kit.Panel{edge="bottom",id="osd",width=W,height=H,on_activate=ui.action("
         color=muted and "onSurfaceVariant" or "onSurface",visible=level},
     ui.Box{id="track",position="absolute",left=TEXT_X,top=top+LINE_H+T.spacing.xs,width=text_w,height=METER_H,radius=METER_H/2,fill="surfaceContainerHighest",visible=level,
         ui.Image{id="fill",path="osd/assets/progress.themed.svg",width=fill_w,height=METER_H,visible=not muted},
-        ui.Box{id="muted-fill",width=fill_w,height=METER_H,radius=METER_H/2,fill=ui.alpha("primary",.35),visible=muted}},
+        ui.Box{id="muted-fill",width=fill_w,height=METER_H,radius=METER_H/2,fill=ui.alpha("primaryVivid",.35),visible=muted}},
 }

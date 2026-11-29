@@ -15,7 +15,7 @@ return kit.Panel{id="status-popout",edge=ui.resolve_for_check(ui.bind("view.edge
     ui.Text{id="heading",text=ui.bind("status.heading"),height=24,font_size=kit.tokens.text.title*4/3,color="onSurface"},
     ui.Row{id="summary",height=88,gap=kit.tokens.spacing.md,align="center",
         ui.Text{id="icon",text=ui.bind("status.icon"),family="Material Symbols Rounded",font_size=icon_size,
-            width=icon_size,height=42,shrink=0,color=ready and active and "primary" or "onSurfaceVariant"},
+            width=icon_size,height=42,shrink=0,color=ready and active and "primaryVivid" or "onSurfaceVariant"},
         ui.Column{width=text_width,height=84,gap=2,
             ui.Text{id="primary",text=ui.bind("status.primary"),font_size=(battery and ready and kit.tokens.text.headline or kit.tokens.text.body)*4/3,height=60,color="onSurface"},
             ui.Text{id="secondary",text=ui.bind("status.secondary"),font_size=kit.tokens.text.caption*4/3,height=22,color="onSurfaceVariant"},

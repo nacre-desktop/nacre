@@ -372,11 +372,11 @@ pub struct Ink {
 }
 impl Ink {
     pub fn new(colors: &Palette) -> Result<Self, Box<dyn Error>> {
-        let accent = colors.get("primary")?;
+        let accent = colors.get("primaryVivid")?;
         Ok(Self {
             body: colors.get("surface")?,
             accent,
-            secondary: colors.get("secondary").unwrap_or(accent),
+            secondary: colors.get("secondaryVivid").unwrap_or(accent),
             highlight: std::array::from_fn(|i| {
                 if i == 3 {
                     255

@@ -62,8 +62,8 @@ for _,entry in ws_icons do if entry.icon~="" then thread=false end end
 -- QML NacreWorkspaceRow.tint: pearls blend primary -> secondary -> tertiary by position along the row.
 local function pearl_accent(at)
     local position=math.min(1,at/math.max(1,ws_count-1))
-    if position<=0.5 then return ui.tint("primary","secondary",position*2) end
-    return ui.tint("secondary","tertiary",(position-0.5)*2)
+    if position<=0.5 then return ui.tint("primaryVivid","secondaryVivid",position*2) end
+    return ui.tint("secondaryVivid","tertiaryVivid",(position-0.5)*2)
 end
 local function glyph(id,text,color)
     return centered_text{id=id,text=text,width=t.icon_width,shrink=0,family="Material Symbols Rounded",font_size=t.icon_font,color=color or "secondary",text_align="center"}

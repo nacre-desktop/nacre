@@ -136,7 +136,7 @@ function M.ring(id,diameter,value,caption,detail)
             -- B0211: set, not eased: a 1 % change animated 240 ms of full-ring CPU repaints
             -- (2 arcs, ~7.5 ms a frame on the laptop) for an invisible sweep.
             start_angle=-90,sweep_angle=fraction*360,
-            stroke_width=16,color="primary",round_caps=true},
+            stroke_width=16,color="primaryVivid",round_caps=true},
         ui.Column{id="ring-copy",position="absolute",left=12,top=diameter*.28,width=diameter-24,height=diameter*.46,
             align="center",justify="center",gap=sp.xs,
             ui.Text{id="reading",text=reading,width="fill",height=82,font_size=64,font_weight=M.display_weight,family=M.display_font,text_align="center",color=M.text},

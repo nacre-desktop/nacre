@@ -16,14 +16,14 @@ return function(ui,kit)
             radius=kit.tokens.radii.full,fill=ui.alpha("surfaceContainerHigh",on and 1 or .4)}
         for i,o in ipairs(p.options) do
             local live=on and o.enabled~=false
-            local base=o.selected and "primary" or "surfaceContainerHigh"
-            local ink=o.selected and "onPrimary" or (live and "onSurfaceVariant" or "onSurface")
+            local base=o.selected and "primaryVivid" or "surfaceContainerHigh"
+            local ink=o.selected and "onPrimaryVivid" or (live and "onSurfaceVariant" or "onSurface")
             local width=math.ceil(ui.text_width(o.label,"IBM Plex Sans",size))+2*sp.md+sp.hairline
             local option_h=height-2*sp.xs
             pill[#pill+1]=kit.Button{id="option-"..i,width=width,height=option_h,padding=0,padding_top=(option_h-20)/2,shrink=0,
                 radius=kit.tokens.radii.full,selected=o.selected,justify="center",align="center",
-                fill=o.selected and "primary" or "transparent",
-                hover_fill=live and ui.tint(base,"onSurface",pressed and .12 or .08) or (o.selected and "primary" or "transparent"),
+                fill=o.selected and "primaryVivid" or "transparent",
+                hover_fill=live and ui.tint(base,"onSurface",pressed and .12 or .08) or (o.selected and "primaryVivid" or "transparent"),
                 aria_label=(p.aria_label or "")..": "..o.label,on_activate=live and ui.action(p.on_change,o.id) or nil,
                 ui.Text{id="label",text=o.label,width=width,height=20,text_align="center",
                     font_size=size,font_weight=500,color=ui.alpha(ink,live and 1 or .4)}}

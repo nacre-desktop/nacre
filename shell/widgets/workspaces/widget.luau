@@ -118,7 +118,7 @@ return {id="workspaces",title="Workspaces",icon="view_carousel",category="bar",d
                     circles[k]=circle("stack-circle-"..k,ui.alpha("onSurfaceVariant",t.stack_dim))
                     local drive=ui.animated("workspaces.stack.light:"..props.instance.iid..":"..k,i==cur and 1 or 0,ui.motion.duration.switch,ui.motion.curve.out_cubic)
                     local from,to=ui.range(drive)
-                    if from~=to or to>0 then lights[#lights+1]=circle("stack-lit-"..k,ui.alpha("primary",from==to and to or drive)) end
+                    if from~=to or to>0 then lights[#lights+1]=circle("stack-lit-"..k,ui.alpha("primaryVivid",from==to and to or drive)) end
                 end
                 for _,light in lights do circles[#circles+1]=light end
             end
@@ -168,7 +168,7 @@ return {id="workspaces",title="Workspaces",icon="view_carousel",category="bar",d
                 local overlays={}
                 if item.icon_mode then
                     -- workspaceIcons: 46 px cells, accent fill when active, symbol and number, dot when occupied.
-                    local ink=on and "onPrimary" or "onSurfaceVariant"
+                    local ink=on and "onPrimaryVivid" or "onSurfaceVariant"
                     local icon=item.icon or ""
                     width=46
                     animated_width=slide("workspace.cell.width:"..props.instance.iid..":"..item.id,width,.16,0)
@@ -178,7 +178,7 @@ return {id="workspaces",title="Workspaces",icon="view_carousel",category="bar",d
                             ui.Text{id="symbol",visible=icon~="",text=icon,width=icon~="" and 18 or 0,height=24,shrink=0,family="Material Symbols Rounded",font_size=15,text_align="center",color=ink},
                             ui.Text{id="number",text=label,width=8*#label,height=24,shrink=0,font_size=13,family="IBM Plex Sans",text_align="center",color=ink},
                         },
-                        ui.Box{id="occupied",position="absolute",left=21,top=23,width=3,height=3,radius=2,visible=item.occupied==true,fill=on and "onPrimary" or accent},
+                        ui.Box{id="occupied",position="absolute",left=21,top=23,width=3,height=3,radius=2,visible=item.occupied==true,fill=on and "onPrimaryVivid" or accent},
                     }
                 else
                     -- workspaceWindowHints: category glyphs of the active workspace's windows beside its pearl.

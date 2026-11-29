@@ -163,7 +163,7 @@ end
 local function chip(id,label,icon,action,on,count,h)
     h=h or CHIP_H
     local armed=action~=nil
-    local ink,icon_ink=on and "onPrimaryContainer" or "onSurface",on and "onPrimaryContainer" or "onSurfaceVariant"
+    local ink,icon_ink=on and "onPrimaryVivid" or "onSurface",on and "onPrimaryVivid" or "onSurfaceVariant"
     local icon_px=T.icons.medium*4/3
     -- 500-weight labels run a little wider than the estimate ("Wallpaper")
     local text_w=textw(label,CAPTION)+T.spacing.xs
@@ -172,11 +172,11 @@ local function chip(id,label,icon,action,on,count,h)
     if count and count>0 then
         local text=tostring(count)
         local bw=math.max(15,textw(text,T.text.caption)+4)
-        badge=ui.Box{id="badge",position="absolute",left=T.spacing.compact+icon_px-bw+6,top=(h-icon_px)/2-5,width=bw,height=15,radius=T.radii.full,fill="primary",
-            ui.Text{id="count",text=text,width=bw,height=15,text_align="center",font_size=T.text.caption,font_weight=600,color="onPrimary"}}
+        badge=ui.Box{id="badge",position="absolute",left=T.spacing.compact+icon_px-bw+6,top=(h-icon_px)/2-5,width=bw,height=15,radius=T.radii.full,fill="primaryVivid",
+            ui.Text{id="count",text=text,width=bw,height=15,text_align="center",font_size=T.text.caption,font_weight=600,color="onPrimaryVivid"}}
     end
     return kit.Button{id=id,width=w,height=h,padding=0,shrink=0,radius=T.radii.full,selected=on,
-        fill=ui.alpha(on and "primaryContainer" or "surfaceContainer",armed and 1 or .4),hover_fill=on and "primaryContainer" or "surfaceContainerHigh",
+        fill=ui.alpha(on and "primaryVivid" or "surfaceContainer",armed and 1 or .4),hover_fill=on and "primaryVivid" or "surfaceContainerHigh",
         aria_label=label,on_activate=action,
         ui.Row{id=id.."-row",width=w,height=h,padding_left=T.spacing.compact,gap=T.spacing.xs,align="center",
             glyph(id.."-icon",icon,icon_ink,icon_px),
@@ -195,7 +195,7 @@ local function sect_row(p,w,h)
     local lines={ui.Text{id="label",text=p.label,width=text_w,height=22,font_size=BODY,font_weight=500,color="onSurface"}}
     if p.detail and p.detail~="" then lines[2]=ui.Text{id="detail",text=p.detail,width=text_w,height=18,font_size=CAPTION,color="onSurfaceVariant"} end
     local inner={id="main-row",width=main_w,height=h,padding_left=T.spacing.xs,gap=T.spacing.md,align="center",
-        glyph("icon",p.icon,p.on and "primary" or "onSurfaceVariant"),
+        glyph("icon",p.icon,p.on and "primaryVivid" or "onSurfaceVariant"),
         ui.Column(table.move(lines,1,#lines,1,{id="text",width=text_w,height=lines[2] and 40 or 22,shrink=0}))}
     if p.badge then
         inner[#inner+1]=ui.Box{id="badge-column",width=SWITCH,height=h,align="center",justify="center",shrink=0,
@@ -310,7 +310,7 @@ local function home()
         kit.Button{id="battery-status",width=status_w,height=HEAD,padding=0,fill="transparent",hover_fill="transparent",
             aria_label=ui.tr("bead.panel.control-battery-details"),on_activate=views.battery and ui.action("detail","battery") or nil,
             ui.Row{id="battery-row",width=status_w,height=HEAD,gap=5,align="center",
-                glyph("battery-glyph",get("cc.battery_icon"),"primary",T.icons.medium*4/3),
+                glyph("battery-glyph",get("cc.battery_icon"),"primaryVivid",T.icons.medium*4/3),
                 ui.Text{id="battery-text",text=percent,width=estimate=="" and status_w-27 or pct_w,height=24,font_size=pct,font_weight=500,color="onSurface"},
                 estimate~="" and ui.Text{id="battery-estimate",text=estimate,width=status_w-27-pct_w-5,height=24,font_size=note,color="onSurfaceVariant"} or nil}},
         tool("edit","edit",ui.tr("bead.panel.control-edit"),ui.action("begin",table.concat(order,",")),page=="edit"),
@@ -464,9 +464,9 @@ local function session_page()
                 kit.Button{id="cancel",width=half,height=40,padding=0,radius=T.radii.full,aria_label=ui.tr("bead.common.cancel"),on_activate=ui.action("session.cancel"),
                     ui.Row{id="cancel-row",width=half,height=40,align="center",justify="center",
                         ui.Text{id="cancel-label",text=ui.tr("bead.common.cancel"),width=half-T.spacing.md,height=22,text_align="center",font_size=BODY,color="onSurface"}}},
-                kit.Button{id="confirm",width=half,height=40,padding=0,radius=T.radii.full,fill="primary",aria_label=question,on_activate=enabled and ui.action("session.confirm") or nil,
+                kit.Button{id="confirm",width=half,height=40,padding=0,radius=T.radii.full,fill="primaryVivid",aria_label=question,on_activate=enabled and ui.action("session.confirm") or nil,
                     ui.Row{id="confirm-row",width=half,height=40,align="center",justify="center",
-                        ui.Text{id="confirm-label",text=label,width=half-T.spacing.md,height=22,text_align="center",font_size=BODY,color="onPrimary"}}}}},104})
+                        ui.Text{id="confirm-label",text=label,width=half-T.spacing.md,height=22,text_align="center",font_size=BODY,color="onPrimaryVivid"}}}}},104})
     end
     local mode=reg.by_id.battery
     if supported(mode) then table.insert(items,{build_tile(mode,INNER,reg.layout.sizes.half.height),reg.layout.sizes.half.height}) end

@@ -193,8 +193,8 @@ local function desktop(props,_settings,_data)
                 ui.Polyline{id="dial-tick-left",position="absolute",left=dial_left,top=dial_top,width=dial_size,height=dial_size,
                     points={{.06,.5},{.17,.5}},stroke_width=4,color="onSurfaceVariant"},
                 hand("hour-hand",hour_angle,.27,8,"onSurface"),
-                hand("minute-hand",minute_angle,.42,5,"primary"),
-                ui.Box{id="hand-pin",position="absolute",left=dial_left+dial_size/2-5,top=dial_top+dial_size/2-5,width=10,height=10,radius=5,fill="primary"}}
+                hand("minute-hand",minute_angle,.42,5,"primaryVivid"),
+                ui.Box{id="hand-pin",position="absolute",left=dial_left+dial_size/2-5,top=dial_top+dial_size/2-5,width=10,height=10,radius=5,fill="primaryVivid"}}
         end
         return ui.Box{id="clock-analog",width=w,height=h,fill="transparent",on_activate=action,
             ui.Box{id="dial-glass",position="absolute",left=dial_left,top=dial_top,width=dial_size,height=dial_size,
@@ -202,8 +202,8 @@ local function desktop(props,_settings,_data)
             ui.Image{id="dial-ticks",position="absolute",left=dial_left,top=dial_top,width=dial_size,height=dial_size,path="widgets/clock/assets/analog-ticks.themed.svg"},
             hand("hour-hand",hour_angle,.26,7,"onSurface"),
             hand("minute-hand",minute_angle,.37,4.5,"onSurface"),
-            with_seconds and hand("second-hand",second_angle,.42,2,"primary") or nil,
-            ui.Box{id="hand-pin",position="absolute",left=dial_left+dial_size/2-5,top=dial_top+dial_size/2-5,width=10,height=10,radius=5,fill="primary"},
+            with_seconds and hand("second-hand",second_angle,.42,2,"primaryVivid") or nil,
+            ui.Box{id="hand-pin",position="absolute",left=dial_left+dial_size/2-5,top=dial_top+dial_size/2-5,width=10,height=10,radius=5,fill="primaryVivid"},
             ui.Text{id="dial-date",position="absolute",left=dial_left,top=dial_top+dial_size*.72,width=dial_size,height=24,
                 text=day and (string.upper(string.sub(weekday,1,3)).." "..day) or date_line,
                 font_size=kit.tokens.text.body*4/3,color="onSurfaceVariant",text_align="center"}}
@@ -256,7 +256,7 @@ local function desktop(props,_settings,_data)
     return ui.Column{id="clock-desktop",width=w,height=h,padding=padding,fill=tone.scrim or "transparent",radius=tone.scrim and visual.radius or nil,justify="center",gap=gap,on_activate=action,
         visual.display("time",visible_time,"fill",time_height,time_size,tone.ink,tone.shadow),
         visual.shadow_text("date",date_line,"fill",date_height,date_size,tone.ink,tone.shadow or false),
-        ui.Box{id="accent-rule",width=48,height=rule_height,fill="primary",radius=1.5}}
+        ui.Box{id="accent-rule",width=48,height=rule_height,fill="primaryVivid",radius=1.5}}
 end
 local function bar_style(title,style,preferred,requires)
     local descriptor={title=title,min_span=1,max_span=60,preferred_span=preferred,requires=requires,render=function(props,settings,data)

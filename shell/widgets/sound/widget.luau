@@ -30,7 +30,7 @@ local function desktop(props,_settings,_data)
         ui.Arc{id="track",position="absolute",left=7,top=7,width=156,height=156,start_angle=135,sweep_angle=270,
             stroke_width=12,color=ui.alpha("onSurface",.12),round_caps=true},
         ui.Arc{id="level",position="absolute",left=7,top=7,width=156,height=156,start_angle=135,
-            sweep_angle=ui.animate("audio-sweep",fraction*270,.24,"out-cubic"),stroke_width=12,color="primary",round_caps=true},
+            sweep_angle=ui.animate("audio-sweep",fraction*270,.24,"out-cubic"),stroke_width=12,color="primaryVivid",round_caps=true},
         ui.Text{id="reading",position="absolute",left=0,top=62,width=170,height=48,text=tostring(level),family=visual.display_font,
             font_weight=visual.display_weight,font_size=kit.tokens.text.headline*4/3,text_align="center",color=visual.text}}
     local action=ui.action("services.audio")

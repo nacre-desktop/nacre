@@ -40,7 +40,7 @@ local function trace_accent()
     for _,workspace in ui.resolve_for_check(ui.bind("bead.workspaces")) or {} do
         if workspace.active then return c.pearl_accent((workspace.index or 1)-1) end
     end
-    return "primary"
+    return "primaryVivid"
 end
 -- Icon (the real themed app icon from the desktop entry, else the category glyph in secondary) and the
 -- accent title (t.title_ink, owner 2026-11-14); `text_width` is the animated label box.
@@ -116,8 +116,8 @@ return {id="title",title="Title",icon="title",category="bar",data={topics={},act
                 shown=middle_ellipsize(full,title_width,t.title_font)
             end
             return ui.Group{ui.Row{id="title-cue",position="absolute",left="28%",right="28%",top=c.islands and 5 or 7,height=36,justify="center",visible=ui.bind("bar.title.cue.visible"),
-        ui.Box{id="cue",width=cue_halo,height=36,radius=18,fill=ui.alpha("primary",ui.bind("bar.title.cue.halo")),
-            ui.Box{id="body",position="absolute",left=2,top=2,width=animated_cue,height=32,radius=16,fill=ui.alpha("primary",ui.bind("bar.title.cue.body")),border_width=1,border_color=ui.alpha("primary",ui.bind("bar.title.cue.border"))},
+        ui.Box{id="cue",width=cue_halo,height=36,radius=18,fill=ui.alpha("primaryVivid",ui.bind("bar.title.cue.halo")),
+            ui.Box{id="body",position="absolute",left=2,top=2,width=animated_cue,height=32,radius=16,fill=ui.alpha("primaryVivid",ui.bind("bar.title.cue.body")),border_width=1,border_color=ui.alpha("primaryVivid",ui.bind("bar.title.cue.border"))},
         },
     },
     ui.Button{id="title-band",position="absolute",left="28%",right="28%",top=c.band_top,height=c.band_height,direction="row",justify="center",align="center",fill="transparent",hover_fill="transparent",focus_ring=false,focus_on_pointer=false,activate_on_release=true,edge_hover=true,aria_label=ui.tr("bead.bar.active-window"),on_activate=ui.action("bar.title"),
@@ -167,8 +167,8 @@ return {id="title",title="Title",icon="title",category="bar",data={topics={},act
                 local cue=follow(drive,natural_width,cue_at)
                 local cue_halo=follow(drive,natural_width,function(w) return cue_at(w)+4 end)
                 table.insert(kids,ui.Row{id="title-cue",position="absolute",left="28%",right="28%",top=c.islands and 5 or 7,height=36,justify="center",visible=ui.bind("bar.title.cue.visible"),
-                    ui.Box{id="cue",width=cue_halo,height=36,radius=18,fill=ui.alpha("primary",ui.bind("bar.title.cue.halo")),
-                        ui.Box{id="body",position="absolute",left=2,top=2,width=cue,height=32,radius=16,fill=ui.alpha("primary",ui.bind("bar.title.cue.body")),border_width=1,border_color=ui.alpha("primary",ui.bind("bar.title.cue.border"))}}})
+                    ui.Box{id="cue",width=cue_halo,height=36,radius=18,fill=ui.alpha("primaryVivid",ui.bind("bar.title.cue.halo")),
+                        ui.Box{id="body",position="absolute",left=2,top=2,width=cue,height=32,radius=16,fill=ui.alpha("primaryVivid",ui.bind("bar.title.cue.body")),border_width=1,border_color=ui.alpha("primaryVivid",ui.bind("bar.title.cue.border"))}}})
             end
             local pad=c.islands and 32 or 0
             local band_width=follow(drive,natural_width,function(w) return content_at(w)+pad end)

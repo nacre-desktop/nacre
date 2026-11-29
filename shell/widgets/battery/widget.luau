@@ -44,7 +44,7 @@ local function desktop(props,_settings,_data)
                 visual.display("value",reading,reading_width,104,96,tone.ink,tone.shadow),
                 visual.shadow_text("suffix","% battery","fill",34,kit.tokens.text.body*4/3,tone.ink,tone.shadow or false)},
             ui.Box{id="battery-track",width=300,height=4,fill=ui.alpha(tone.ink,.25),radius=2,
-                ui.Box{id="battery-fill",position="absolute",left=0,top=0,width=300*percent/100,height=4,fill="primary",radius=2}}}
+                ui.Box{id="battery-fill",position="absolute",left=0,top=0,width=300*percent/100,height=4,fill="primaryVivid",radius=2}}}
     end
     if style=="card" then
         return visual.reference_glass("battery-desktop",w,h,kit.tokens.spacing.lg,{
@@ -55,9 +55,9 @@ local function desktop(props,_settings,_data)
                 visual.display("value",tostring(percent),ui.text_width(tostring(percent),visual.display_font,64),78,64,"onSurface"),
                 ui.Text{id="percent",text="%",width=20,height=42,font_size=26,font_weight=300,family=visual.display_font,color="onSurface"}},
             ui.Box{id="battery-track",width="fill",height=8,fill=ui.alpha("onSurface",.14),radius=4,
-                ui.Box{id="battery-fill",position="absolute",left=0,top=0,width=(w-52)*percent/100*.55,height=8,fill="primary",radius=4},
-                ui.Box{id="battery-fill-mid",position="absolute",left=(w-52)*percent/100*.55,top=0,width=(w-52)*percent/100*.25,height=8,fill=ui.tint("primary","secondary",.4),radius=4},
-                ui.Box{id="battery-fill-end",position="absolute",left=(w-52)*percent/100*.80,top=0,width=(w-52)*percent/100*.20,height=8,fill=ui.tint("secondary","tertiary",.3),radius=4}},
+                ui.Box{id="battery-fill",position="absolute",left=0,top=0,width=(w-52)*percent/100*.55,height=8,fill="primaryVivid",radius=4},
+                ui.Box{id="battery-fill-mid",position="absolute",left=(w-52)*percent/100*.55,top=0,width=(w-52)*percent/100*.25,height=8,fill=ui.tint("primaryVivid","secondaryVivid",.4),radius=4},
+                ui.Box{id="battery-fill-end",position="absolute",left=(w-52)*percent/100*.80,top=0,width=(w-52)*percent/100*.20,height=8,fill=ui.tint("secondaryVivid","tertiaryVivid",.3),radius=4}},
             ui.Text{id="charging-note",text="The fill pulses softly while charging.",width="fill",height=20,font_size=kit.tokens.text.caption*4/3,color="secondary"}})
     end
     return ui.Column{id="battery-ring-layout",width=w,height=h,fill="transparent",align="center",justify="center",

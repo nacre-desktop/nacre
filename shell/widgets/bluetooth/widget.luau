@@ -28,7 +28,7 @@ local function desktop(props,_settings,_data)
         ui.Repeat{id="devices",model=ui.bind("bluetooth.devices"),key="id",render=function(device)
             if not device.active then return nil end
             return ui.Row{id="device",width="fill",height=44,gap=kit.tokens.spacing.sm,align="center",
-                ui.Box{id="device-icon-wrap",width=34,height=34,radius=kit.tokens.radii.small,fill=ui.alpha("primary",.18),
+                ui.Box{id="device-icon-wrap",width=34,height=34,radius=kit.tokens.radii.small,fill=ui.alpha("primaryVivid",.18),
                     ui.Text{id="device-icon",text=device.icon or "headphones",family="Material Symbols Rounded",font_size=kit.tokens.icons.small,width=34,height=34,text_align="center",color="primary"}},
                 ui.Column{id="device-copy",width=0,grow=1,height=40,justify="center",
                     ui.Text{id="device-name",text=device.label,width="fill",height=22,font_size=kit.tokens.text.body*4/3,color="onSurface"},

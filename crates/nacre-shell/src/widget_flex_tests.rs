@@ -49,6 +49,16 @@ fn document(mode: &str) -> Json {
 }
 
 fn harness(doc: Json, title: &str, count: u64) -> Harness {
+    harness_with(doc, title, count, &root().join("palette.json"), Vec::new())
+}
+
+fn harness_with(
+    doc: Json,
+    title: &str,
+    count: u64,
+    palette: &Path,
+    extra: Vec<(String, Value)>,
+) -> Harness {
     crate::i18n::init();
     let mut stores = crate::desktop::values(&Default::default(), "");
     stores.extend(crate::notifications::values(&json!({"rows":[]})));
@@ -121,10 +131,11 @@ fn harness(doc: Json, title: &str, count: u64) -> Harness {
         ("bead.workspaces".into(), Value::list(Vec::<Json>::new())),
         ("bead.focused_title".into(), Value::Text(title.into())),
     ]));
+    stores.extend(extra);
     Harness::load(
         &root(),
         Path::new("bar/main.luau"),
-        &root().join("palette.json"),
+        palette,
         stores,
         Config {
             width: 1920,
@@ -438,4 +449,62 @@ fn bar_markup_stays_well_under_the_budget() {
         median_ms < limit,
         "bar update took {median_ms:.2} ms (limit {limit})"
     );
+}
+
+/// Orient faithful colour (L1): the bar's graphics (the active pearl) take the vivid
+/// accent, while the clock text stays on the text token.
+#[test]
+fn bar_graphics_use_the_vivid_accent_and_text_keeps_primary() {
+    let mut palette: Json =
+        serde_json::from_slice(&std::fs::read(root().join("palette.json")).unwrap()).unwrap();
+    palette["colours"]["primaryVivid"] = json!("ff00ff");
+    palette["colours"]["onPrimaryVivid"] = json!("000000");
+    let path = std::env::temp_dir().join(format!("vivid-bar-{}.json", std::process::id()));
+    std::fs::write(&path, palette.to_string()).unwrap();
+    let mut doc = document("content");
+    doc["hosts"]["top_bar"]["instances"]
+        .as_array_mut()
+        .unwrap()
+        .push(
+            json!({"iid":"workspaces-main","widget":"workspaces","host":"top_bar","style":"pearls",
+            "slot":{"region":"centre","start":20,"span":8},"settings":{}}),
+        );
+    let rows = Value::list(vec![
+        json!({"id":"1","index":1,"active":true,"occupied":true}),
+        json!({"id":"2","index":2,"active":false,"occupied":false}),
+    ]);
+    let h = harness_with(
+        doc,
+        "Notes",
+        4,
+        &path,
+        vec![
+            ("bar.workspace.enabled".into(), Value::Bool(true)),
+            ("bead.workspaces".into(), rows),
+        ],
+    );
+    std::fs::remove_file(&path).ok();
+    let magenta = |c: &[u8; 4]| c[..3] == [255, 0, 255];
+    let prims = &h.scene().primitives;
+    // The title trace is transient (width and alpha are 0 at rest), so it paints nothing here; its
+    // colour is the pearl's `pearl_accent`, covered by the pearl below.
+    // The active workspace pearl: a capsule edged (or filled) in the vivid accent.
+    assert!(
+        prims.iter().any(|p| matches!(p,
+            bead::render::Primitive::Rounded { rect, fill, border, .. }
+                if rect.h >= 16. && (magenta(fill) || border.is_some_and(|(c, _)| magenta(&c))))),
+        "active pearl misses the vivid accent"
+    );
+    // The clock stays on the text token.
+    let clock: Vec<_> = prims
+        .iter()
+        .filter_map(|p| match p {
+            bead::render::Primitive::Text { text, color, .. } if text.starts_with("09:08") => {
+                Some(*color)
+            }
+            _ => None,
+        })
+        .collect();
+    assert!(!clock.is_empty(), "no clock text");
+    assert!(clock.iter().all(|c| !magenta(c)), "clock text went vivid");
 }

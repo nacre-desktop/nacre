@@ -179,7 +179,7 @@ local function button(id,value,action,props)
     props.radius=props.radius or kit.tokens.radii.small
     props.fill=props.fill or "surfaceContainerHigh"
     props.hover_fill=props.hover_fill or "surfaceContainerHighest"
-    props.selected_fill=props.selected_fill or ui.alpha("primary",.18)
+    props.selected_fill=props.selected_fill or ui.alpha("primaryVivid",.18)
     props.focus_on_pointer=false
     local enabled=props.enabled~=false
     props.enabled=nil
@@ -271,7 +271,7 @@ local function gallery_card(item)
     end
     return ui.Button{id="widget-card-"..item.id,width="fill",height=192,shrink=0,padding=spacing.sm,
         radius=kit.tokens.radii.medium,fill="surfaceContainer",hover_fill="surfaceContainerHigh",activate_on_release=true,
-        selected=selected==item.id,selected_fill=ui.alpha("primary",.12),focus_on_pointer=false,
+        selected=selected==item.id,selected_fill=ui.alpha("primaryVivid",.12),focus_on_pointer=false,
         aria_label="Open "..item.title,on_activate=navigate("select",item.id),
         ui.Column{id="card-content",width="fill",height="fill",gap=spacing.xs,
             ui.Row{id="card-heading",width="fill",height=38,align="center",gap=spacing.sm,
@@ -295,7 +295,7 @@ local function category_button(item)
     local active=category==item.id
     local button_width=math.ceil(ui.text_width(item.label,"IBM Plex Sans",text.caption*4/3))+2*spacing.md
     return ui.Button{id="category-"..item.id,width=button_width,height=spacing.huge+spacing.sm,padding_left=spacing.md,padding_right=spacing.md,
-        radius=kit.tokens.radii.small,fill=active and ui.alpha("primary",.15) or "transparent",
+        radius=kit.tokens.radii.small,fill=active and ui.alpha("primaryVivid",.15) or "transparent",
         hover_fill="surfaceContainerHigh",selected=active,focus_on_pointer=false,
         aria_label=item.label,on_activate=navigate("category",item.id),
         label("category-label",item.label,text.caption*4/3,active and "onSurface" or "onSurfaceVariant",{height=18,text_align="center"})}
@@ -357,8 +357,8 @@ local function style_tile(widget,placement,package,style_id,style,settings,is_se
     local payload=draggable and dragging.app_payload(doc,widget,placement,style_id,settings,nil) or nil
     local props={id="style-"..style_id..(placement=="desktop" and "-desktop" or "")..(draggable and "" or "-placed"),
         width=tile_width,height=STYLE_TILE_HEIGHT,shrink=0,
-        radius=kit.tokens.radii.small,fill=is_selected and ui.alpha("primary",.15) or "surfaceContainer",
-        border_width=is_selected and 1.5 or 0,border_color=is_selected and "primary" or nil,
+        radius=kit.tokens.radii.small,fill=is_selected and ui.alpha("primaryVivid",.15) or "surfaceContainer",
+        border_width=is_selected and 1.5 or 0,border_color=is_selected and "primaryVivid" or nil,
         hover_fill="surfaceContainerHigh",selected=is_selected,focus_on_pointer=false,
         aria_label=style.title,on_activate=on_activate,
         drag_payload=payload and {payload} or nil,on_drag=payload and ui.action("widgets.drag") or nil}
@@ -420,7 +420,7 @@ local function stage_desktop(stage,selected_iid)
             table.insert(nodes,ui.Box{id="stage-desktop-"..tostring(item.iid),position="absolute",
                 left=stage.left+slot.x*stage.scale,top=stage.top+slot.y*stage.scale,
                 width=slot.w*stage.scale,height=slot.h*stage.scale,clip_children=true,
-                radius=kit.tokens.radii.small,border_width=own and 2 or 0,border_color="primary",node})
+                radius=kit.tokens.radii.small,border_width=own and 2 or 0,border_color="primaryVivid",node})
         end
     end
     return nodes
@@ -431,11 +431,11 @@ local function widget_sidebar()
     local function row(id,title,description,icon,active,action,accent)
         return ui.Button{id="widget-nav-"..id,width="fill",height=spacing.huge+spacing.xxl,shrink=0,
             padding_left=spacing.sm,padding_right=spacing.xs,radius=kit.tokens.radii.small,
-            fill=active and ui.alpha("primary",.15) or "transparent",hover_fill="surfaceContainerHigh",
+            fill=active and ui.alpha("primaryVivid",.15) or "transparent",hover_fill="surfaceContainerHigh",
             selected=active,focus_on_pointer=false,aria_label=title,on_activate=action,
             ui.Row{id="widget-nav-content",width="fill",height="fill",align="center",gap=spacing.sm,
                 ui.Text{id="widget-nav-icon",text=icon or "widgets",family="Material Symbols Rounded",
-                    font_size=kit.tokens.icons.large*4/3,width=24,height=28,color=(active or accent) and "primary" or "onSurfaceVariant"},
+                    font_size=kit.tokens.icons.large*4/3,width=24,height=28,color=(active or accent) and "primaryVivid" or "onSurfaceVariant"},
                 ui.Column{id="widget-nav-copy",width=0,grow=1,height="fill",justify="center",gap=spacing.hairline,
                     label("widget-nav-title",title,text.body*4/3,active and "onSurface" or "onSurfaceVariant",{width="fill",height=18}),
                     type(description)=="string" and description~="" and label("widget-nav-description",description,text.caption*4/3,"onSurfaceVariant",{width="fill",height=30}) or nil}}}
@@ -532,7 +532,7 @@ local function detail()
         seen[name]=(seen[name] or 0)+1
         local caption=seen[name]>1 and name.." · "..tostring(seen[name]) or name
         table.insert(copies,button("instance-"..row.id,caption,navigate("instance",row.id),{
-            selected=row==current,fill=row==current and ui.alpha("primary",.15) or "surfaceContainerHigh"}))
+            selected=row==current,fill=row==current and ui.alpha("primaryVivid",.15) or "surfaceContainerHigh"}))
     end
     local editor
     if instance then
