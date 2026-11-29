@@ -122,6 +122,22 @@ def leftovers(before, after, managed=()):
     return changed, bad
 
 
+def session_problems(journal, failed_user, failed_system, baseline, cores):
+    """What a first login must not show: UI errors, panics, tracebacks, new failed units, core dumps."""
+
+    def units(text):
+        return {line.split()[0] for line in text.splitlines() if line.strip()}
+
+    marks = ("UI_ERROR", "panicked at", "Traceback (most recent call last)")
+    new = units(failed_system) - units(baseline)
+    return (
+        [mark + " in user journal" for mark in marks if mark in journal]
+        + ["failed user unit " + unit for unit in sorted(units(failed_user))]
+        + ["failed unit " + unit for unit in sorted(new)]
+        + ["core dump: " + line.strip() for line in cores.splitlines() if line.strip()]
+    )
+
+
 def upgrade_source(value):
     """A published repo root stays a URL; anything else is an archive directory."""
     return value.rstrip("/") if re.match(r"https?://", value) else Path(value)
@@ -201,9 +217,14 @@ def main():
  repo-add --sign nacre-dev.db.tar.gz *.pkg.tar.zst
 """)
 
-    def session(screenshot, restart=""):
-        """Start the tty1 session, then require outputs, the shell and a real image."""
+    def session(screenshot, restart="", strict=True):
+        """Start the tty1 session, then require outputs, the shell and a real image.
+
+        strict also fails on panics, tracebacks, failed units and core dumps. The
+        older package set an upgrade starts from only needs outputs and no UI_ERROR:
+        r406's QML shell no longer starts on current Arch Qt (2026-11-29)."""
         guest(f"""touch /tmp/start-session; {restart}
+date +%s > /tmp/session-start
 sudo systemctl daemon-reload; sudo systemctl restart getty@tty1.service
 for i in $(seq 60); do systemctl --user is-active --quiet nacre-shell.service && break; sleep 2; done
 systemctl --user is-active nacre-shell.service
@@ -218,11 +239,26 @@ systemctl --user is-active nacre-shell.service
         outputs = json.loads(guest(ENVIRONMENT + command))
         if not outputs:
             raise RuntimeError("Empty compositor outputs")
-        journal = guest("journalctl --user -b --no-pager")
-        if "UI_ERROR" in journal:
-            raise RuntimeError("UI_ERROR in user journal")
+        since = "--since @" + guest("cat /tmp/session-start").strip()
+        journal = guest("journalctl --user -b --no-pager " + since)
+        if not strict:
+            problems = ["UI_ERROR in user journal"] if "UI_ERROR" in journal else []
+        else:
+            problems = session_problems(
+                journal,
+                guest("systemctl --user --failed --no-legend --plain"),
+                guest("systemctl --failed --no-legend --plain"),
+                baseline,
+                guest(
+                    f"sudo coredumpctl --no-pager --no-legend {since} list 2>/dev/null || true"
+                ),
+            )
+        if problems:
+            raise RuntimeError("First-login problems: " + "; ".join(problems))
         guest(ENVIRONMENT + "grim /tmp/screenshot.png")
         copy("/tmp/screenshot.png", out / screenshot, download=True)
+        if not strict:
+            return
         guest(
             "python - <<'PY'\n"
             "from pathlib import Path\n"
@@ -318,6 +354,8 @@ printf '[Service]\\nExecStart=\\nExecStart=-/usr/bin/agetty --autologin tester -
 printf '%s\\n' 'Server = https://mirror.osbeck.com/archlinux/$repo/os/$arch' 'Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch' | sudo tee /etc/pacman.d/mirrorlist
 """)
             before = inventory("before")
+            # Units the bare image already fails are not Nacre's (session_problems).
+            baseline = guest("systemctl --failed --no-legend --plain")
             finish("repository")
             url = old or (
                 args.repo.rstrip("/") if args.repo else "http://127.0.0.1:8080"
@@ -367,7 +405,7 @@ printf '%s\\n' 'Server = https://mirror.osbeck.com/archlinux/$repo/os/$arch' 'Se
 
             managed = [] if old else managed_files()  # r406 has no `status --files`
             finish("session")
-            session("screenshot.png")
+            session("screenshot.png", strict=not args.upgrade_from)
             if args.upgrade_from:
                 finish("upgrade")
                 edit = "/home/tester/" + USER_EDIT[args.tier]

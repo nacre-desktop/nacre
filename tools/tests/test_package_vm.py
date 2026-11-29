@@ -129,6 +129,26 @@ class VMGateTests(unittest.TestCase):
             self.assertIn("inventory failed", (out / "failure.txt").read_text())
             self.assertFalse(any("uninstall" in str(call) for call in calls))
 
+    def test_first_login_problems_skip_the_bare_image_failures(self):
+        failed = "cloud-final.service loaded failed failed Cloud-init final\n"
+        self.assertEqual(vm.session_problems("ok\n", "", failed, failed, ""), [])
+        problems = vm.session_problems(
+            "thread 'main' panicked at src/main.rs:1\n",
+            "nacre-daemon.service loaded failed failed Nacre daemon\n",
+            failed + "sddm.service loaded failed failed SDDM\n",
+            failed,
+            "Sat 2026-11-29 14:00:00 CET 812 1000 1000 SIGSEGV present /usr/bin/nacre-shell 2.1M\n",
+        )
+        self.assertEqual(
+            [problem.split(":")[0] for problem in problems],
+            [
+                "panicked at in user journal",
+                "failed user unit nacre-daemon.service",
+                "failed unit sddm.service",
+                "core dump",
+            ],
+        )
+
     def test_upgrade_source_is_a_url_or_a_directory(self):
         self.assertEqual(
             vm.upgrade_source("https://nacre-desktop.github.io/nacre/"),
