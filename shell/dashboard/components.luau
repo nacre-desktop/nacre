@@ -66,7 +66,7 @@ end
 function M.button(id,label,action,width,selected,aria)
     width=width or 160
     return kit.Button{id=id,width=width,height=40,padding=0,radius=12,justify="center",align="center",
-        fill=selected and ui.alpha("primary",0.12) or "surfaceContainerLow",aria_label=aria or label,on_activate=action,
+        fill=selected and ui.alpha("primaryVivid",0.12) or "surfaceContainerLow",aria_label=aria or label,on_activate=action,
         ui.Text{id=id.."-label",text=label,width=width-16,height=24,font_size=16,text_align="center",
             color=action and "ink" or "ink3"}}
 end

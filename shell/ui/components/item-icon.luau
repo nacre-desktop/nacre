@@ -8,7 +8,7 @@ return function(item,size)
         local font=math.floor(size*.4)
         local line=math.ceil(ui.text_line_height("IBM Plex Sans",font))
         return ui.Column{id="icon",width=size,height=size,shrink=0,radius=size/2,justify="center",align="center",
-            fill=ui.tint("surfaceContainer","primary",.12),
+            fill=ui.tint("surfaceContainer","primaryVivid",.12),
             ui.Text{text=item.name~="" and string.upper(utf8.char(utf8.codepoint(item.name,1))) or "?",aria_label=item.name,
                 width=size,height=line,font_size=font,font_weight=600,text_align="center",color="primary"}}
     end

@@ -44,7 +44,7 @@ end
 local function btn(id,s,primary,w,action)
     w=w or (utf8.len(s) or 4)*8+28
     return kit.Button{id=id,text=s,width=w,height=34,shrink=0,padding=0,padding_top=(34-px(tx.body)*1.3)/2,radius=rd.full,
-        fill=primary and "primary" or "surfaceContainerHigh",color=primary and "onPrimary" or "onSurface",font_size=px(tx.body),text_align="center",aria_label=s,on_activate=action}
+        fill=primary and "primaryVivid" or "surfaceContainerHigh",color=primary and "onPrimaryVivid" or "onSurface",font_size=px(tx.body),text_align="center",aria_label=s,on_activate=action}
 end
 local function card(id,w,h,kids,fill)
     kids=kids or {}
@@ -82,8 +82,8 @@ end
 -- ---------- rail + toolbar ----------
 local function rail()
     local kids={ui.Row{id="brand",height=36,width=RAIL-2*sp.lg,gap=sp.sm,align="center",shrink=0,
-        ui.Box{id="logo",width=28,height=28,radius=14,fill="primary",shrink=0,
-            ui.Text{id="g",text="psychology",family=T.fonts.icon,width=20,height=20,font_size=px(T.icons.medium),color="onPrimary",text_align="center",position="absolute",left=4,top=4}},
+        ui.Box{id="logo",width=28,height=28,radius=14,fill="primaryVivid",shrink=0,
+            ui.Text{id="g",text="psychology",family=T.fonts.icon,width=20,height=20,font_size=px(T.icons.medium),color="onPrimaryVivid",text_align="center",position="absolute",left=4,top=4}},
         text("n",ui.tr("bead.brain.title"),tx.title,"onSurface",RAIL-36-2*sp.lg,24,{font_weight=600})},
         ui.Box{id="gap0",height=sp.md,width=1}}
     local nav={{"overview",ui.tr("bead.brain.overview")},{"graph",ui.tr("bead.brain.graph")}}

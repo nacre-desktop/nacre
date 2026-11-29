@@ -48,7 +48,7 @@ local function rail_item(id,name,text,on,action)
         fill=on and "surfaceContainerHigh" or "transparent",hover_fill=on and "surfaceContainerHigh" or ui.alpha("onSurface",.06),
         focus_ring=true,aria_label=text,on_activate=action,
         ui.Row{id="row",width=RAIL_W-sp.compact,height=ITEM,gap=sp.compact,align="center",
-            glyph("icon",name,ICON,on and "primary" or "onSurfaceVariant"),
+            glyph("icon",name,ICON,on and "primaryVivid" or "onSurfaceVariant"),
             label("label",text,BODY,"onSurface",RAIL_W-3*sp.compact-ICON-2,{font_weight=on and 500 or 400})}}
 end
 local function rail()
@@ -88,7 +88,7 @@ local ROW=line(BODY)+line(CAPTION)+2*ROW_Y
 local function settings_row(id,name,title,detail,trailing,on,action,ink)
     local tw=IW-2*ROW_X-ICON-2-2*sp.md-(trailing and trailing.w or 0)
     local row={id="row",width=IW-2*ROW_X,height=ROW+sp.sm,gap=sp.md,align="center",
-        glyph("icon",name,ICON,on and "primary" or "onSurfaceVariant"),
+        glyph("icon",name,ICON,on and "primaryVivid" or "onSurfaceVariant"),
         ui.Column{id="text",width=tw,gap=0,shrink=0,
             label("title",title,BODY,"onSurface",tw,{font_weight=500}),
             label("detail",detail,CAPTION,ink or "onSurfaceVariant",tw)}}
@@ -121,8 +121,8 @@ local function new_chat()
             label("prompt",text,BODY,"onSurfaceVariant",inner),
             ui.Row{id="bar",width=inner,height=BTN,align="center",gap=sp.sm,
                 label("where",where,CAPTION,"onSurfaceVariant",nil,{width=0,grow=1}),
-                ui.Box{id="send",width=BTN-sp.hairline,height=BTN-sp.hairline,radius=T.radii.full,fill=can and "primary" or "surfaceContainerHighest",shrink=0,align="center",justify="center",
-                    glyph("glyph","arrow_upward",ICON,can and "onPrimary" or "onSurfaceVariant")}}}}
+                ui.Box{id="send",width=BTN-sp.hairline,height=BTN-sp.hairline,radius=T.radii.full,fill=can and "primaryVivid" or "surfaceContainerHighest",shrink=0,align="center",justify="center",
+                    glyph("glyph","arrow_upward",ICON,can and "onPrimaryVivid" or "onSurfaceVariant")}}}}
 end
 local DOT=sp.sm
 local HALO=DOT+2*(sp.xs-sp.hairline/2)
@@ -137,7 +137,7 @@ local function chat_row(item)
         fill="surface",hover_fill="surfaceContainerHigh",focus_ring=true,aria_label=item.title,on_activate=can and act("resume:"..item.key) or nil,
         ui.Row{id="line",width=IW-2*ROW_X,height=ROW-2*ROW_Y,gap=sp.compact,align="center",
             ui.Box{id="halo",width=HALO,height=HALO,radius=T.radii.full,shrink=0,fill=item.working and ui.alpha("success",.25) or "transparent",align="center",justify="center",
-                ui.Box{id="dot",width=DOT,height=DOT,radius=T.radii.full,fill=item.working and "success" or item.running and "primary" or "outlineVariant"}},
+                ui.Box{id="dot",width=DOT,height=DOT,radius=T.radii.full,fill=item.working and "success" or item.running and "primaryVivid" or "outlineVariant"}},
             ui.Column{id="detail",width=tw,height=ROW-2*ROW_Y,gap=0,shrink=0,
                 label("title",item.title,BODY,"onSurface",tw,{font_weight=500}),
                 label("meta",((item.project or "")~="" and item.project.." · " or "")..item.age,CAPTION,"onSurfaceVariant",tw)},
@@ -177,7 +177,7 @@ local function projects_page()
     for i,p in ipairs(projects) do
         local on=project~=nil and p.id==project.id
         table.insert(kids,settings_row("project-"..i,p.remote and "cloud" or "folder",p.label,p.path,
-            on and {w=ICON+2,node=glyph("check","check",ICON,"primary")} or nil,on,ui.action("ai.project",p.id)))
+            on and {w=ICON+2,node=glyph("check","check",ICON,"primaryVivid")} or nil,on,ui.action("ai.project",p.id)))
     end
     if #projects==0 then table.insert(kids,empty("empty",ui.tr("bead.panel.ai-no-projects"))) end
     return page(kids)
@@ -196,7 +196,7 @@ local function accounts_page()
             table.insert(kids,ui.Box{id="group-"..i,width=IW,height=GROUP_H,padding_left=ROW_X,padding_top=sp.sm,shrink=0,
                 ui.Text{text=a.group,width=IW-ROW_X,height=line(CAPTION),font_size=CAPTION,font_weight=600,color="onSurfaceVariant"}})
         end
-        table.insert(kids,settings_row("account-"..i,"person",a.label,a.status,a.active and chip("active",ui.tr("bead.panel.ai-active"),"primary","primary") or nil,
+        table.insert(kids,settings_row("account-"..i,"person",a.label,a.status,a.active and chip("active",ui.tr("bead.panel.ai-active"),"primary","primaryVivid") or nil,
             false,nil,a.tone))
     end
     if #rows==0 then table.insert(kids,empty("empty",ui.tr("bead.panel.ai-no-accounts"))) end
@@ -226,7 +226,7 @@ local function usage_page()
     -- The chosen provider's rings are primary, every other provider's secondary.
     for _,item in ipairs(get("ai.usage")) do
         if type(item.percent)=="number" then
-            table.insert(rings,ring(item,provider~=nil and item.provider==provider.id and "primary" or "secondary"))
+            table.insert(rings,ring(item,provider~=nil and item.provider==provider.id and "primaryVivid" or "secondaryVivid"))
         else
             table.insert(lines,label("line-"..item.id,item.label,item.head and BODY or CAPTION,item.head and "onSurface" or "onSurfaceVariant",IW,{font_weight=item.head and 500 or 400}))
         end

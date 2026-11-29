@@ -8,7 +8,7 @@ local Tile = ui.component("AppTile", {item={id="string",name="string",icon="stri
     return ui.Box{id="tile-wrap",width="fill",height="fill",
         ui.Button {id="tile",height="fill",width="fill",radius=11,padding=0,
             selected=p.item.selected,fill="transparent",color="onSurface",border_color="transparent",
-            selected_fill=ui.tint("surface","primary",.13),hover_fill=ui.tint("surface","onSurface",.04),
+            selected_fill=ui.tint("surface","primaryVivid",.13),hover_fill=ui.tint("surface","onSurface",.04),
             on_activate=ui.action("select_app",p.item.id),aria_label=p.item.name,
             ui.Column{align="center",gap=4,padding_top=7,padding_left=7,padding_right=7,
                 Icon(p.item,M.grid_icon),

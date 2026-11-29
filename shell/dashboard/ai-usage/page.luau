@@ -19,12 +19,12 @@ return function()
     local tone,provider={},{}
     for _,item in ipairs(rows) do
         if item.provider and item.provider~="" and not tone[item.provider] then
-            tone[item.provider]=#provider==0 and "primary" or "secondary"
+            tone[item.provider]=#provider==0 and "primaryVivid" or "secondaryVivid"
             table.insert(provider,item.provider)
         end
         if type(item.percent)=="number" then
             local fraction=math.clamp(item.percent/100,0,1)
-            local ink=tone[item.provider] or "primary"
+            local ink=tone[item.provider] or "primaryVivid"
             local captionLines=item.detail~="" and 2 or 1
             table.insert(rings,ui.Box{id="ring-"..item.id,width=RING+T.spacing.huge,height=RING+T.spacing.sm+captionLines*18,
                 ui.Arc{id="track",position="absolute",left=T.spacing.md+STROKE/2,top=STROKE/2,width=RING-STROKE,height=RING-STROKE,

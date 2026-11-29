@@ -44,7 +44,7 @@ local function media(layout)
             ui.Arc{id="progress",position="absolute",left=(layout.artContainer-artSize-12)/2,
                 top=22,width=artSize+12,height=artSize+12,start_angle=-90,
                 sweep_angle=math.max(0,math.min(1,ui.resolve_for_check(ui.bind("dashboard.progress"))))*360,
-                stroke_width=5,color="primary",round_caps=true}},
+                stroke_width=5,color="primaryVivid",round_caps=true}},
         ui.Text{id="track",position="absolute",left=14,top=layout.artContainer+16,width=layout.media-28,height=layout.mediaMetadataTitleHeight,
             text=live and ui.bind("dashboard.track") or ui.tr("bead.dashboard.playback-unavailable"),
             font_size=layout.mediaTitleSize,font_weight=600,text_align="center",color="ink"},
@@ -84,14 +84,14 @@ return function()
     local function heroAction(id,glyph,text,label,action)
         local textWidth=math.min(l.heroActionWidth-40,math.ceil(ui.text_width(text,kit.tokens.fonts.sans,kit.tokens.text.caption*4/3)))
         return kit.Button{id=id,width=l.heroActionWidth,height=l.heroActionHeight,padding=0,radius=l.heroActionRadius,
-            fill=ui.tint("surface","primary",.12),hover_fill=ui.tint(ui.tint("surface","primary",.12),"onSurface",.08),align="center",justify="center",
+            fill=ui.tint("surface","primaryVivid",.12),hover_fill=ui.tint(ui.tint("surface","primaryVivid",.12),"onSurface",.08),align="center",justify="center",
             aria_label=label,on_activate=action,activate_on_release=true,
             ui.Row{width=18+kit.tokens.spacing.xs+textWidth,height=20,gap=kit.tokens.spacing.xs,align="center",justify="center",
                 ui.Text{text=glyph,family="Material Symbols Rounded",font_size=kit.tokens.icons.small*4/3,width=18,height=20,text_align="center",color="onSurface"},
                 ui.Text{text=text,width=textWidth,font_size=kit.tokens.text.caption*4/3,height=20,color="onSurface"}}}
     end
     local swatches={}
-    for i,role in ipairs({"primary","secondary","tertiary","surfaceContainerHigh","onSurface"}) do
+    for i,role in ipairs({"primaryVivid","secondaryVivid","tertiaryVivid","surfaceContainerHigh","onSurface"}) do
         swatches[i]=kit.Button{id="swatch-"..i,width=19,height=19,padding=0,radius=9.5,fill=role,hover_fill=role,
             aria_label=ui.tr("bead.welcome.colors-open"),on_activate=colors,activate_on_release=true,
             ui.Box{width=19,height=19,radius=9.5,fill=role}}
@@ -154,7 +154,7 @@ return function()
             ui.Arc{id="value",position="absolute",left=(w-diameter)/2+2,top=2,
                 width=diameter-4,height=diameter-4,start_angle=-90,
                 sweep_angle=ui.bind("dashboard.gauge."..metric.id..".sweep"),
-                stroke_width=4,color="primary",round_caps=true},
+                stroke_width=4,color="primaryVivid",round_caps=true},
             ui.Text{id="reading",position="absolute",left=0,top=(diameter-24)/2,width=w,height=24,
                 text=ui.bind("dashboard.gauge."..metric.id..".value"),font_size=14*4/3,font_weight=600,text_align="center",color="ink"},
             ui.Text{id="label",position="absolute",left=0,top=diameter+8,width=w,height=20,

@@ -155,18 +155,18 @@ elseif quick then
                         return ui.Text{id="prompt",text=item.t,width=RW,height=item.h,font_size=BODY,color="onSurface"}
                     elseif item.k=="option" then
                         return kit.Button{id="option",width=RW,height=item.h,padding=0,padding_top=T.spacing.xs+T.spacing.hairline/2,radius=T.spacing.compact,
-                            fill=item.sel and "primary" or "surfaceContainerHigh",aria_label=item.t,on_activate=ui.action("chat.do",item.a),
+                            fill=item.sel and "primaryVivid" or "surfaceContainerHigh",aria_label=item.t,on_activate=ui.action("chat.do",item.a),
                             ui.Text{id="label",text=item.t,width=RW-2*T.spacing.sm,height=TITLE_H,font_size=BODY-T.spacing.hairline,text_align="center",
-                                color=item.sel and "onPrimary" or "onSurface"}}
+                                color=item.sel and "onPrimaryVivid" or "onSurface"}}
                     elseif item.k=="input" then
                         return kit.TextInput{id="answer",text=ui.bind("chat.answer."..item.i),placeholder=ui.tr("bead.panel.chat-your-answer"),
                             width=RW,height=item.h,padding=T.spacing.compact,padding_top=T.spacing.xs+T.spacing.hairline/2,padding_bottom=0,radius=T.spacing.compact,font_size=BODY-T.spacing.hairline/2,fill="surfaceContainerHigh"}
                     end
                     return kit.Button{id="reply",width=RW,height=item.h,padding=0,padding_top=T.spacing.sm-T.spacing.hairline,radius=T.spacing.md,
-                        fill=can_reply and "primary" or "surfaceContainer",aria_label=ui.tr("bead.panel.chat-reply"),
+                        fill=can_reply and "primaryVivid" or "surfaceContainer",aria_label=ui.tr("bead.panel.chat-reply"),
                         on_activate=can_reply and ui.action("chat.do","reply") or nil,
                         ui.Text{id="label",text=ui.tr("bead.panel.chat-reply"),width=RW-2*T.spacing.sm,height=TITLE_H,font_size=BODY-T.spacing.hairline/2,text_align="center",
-                            color=can_reply and "onPrimary" or "onSurfaceVariant"}}
+                            color=can_reply and "onPrimaryVivid" or "onSurfaceVariant"}}
                 end}}})
     end
     -- The published ai.chat contract exposes neither attachments nor the remote device yet.

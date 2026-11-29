@@ -32,7 +32,7 @@ local function nav(item)
         return ui.Text{id="group",text=item.label,height=sp.huge+sp.hairline,padding_left=sp.md,padding_top=sp.md,font_size=tx.caption*4/3,color="onSurfaceVariant"}
     end
     return ui.Button{id="page",width="fill",height=sp.huge+sp.compact,radius=kit.tokens.radii.small,padding=0,color="onSurface",
-        selected=item.selected,fill="transparent",selected_fill=ui.alpha("primary",.18),
+        selected=item.selected,fill="transparent",selected_fill=ui.alpha("primaryVivid",.18),
         hover_fill=ui.alpha("onSurface",.06),aria_label=item.label,on_activate=act("page:"..item.id),
         ui.Row{grow=1,gap=sp.compact,align="center",padding_left=sp.md,
             ui.Text{id="icon",text=item.icon,family="Material Symbols Rounded",font_size=kit.tokens.icons.large*4/3,width=24,height=28},

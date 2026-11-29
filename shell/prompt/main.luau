@@ -17,7 +17,7 @@ local function row(item)
   return ui.Button{id="choice",width="fill",height=L.row_height,radius=L.row_radius,padding=0,fill="transparent",
     selected=on,selected_fill=ui.tint("surface","onSurface",L.selected_tint),hover_fill=disabled and "transparent" or ui.tint("surface","onSurface",L.hover_tint),
     activate_on_release=true,focus_on_pointer=false,on_activate=(not disabled) and ui.action("prompt.do","choose:"..item.id) or nil,aria_label=item.name,
-    ui.Box{position="absolute",left=0,top=L.accent_top,width=L.accent_width,height=L.row_height-L.accent_inset,radius=L.accent_width/2,fill="primary",visible=on},
+    ui.Box{position="absolute",left=0,top=L.accent_top,width=L.accent_width,height=L.row_height-L.accent_inset,radius=L.accent_width/2,fill="primaryVivid",visible=on},
     ui.Text{position="absolute",left=L.icon_left,top=(L.row_height-L.icon_size)/2,width=L.icon_size,height=L.icon_size,text=item.icon,
       family="Material Symbols Rounded",font_size=L.icon_font,text_align="center",color="onSurface"},
     ui.Text{position="absolute",left=L.text_left,top=L.name_top,width=L.width-L.text_left-100,height=L.name_height,text=item.name,
@@ -29,9 +29,9 @@ end
 local function text_button(id,label,left,primary,action)
   local width=math.floor(utf8.len(label)*F.char_width+2*F.button_pad)
   return kit.Button{id=id,position="absolute",left=left,top=P.height-F.footer_bottom-F.button_height,width=width,height=F.button_height,padding=0,
-    radius=F.button_radius,fill=primary and "primary" or "surfaceContainerHigh",aria_label=label,on_activate=action,
+    radius=F.button_radius,fill=primary and "primaryVivid" or "surfaceContainerHigh",aria_label=label,on_activate=action,
     ui.Text{position="absolute",left=0,top=(F.button_height-20)/2,width=width,height=20,text=label,font_size=F.button_font,text_align="center",
-      color=primary and "onPrimary" or "onSurface"}},width
+      color=primary and "onPrimaryVivid" or "onSurface"}},width
 end
 
 local kids={

@@ -53,10 +53,10 @@ local function modes(v)
         radius=rd.full,fill="surfaceContainerHigh"}
     for _,m in ipairs{{"dark","dark_mode","bead.colors.dark-preview"},{"light","light_mode","bead.colors.light-preview"}} do
         local on=v.mode==m[1]
-        local base=on and "primary" or "surfaceContainerHigh"
+        local base=on and "primaryVivid" or "surfaceContainerHigh"
         pill[#pill+1]=kit.IconButton{id="mode-"..m[1],width=w,height=h-2*sp.xs,radius=rd.full,text=m[2],selected=on,
-            font_size=T.icons.medium*4/3,fill=on and "primary" or "transparent",hover_fill=ui.tint(base,"onSurface",pressed and .12 or .08),
-            color=on and "onPrimary" or "onSurfaceVariant",aria_label=ui.tr(m[3]),on_activate=act("mode:"..m[1])}
+            font_size=T.icons.medium*4/3,fill=on and "primaryVivid" or "transparent",hover_fill=ui.tint(base,"onSurface",pressed and .12 or .08),
+            color=on and "onPrimaryVivid" or "onSurfaceVariant",aria_label=ui.tr(m[3]),on_activate=act("mode:"..m[1])}
     end
     return ui.Row(pill)
 end
@@ -83,8 +83,8 @@ local function picker_view(width,height)
     local thumb=math.floor((cell-2*sp.xs)*.56)
     local function entry(item)
         return kit.Button{id="entry",width="100%",height="100%",padding=sp.xs,radius=M.radius.row,
-            fill=item.selected and ui.alpha("primary",.14) or "transparent",hover_fill=ui.alpha("onSurface",.06),
-            border_width=item.selected and 1 or 0,border_color=ui.alpha("primary",.65),aria_label=item.name..", "..item.kind,on_activate=act(item.action),
+            fill=item.selected and ui.alpha("primaryVivid",.14) or "transparent",hover_fill=ui.alpha("onSurface",.06),
+            border_width=item.selected and 1 or 0,border_color=ui.alpha("primaryVivid",.65),aria_label=item.name..", "..item.kind,on_activate=act(item.action),
             ui.Column{id="body",width="fill",height="100%",gap=sp.xs,
                 item.thumb~="" and ui.Image{id="thumb",width=cell-2*sp.xs,height=thumb,radius=sp.sm,shrink=0,icon=item.thumb,aria_label=item.name}
                     or ui.Box{id="thumb",width=cell-2*sp.xs,height=thumb,radius=sp.sm,shrink=0,fill="surfaceContainerHigh"},
@@ -120,7 +120,7 @@ end
 -- and the status pill with shell-coloured icons and the text-coloured clock.
 local function mini_bar(colors,width)
     local k=.7
-    local function c(role) return colors[role] or colors.onSurface or {232,232,232,255} end
+    local function c(role) return colors[role] or colors[(role:gsub("Vivid$",""))] or colors.onSurface or {232,232,232,255} end
     local pill=math.floor(bar.pill_height*k+.5)
     local number_size=math.floor(bar.workspace_number_font*k+.5)
     local function pearl(id,d,fill,ring,number,ink)
@@ -128,7 +128,7 @@ local function mini_bar(colors,width)
             border_width=ring and bar.pearl_empty_border or 0,border_color=ring,
             number and ui.Text{id="n",text=number,width=d,height=lh(number_size),font_size=number_size,font_weight=600,text_align="center",color=ink} or nil}
     end
-    local function trace(id) return ui.Box{id=id,width=sp.sm,height=1,shrink=0,fill=c("secondary")} end
+    local function trace(id) return ui.Box{id=id,width=sp.sm,height=1,shrink=0,fill=c("secondaryVivid")} end
     local icon=math.floor(bar.icon_font*k+.5)
     local function glyph(id,name) return ui.Text{id=id,text=name,family=T.fonts.icon,width=icon,height=icon+2,shrink=0,font_size=icon,color=c("secondary")} end
     local clock=ui.tr("bead.colors.sample-time")
@@ -136,9 +136,9 @@ local function mini_bar(colors,width)
     return ui.Row{id="mini-bar",width=width,height=bar.pill_height,shrink=0,align="center",justify="space-between",padding_left=sp.sm,padding_right=sp.sm,
         radius=M.radius.row,fill=c("frame"),border_width=1,border_color=c("outline"),aria_label=ui.tr("bead.colors.bar-preview"),
         ui.Row{id="workspaces",height=pill,shrink=0,align="center",padding_left=sp.xs,padding_right=sp.xs,radius=pill/2,fill=c("surfaceContainer"),
-            pearl("current",math.floor(bar.pearl_current*k+.5),c("primary"),nil,"1",c("onPrimary")),trace("trace-1"),
-            pearl("occupied",math.floor(bar.pearl_occupied*k+.5),c("secondary"),nil,"2",c("onSecondary")),trace("trace-2"),
-            pearl("empty",math.floor(bar.pearl_empty*k+.5),nil,c("tertiary"))},
+            pearl("current",math.floor(bar.pearl_current*k+.5),c("primaryVivid"),nil,"1",c("onPrimaryVivid")),trace("trace-1"),
+            pearl("occupied",math.floor(bar.pearl_occupied*k+.5),c("secondaryVivid"),nil,"2",c("onSecondary")),trace("trace-2"),
+            pearl("empty",math.floor(bar.pearl_empty*k+.5),nil,c("tertiaryVivid"))},
         ui.Row{id="status",height=pill,shrink=0,align="center",gap=sp.sm,padding_left=sp.sm,padding_right=sp.sm,radius=pill/2,fill=c("surfaceContainer"),
             glyph("wifi","wifi"),glyph("volume","volume_up"),
             ui.Text{id="clock",text=clock,width=measure(clock,clock_size)+2,height=lh(clock_size),shrink=0,font_size=clock_size,font_weight=500,color=c("tertiary")}}}
@@ -146,7 +146,7 @@ end
 -- A role named by its job: the row arms it for the next picked colour, the lock pins it.
 local function role_row(t)
     return ui.Row{id="role-"..t.id,width="fill",height=56,shrink=0,align="center",radius=M.radius.row,fill="surfaceContainer",
-        border_width=t.armed and 2 or 0,border_color="primary",
+        border_width=t.armed and 2 or 0,border_color="primaryVivid",
         kit.Button{id="main",grow=1,height=56,padding=0,padding_left=sp.md,radius=M.radius.row,fill="transparent",hover_fill=ui.alpha("onSurface",.06),
             aria_label=t.label.." "..t.value,on_activate=act(t.arm),
             ui.Row{id="main-row",grow=1,height=56,gap=sp.md,align="center",

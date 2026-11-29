@@ -21,8 +21,8 @@ return function()
     return ui.Column{id="focus",width=940,height=562,padding=22,gap=18,radius=20,fill="raised",align="center",justify="center",
         ui.Text{id="status",text=ui.bind("dashboard.heading"),width=896,height=28,font_size=20,text_align="center",color="onSurfaceVariant"},
         ui.Text{id="timer",text=live and ui.bind("dashboard.metric") or string.format("%02d:00",minutes),width=896,height=96,font_size=80,font_weight=300,text_align="center",color="ink"},
-        ui.Box{id="track",width=600,height=6,radius=3,fill=ui.alpha("primary",0.16),
-            progress>0 and ui.Box{id="elapsed",width=math.max(1,math.floor(600*progress)),height=6,radius=3,fill="primary"} or nil},
+        ui.Box{id="track",width=600,height=6,radius=3,fill=ui.alpha("primaryVivid",0.16),
+            progress>0 and ui.Box{id="elapsed",width=math.max(1,math.floor(600*progress)),height=6,radius=3,fill="primaryVivid"} or nil},
         ui.Row{id="controls",width=896,height=40,gap=12,justify="center",table.unpack(buttons)},
         ui.Text{id="note",text=ui.bind("dashboard.summary"),width=896,height=24,font_size=14,text_align="center",color="onSurfaceVariant"},
     }

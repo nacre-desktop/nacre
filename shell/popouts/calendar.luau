@@ -25,10 +25,10 @@ return function()
             ui.Repeat{id="dates",model=ui.bind("calendar.days"),key="id",render=function(item)
                 return ui.Box{id="cell",width=40,height=34,
                     ui.Box{id="today",position="absolute",left=5,top=2,width=30,height=30,radius=15,
-                        fill="primary",visible=item.today},
+                        fill="primaryVivid",visible=item.today},
                     ui.Text{id="label",position="absolute",top=7,width=40,height=20,text=item.label,
                         font_size=(kit.tokens.text.body+kit.tokens.text.caption)*2/3,text_align="center",
-                        color=item.today and "onPrimary" or item.in_month and "onSurface" or "onSurfaceVariant"}}
+                        color=item.today and "onPrimaryVivid" or item.in_month and "onSurface" or "onSurfaceVariant"}}
             end}},
     }
 end

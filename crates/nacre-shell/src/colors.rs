@@ -48,7 +48,7 @@ const MAX_THUMBS: usize = 40;
 const MAX_ASSETS: usize = 64;
 const MAX_ERROR: usize = 240;
 /// Roles the miniature desktop draws; the view receives only these.
-const CARD_ROLES: [&str; 17] = [
+const CARD_ROLES: [&str; 21] = [
     "frame",
     "outline",
     "primary",
@@ -66,6 +66,10 @@ const CARD_ROLES: [&str; 17] = [
     "yellow",
     "primaryContainer",
     "onPrimaryContainer",
+    "primaryVivid",
+    "secondaryVivid",
+    "tertiaryVivid",
+    "onPrimaryVivid",
 ];
 /// The three overridable roles, named by their job in the bar (D13): role, name, job, lock label.
 const ACCENTS: [(&str, &str, &str, &str); 3] = [
@@ -324,8 +328,10 @@ impl Colors {
                     .filter(|p| p.len() == 8)
                     .ok_or("Incomplete bundled Welcome palettes")?;
                 for (style, colours) in palettes {
+                    // The bundled demo palettes predate the vivid roles; the view falls back to the base role.
                     if CARD_ROLES
                         .iter()
+                        .filter(|role| !role.ends_with("Vivid"))
                         .any(|role| colours[*role].as_str().and_then(rgba).is_none())
                     {
                         return Err("Invalid bundled Welcome colour role".into());

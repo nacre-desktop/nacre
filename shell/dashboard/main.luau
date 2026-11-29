@@ -31,7 +31,7 @@ for _,tab in ipairs(tabs) do
     local rw=19+(labeled and 7+label_width or 0)
     local face={
         ui.Row{id="label",position="absolute",left=(tw-rw)/2,top=6,width=rw,height=24,gap=7,align="center",justify="center",
-            ui.Text{text=tab.icon,family="Material Symbols Rounded",width=19,height=24,font_size=18.667,color=selected and "primary" or "onSurfaceVariant"},
+            ui.Text{text=tab.icon,family="Material Symbols Rounded",width=19,height=24,font_size=18.667,color=selected and "primaryVivid" or "onSurfaceVariant"},
             labeled and ui.Text{text=title,width=label_width,height=24,font_size=13.333,font_weight=500,text_align="center",color=selected and "ink" or "ink2"} or nil,
         },
     }
@@ -41,9 +41,9 @@ for _,tab in ipairs(tabs) do
         table.unpack(face)})
 end
 if pearl_left then
-    nav[#nav+1]=ui.Box{id="tab-halo",position="absolute",left=pearl_left,top=29,width=12,height=12,radius=6,fill=ui.alpha("primary",0.12),
+    nav[#nav+1]=ui.Box{id="tab-halo",position="absolute",left=pearl_left,top=29,width=12,height=12,radius=6,fill=ui.alpha("primaryVivid",0.12),
         -- The shared pearl recipe (bar/pearl.luau): the highlight over the accent fill marks the selected page.
-        ui.Box{id="tab-pearl",position="absolute",left=2,top=2,width=8,height=8,radius=4,fill="primary",radial=T.gradients and pearl.layers(false) or nil}}
+        ui.Box{id="tab-pearl",position="absolute",left=2,top=2,width=8,height=8,radius=4,fill="primaryVivid",radial=T.gradients and pearl.layers(false) or nil}}
 end
 local card=ui.resolve_for_check(ui.bind("view.detached"))==true
 -- Lacquer (locked 2026-11-17): the floating card has a 1 px rim, a lit top edge and a short contact shadow; the drawer stays flush.

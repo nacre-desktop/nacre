@@ -46,9 +46,9 @@ if question~="" and asking~="" then
             kit.Button{id="cancel",width=half,height=40,padding=0,radius=T.radii.full,aria_label=ui.tr("bead.common.cancel"),on_activate=ui.action("session.cancel"),
                 ui.Row{id="cancel-row",width=half,height=40,align="center",justify="center",
                     ui.Text{id="cancel-label",text=ui.tr("bead.common.cancel"),width=half-T.spacing.md,height=22,text_align="center",font_size=BODY,color="onSurface"}}},
-            kit.Button{id="confirm",width=half,height=40,padding=0,radius=T.radii.full,fill="primary",aria_label=question,on_activate=enabled and ui.action("session.confirm") or nil,
+            kit.Button{id="confirm",width=half,height=40,padding=0,radius=T.radii.full,fill="primaryVivid",aria_label=question,on_activate=enabled and ui.action("session.confirm") or nil,
                 ui.Row{id="confirm-row",width=half,height=40,align="center",justify="center",
-                    ui.Text{id="confirm-label",text=label,width=half-T.spacing.md,height=22,text_align="center",font_size=BODY,color="onPrimary"}}}}}
+                    ui.Text{id="confirm-label",text=label,width=half-T.spacing.md,height=22,text_align="center",font_size=BODY,color="onPrimaryVivid"}}}}}
     y=y+104+T.spacing.lg
 end
 children[#children+1]=ui.Text{id="message",position="absolute",left=PAD,top=y,width=INNER,height=CAPTION*3,font_size=CAPTION,color="error",text=ui.bind("session.message")}

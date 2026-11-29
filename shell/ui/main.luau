@@ -37,10 +37,10 @@ local function Chooser()
     local options={}
     for _,choice in ipairs(group.choices or {}) do
         options[#options+1]=kit.Button{id="choice-"..choice.id,width="fill",height=36,padding=6,radius=7,
-            fill=choice.checked and ui.tint("surfaceContainer","primary",.13) or "transparent",
+            fill=choice.checked and ui.tint("surfaceContainer","primaryVivid",.13) or "transparent",
             aria_label=choice.name,selected=choice.checked,on_activate=ui.action("select_app",choice.id),
             ui.Row{width="fill",height=36,align="center",gap=8,
-                ui.Text{text=choice.checked and "check" or "",width=18,height=20,family="Material Symbols Rounded",font_size=16,color="primary"},
+                ui.Text{text=choice.checked and "check" or "",width=18,height=20,family="Material Symbols Rounded",font_size=16,color="primaryVivid"},
                 ui.Text{text=choice.name,grow=1,height=22,font_size=13.333,color="onSurface"}}
         }
     end
@@ -103,7 +103,7 @@ local body={
     },
     show_quick and ui.memo("launcher.quick",{},function() return Quick{} end) or ui.Box{id="quick",position="absolute",visible=false,width=0,height=0},
     kit.TextInput{id="search",text=ui.bind("launcher.search.text"),placeholder=ui.tr("bead.launcher.search-placeholder"),
-        height=49,padding=15,radius=12,font_size=16,width="fill",fill=ui.tint("surface","onSurface",.07),border_width=1.5,border_color=ui.alpha("primary",.55)},
+        height=49,padding=15,radius=12,font_size=16,width="fill",fill=ui.tint("surface","onSurface",.07),border_width=1.5,border_color=ui.alpha("primaryVivid",.55)},
     ui.memo("launcher.hints",{},HintRow),
 }
 for index,child in ipairs(body) do panel[index]=child end

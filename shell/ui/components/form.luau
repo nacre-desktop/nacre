@@ -49,8 +49,8 @@ local function field(def)
             local on=chosen==choice.value
             children[#children+1]=kit.Button{id="choice-"..choice.value,width="fill",height=G.choice_height,padding_left=G.input_padding,
                 radius=G.choice_radius,activate_on_release=true,focus_on_pointer=false,aria_label=label,
-                fill=on and ui.tint("surfaceContainerHigh","primary",.16) or "surfaceContainerHigh",
-                border_width=on and 1 or 0,border_color=ui.alpha("primary",.6),
+                fill=on and ui.tint("surfaceContainerHigh","primaryVivid",.16) or "surfaceContainerHigh",
+                border_width=on and 1 or 0,border_color=ui.alpha("primaryVivid",.6),
                 hover_fill=ui.tint("surfaceContainerHigh","onSurface",.08),
                 on_activate=ui.action("launcher.form.choose",def.slot..":"..choice.value),
                 ui.Text{text=label,width="fill",height=20,font_size=G.text_font,color="onSurface"}}
@@ -67,10 +67,10 @@ end
 local function button(id,label,primary,request)
     local width=math.floor(utf8.len(label)*G.char_width+2*G.button_pad)
     return kit.Button{id=id,width=width,height=G.button_height,padding=0,radius=G.button_radius,justify="center",align="center",
-        fill=primary and "primary" or "surfaceContainerHigh",activate_on_release=true,focus_on_pointer=false,aria_label=label,
+        fill=primary and "primaryVivid" or "surfaceContainerHigh",activate_on_release=true,focus_on_pointer=false,aria_label=label,
         on_activate=ui.action("launcher.form",request),
         ui.Text{width=width,height=20,text=label,font_size=G.button_font,text_align="center",
-            color=primary and "onPrimary" or "onSurface"}}
+            color=primary and "onPrimaryVivid" or "onSurface"}}
 end
 
 return ui.component("LauncherForm",{},function(_)

@@ -29,9 +29,9 @@ return function(width,height)
             ui.Repeat{id="dates",model=ui.bind("calendar.days"),key="id",render=function(item)
                 return ui.Box{id="cell",width=cellWidth,height=dayHeight,
                     ui.Box{id="today",position="absolute",left=math.max(0,(cellWidth-30)/2),top=1,width=30,height=30,
-                        radius=15,fill="primary",visible=item.today},
+                        radius=15,fill="primaryVivid",visible=item.today},
                     ui.Text{id="label",position="absolute",top=math.floor((dayHeight-20)/2),width=cellWidth,height=20,text=item.label,
-                        font_size=daySize,text_align="center",color=item.today and "onPrimary" or item.in_month and "onSurface" or "onSurfaceVariant"}}
+                        font_size=daySize,text_align="center",color=item.today and "onPrimaryVivid" or item.in_month and "onSurface" or "onSurfaceVariant"}}
             end}},
     }
 end

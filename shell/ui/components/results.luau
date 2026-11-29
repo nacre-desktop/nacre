@@ -13,7 +13,7 @@ local Row=ui.component("ResultRow",{item={id="string",name="string",icon="string
     local activate=ui.action("select_app",item.id)
     return ui.Box{id="result-wrap",width="fill",height=M.result_row_height,
       kit.Button{id="result",width="fill",height="fill",radius=10,padding_left=12,padding_right=toggle and 82 or 42,padding_top=8,padding_bottom=8,fill="transparent",selected=item.selected,border_color="transparent",
-        selected_fill=ui.tint("surface","primary",.13),hover_fill=ui.tint("surface","onSurface",.04),
+        selected_fill=ui.tint("surface","primaryVivid",.13),hover_fill=ui.tint("surface","onSurface",.04),
         on_activate=activate,aria_label=item.name..(item.status and (". "..item.status) or ""),
         ui.Box{id="rule",position="absolute",left=12,right=12,bottom=0,height=1,fill=ui.alpha("onSurface",.07),visible=not item.selected},
         ui.Row{gap=11,align="center",grow=1,

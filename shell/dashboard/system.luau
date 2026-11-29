@@ -28,9 +28,9 @@ return function()
             ui.Text{position="absolute",left=40,top=13,text=metric.label,width=gaugeWidth-82,height=20,
                 font_size=13.333,font_weight=500,color="ink2"},
             ui.Arc{id="track",position="absolute",left=x+6,top=42,width=diameter-12,height=diameter-12,
-                start_angle=135,sweep_angle=270,stroke_width=9,color=ui.alpha("primary",.14),round_caps=true},
+                start_angle=135,sweep_angle=270,stroke_width=9,color=ui.alpha("primaryVivid",.14),round_caps=true},
             ui.Arc{id="amount",visible=fraction~=nil,position="absolute",left=x+6,top=42,width=diameter-12,height=diameter-12,
-                start_angle=135,sweep_angle=270*math.max(0,math.min(1,fraction or 0)),stroke_width=9,color="primary",round_caps=true},
+                start_angle=135,sweep_angle=270*math.max(0,math.min(1,fraction or 0)),stroke_width=9,color="primaryVivid",round_caps=true},
             ui.Text{id="percent",visible=fraction~=nil,position="absolute",left=x,top=36+(diameter-44)/2,width=diameter,height=44,
                 text=metric.value,font_size=32,font_weight=600,text_align="center",color="ink"},
             ui.Text{id="value",visible=reading~="—",position="absolute",left=14,top=diameter+46,width=gaugeWidth-28,height=28,
@@ -58,8 +58,8 @@ return function()
         ui.Row{id="rates",position="absolute",left=16,top=58,width=325,height=20,gap=16,
             ui.Text{id="down",text=ui.bind("dashboard.net_rate"),width=145,height=20,font_size=12,color="primary"},
             ui.Text{id="up",text=ui.bind("dashboard.net_up_rate"),width=145,height=20,font_size=12,color="secondary"}},
-        plot("down-plot","dashboard.net_down","primary"),
-        plot("up-plot","dashboard.net_up","secondary"),
+        plot("down-plot","dashboard.net_down","primaryVivid"),
+        plot("up-plot","dashboard.net_up","secondaryVivid"),
         ui.Text{id="peak",position="absolute",left=16,bottom=12,text=ui.bind("dashboard.net_peak"),width=325,height=18,font_size=12,color="ink3"},
     } or nil
     -- Host card: user, OS, compositor, uptime, kernel from `dashboard.system.host`, three per line.

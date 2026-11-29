@@ -56,12 +56,12 @@ local function pill(o)
     local lh=math.ceil(size*1.4)
     local h=34
     local armed=o.on~=nil
-    local ink=o.selected and "onPrimary" or (armed and "onSurface" or "onSurfaceVariant")
+    local ink=o.selected and "onPrimaryVivid" or (armed and "onSurface" or "onSurfaceVariant")
     return kit.Button{id=o.id,width=pillWidth(o.label,o.compact,o.pt),height=h,shrink=0,padding=0,
         padding_top=math.floor((h-lh)/2),radius=rd.full,justify="center",align="center",
         position=o.position,left=o.left,right=o.right,top=o.top,
-        fill=o.selected and "primary" or "surfaceContainerHigh",
-        hover_fill=o.selected and "primary" or "surfaceContainerHighest",aria_label=o.aria or o.label,on_activate=o.on,
+        fill=o.selected and "primaryVivid" or "surfaceContainerHigh",
+        hover_fill=o.selected and "primaryVivid" or "surfaceContainerHighest",aria_label=o.aria or o.label,on_activate=o.on,
         ui.Text{id=o.id.."-label",text=o.label,height=lh,grow=1,font_size=size,text_align="center",color=ink}}
 end
 local function logo(id,size)
@@ -160,7 +160,7 @@ local function demo(v)
     local modes={}
     for i,m in ipairs{{"dark","dark_mode","bead.welcome.demo-dark"},{"light","light_mode","bead.welcome.demo-light"}} do
         modes[i]=kit.IconButton{id="mode-"..m[1],width=36,height=32,padding=0,radius=rd.small,text=m[2],selected=v.mode==m[1],
-            fill=v.mode==m[1] and "primary" or "surfaceContainer",color=v.mode==m[1] and "onPrimary" or "onSurface",
+            fill=v.mode==m[1] and "primaryVivid" or "surfaceContainer",color=v.mode==m[1] and "onPrimaryVivid" or "onSurface",
             aria_label=ui.tr(m[3]),on_activate=act("demo:mode:"..m[1])}
     end
     modes.id="modes";modes.gap=sp.xs;modes.shrink=0
@@ -346,10 +346,10 @@ local function primary(id,label,action)
     local glyph=ic.small*4/3
     local width=w+6+glyph+2*sp.lg+2
     return kit.Button{id=id,width=width,height=34,padding=0,radius=rd.full,shrink=0,position="absolute",right=0,top=15,
-        fill="primary",hover_fill=ui.tint("primary","onPrimary",.1),aria_label=label,on_activate=action,
+        fill="primaryVivid",hover_fill=ui.tint("primaryVivid","onPrimaryVivid",.1),aria_label=label,on_activate=action,
         ui.Row{id="content",width=width,height=34,align="center",justify="center",gap=6,
-            ui.Text{id="label",text=label,width=w,height=labelH,font_size=M.text.label,font_weight=600,text_align="center",color="onPrimary"},
-            ui.Text{id="icon",text="arrow_forward",family=T.fonts.icon,font_size=glyph,width=glyph+2,height=24,color="onPrimary"}}},width
+            ui.Text{id="label",text=label,width=w,height=labelH,font_size=M.text.label,font_weight=600,text_align="center",color="onPrimaryVivid"},
+            ui.Text{id="icon",text="arrow_forward",family=T.fonts.icon,font_size=glyph,width=glyph+2,height=24,color="onPrimaryVivid"}}},width
 end
 local back,backW=quiet("back",backLabel,backAction)
 local nextButton,nextW=primary("next",nextLabel,nextAction)
@@ -363,7 +363,7 @@ local chips={id="rail",position="absolute",left=backW+sp.md,top=14,width=railW,h
 for i,name in ipairs(steps) do
     local on=name==page
     table.insert(chips,kit.Chip{id="step-"..name,text=(on or named<=railW) and ui.tr(catalog.chips[name]) or tostring(i),on=on,
-        fill=ui.mix("surfaceContainerHigh","primaryContainer",ui.animated("welcome.rail."..name,on and 1 or 0,motion.duration.switch,motion.curve.out_cubic)),
+        fill=ui.mix("surfaceContainerHigh","primaryVivid",ui.animated("welcome.rail."..name,on and 1 or 0,motion.duration.switch,motion.curve.out_cubic)),
         aria_label=ui.tr("bead.welcome.step",{number=i,name=ui.tr(catalog.sections[name])}),on_activate=go(name)})
 end
 -- Child order is the Tab order: Skip / Back, the steps, Next.

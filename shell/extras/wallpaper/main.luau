@@ -217,7 +217,7 @@ local function silk(id,colour,stroke)
   for _,point in ipairs(curve) do points[#points+1]={(point[1]-left)/box_width,(point[2]-top+pad)/box_height} end
   return ui.Polyline{id=id,position="absolute",left=left,top=top-pad,width=box_width,height=box_height,points=points,stroke_width=stroke*s,color=colour}
 end
-local strand_nodes={silk("thread-shadow",W.silk_shadow,W.silk_stroke+3),silk("thread","primary",W.silk_stroke)}
+local strand_nodes={silk("thread-shadow",W.silk_shadow,W.silk_stroke+3),silk("thread","primaryVivid",W.silk_stroke)}
 
 -- Every pearl drawn at some point of the move (at rest: those within reach), the knots between them, then the
 -- pearls farthest from `to` first, so the chosen one draws on top.

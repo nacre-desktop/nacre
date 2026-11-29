@@ -37,10 +37,10 @@ local function row(item)
         ui.Text{id="state",position="absolute",right=indicator_width+S.compact+S.sm-S.hairline,top=S.compact,width=state_width,height=S.xl,
             text=item.status,font_size=caption,text_align="right",color=muted},
         ui.Box{id="switch",position="absolute",right=S.compact,top=S.sm,width=indicator_width,height=indicator_height,
-            radius=T.radii.small,fill=ui.alpha(item.on and "primary" or "surfaceContainerHighest",opacity),
+            radius=T.radii.small,fill=ui.alpha(item.on and "primaryVivid" or "surfaceContainerHighest",opacity),
             border_width=item.on and 0 or 1,border_color=ui.alpha("outline",opacity),
             ui.Box{id="thumb",position="absolute",left=item.on and indicator_width-thumb-thumb_pad or thumb_pad,top=thumb_pad,
-                width=thumb,height=thumb,radius=thumb/2,fill=ui.alpha(item.on and "onPrimary" or "onSurfaceVariant",opacity)}},
+                width=thumb,height=thumb,radius=thumb/2,fill=ui.alpha(item.on and "onPrimaryVivid" or "onSurfaceVariant",opacity)}},
         reason,
         ui.Box{id="rule",position="absolute",left=0,right=0,bottom=0,height=1,fill=ui.alpha("onSurface",.07)},
     }

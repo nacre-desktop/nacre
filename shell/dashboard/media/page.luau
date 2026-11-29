@@ -29,13 +29,13 @@ return function()
     local inner=cardW-2*PAD
     local function iconButton(id,glyph,label,action,size,primary)
         return kit.IconButton{id=id,text=glyph,aria_label=label,width=size,height=size,padding=0,radius=T.radii.full,
-            font_size=(primary and T.icons.large or T.icons.medium)*4/3,fill=primary and "primary" or "transparent",
-            hover_fill=primary and ui.tint("primary","onSurface",.08) or ui.alpha("onSurface",.08),on_activate=action,
-            color=primary and "onPrimary" or (action and "onSurface" or "onSurfaceVariant")}
+            font_size=(primary and T.icons.large or T.icons.medium)*4/3,fill=primary and "primaryVivid" or "transparent",
+            hover_fill=primary and ui.tint("primaryVivid","onSurface",.08) or ui.alpha("onSurface",.08),on_activate=action,
+            color=primary and "onPrimaryVivid" or (action and "onSurface" or "onSurfaceVariant")}
     end
     -- Owner 2026-11-14 (D9 art-led card): the blurred art colours the whole card through a light scrim;
     -- without art the accent tints it (no colour extraction in the kit yet).
-    local backdrop={ui.Box{id="tint",position="absolute",left=0,top=0,width=cardW,height=H,radius=RADIUS,fill=ui.tint("surfaceContainer","primary",art and .2 or .12)}}
+    local backdrop={ui.Box{id="tint",position="absolute",left=0,top=0,width=cardW,height=H,radius=RADIUS,fill=ui.tint("surfaceContainer","primaryVivid",art and .2 or .12)}}
     if art then
         backdrop[#backdrop+1]=kit.BlurredArtwork{id="backdrop",position="absolute",left=0,top=0,width=cardW,height=H,icon="player-art",
             image_fit="cover",clip_polygon=rounded_clip(cardW,H,RADIUS)}
@@ -78,7 +78,7 @@ return function()
         content={ui.Column{id="player",position="absolute",left=PAD,top=(H-blockH)/2,width=inner,gap=T.spacing.sm,
             ui.Row{id="now-playing",width=inner,height=ART,gap=T.spacing.xl,align="center",artwork,metadata},
             ui.Box{id="gap",width=inner,height=T.spacing.xl-T.spacing.sm},
-            kit.LevelMeter{id="seek",value=progress,width=inner,height=T.spacing.sm,track=ui.alpha("onSurface",.12),ink="primary"},
+            kit.LevelMeter{id="seek",value=progress,width=inner,height=T.spacing.sm,track=ui.alpha("onSurface",.12),ink="primaryVivid"},
             ui.Row{id="clock",width=inner,height=18,justify="space-between",
                 ui.Text{id="position",text=position or clock,width=inner/2,height=18,font_size=CAPTION,color="onSurfaceVariant"},
                 ui.Text{id="duration",text=duration or "",width=inner/2,height=18,font_size=CAPTION,text_align="right",color="onSurfaceVariant"}}}}
