@@ -1055,9 +1055,18 @@ impl Dashboard {
         }
         if self.page == Page::Today {
             out.insert("dashboard.wallpaper".into(), Value::Bool(false));
-            out.insert("dashboard.host".into(), Value::list(Vec::new()));
-            if let Some(source) = &self.system {
-                out.extend(today_system(&source.snapshot().data, self.now));
+            let system = self.system.as_ref().map(|source| source.snapshot());
+            // A reopened Today first sees the topic's idle reset (no producer yet: unavailable, no error), which
+            // brings no data: keep the host card shown, as the gauges are, instead of dropping it until the sample.
+            let idle = system.as_ref().is_some_and(|snapshot| {
+                snapshot.data["health"]["available"] == false
+                    && snapshot.data["health"]["error"].is_null()
+            });
+            if !idle {
+                out.insert("dashboard.host".into(), Value::list(Vec::new()));
+            }
+            if let Some(snapshot) = &system {
+                out.extend(today_system(&snapshot.data, self.now));
             }
             text(&mut out, "clock", "—", 16);
             if let Some(source) = &self.secondary {

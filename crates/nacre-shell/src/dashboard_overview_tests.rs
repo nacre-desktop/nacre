@@ -355,6 +355,40 @@ fn unavailable_wallpaper_keeps_an_in_flight_poster_receiver() -> Result<()> {
 /// The 1 Hz `dashboard.system` and the player wake a hidden Today page for nothing: no
 /// projection, no Model stage. Showing it stages once with the latest reading. Open, a sample
 /// that moves no shown digit (the listing's disk bytes, a few memory pages, CPU tenths) wakes nothing.
+/// A reopened Today first sees the system topic's idle reset (published when its last subscriber left:
+/// unavailable, no error, no host), then the first sample. The idle state must not drop the host card, or every
+/// open re-runs the page twice and the card flickers out and back (Platform's rig, 2026-11-30).
+#[test]
+fn an_idle_system_topic_keeps_the_host_card() -> Result<()> {
+    let mut data = fixture("system");
+    data["host"] =
+        json!({"user":"Fixture user","os":"Fixture Linux","kernel":"6.10","uptime_s":3660});
+    let system = Arc::new(FakeSource::new(data)?);
+    let dashboard = Dashboard::new(
+        Page::Today,
+        Arc::new(FakeSource::new(fixture("calendar"))?),
+        None,
+        true,
+    )
+    .with_now(|| 1709193600000)
+    .with_overview(Some(system.clone() as Arc<dyn Source>), None, None);
+    let Value::List(host) = &dashboard.project()["dashboard.host"] else {
+        panic!("host rows")
+    };
+    assert!(!host.is_empty(), "the fixture has a host block");
+    let mut idle = fixture("system");
+    idle["health"] = json!({"available": false, "stale": false});
+    idle.as_object_mut().expect("system object").remove("host");
+    system.publish(idle)?;
+    let projected = dashboard.project();
+    assert!(
+        !projected.contains_key("dashboard.host"),
+        "the idle reset keeps the shown host card: {:?}",
+        projected.get("dashboard.host")
+    );
+    Ok(())
+}
+
 #[test]
 fn today_stages_system_samples_only_while_open_and_only_when_a_shown_reading_moves() -> Result<()> {
     use bead::wayland::{SceneSource, UiEvent};
