@@ -1,6 +1,6 @@
 @define-color accent_color #{{primary}};
-@define-color accent_bg_color #{{primary}};
-@define-color accent_fg_color #{{onPrimary}};
+@define-color accent_bg_color #{{primaryVivid}};
+@define-color accent_fg_color #{{onPrimaryVivid}};
 @define-color window_bg_color #{{surface}};
 @define-color window_fg_color #{{onSurface}};
 @define-color headerbar_bg_color #{{surfaceContainer}};
@@ -27,8 +27,8 @@
 
 :root {
   --accent-color: #{{primary}};
-  --accent-bg-color: #{{primary}};
-  --accent-fg-color: #{{onPrimary}};
+  --accent-bg-color: #{{primaryVivid}};
+  --accent-fg-color: #{{onPrimaryVivid}};
   --window-bg-color: #{{surface}};
   --window-fg-color: #{{onSurface}};
   --headerbar-bg-color: #{{surfaceContainer}};

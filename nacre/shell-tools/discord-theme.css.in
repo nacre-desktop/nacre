@@ -214,7 +214,7 @@
   --control-secondary-background-active: #{{surfaceBright}} !important;
   --control-secondary-text-default: #{{onSurface}} !important;
   --control-secondary-icon-default: #{{onSurface}} !important;
-  --mention-foreground: #{{primary}} !important;
+  --mention-foreground: #{{onPrimaryContainer}} !important;
   --mention-background: #{{primaryContainer}} !important;
   --info-help-foreground: #{{primary}} !important;
   --scrollbar-thin-thumb: #{{outlineVariant}} !important;

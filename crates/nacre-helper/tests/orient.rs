@@ -1,4 +1,5 @@
-//! Read the existing frozen Python references; never regenerate palettes here.
+//! Read the existing frozen Python references; never regenerate palettes here. Only the analysis
+//! (seed, candidates) is frozen: the palette roles are Orient's to improve and have their own tests.
 use nacre_helper::orient;
 use serde_json::{json, Value};
 use std::{fs::File, io::Read, path::Path};
@@ -37,6 +38,13 @@ fn scrub(value: &mut Value) {
             }
         }
         _ => {}
+    }
+}
+/// Keeps a palette result's analysis fields (errors are kept whole).
+fn analysis(result: &mut Value) {
+    if let Some(value) = result.get_mut("value") {
+        let source = &value["source"];
+        *value = json!({"source": {"seed": source["seed"], "candidates": source["candidates"]}});
     }
 }
 #[test]
@@ -88,8 +96,11 @@ fn direct_libraries_match_frozen_wallpaper_palettes() {
                 }
             };
             scrub(&mut actual);
+            analysis(&mut actual);
+            let mut expected = record["expected"].clone();
+            analysis(&mut expected);
             assert!(
-                actual == record["expected"],
+                actual == expected,
                 "Direct library mismatch: {name}, {}",
                 record["options"]
             );

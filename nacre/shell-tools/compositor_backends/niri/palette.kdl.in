@@ -1,14 +1,14 @@
 // Orient colors only: preserve user-owned ring/border enabled state and widths.
 layout {
     focus-ring {
-        active-color "#{{primary}}"
-        active-gradient from="#{{primary}}" to="#{{secondary}}" angle=45
+        active-color "#{{primaryVivid}}"
+        active-gradient from="#{{primaryVivid}}" to="#{{secondaryVivid}}" angle=45
         inactive-color "#{{outlineVariant}}"
         urgent-color "#{{error}}"
     }
     border {
-        active-color "#{{primary}}"
-        active-gradient from="#{{primary}}" to="#{{secondary}}" angle=45
+        active-color "#{{primaryVivid}}"
+        active-gradient from="#{{primaryVivid}}" to="#{{secondaryVivid}}" angle=45
         inactive-color "#{{outlineVariant}}"
         urgent-color "#{{error}}"
     }

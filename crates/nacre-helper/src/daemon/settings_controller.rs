@@ -336,7 +336,7 @@ mod tests {
         cached.effect(Effect::Gradients)?;
         peer.join().unwrap()?;
         let mut colors = classic_state::validated_colors(&scheme, &assets)?;
-        colors.insert("secondary".into(), colors["primary"].clone());
+        colors.insert("secondaryVivid".into(), colors["primary"].clone());
         let expected =
             classic_state::render_template(&assets, "niri", "compositor-palette", &colors)?;
         assert_eq!(fs::read_to_string(palette)?, expected);

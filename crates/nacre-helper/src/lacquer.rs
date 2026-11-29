@@ -1,12 +1,12 @@
 //! Lacquer and inlay colour recipe: a pure post-step on Orient's role map (ported from the
 //! design prototype's `themeVars`/`reach`, Final.dc.html). Surfaces take the wallpaper's main hue
 //! at the locked MEDIUM tint (about 10 % lightness in dark, 95 % in light), ink is pearl or plum,
-//! and every text accent keeps its hue while its lightness moves until it reads on all nine
-//! surfaces.
+//! and every text accent keeps its OKLCH hue and chroma while its tone moves until it reads on all
+//! nine surfaces; the vivid roles keep the key colour's tone as near as the graphic floors allow.
 use crate::Result;
 use orient_core::{
     accessibility::{audit, BACKGROUNDS, TEXT_ROLES},
-    colour::{clean, color as oklch, contrast, foreground, lch, luminance},
+    colour::{clean, color as oklch, contrast, foreground, lch, luminance, readable, vivid},
 };
 use serde_json::{json, Map, Value};
 
@@ -287,15 +287,15 @@ pub fn recolour(colours: &mut Map<String, Value>, light: bool, highlight: &str, 
         let value = role(colours, from).unwrap_or_default();
         put(colours, name, &value);
     }
-    // Accents: same hue, lightness moved until they read on every surface.
+    // Accents: same OKLCH hue and chroma, tone moved until they read on every surface.
     let surfaces: Vec<String> = BACKGROUNDS
         .iter()
         .filter_map(|n| role(colours, n))
         .collect();
-    let surfaces: Vec<&str> = surfaces.iter().map(String::as_str).collect();
     for name in TEXT_ROLES.iter().filter(|n| **n != "onSurface") {
         if let Some(value) = role(colours, name) {
-            put(colours, name, &reach(&value, &surfaces, light, TEXT_RATIO));
+            let fitted = readable(&value, &surfaces, TEXT_RATIO).unwrap_or(value);
+            put(colours, name, &fitted);
         }
     }
     for accent in ["primary", "secondary", "tertiary", "error", "success"] {
@@ -312,6 +312,27 @@ pub fn recolour(colours: &mut Map<String, Value>, light: bool, highlight: &str, 
                 &reach(ink, &[&ground], light, TEXT_RATIO),
             );
             put(colours, &on, &fg);
+        }
+    }
+    // Graphics: the key colour's own tone, nearest to it that holds the floors on this ground.
+    let ground = |names: [&str; 2]| -> Vec<String> {
+        names.iter().filter_map(|n| role(colours, n)).collect()
+    };
+    let (base, raised) = (
+        ground(["frame", "surface"]),
+        ground(["surfaceContainerLow", "surfaceContainer"]),
+    );
+    for name in ["primary", "secondary", "tertiary"] {
+        let Some(text) = role(colours, name) else {
+            continue;
+        };
+        let source = role(colours, &format!("{name}PaletteKeyColor")).unwrap_or(text);
+        if let Ok(value) = vivid(&source, &base, &raised) {
+            if name == "primary" {
+                let label = foreground(&value).unwrap_or_else(|_| ink.into());
+                put(colours, "onPrimaryVivid", &label);
+            }
+            put(colours, &format!("{name}Vivid"), &value);
         }
     }
 }
@@ -333,6 +354,7 @@ pub fn apply(palette: &mut Value, neutral: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use orient_core::colour::{hue_distance, VIVID_BASE_RATIO, VIVID_RAISED_RATIO};
 
     /// The 16 wallpapers the designer checked: accent 1-3, shadow tone, highlight tone.
     const DESIGNER: [[&str; 5]; 16] = [
@@ -438,15 +460,67 @@ mod tests {
     }
 
     #[test]
-    fn accents_keep_their_hue_and_output_is_deterministic() {
+    fn accents_keep_their_oklch_hue_and_output_is_deterministic() {
         let mut a = roles(&["67BAFB", "9CC3F0", "E6C9A5"]);
         recolour(&mut a, true, "e6d9c4", false);
         let mut b = roles(&["67BAFB", "9CC3F0", "E6C9A5"]);
         recolour(&mut b, true, "e6d9c4", false);
         assert_eq!(a, b);
-        let hue = |hex: &str| to_hls(hex)[0];
-        assert!((hue(&get(&a, "primary")) - hue("67bafb")).abs() < 0.02);
+        let hue = |hex: &str| lch(hex).unwrap()[2];
+        assert!(hue_distance(hue(&get(&a, "primary")), hue("67bafb")) <= 1.0);
         assert_eq!(get(&a, "orientChampagne"), "f0e2bb");
+    }
+
+    /// The owner's five wallpaper seeds, which the HLS fit used to drag 6 degrees off hue.
+    const SEEDS: [&str; 5] = ["ec114d", "99122d", "9e2b29", "471211", "6e393c"];
+
+    #[test]
+    fn text_accents_keep_oklch_hue() {
+        for light in [false, true] {
+            let mut c = roles(&["f15569", "f15569", "f15569"]);
+            recolour(&mut c, light, "e6d9c4", true);
+            let (want, got) = (lch("f15569").unwrap(), lch(&get(&c, "primary")).unwrap());
+            assert!(
+                hue_distance(want[2], got[2]) <= 1.0,
+                "light={light}: {got:?}"
+            );
+            // the HLS fit cut dark-mode chroma to 0.104; the gamut at this tone allows 0.125
+            assert!(got[1] >= 0.115, "light={light}: {got:?}");
+        }
+    }
+
+    #[test]
+    fn vivid_roles_meet_floors() {
+        let mut cases: Vec<([&str; 3], &str)> = DESIGNER
+            .iter()
+            .map(|p| ([p[0], p[1], p[2]], p[4]))
+            .collect();
+        cases.extend(SEEDS.map(|seed| ([seed; 3], "e6d9c4")));
+        for (accents, highlight) in cases {
+            for (light, neutral) in [(false, false), (false, true), (true, false), (true, true)] {
+                let mut c = roles(&accents);
+                recolour(&mut c, light, &highlight.to_lowercase(), neutral);
+                let tag = format!("{accents:?} light={light} neutral={neutral}");
+                for role in ["primaryVivid", "secondaryVivid", "tertiaryVivid"] {
+                    for bg in ["frame", "surface"] {
+                        assert!(
+                            ratio(&c, role, bg) >= VIVID_BASE_RATIO,
+                            "{role} on {bg}: {tag}"
+                        );
+                    }
+                    for bg in ["surfaceContainerLow", "surfaceContainer"] {
+                        assert!(
+                            ratio(&c, role, bg) >= VIVID_RAISED_RATIO,
+                            "{role} on {bg}: {tag}"
+                        );
+                    }
+                }
+                assert!(
+                    ratio(&c, "onPrimaryVivid", "primaryVivid") >= 4.5,
+                    "label: {tag}"
+                );
+            }
+        }
     }
 
     #[test]

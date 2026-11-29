@@ -449,9 +449,12 @@ window-rule {
     let scheme: Value = serde_json::from_slice(&fs::read(paths.state.join("scheme.json"))?)?;
     let mut palette =
         fs::read_to_string(directory.join("compositor_backends/niri/palette.kdl.in"))?;
-    for role in ["primary", "secondary", "outlineVariant", "error"] {
+    for role in ["primaryVivid", "secondaryVivid", "outlineVariant", "error"] {
+        // Older schemes lack the vivid graphic roles: they fall back to the text accents.
+        let base = role.strip_suffix("Vivid").unwrap_or(role);
         let color = scheme["colours"][role]
             .as_str()
+            .or(scheme["colours"][base].as_str())
             .ok_or("Invalid palette role")?
             .trim_start_matches('#');
         if ![6, 8].contains(&color.len()) || !color.bytes().all(|byte| byte.is_ascii_hexdigit()) {

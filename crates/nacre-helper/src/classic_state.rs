@@ -464,7 +464,14 @@ pub fn render_template(
     } else {
         assets.join(name)
     };
-    crate::palette_engine::render_values(&fs::read_to_string(source)?, colors)
+    // Presets and bundles predate the vivid roles: a graphic falls back to its text accent.
+    let mut filled = colors.clone();
+    for (vivid, base) in orient_core::palette::VIVID_ROLES {
+        if let Some(value) = colors.get(base) {
+            filled.entry(vivid).or_insert_with(|| value.clone());
+        }
+    }
+    crate::palette_engine::render_values(&fs::read_to_string(source)?, &filled)
 }
 /// Follow preferences are opt-out. Shared application outputs use one switch.
 pub fn theme_target_key(id: &str) -> &str {
@@ -529,7 +536,12 @@ pub fn publish_terminal_colors(
         ("selection_foreground", bg.to_owned()),
         ("selection_background", accent.clone()),
         ("url_color", readable(color("tertiary")?, bg, 4.5)?),
-        ("active_border_color", color("primary")?.to_owned()),
+        (
+            "active_border_color",
+            color("primaryVivid")
+                .or_else(|_| color("primary"))?
+                .to_owned(),
+        ),
         ("inactive_border_color", color("outlineVariant")?.to_owned()),
         ("active_tab_foreground", bg.to_owned()),
         ("active_tab_background", accent.clone()),
@@ -1734,7 +1746,11 @@ pub(crate) fn publish_compositor_palette_with(
 ) -> Result<String> {
     let mut values = colors.clone();
     if preferences["interfaceGradients"] == false {
-        values.insert("secondary".into(), values["primary"].clone());
+        let flat = values
+            .get("primaryVivid")
+            .or(values.get("primary"))
+            .cloned();
+        values.extend(flat.map(|v| ("secondaryVivid".to_owned(), v)));
     }
     let text = render_template(assets, backend.name(), "compositor-palette", &values)?;
     atomic_write(&backend.config_path("palette")?, &text)?;
