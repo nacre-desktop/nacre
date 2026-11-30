@@ -186,6 +186,7 @@ impl ExternalPanels {
         self.0.iter().any(|(n, state)| n == name && state.visible)
     }
 
+    #[cfg(test)]
     fn has_geometry(&self, name: &str) -> bool {
         self.0
             .iter()
@@ -272,12 +273,6 @@ pub fn external_open(name: &str) -> bool {
         .lock()
         .unwrap_or_else(|p| p.into_inner())
         .is_open(name)
-}
-pub fn has_external_geometry(name: &str) -> bool {
-    EXTERNAL
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .has_geometry(name)
 }
 pub fn external_rev() -> u64 {
     EXTERNAL_REV.load(std::sync::atomic::Ordering::SeqCst)

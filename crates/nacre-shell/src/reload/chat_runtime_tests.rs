@@ -595,6 +595,26 @@ fn a_running_chats_pulse_holds_still_while_the_sidebar_slides() {
     );
 }
 
+/// P1 2026-11-30 (B0456): the parent hears hidden only once the close slide has unmapped (its joined frame
+/// otherwise lets go at the slide's start: the slit), and shown again when the open ends (a cold first
+/// open was described before the child knew its size).
+#[test]
+fn the_chat_sidebar_reports_visibility_when_its_slides_finish() {
+    let _guard = serial();
+    let sent = || crate::app::SENT_VISIBILITY.with(|sent| std::mem::take(&mut *sent.borrow_mut()));
+    let mut runtime = runtime_section(crate::chat::tests::running_chat(), "launcher");
+    runtime.viewport(420, 600);
+    sent();
+    step(&mut runtime, UiEvent::PanelVisibility(true));
+    assert_eq!(sent(), [true], "an open is reported at once");
+    runtime.slide_finished(true);
+    assert_eq!(sent(), [true], "and again when its slide ends");
+    step(&mut runtime, UiEvent::PanelVisibility(false));
+    assert!(sent().is_empty(), "nothing at the close's start");
+    runtime.slide_finished(false);
+    assert_eq!(sent(), [false], "hidden once the close has unmapped");
+}
+
 /// B0419 U5a2: the runtime hands Bead its scroll viewports, or a worker-path scroll burst never
 /// sends ScrollSettled (no on_settle, no plane re-bake at rest).
 #[test]

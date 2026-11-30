@@ -209,7 +209,7 @@ pub fn map_views(mut call: Call) -> Result<Call, Reply> {
         }
         let visible = call.args[1].as_bool().expect("validated");
         crate::placement::set_external_visible("chat", visible);
-        if visible && !crate::placement::has_external_geometry("chat") {
+        if visible {
             crate::app::refresh_panel_description("chat");
         }
         return Err(Reply::ok(call.id, Value::Null));

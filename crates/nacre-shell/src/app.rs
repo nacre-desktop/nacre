@@ -397,6 +397,8 @@ enum PanelRequest {
 /// Queue a child panel visibility observation for its parent shell. The UI event path never waits
 /// for private IPC; visibility and geometry queries share the panel worker's ordered lane.
 pub fn notify_panel_visibility(open: bool) {
+    #[cfg(test)]
+    SENT_VISIBILITY.with(|sent| sent.borrow_mut().push(open));
     let Some(host) = HOST.get() else { return };
     if host.parent.is_none() {
         return;
@@ -408,6 +410,11 @@ pub fn notify_panel_visibility(open: bool) {
         return;
     }
     enqueue_panel_request(PanelRequest::Visibility(name, open));
+}
+#[cfg(test)]
+thread_local! {
+    /// Visibility reports this thread's runtime sent toward the parent, for the chat runtime tests.
+    pub static SENT_VISIBILITY: std::cell::RefCell<Vec<bool>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 /// Queue a docked-tab change of this chat child for its parent shell (B0309), on the same ordered
 /// lane as visibility, so the parent's free pill returns only after the tab is gone.

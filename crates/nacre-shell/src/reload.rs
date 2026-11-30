@@ -5554,6 +5554,13 @@ impl Runtime {
 }
 
 impl SceneSource for Runtime {
+    /// B0456: the chat child reports hidden once a close has unmapped, and shown again when an open ends so
+    /// the parent re-reads the panel's real size (a cold first open described it before the child had one).
+    fn slide_finished(&mut self, open: bool) {
+        if self.chat.is_some() {
+            crate::app::notify_panel_visibility(open);
+        }
+    }
     fn drag_visuals(&self) -> Vec<bead::wayland::DragVisual> {
         use bead::core::Value;
 
@@ -9397,8 +9404,10 @@ impl SceneSource for Runtime {
                     status.show(open);
                 }
                 crate::placement::panel_visible(&mut self.panel_shown, open);
-                if self.chat.is_some() {
-                    crate::app::notify_panel_visibility(open);
+                // A close reports hidden only once its slide ends (slide_finished), so the parent's joined
+                // frame holds through the slide instead of letting go at its start.
+                if self.chat.is_some() && open {
+                    crate::app::notify_panel_visibility(true);
                 }
                 if open {
                     self.tray_requested_close = false;
