@@ -361,7 +361,8 @@ impl Entry {
             ready: true,
             readback: Some(AudioReadback {
                 linear_volume: Some(linear),
-                perceptual_volume: Some(round(linear.cbrt(), 4)),
+                // Unrounded: the protocol checks perceptual³ against linear to 1e-5 (boosted streams failed).
+                perceptual_volume: Some(linear.cbrt()),
                 muted: Some(muted),
             }),
             icon: icon.map(|icon| icon.chars().take(128).collect()),

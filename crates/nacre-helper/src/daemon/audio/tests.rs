@@ -51,6 +51,17 @@ fn graph() -> Graph {
 }
 
 #[test]
+fn a_boosted_stream_keeps_the_snapshot_valid() {
+    // Discord's call stream at 305 %: a 4-decimal perceptual failed the cube check, so the
+    // whole snapshot was dropped and the bar showed the no-audio glyph at full volume.
+    let mut graph = graph();
+    graph
+        .nodes
+        .insert(44, entry("discord", Class::Playback, &[3.056601], false));
+    assert!(CoreSnapshot::Audio(graph.state()).valid());
+}
+
+#[test]
 fn the_topic_lists_devices_then_streams_minus_our_own_captures() {
     let graph = graph();
     let state = graph.state();
