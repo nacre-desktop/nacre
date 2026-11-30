@@ -3143,6 +3143,8 @@ async fn open_picker_on(
         Some("/fixture/current.jpg"),
         "the picker remembers the wallpaper it opened over"
     );
+    // The host presents the open's first frame: no entrance deadline is left among the picker's wakes.
+    extras.entrance_presented();
     (extras, open, wake)
 }
 fn closed(_open: &Stores) -> Stores {
@@ -4999,6 +5001,64 @@ async fn the_strand_entrance_starts_at_the_opens_first_presented_frame() {
         runtime.commit();
     }
     assert!(entering(&runtime), "the entrance runs from that frame");
+}
+
+/// Bead reports a surface's first presented frame only once: an open whose frame it never reports still shows its
+/// entrance, released ENTRANCE_HOLD after the open by the stage its wake-up brings.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_held_strand_entrance_is_released_after_its_deadline_without_a_presented_frame() {
+    use bead::wayland::{SceneSource, UiEvent};
+    let lab = lab_with_topics(vec!["wallpaper.active".into()]).await;
+    let extras = Extras::new(Kind::Wallpaper, lab.client.clone()).unwrap();
+    start_with_empty_wallpaper_catalogue(&extras);
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell");
+    let colors = bead::render::Palette::read(&root.join("palette.json")).unwrap();
+    let cold = crate::sound::fallback(colors.get("surface").unwrap());
+    let session = bead::ui::Session::new(
+        root.clone(),
+        "extras/main.luau".into(),
+        root.join("palette.json"),
+        colors,
+        cold,
+    );
+    let mut runtime = crate::reload::Runtime::panel_session(session, false)
+        .with_extras(extras)
+        .unwrap();
+    let woken = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = woken.clone();
+    runtime.services(Box::new(move |event| sink.lock().unwrap().push(event)));
+    let stage = |runtime: &mut crate::reload::Runtime, event| {
+        if runtime.stage(event).unwrap().is_some() {
+            runtime.commit();
+        }
+    };
+    stage(&mut runtime, UiEvent::Reload);
+    let entering = |runtime: &crate::reload::Runtime| runtime.session.preview_deadline().is_some();
+    stage(&mut runtime, UiEvent::PanelVisibility(true));
+    stage(&mut runtime, UiEvent::Model(BTreeMap::new()));
+    assert!(!entering(&runtime), "held before its deadline");
+    assert!(
+        runtime
+            .wakeup_at()
+            .is_some_and(|due| due <= Instant::now() + ENTRANCE_HOLD),
+        "the hold wakes the runtime at its deadline"
+    );
+    tokio::time::sleep(ENTRANCE_HOLD).await;
+    stage(&mut runtime, UiEvent::Model(BTreeMap::new()));
+    assert!(
+        entering(&runtime),
+        "released by the stage its deadline wakes"
+    );
+    // Once: a late presented frame releases nothing again.
+    woken.lock().unwrap().clear();
+    runtime.presented(1);
+    assert!(
+        !woken
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|event| matches!(event, UiEvent::Model(values) if values.contains_key("extras.wallpaper.entry_ms")))
+    );
 }
 
 #[test]

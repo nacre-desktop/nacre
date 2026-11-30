@@ -186,8 +186,9 @@ struct State {
     warm: Option<crate::shell_control::WarmHold>,
     /// When the open storyboard has settled and the warm hold may be taken.
     warm_due: Option<Instant>,
-    /// The open pinned its entrance at the start (`extras.wallpaper.entry_ms` 0) until its first frame is presented.
-    entrance_held: bool,
+    /// When the open pinned its entrance at the start (`extras.wallpaper.entry_ms` 0); it waits for the open's first
+    /// presented frame, at most [`ENTRANCE_HOLD`].
+    entrance_held: Option<Instant>,
     /// Source (bytes, width, height) read once per entry, so neither a pearl's caption nor its landing probes a
     /// file twice.
     wallpaper_sizes: std::collections::BTreeMap<String, (u64, u32, u32)>,
@@ -574,6 +575,8 @@ const SWATCH_ROLES: [&str; 5] = [
 /// How long after start a closed Strand keeps waking to send its once-per-boot catalogue refresh.
 const REFRESH_WINDOW: Duration = Duration::from_secs(30);
 const STRAND_SETTLE: Duration = Duration::from_millis(250);
+/// Bead reports a surface's first presented frame once: a missed one releases the held entrance after this.
+const ENTRANCE_HOLD: Duration = Duration::from_millis(100);
 /// The close storyboard (`close_ms` in shell/extras/tokens.luau).
 const STRAND_CLOSE: Duration = Duration::from_millis(180);
 /// A topic the view reads; Strand swaps its own across a close (N0231b).
@@ -1593,13 +1596,21 @@ impl Extras {
                 "extras.wallpaper.selection_id".into(),
                 Value::Text(String::new()),
             );
-            // The entrance waits at its start for this open's first presented frame (`entrance_presented`), so the
-            // GL activation delays it instead of jumping its first step. A golden's pin (>= 0) is left alone.
+            // The entrance waits at its start for this open's first presented frame (`entrance_presented`, at most
+            // ENTRANCE_HOLD), so the GL activation delays it instead of jumping its first step. A golden's pin (>= 0)
+            // is left alone.
             if !matches!(stores.get("extras.wallpaper.entry_ms"), Some(Value::Number(ms)) if *ms >= 0.)
             {
-                state.entrance_held = true;
+                state.entrance_held = Some(Instant::now());
                 values.insert("extras.wallpaper.entry_ms".into(), Value::Number(0.));
             }
+        }
+        if state
+            .entrance_held
+            .is_some_and(|held| held.elapsed() >= ENTRANCE_HOLD)
+        {
+            state.entrance_held = None;
+            values.insert("extras.wallpaper.entry_ms".into(), Value::Number(-1.));
         }
         if std::mem::take(&mut state.close) {
             values.insert("panel.open".into(), Value::Bool(false));
@@ -2305,7 +2316,7 @@ impl Extras {
     /// A frame was presented: whether it is the first of an open whose entrance waits for it (the runtime then
     /// unpins the entrance, which starts its clock).
     pub fn entrance_presented(&self) -> bool {
-        std::mem::take(&mut self.state.borrow_mut().entrance_held)
+        self.state.borrow_mut().entrance_held.take().is_some()
     }
     /// When the next thumbnail retry is due, so the runtime wakes without polling.
     pub fn thumb_retry_at(&self) -> Option<Instant> {
@@ -2328,6 +2339,7 @@ impl Extras {
             .map(|(_, due)| *due)
             .chain(trailing)
             .chain(state.warm_due)
+            .chain(state.entrance_held.map(|held| held + ENTRANCE_HOLD))
             .chain(state.peek_release_at)
             .chain(
                 state
