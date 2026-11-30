@@ -4664,6 +4664,7 @@ fn strand_frames_reports_one_line_per_burst() {
     );
     assert_eq!(log.frame(at(10), true), None);
     log.stages.extend([4., 6.]);
+    log.stage_cpu.extend([1., 5.]);
     log.landing = (3., 1.5);
     for (ms, moving) in [(18, true), (26, true), (60, true)] {
         assert_eq!(log.frame(at(ms), moving), None);
@@ -4673,11 +4674,16 @@ fn strand_frames_reports_one_line_per_burst() {
         .expect("the settle frame closes the burst");
     assert_eq!(
         line,
-        "STRAND_FRAMES phase=open frames=4 duration_ms=58 interval_mean=14.5 p95=34.0 max=34.0 stages=2 stage_mean_ms=5.0 stage_max_ms=6.0 landing_wall_ms=3.0 landing_cpu_ms=1.5"
+        "STRAND_FRAMES phase=open frames=4 duration_ms=58 interval_mean=14.5 p95=34.0 max=34.0 stages=2 stage_mean_ms=5.0 stage_max_ms=6.0 stage_cpu_mean_ms=3.0 stage_cpu_max_ms=5.0 landing_wall_ms=3.0 landing_cpu_ms=1.5"
     );
     // Only a visit's first burst is its open storyboard.
     assert!(!log.opening);
-    assert!(log.last.is_none() && log.intervals.is_empty() && log.stages.is_empty());
+    assert!(
+        log.last.is_none()
+            && log.intervals.is_empty()
+            && log.stages.is_empty()
+            && log.stage_cpu.is_empty()
+    );
     assert_eq!(log.landing, (0., 0.));
     assert_eq!(
         log.frame(at(90), false),

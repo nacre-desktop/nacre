@@ -226,6 +226,8 @@ struct FrameLog {
     last: Option<Instant>,
     intervals: Vec<f32>,
     stages: Vec<f32>,
+    /// The same stages' thread CPU ms: wall well above CPU means the stage waited (GPU upload, a fence or a lock).
+    stage_cpu: Vec<f32>,
     /// Set by a stage that built a scene: whether an animation still runs after it.
     built: Option<bool>,
     /// The next burst is the open storyboard (`phase=open`); later ones are moves and glides.
@@ -254,6 +256,7 @@ impl FrameLog {
         }
         let mut gaps = std::mem::take(&mut self.intervals);
         let stages = std::mem::take(&mut self.stages);
+        let stage_cpu = std::mem::take(&mut self.stage_cpu);
         let landing = std::mem::take(&mut self.landing);
         gaps.sort_by(f32::total_cmp);
         let mean = |v: &[f32]| v.iter().sum::<f32>() / v.len().max(1) as f32;
@@ -263,7 +266,7 @@ impl FrameLog {
             "move"
         };
         Some(format!(
-            "STRAND_FRAMES phase={} frames={} duration_ms={:.0} interval_mean={:.1} p95={:.1} max={:.1} stages={} stage_mean_ms={:.1} stage_max_ms={:.1} landing_wall_ms={:.1} landing_cpu_ms={:.1}",
+            "STRAND_FRAMES phase={} frames={} duration_ms={:.0} interval_mean={:.1} p95={:.1} max={:.1} stages={} stage_mean_ms={:.1} stage_max_ms={:.1} stage_cpu_mean_ms={:.1} stage_cpu_max_ms={:.1} landing_wall_ms={:.1} landing_cpu_ms={:.1}",
             phase,
             gaps.len(),
             gaps.iter().sum::<f32>(),
@@ -273,13 +276,15 @@ impl FrameLog {
             stages.len(),
             mean(&stages),
             stages.iter().copied().fold(0., f32::max),
+            mean(&stage_cpu),
+            stage_cpu.iter().copied().fold(0., f32::max),
             landing.0,
             landing.1,
         ))
     }
 }
 /// Times one Strand stage for STRAND_FRAMES and records it, with the frame it built, when dropped.
-pub struct StageTimer(Rc<Extras>, Instant);
+pub struct StageTimer(Rc<Extras>, Instant, u64);
 impl Drop for StageTimer {
     fn drop(&mut self) {
         let now = Instant::now();
@@ -290,6 +295,9 @@ impl Drop for StageTimer {
             frames
                 .stages
                 .push(now.saturating_duration_since(self.1).as_secs_f32() * 1000.);
+            frames
+                .stage_cpu
+                .push(bead::core::profile::thread_cpu_ns().saturating_sub(self.2) as f32 / 1e6);
         }
         let line = built.and_then(|moving| frames.frame(now, moving));
         drop(state);
@@ -2268,7 +2276,13 @@ impl Extras {
     }
     /// The Strand's stage timer (STRAND_FRAMES); other extras keep none.
     pub fn stage_timer(extras: &Rc<Self>) -> Option<StageTimer> {
-        (extras.kind == Kind::Wallpaper).then(|| StageTimer(extras.clone(), Instant::now()))
+        (extras.kind == Kind::Wallpaper).then(|| {
+            StageTimer(
+                extras.clone(),
+                Instant::now(),
+                bead::core::profile::thread_cpu_ns(),
+            )
+        })
     }
     /// This stage built a Strand scene; `moving` while any of its animations still runs.
     pub fn frame_built(&self, moving: bool) {
