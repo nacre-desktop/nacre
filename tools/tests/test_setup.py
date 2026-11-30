@@ -469,6 +469,63 @@ class PackageSetupTests(unittest.TestCase):
                 main(["uninstall", "--purge", "--yes"])
             self.assertEqual(snapshot(home, skip=("releases",)), before)
 
+    def test_setup_moves_a_users_own_hypr_config_aside_and_restores_it(self):
+        import nacre_modules
+        import stat
+
+        with tempfile.TemporaryDirectory() as folder:
+            root, home, profile = self.fixture(folder)
+            source = root / "deployment/core/.config/hypr/hyprland.lua"
+            source.parent.mkdir(parents=True)
+            source.write_text("-- nacre\n")
+            mine = home / ".config/hypr/hyprland.lua"
+            mine.parent.mkdir(parents=True)
+            mine.write_text("-- my own Hyprland\n")
+            mine.chmod(0o640)
+            layout = {"layout": "us"}
+
+            def setup_moves(original):
+                with contextlib.redirect_stdout(io.StringIO()) as output:
+                    record = releases.deploy_package(root, profile, layout, "hyprland")
+                self.assertEqual(mine.read_text(), "-- nacre\n")
+                prefix = "Moved your ~/.config/hypr/hyprland.lua to "
+                suffix = "; nacre rollback or nacre uninstall --purge restores it."
+                [line] = [
+                    line
+                    for line in output.getvalue().splitlines()
+                    if line.startswith(prefix)
+                ]
+                self.assertTrue(line.endswith(suffix), line)
+                saved = Path(line[len(prefix) : -len(suffix)])
+                self.assertEqual(saved.read_text(), original)
+                self.assertEqual(stat.S_IMODE(saved.stat().st_mode), 0o640)
+                return record
+
+            def restored(text):
+                self.assertEqual(mine.read_text(), text)
+                self.assertEqual(stat.S_IMODE(mine.stat().st_mode), 0o640)
+
+            with (
+                patch.object(releases, "HOME", home),
+                patch.object(releases, "STATE", home / "releases"),
+            ):
+                record = setup_moves("-- my own Hyprland\n")
+                # Once Nacre installed the file, a later edit still refuses setup.
+                mine.write_text("-- nacre\n-- edited\n")
+                with self.assertRaisesRegex(RuntimeError, "Local edit preserved"):
+                    releases.deploy_package(root, profile, layout, "hyprland")
+                mine.write_text("-- nacre\n")
+                releases.restore(Path(record["release"]), record)
+                restored("-- my own Hyprland\n")
+                mine.write_text("-- edited after rollback\n")
+                setup_moves("-- edited after rollback\n")
+                with contextlib.redirect_stdout(io.StringIO()):
+                    nacre_modules.main(["uninstall", "--purge", "--yes"], home, root)
+                restored("-- edited after rollback\n")
+                self.assertEqual(
+                    [path.name for path in mine.parent.iterdir()], ["hyprland.lua"]
+                )
+
     def test_package_rollback_retains_system_runtime_reference_and_can_reapply(self):
         with tempfile.TemporaryDirectory() as folder:
             root, home, profile = self.fixture(folder)
