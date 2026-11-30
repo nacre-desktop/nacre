@@ -271,7 +271,11 @@ async fn serve(
         let updates_hub = hub.clone();
         let wake = std::sync::Arc::new(tokio::sync::Notify::new());
         hub.borrow_mut().updates_wake = Some(wake.clone());
-        Some(tokio::task::spawn_local(updates::run(updates_hub, wake)))
+        Some(tokio::task::spawn_local(updates::run(
+            updates_hub,
+            wake,
+            tokio::time::Instant::now(),
+        )))
     } else {
         None
     };

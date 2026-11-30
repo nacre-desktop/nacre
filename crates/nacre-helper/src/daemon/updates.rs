@@ -15,6 +15,17 @@ use std::{
 pub const TOPIC: &str = "dashboard.updates";
 const INTERVAL: Duration = Duration::from_secs(1800);
 const DATABASE_DEBOUNCE: Duration = Duration::from_secs(2);
+/// checkupdates and the AUR query cost seconds of CPU; a session's first minute does not pay them (the first scheduled
+/// check waits this long after the daemon starts; a refresh request or a package change still checks at once).
+const STARTUP_DELAY: Duration = Duration::from_secs(90);
+
+/// When the first scheduled check of a lease may run: at once, unless the daemon started less than STARTUP_DELAY ago.
+fn first_check_at(
+    started: tokio::time::Instant,
+    now: tokio::time::Instant,
+) -> Option<tokio::time::Instant> {
+    (now < started + STARTUP_DELAY).then_some(started + STARTUP_DELAY)
+}
 static LANE: OnceLock<Arc<tokio::sync::Mutex<()>>> = OnceLock::new();
 
 fn refresh_due_at(checked: Option<f64>, now: f64) -> bool {
@@ -218,7 +229,12 @@ async fn watch_local_database(path: PathBuf, changed: tokio::sync::mpsc::Unbound
     }
 }
 
-pub async fn run(hub: Shared, wake: Arc<tokio::sync::Notify>) -> crate::Result<()> {
+/// `started`: when the daemon started (the first scheduled check waits STARTUP_DELAY after it).
+pub async fn run(
+    hub: Shared,
+    wake: Arc<tokio::sync::Notify>,
+    started: tokio::time::Instant,
+) -> crate::Result<()> {
     let mut interest = hub.borrow_mut().watch_interest(TOPIC);
     let (changed, mut changes) = tokio::sync::mpsc::unbounded_channel();
     tokio::task::spawn_local(watch_local_database(
@@ -242,15 +258,16 @@ pub async fn run(hub: Shared, wake: Arc<tokio::sync::Notify>) -> crate::Result<(
             continue;
         }
         if timer.is_none() {
+            let first = first_check_at(started, tokio::time::Instant::now());
             timer = Some(tokio::time::interval_at(
-                tokio::time::Instant::now() + INTERVAL,
+                first.unwrap_or_else(|| tokio::time::Instant::now() + INTERVAL),
                 INTERVAL,
             ));
             timer
                 .as_mut()
                 .expect("updates timer was just created")
                 .set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-            pending = true;
+            pending = first.is_none();
         }
         if pending {
             if force || refresh_due(&hub) {
@@ -288,6 +305,20 @@ pub async fn run(hub: Shared, wake: Arc<tokio::sync::Notify>) -> crate::Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_fresh_daemon_defers_its_first_scheduled_check() {
+        let started = tokio::time::Instant::now();
+        assert_eq!(
+            first_check_at(started, started),
+            Some(started + STARTUP_DELAY),
+            "a lease at login waits"
+        );
+        assert_eq!(
+            first_check_at(started, started + STARTUP_DELAY),
+            None,
+            "later leases check at once"
+        );
+    }
     #[test]
     fn topic_contract_unknown_zero_success_and_failure() {
         let hub =
@@ -407,6 +438,11 @@ mod gating_tests {
         tokio::time::sleep(Duration::from_millis(60)).await;
     }
 
+    /// A daemon that started before STARTUP_DELAY, so a subscription checks at once.
+    fn long_started() -> tokio::time::Instant {
+        tokio::time::Instant::now() - STARTUP_DELAY
+    }
+
     #[allow(clippy::await_holding_lock)] // serialises on the process-wide update lane
     #[tokio::test(flavor = "current_thread")]
     async fn no_check_runs_without_a_subscriber_and_a_subscriber_triggers_one() {
@@ -414,7 +450,7 @@ mod gating_tests {
         tokio::task::LocalSet::new()
             .run_until(async {
                 let (hub, wake) = fixture(None);
-                let task = tokio::task::spawn_local(run(hub.clone(), wake.clone()));
+                let task = tokio::task::spawn_local(run(hub.clone(), wake.clone(), long_started()));
                 settle().await;
                 wake.notify_one();
                 settle().await;
@@ -458,7 +494,7 @@ mod gating_tests {
                     .unwrap()
                     .as_secs_f64();
                 let (hub, wake) = fixture(Some(now));
-                let task = tokio::task::spawn_local(run(hub.clone(), wake));
+                let task = tokio::task::spawn_local(run(hub.clone(), wake, long_started()));
                 let (client, _) = hub.borrow_mut().add_client().unwrap();
                 hub.borrow_mut()
                     .subscribe(client, &[TOPIC.into()], false)

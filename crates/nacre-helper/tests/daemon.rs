@@ -3271,14 +3271,20 @@ fn daemon_ready_while_every_external_backend_hangs() -> Result<()> {
     for topic in ["audio", "battery", "power.profiles"] {
         assert_eq!(mirror.topics[topic].1["health"]["available"], false);
     }
-    // N0095: the visible widget (subscription) is what starts the hanging update check.
+    // N0095: only a visible widget (subscription) leads to update checks. At daemon start its first scheduled check
+    // waits STARTUP_DELAY (90 s, 2026-11-30); the refresh a widget sends starts the hanging check at once.
+    writeln!(
+        reader.get_mut(),
+        "{}",
+        json!({"t":"call","id":95,"m":"dashboard.updates.refresh","p":{},"timeout":30000})
+    )?;
     let deadline = Instant::now() + Duration::from_secs(4);
     while !check_started.exists() && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(10));
     }
     assert!(
         check_started.exists(),
-        "The hanging update check must start once dashboard.updates is subscribed"
+        "The hanging update check must start on a subscribed widget's refresh"
     );
     assert!(
         !audio_started.exists() && !spectrum_started.exists(),
