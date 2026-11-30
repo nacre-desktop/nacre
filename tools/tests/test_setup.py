@@ -1119,6 +1119,28 @@ class PackageSetupTests(unittest.TestCase):
         (fish / "config.fish").write_text("# Private shell\n")
         return root, home, profile
 
+    def test_niri_package_seeds_a_valid_palette_from_a_scheme_without_vivid_roles(self):
+        # Row 88: the packaged scheme predates Orient's vivid roles; the seeded palette.kdl must not keep
+        # a raw {{primaryVivid}} (niri then refuses the whole config).
+        with tempfile.TemporaryDirectory() as folder:
+            root, home, profile = self.niri_fixture(folder)
+            scheme = root / "deployment/core/.local/state/nacre/scheme.json"
+            data = json.loads(scheme.read_text())
+            data["colours"] = {
+                k: v for k, v in data["colours"].items() if not k.endswith("Vivid")
+            }
+            scheme.write_text(json.dumps(data))
+            with (
+                patch.object(releases, "HOME", home),
+                patch.object(releases, "STATE", home / "releases"),
+                patch.object(releases, "subprocess"),
+            ):
+                releases.deploy_package(root, profile, {"layout": "no"}, "niri")
+            palette = (home / ".config/nacre/niri/palette.kdl").read_text()
+            self.assertNotIn("{{", palette)
+            primary = data["colours"]["primary"].lstrip("#")
+            self.assertIn('active-color "#' + primary + '"', palette)
+
     def test_niri_package_apply_preserves_plain_session_and_can_rollback(self):
         with tempfile.TemporaryDirectory() as folder:
             root, home, profile = self.niri_fixture(folder)

@@ -308,8 +308,10 @@ def files(root, home, profile, keyboard, destination, common, *, validate_config
             text = (
                 root / "nacre/shell-tools/compositor_backends/niri/palette.kdl.in"
             ).read_text()
-            for role in ("primary", "secondary", "outlineVariant", "error"):
-                color = colors[role].lstrip("#")
+            # A scheme seeded before Orient's vivid roles has none: they fall back to their base role.
+            roles = {"primaryVivid": "primary", "secondaryVivid": "secondary"}
+            for role in ("primary", "secondary", "outlineVariant", "error", *roles):
+                color = colors.get(role, colors.get(roles.get(role, role), "")).lstrip("#")
                 if len(color) not in (6, 8) or any(
                     c not in "0123456789abcdefABCDEF" for c in color
                 ):
