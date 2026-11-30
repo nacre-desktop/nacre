@@ -29,8 +29,8 @@ Super is usually the Windows key. The complete table is in [Keybindings](keybind
 
 ## Pick a wallpaper
 
-1. Copy a few images into `~/Pictures/Wallpapers`. Nacre watches that folder,
-   subfolders included.
+1. A new install puts four demo wallpapers in `~/Pictures/Wallpapers`. Copy your
+   own images there too; Nacre watches that folder, subfolders included.
 2. Press Super+W, choose one, and look at the preview. **Natural** keeps the
    image's balance; **Pop** brings out contrasting details. Dark and light are
    separate choices.
@@ -63,6 +63,9 @@ More in [Theming from a wallpaper](theming.md).
 
 Super+L locks. Super+Escape (or Super+X, or the bar's power button) opens the
 power page: lock, log out, restart, power off. The last three ask once.
+
+The login screen keeps SDDM's own theme until you install Nacre's: Settings →
+Lock & login → Install login theme (it asks for your password once).
 
 ## If something looks wrong
 

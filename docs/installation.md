@@ -45,10 +45,17 @@ Setup offers three compositor choices:
 You can prepare more than one session. The setup wizard asks which sessions to
 use and whether to enable the optional AI and Brain extras. It keeps an existing
 profile and prepares the next login; it does not restart your current desktop.
-Log out and choose the Nacre session at the login screen. Without a login
+If you already have your own configuration where Nacre's goes (for example
+`~/.config/hypr`, `~/.config/uwsm`, or kitty and fish with those modules), setup
+moves those files to a dated backup and lists them at the end; `nacre rollback`
+(logged out of the Nacre session) or `nacre uninstall --purge` puts them back.
+Your images in `~/Pictures` are never moved. Log out and choose the Nacre session at the login screen. Without a login
 manager, start it from a TTY with `nacre session nacre-niri`, `nacre session niri`
-or `nacre session hyprland`. See the
-[compositor compatibility table](compatibility.md) before choosing a tier.
+or `nacre session hyprland`. With SDDM, the login screen keeps its own theme
+until you install Nacre's: Settings (Super+I) → Lock & login → Install login
+theme. It asks for your password once; other login managers keep their own
+look. See the [compositor compatibility table](compatibility.md) before
+choosing a tier.
 
 The first setup also offers the optional app integrations. You can add them
 later. AI and Brain are optional too; enabling either does not sign in, download
