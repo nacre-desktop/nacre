@@ -141,8 +141,8 @@ class NiriConfigTests(unittest.TestCase):
         palette = (
             ROOT / "nacre/shell-tools/compositor_backends/niri/palette.kdl.in"
         ).read_text()
-        self.assertIn("{{primary}}", palette)
-        self.assertIn("{{secondary}}", palette)
+        self.assertIn("{{primaryVivid}}", palette)
+        self.assertIn("{{secondaryVivid}}", palette)
         self.assertIn("{{outlineVariant}}", palette)
         self.assertIn("{{error}}", palette)
         self.assertNotIn("width ", palette)
@@ -160,7 +160,7 @@ class NiriConfigTests(unittest.TestCase):
             r'to="#\{\{(\w+)\}\}" angle=(\d+)',
             palette,
         )
-        self.assertEqual(roles, ["primary", "secondary"])
+        self.assertEqual(roles, ["primaryVivid", "secondaryVivid"])
         self.assertEqual(gradients, [(*roles, angle), (*roles, angle)])
 
     def test_new_neutral_binding_is_reflected_in_both_backends(self):
@@ -270,8 +270,8 @@ class NiriConfigTests(unittest.TestCase):
                 ROOT / "nacre/shell-tools/compositor_backends/niri/palette.kdl.in"
             ).read_text()
             for role, color in {
-                "primary": "123456",
-                "secondary": "abcdef",
+                "primaryVivid": "123456",
+                "secondaryVivid": "abcdef",
                 "outlineVariant": "657483",
                 "error": "d80f4a",
             }.items():
