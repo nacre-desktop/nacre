@@ -2227,6 +2227,70 @@ fn workspace_switch_ticks_every_refresh_at_120_hz_in_both_directions() -> Result
     Ok(())
 }
 
+/// Platform 2026-11-30: when the pearl the highlight leaves is removed in the same update (the
+/// trailing one), the highlight fades in on its way instead of showing as an empty pill at the
+/// vacated slot; a plain switch keeps it opaque.
+#[test]
+fn the_workspace_highlight_fades_in_when_the_pearl_it_leaves_is_removed() -> Result<()> {
+    let row = |count: usize, active: usize| {
+        Value::list(
+            (1..=count)
+                .map(|i| {
+                    serde_json::json!({"id":format!("w{i}"),"index":i,"label":i.to_string(),"active":i == active,"icon_mode":false})
+                })
+                .collect(),
+        )
+    };
+    let mut values = super::initial_models()?;
+    values.insert("bead.workspaces".into(), row(4, 4));
+    let mut h = Harness::load(
+        &root(),
+        Path::new("bar/main.luau"),
+        &root().join("palette.json"),
+        values,
+        Config {
+            width: 1920,
+            height: 50,
+            scale: 1.,
+        },
+    )?;
+    settle_harness_animations(&mut h)?;
+    // A fully transparent capsule may draw nothing: that reads as 0.
+    let alpha = |h: &Harness| -> u8 {
+        let scene = h.scene();
+        scene
+            .layers
+            .iter()
+            .find(|layer| layer.id.ends_with("active-capsule"))
+            .and_then(|layer| {
+                scene.primitives[layer.own.clone()]
+                    .iter()
+                    .find_map(|primitive| match primitive {
+                        bead::render::Primitive::Rounded { fill, .. } => Some(fill[3]),
+                        _ => None,
+                    })
+            })
+            .unwrap_or(0)
+    };
+    let opaque = alpha(&h);
+    assert!(opaque > 0, "the resting highlight is drawn");
+    h.update(BTreeMap::from([("bead.workspaces".into(), row(3, 2))]))?;
+    let first = alpha(&h);
+    assert!(
+        first <= opaque / 4,
+        "the highlight leaving removed pearl 4 starts hidden: alpha {first} of {opaque}"
+    );
+    settle_harness_animations(&mut h)?;
+    assert_eq!(alpha(&h), opaque, "the highlight ends opaque");
+    h.update(BTreeMap::from([("bead.workspaces".into(), row(3, 3))]))?;
+    assert_eq!(
+        alpha(&h),
+        opaque,
+        "a plain switch keeps the highlight opaque"
+    );
+    Ok(())
+}
+
 #[test]
 fn workspace_overflow_and_app_icons_share_a_vertical_centre_at_both_scales() -> Result<()> {
     for scale in [1., 1.5] {

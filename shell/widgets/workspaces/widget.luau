@@ -9,13 +9,13 @@ local ws_on=c.ws_on
 local focus_on=c.focus_on
 local thread=c.thread
 local pearl_accent=c.pearl_accent
--- Out-cubic `ui.animated` slide of `target`, plus `base`; a plain number while it does not move, so a resting bar holds no markers.
+-- Out-cubic `ui.animated` slide of `target`, plus `base`, and its driver; a plain number while it does not move, so a resting bar holds no markers.
 local function slide(key,target,duration,base)
     local drive=ui.animated(key,target,duration,"out-cubic")
     local from,to=ui.range(drive)
-    if from==to then return base+to end
+    if from==to then return base+to,drive end
     -- Luau cannot add to a marker: follow the driver on a track.
-    return ui.track(drive,{math.min(from,to),math.max(from,to)},from<to and {base+from,base+to} or {base+to,base+from})
+    return ui.track(drive,{math.min(from,to),math.max(from,to)},from<to and {base+from,base+to} or {base+to,base+from}),drive
 end
 return {id="workspaces",title="Workspaces",icon="view_carousel",category="bar",data={topics={},actions={}},settings={},defaults={},budget={fps_active=0,fps_idle=0,pause_on={"fullscreen","lock","battery_saver"}},
     forms={bar={default_style="pearls",styles={pearls={title="Workspaces",min_span=1,max_span=60,preferred_span=1,render=function(props,settings,data)
@@ -82,8 +82,10 @@ return {id="workspaces",title="Workspaces",icon="view_carousel",category="bar",d
             local collection_width=show_collections and stack_control_width+2*capsule_gap+1 or 0
             local active_left,active_width,active_accent,active_icon_mode
             local cursor=0
+            local last_left=0
             for _,item in workspaces do
                 local gs=item.group_start==true and 12 or 0
+                last_left=cursor+gs
                 local width
                 if item.icon_mode then
                     width=46
@@ -100,6 +102,15 @@ return {id="workspaces",title="Workspaces",icon="view_carousel",category="bar",d
                 cursor+=gs+width+capsule_gap
             end
             local natural_width=10+cursor-(#workspaces>0 and capsule_gap or 0)
+            local active_x,active_opacity
+            if active_left then
+                local drive
+                active_x,drive=slide("workspaces.active.left:"..props.instance.iid,active_left,.18,0)
+                -- Leaving a pearl that was just removed (the trailing one), the highlight fades in on its way to the last pearl
+                -- instead of showing as an empty pill at the vacated slot (Platform 2026-11-30).
+                local from=ui.range(drive)
+                active_opacity=from>last_left and ui.track(drive,{last_left,from},{1,0}) or 1
+            end
             -- The stack control's width (the fan opening or closing) moves the workspaces at once, so the pill and the
             -- active capsule take it at once too; only the workspaces' own changes slide (a trailing capsule was a dark circle).
             local pill_width=slide("workspaces.pill.width:"..props.instance.iid,natural_width,.16,collection_width)
@@ -148,7 +159,7 @@ return {id="workspaces",title="Workspaces",icon="view_carousel",category="bar",d
             return ui.Row{id="capsule",width=pill_width,height=t.pill_height,padding_left=5,padding_right=5,gap=capsule_gap,radius=t.pill_radius,fill=c.islands and "transparent" or c.base,clip_children=true,align="center",
             -- QML workspaceThread: a 1 px primary -> secondary -> tertiary line at 12 % behind the pearls, inset 16 px.
             thread and kit.tokens.gradients and ui.Image{id="thread",position="absolute",left=21+collection_width,right=21,top=(t.pill_height-1)/2,height=1,path="bar/assets/workspace-thread.themed.svg"} or ui.Box{id="thread",width=0,height=0,shrink=0,visible=false},
-            active_left and ui.Box{id="active-capsule",position="absolute",left=5+collection_width,translate_x=slide("workspaces.active.left:"..props.instance.iid,active_left,.18,0),top=(t.pill_height-t.active_height)/2,width=slide("workspaces.active.width:"..props.instance.iid,active_width,.16,0),height=t.active_height,radius=t.active_radius,
+            active_left and ui.Box{id="active-capsule",position="absolute",left=5+collection_width,translate_x=active_x,opacity=active_opacity,top=(t.pill_height-t.active_height)/2,width=slide("workspaces.active.width:"..props.instance.iid,active_width,.16,0),height=t.active_height,radius=t.active_radius,
                 fill=active_icon_mode and active_accent or ui.tint(c.base,active_accent,.15),border_width=1,border_color=ui.alpha(active_accent,.24)} or ui.Box{id="active-capsule",width=0,height=0,visible=false,shrink=0},
             -- Keep the child list dense when no stack is advertised, so Repeat still renders.
             collection_control or ui.Box{id="collection-segment",width=0,height=0,visible=false,shrink=0},
