@@ -406,18 +406,16 @@ impl Rows {
         let shown: Vec<&Workspace> = if snapshot.capabilities.supports("perOutputWorkspaces") {
             let mut own: Vec<_> = mine.iter().copied().filter(|w| !visiting(w)).collect();
             own.sort_by_key(|w| w.index);
-            let named = |w: &Workspace| {
-                w.fixed_slot || (!w.name.is_empty() && !w.name.bytes().all(|b| b.is_ascii_digit()))
-            };
-            let mut local: Vec<_> =
-                if own.iter().filter(|w| named(w)).count() >= view.count as usize {
-                    own.iter()
-                        .copied()
-                        .filter(|w| named(w) || occupied(w))
-                        .collect()
-                } else {
-                    own.clone()
-                };
+            // Owner 2026-11-30: positions 1..max(count, last with windows, focused), whatever their names, so an
+            // unnamed workspace with windows in the middle no longer adds an empty one at the end.
+            let last = own
+                .iter()
+                .filter(|w| w.active || occupied(w))
+                .map(|w| w.index)
+                .max()
+                .unwrap_or(0)
+                .max(i64::from(view.count));
+            let mut local: Vec<_> = own.iter().copied().filter(|w| w.index <= last).collect();
             if local.is_empty()
                 && let Some(first) = own.first()
             {
@@ -661,8 +659,7 @@ mod tests {
             labels(&rows.rows_with(&plain, Some("out"), &no_dirs)),
             ["1", "2", "3", "4"]
         );
-        // Four named slots reach a count of 3: only named or occupied workspaces stay,
-        // so an unnamed spare is dropped.
+        // Past the count, empty positions are hidden whatever their names.
         let mut spare = ws(true);
         spare.push(workspace(5, "5", false, false));
         let mut crowded = Rows::default();
@@ -670,13 +667,45 @@ mod tests {
         let named = snapshot(spare.clone(), vec![], true);
         assert_eq!(
             labels(&crowded.rows_with(&named, Some("out"), &no_dirs)),
-            ["1", "2", "3", "4"]
+            ["1", "2", "3"]
         );
         let used = snapshot(spare, vec![window(1, 5, "x")], true);
         assert_eq!(
             labels(&crowded.rows_with(&used, Some("out"), &no_dirs)),
             ["1", "2", "3", "4", "5"]
         );
+    }
+
+    /// Owner 2026-11-30: seven workspaces, six named and an unnamed one with windows at 2: the bar shows 1-6, not
+    /// an empty 7; windows on 7 (or focusing it) show it.
+    #[test]
+    fn per_output_rows_end_at_the_last_workspace_with_windows_or_the_count() {
+        let mut seven: Vec<_> = (1..=6)
+            .map(|i| {
+                workspace(
+                    if i >= 2 { i + 1 } else { i },
+                    &format!("nacre-{i}"),
+                    true,
+                    i == 1,
+                )
+            })
+            .collect();
+        seven.insert(1, workspace(2, "2", false, false));
+        let busy: Vec<_> = (1..=5).map(|ws| window(ws as usize, ws, "x")).collect();
+        let rows = Rows::default();
+        let today = snapshot(seven.clone(), busy.clone(), true);
+        assert_eq!(
+            labels(&rows.rows_with(&today, Some("out"), &no_dirs)),
+            ["1", "2", "3", "4", "5", "6"]
+        );
+        let mut on_seven = busy.clone();
+        on_seven.push(window(9, 7, "x"));
+        let used = snapshot(seven.clone(), on_seven, true);
+        assert_eq!(rows.rows_with(&used, Some("out"), &no_dirs).len(), 7);
+        seven[0].active = false;
+        seven[6].active = true;
+        let focused = snapshot(seven, busy, true);
+        assert_eq!(rows.rows_with(&focused, Some("out"), &no_dirs).len(), 7);
     }
 
     #[test]
