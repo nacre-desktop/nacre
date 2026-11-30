@@ -544,7 +544,11 @@ fn routed(
 ) -> Box<dyn Fn(bead::wayland::UiEvent) + Send + Sync> {
     let events = events.clone();
     Box::new(move |event| {
-        if !matches!(event, bead::wayland::UiEvent::Model(_)) {
+        // Service data, not routing: the desktop source's first snapshot lands whenever its thread gets there.
+        if !matches!(
+            event,
+            bead::wayland::UiEvent::Model(_) | bead::wayland::UiEvent::Desktop(_)
+        ) {
             events.lock().unwrap().push(event);
         }
     })
