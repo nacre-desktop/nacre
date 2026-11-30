@@ -179,6 +179,8 @@ struct State {
     thumb_retries: std::collections::BTreeMap<String, (u8, Instant)>,
     catalogue_settled_handles: std::collections::BTreeSet<String>,
     wallpaper_open: bool,
+    /// The library folder the empty message names, read once per open (project() runs every frame).
+    wallpaper_folder: Option<String>,
     /// Keeps the wallpaper fade warm while Strand is open (B0317): the gate to ask and the hold taken from it.
     warm_gate: Option<Arc<crate::shell_control::Gate>>,
     warm: Option<crate::shell_control::WarmHold>,
@@ -620,6 +622,24 @@ fn library_changed(entries: &[Json], listed_at: Option<SystemTime>) -> bool {
             .is_ok_and(|modified| modified > listed_at)
     })
 }
+/// The wallpaper library as the user would type it: `wallpaper.directory` of cli.json, else the default.
+fn wallpaper_folder() -> String {
+    let config = std::env::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| {
+            std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".config"))
+        });
+    wallpaper_folder_in(config.as_deref())
+}
+fn wallpaper_folder_in(config: Option<&std::path::Path>) -> String {
+    config
+        .and_then(|root| std::fs::read(root.join("nacre/cli.json")).ok())
+        .and_then(|bytes| serde_json::from_slice::<Json>(&bytes).ok())
+        .and_then(|cli| cli["wallpaper"]["directory"].as_str().map(str::to_owned))
+        .filter(|folder| !folder.is_empty())
+        .unwrap_or_else(|| "~/Pictures/Wallpapers".into())
+}
 fn preload_wallpaper_catalogue(state: &mut State, boot: &str, active_path: &str) -> bool {
     if state.catalogue_preloaded || !state.catalogue_result.is_empty() {
         return false;
@@ -975,6 +995,9 @@ impl Extras {
         let mut wallpaper_opened = false;
         if self.kind == Kind::Wallpaper {
             wallpaper_opened = open && !state.wallpaper_open;
+            if wallpaper_opened {
+                state.wallpaper_folder = None;
+            }
             state.wallpaper_open = open;
             if state.wallpaper_boot != boot {
                 state.wallpaper_boot = boot.clone();
@@ -1510,6 +1533,15 @@ impl Extras {
             values.insert(
                 "extras.wallpaper.revision".into(),
                 Value::Number(wallpaper_revision as f64),
+            );
+            values.insert(
+                "extras.wallpaper.folder".into(),
+                Value::Text(
+                    state
+                        .wallpaper_folder
+                        .get_or_insert_with(wallpaper_folder)
+                        .clone(),
+                ),
             );
             values.insert(
                 "extras.wallpaper.loading".into(),

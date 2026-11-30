@@ -873,6 +873,7 @@
   "bead.dashboard.wallpaper-resume": "Today hero wallpaper control: Resume wallpaper.",
   "bead.dashboard.wallpaper-shuffle": "Wallpaper picker navigation control: Shuffle wallpaper.",
   "bead.dashboard.wallpaper-static": "Today hero wallpaper control: Static wallpaper.",
+  "bead.dashboard.wallpaper-empty": "Wallpaper picker: shown when the wallpaper folder has no images; {folder} is the folder path the user adds images to.",
   "bead.widgets.battery-title": "Widgets app sidebar and page title for Battery.",
   "bead.widgets.battery-description": "One-line description shown below Battery and in the widget list.",
   "bead.widgets.bluetooth-title": "Widgets app sidebar and page title for Bluetooth.",

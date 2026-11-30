@@ -50,7 +50,38 @@ pub fn publish(
     Ok(())
 }
 
+/// A fresh install has no wallpaper: select the first bundled one through the normal selection.
+/// Nothing happens once any wallpaper has been presented, so a user's choice is never overwritten.
+async fn first_wallpaper(paths: &Paths, assets: &Path, engine: &Path) {
+    if paths.state.join("presentation.json").exists() {
+        return;
+    }
+    let Ok(rows) = crate::demo_wallpapers::ensure(paths, &assets.join("demo-wallpapers"), true)
+    else {
+        return;
+    };
+    if let Some(first) = rows.get(0).and_then(|row| row["path"].as_str()) {
+        // The `wallpapers` setup module copies the demos into the library as nacre-<name>: prefer that copy, so
+        // Strand lists the active wallpaper once.
+        let library = Path::new(first).file_name().map(|name| {
+            paths
+                .home
+                .join("Pictures/Wallpapers")
+                .join(format!("nacre-{}", name.to_string_lossy()))
+        });
+        let chosen = library.filter(|path| path.is_file()).map_or_else(
+            || first.to_owned(),
+            |path| path.to_string_lossy().into_owned(),
+        );
+        super::behaviours::select(engine, &chosen).await;
+    }
+}
+
 pub async fn run(hub: Shared, paths: Paths, generations: Generations) -> Result<()> {
+    if let Ok(engine) = crate::process::current_exe() {
+        let (paths, assets) = (paths.clone(), paths.assets());
+        tokio::task::spawn_local(async move { first_wallpaper(&paths, &assets, &engine).await });
+    }
     let producer = Rc::new(RefCell::new(super::active_wallpaper::Producer::default()));
     let result = tokio::select! {
         result = observe(hub.clone(), paths.clone(), generations.clone(), producer.clone()) => result,
@@ -265,6 +296,40 @@ mod tests {
             key,
             source(&paths, &root, &scheme.with_extension("other"), &engine)?
         );
+        Ok(())
+    }
+    #[test]
+    fn first_start_selects_the_first_bundled_wallpaper_only_without_a_presented_one() -> Result<()>
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let home = tempfile::tempdir()?;
+        let paths = Paths::new(home.path());
+        let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../nacre/shell-tools");
+        let engine = home.path().join("engine");
+        let calls = home.path().join("calls");
+        std::fs::write(
+            &engine,
+            format!("#!/bin/sh\necho \"$3\" >> '{}'\n", calls.display()),
+        )?;
+        std::fs::set_permissions(&engine, std::fs::Permissions::from_mode(0o755))?;
+        let run = || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(first_wallpaper(&paths, &assets, &engine))
+        };
+        run();
+        let first = std::fs::read_to_string(&calls)?;
+        assert!(first
+            .trim()
+            .starts_with(paths.cache.join("demo-wallpapers").to_str().unwrap()));
+        assert!(first.trim().ends_with("forest.jpg"));
+        std::fs::remove_file(&calls)?;
+        std::fs::create_dir_all(&paths.state)?;
+        std::fs::write(paths.state.join("presentation.json"), "{}")?;
+        run();
+        assert!(!calls.exists());
         Ok(())
     }
 }

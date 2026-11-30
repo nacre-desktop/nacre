@@ -900,6 +900,7 @@
   "bead.dashboard.wallpaper-resume": "Resume wallpaper",
   "bead.dashboard.wallpaper-shuffle": "Shuffle wallpaper",
   "bead.dashboard.wallpaper-static": "Static wallpaper",
+  "bead.dashboard.wallpaper-empty": "No wallpapers yet. Add images to {folder}",
   "bead.widgets.battery-title": "Battery",
   "bead.widgets.battery-description": "Charge and health",
   "bead.widgets.bluetooth-title": "Bluetooth",

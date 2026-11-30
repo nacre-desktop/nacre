@@ -4945,3 +4945,17 @@ fn prefetch_takes_a_stills_image_and_a_videos_poster_in_the_window() {
         ["/c/b.png", "/w/c.png", "/w/a.png"]
     );
 }
+
+#[test]
+fn empty_wallpaper_message_names_the_configured_or_default_folder() {
+    let home = std::env::temp_dir().join(format!("wallpaper-folder-{}", std::process::id()));
+    std::fs::create_dir_all(home.join("nacre")).unwrap();
+    assert_eq!(wallpaper_folder_in(Some(&home)), "~/Pictures/Wallpapers");
+    std::fs::write(
+        home.join("nacre/cli.json"),
+        br#"{"wallpaper":{"directory":"~/Art"}}"#,
+    )
+    .unwrap();
+    assert_eq!(wallpaper_folder_in(Some(&home)), "~/Art");
+    std::fs::remove_dir_all(&home).unwrap();
+}

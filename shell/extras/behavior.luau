@@ -189,7 +189,7 @@ local exports = {
     ["extras.message"] = "", ["extras.query"] = "", ["extras.scroll"] = 0,
     ["extras.wallpaper.revision"] = 0,
     ["extras.wallpaper.resource_revision"] = 0,
-    ["extras.wallpaper.loading"] = false,
+    ["extras.wallpaper.loading"] = false, ["extras.wallpaper.folder"] = "~/Pictures/Wallpapers",
     ["extras.wallpaper.can_pause"] = false, ["extras.wallpaper.paused"] = false,
     ["extras.wallpaper.selection_id"] = "",
     ["extras.wallpaper.position"] = 1, ["extras.wallpaper.glide"] = false, ["extras.wallpaper.entry_ms"] = -1, ["extras.wallpaper.visit"] = 0,
@@ -216,7 +216,7 @@ local exports = {
       end
       if s["extras.kind"] == "wallpaper" then
         if s["extras.wallpaper.loading"] == true then return "Loading wallpapers…" end
-        if not any_match(s) then return #(s["extras.rows"] or {}) == 0 and "No wallpapers available" or "No matching wallpapers" end
+        if not any_match(s) then return #(s["extras.rows"] or {}) == 0 and tr("bead.dashboard.wallpaper-empty", {folder = s["extras.wallpaper.folder"]}) or "No matching wallpapers" end
       end
       if s["extras.kind"] == "keybindings" then return "No matching shortcuts" end
       return "No matching items"
