@@ -524,8 +524,8 @@ class PackageSetupTests(unittest.TestCase):
 
             def moved_aside(lines, texts):
                 heading = (
-                    "Moved 4 of your files aside;"
-                    " nacre rollback or nacre uninstall --purge restores them:"
+                    "Moved 4 of your files aside; to restore them, log out and run"
+                    " nacre rollback, or run nacre uninstall --purge:"
                 )
                 self.assertEqual(
                     [line for line in lines if line.startswith("Moved ")], [heading]

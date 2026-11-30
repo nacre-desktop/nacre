@@ -643,6 +643,23 @@ class ReleaseTests(unittest.TestCase):
                     m._state.read_json_file(m.STATE / "current.json")["status"], "good"
                 )
 
+    def test_rollback_while_the_session_holds_nacre_files_says_to_log_out(self):
+        with tempfile.TemporaryDirectory() as folder:
+            state = Path(folder)
+            (state / "current.json").write_text('{"release": "%s/r1"}' % folder)
+            busy = m._writer.WriterLeaseError("Nacre destination busy or unsafe")
+            with (
+                patch.object(m, "STATE", state),
+                patch.object(m._writer, "writer_lease", side_effect=busy),
+                patch.object(sys, "argv", ["nacre", "rollback"]),
+                self.assertRaises(SystemExit) as raised,
+            ):
+                m.main()
+        self.assertIn(
+            "Log out of the Nacre session first (or use a TTY), then run nacre rollback",
+            str(raised.exception.code),
+        )
+
     def test_doctor_forwards_export_mode_without_an_extra_json_prefix(self):
         import io
         import sys

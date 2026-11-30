@@ -574,7 +574,8 @@ def apply(
     atomic(backup / "manifest.json", json.dumps(entries, indent=2).encode(), 0o600)
     if moved:
         print(
-            f"Moved {len(moved)} of your files aside; nacre rollback or nacre uninstall --purge restores them:",
+            f"Moved {len(moved)} of your files aside; to restore them, log out and run"
+            " nacre rollback, or run nacre uninstall --purge:",
             *moved,
             sep="\n",
         )

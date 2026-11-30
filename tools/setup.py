@@ -550,7 +550,7 @@ def main(argv=None, quiesced=False):
             print(
                 tr(
                     "setup.next-session",
-                    "Log out and back in to the selected UWSM session, then open Welcome with {welcome}. Run {status} or {rollback} to inspect or restore this setup.",
+                    "Log out and back in to the selected UWSM session, then open Welcome with {welcome}. Run {status} to inspect this setup; to undo it, log out and run {rollback}.",
                     {
                         "welcome": "nacre-welcome",
                         "status": "nacre status",

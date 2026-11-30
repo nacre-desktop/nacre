@@ -1018,12 +1018,16 @@ def main():
             )
         else:
             current = _state.read_json_file(STATE / "current.json")
-            with _writer.writer_lease(HOME / ".config/nacre") as lease:
-                print(
-                    json.dumps(
-                        dict(restored=restore(Path(current["release"]), lease=lease))
-                    )
-                )
+            try:
+                with _writer.writer_lease(HOME / ".config/nacre") as lease:
+                    restored = restore(Path(current["release"]), lease=lease)
+            except _writer.WriterLeaseError as error:
+                # The running shell and daemon hold Nacre's files.
+                raise SystemExit(
+                    "Nacre's files are in use. Log out of the Nacre session first"
+                    " (or use a TTY), then run nacre rollback."
+                ) from error
+            print(json.dumps(dict(restored=restored)))
 
 
 if __name__ == "__main__":

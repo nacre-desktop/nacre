@@ -1499,7 +1499,7 @@
   "setup.keyboard.detected": "System keyboard: {keyboard}",
   "setup.keyboard.preserved": "Keyboard: existing private override preserved",
   "setup.keyboard.selected": "Keyboard: {keyboard}",
-  "setup.next-session": "Log out and back in to the selected UWSM session, then open Welcome with {welcome}. Run {status} or {rollback} to inspect or restore this setup.",
+  "setup.next-session": "Log out and back in to the selected UWSM session, then open Welcome with {welcome}. Run {status} to inspect this setup; to undo it, log out and run {rollback}.",
   "setup.plan.files": "Private file plan:",
   "setup.plan.missing-packages": "Missing packages: {packages}",
   "setup.plan.modules": "Modules: {modules}",
