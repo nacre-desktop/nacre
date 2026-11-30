@@ -84,6 +84,14 @@ Bluetooth, PipeWire with WirePlumber for sound. Check `systemctl status
 NetworkManager bluetooth` and `systemctl --user status pipewire wireplumber`.
 Night light on niri needs `wlsunset`. Screen recording with sound needs `pactl`.
 
+## Screen sharing shows nothing
+
+Discord, browsers and OBS share the screen through the desktop portal. On niri
+that is `xdg-desktop-portal-gnome`, which the Nacre niri session packages
+install. If no share picker appears, check `pacman -Q xdg-desktop-portal-gnome`
+(Hyprland: `xdg-desktop-portal-hyprland`), install it if missing, then log out
+and back in.
+
 ## Updates
 
 ```sh

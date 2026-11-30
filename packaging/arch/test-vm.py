@@ -281,6 +281,17 @@ systemctl --user is-active nacre-shell.service
         now = guest("systemctl --user show -p MainPID --value nacre-shell.service")
         if pid.strip() in ("", "0") or now != pid:
             raise RuntimeError("nacre-shell.service restarted during the session check")
+        if args.tier != "hyprland":
+            # Screen sharing: niri's portals.conf sends ScreenCast to xdg-desktop-portal-gnome,
+            # which answers only when it reaches the compositor's Mutter ScreenCast service.
+            sources = guest(
+                ENVIRONMENT
+                + "busctl --user get-property org.freedesktop.portal.Desktop"
+                " /org/freedesktop/portal/desktop org.freedesktop.portal.ScreenCast"
+                " AvailableSourceTypes"
+            ).split()
+            if sources in ([], ["u", "0"]):
+                raise RuntimeError("The ScreenCast portal offers no sources")
 
     def interrupted(signum, frame):
         raise RuntimeError("Interrupted by signal " + str(signum))
