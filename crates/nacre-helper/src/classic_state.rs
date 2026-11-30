@@ -74,10 +74,19 @@ pub fn validated_colors(data: &Value, assets: &Path) -> Result<Map<String, Value
         .into());
     }
     let reference: Value = serde_json::from_slice(&fs::read(assets.join("reference-style.json"))?)?;
+    // The vivid roles are optional: presets, favourites and bundles from before them fall back to the base role.
+    let required = |role: &&String| {
+        !orient_core::palette::VIVID_ROLES
+            .iter()
+            .any(|(vivid, _)| vivid == role)
+    };
     let Some(values) = data["colours"].as_object().filter(|values| {
-        reference["colours"]
-            .as_object()
-            .is_some_and(|roles| roles.keys().all(|role| values.contains_key(role)))
+        reference["colours"].as_object().is_some_and(|roles| {
+            roles
+                .keys()
+                .filter(required)
+                .all(|role| values.contains_key(role))
+        })
     }) else {
         return Err(tr(
             "helper.classic-state.palette-is-missing-required-color-roles",
@@ -1760,6 +1769,29 @@ pub(crate) fn publish_compositor_palette_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A palette from before the vivid roles (a preset, favourite or bundle) still validates against the
+    /// reference, which lists them; templates fill them from the base roles.
+    #[test]
+    fn a_palette_without_vivid_roles_still_validates() -> Result<()> {
+        let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../nacre/shell-tools");
+        let mut data: Value =
+            serde_json::from_slice(&fs::read(assets.join("reference-style.json"))?)?;
+        assert!(
+            data["colours"].get("primaryVivid").is_some(),
+            "the reference lists the vivid roles"
+        );
+        let colours = data["colours"].as_object_mut().unwrap();
+        colours.retain(|role, _| !role.ends_with("Vivid"));
+        let colors = validated_colors(&data, &assets)?;
+        assert!(colors.contains_key("primary") && !colors.contains_key("primaryVivid"));
+        data["colours"].as_object_mut().unwrap().remove("primary");
+        assert!(
+            validated_colors(&data, &assets).is_err(),
+            "a base role stays required"
+        );
+        Ok(())
+    }
 
     #[test]
     fn identical_text_is_not_rewritten() -> Result<()> {
