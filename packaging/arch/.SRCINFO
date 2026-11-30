@@ -29,7 +29,7 @@ pkgbase = nacre
 	makedepends = pkgconf
 	depends = python
 	depends = python-pillow
-	depends = orient=0.1.0dev7
+	depends = orient=0.1.0dev8
 	depends = xdg-desktop-portal
 	depends = uwsm
 	depends = fish
@@ -122,7 +122,7 @@ pkgname = nacre
 	license = Unicode-3.0
 	depends = python
 	depends = python-pillow
-	depends = orient=0.1.0dev7
+	depends = orient=0.1.0dev8
 	depends = xdg-desktop-portal
 	depends = uwsm
 	depends = fish

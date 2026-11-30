@@ -2,11 +2,11 @@
   "version": 1,
   "orient": {
     "repository": "https://github.com/nacre-desktop/orient.git",
-    "version": "0.1.0-dev.7",
-    "revision": "962eb68c386df99f7e3ed61a009b63de6e8c2030",
+    "version": "0.1.0-dev.8",
+    "revision": "52e481ed909d21ee345a1189608e75b2c74f8504",
     "path": "deps/orient",
-    "engine": "orient-0.1.0.dev7-759c98fc6962-280b67b7fe2e",
-    "decoder": "280b67b7fe2e67412ec3918fd8bde907357402f60fefe366d065b6dc7b795a44",
+    "engine": "orient-0.1.0.dev8-759c98fc6962-4611879eb9be",
+    "decoder": "4611879eb9be70f775bd2735a2176d90c938415285f608f6635b87fbc7225593",
     "interfaceVersion": 1
   },
   "python": {

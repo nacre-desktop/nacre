@@ -1,6 +1,6 @@
 {
-  "version": "0.1.0.dev7",
-  "engine": "orient-0.1.0.dev7-759c98fc6962-280b67b7fe2e",
-  "decoder": "280b67b7fe2e67412ec3918fd8bde907357402f60fefe366d065b6dc7b795a44",
+  "version": "0.1.0.dev8",
+  "engine": "orient-0.1.0.dev8-759c98fc6962-4611879eb9be",
+  "decoder": "4611879eb9be70f775bd2735a2176d90c938415285f608f6635b87fbc7225593",
   "interfaceVersion": 1
 }

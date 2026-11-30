@@ -2021,7 +2021,7 @@ class ArchPackageLayoutTests(unittest.TestCase):
         newer = recipe.render(TOOLS.parent, "b" * 40, 12)
         self.assertIn(".r11.gaaaaaaaaaaaa", older)
         self.assertIn(".r12.gbbbbbbbbbbbb", newer)
-        self.assertIn("orient=0.1.0dev7", newer)
+        self.assertIn("orient=0.1.0dev8", newer)
 
     def test_public_arch_release_has_no_development_snapshot_suffix(self):
         recipe = load(TOOLS.parent / "packaging/arch/recipe.py", "setup_arch_recipe")
