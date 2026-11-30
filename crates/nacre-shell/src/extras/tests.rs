@@ -1830,7 +1830,9 @@ async fn strand_takes_every_palette_step_without_reprojecting() {
     let mut runtime = crate::reload::Runtime::panel_session(session, true)
         .with_extras(extras)
         .unwrap();
-    runtime.services(Box::new(|_| {}));
+    let woken = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = woken.clone();
+    runtime.services(Box::new(move |event| sink.lock().unwrap().push(event)));
     assert!(runtime.viewport(1920, 1200));
     let mut scenes: Vec<_> = runtime
         .stage(UiEvent::Reload)
@@ -1838,6 +1840,12 @@ async fn strand_takes_every_palette_step_without_reprojecting() {
         .into_iter()
         .collect();
     runtime.commit();
+    // As the host does: the open's first frame is presented, which starts its entrance.
+    runtime.presented(1);
+    for event in std::mem::take(&mut *woken.lock().unwrap()) {
+        scenes.extend(runtime.stage(event).unwrap());
+        runtime.commit();
+    }
     // The open storyboard and the catalogue's arrival, then a pick and its glide.
     let mut press = None;
     for frame in 0..400 {
@@ -4933,6 +4941,64 @@ async fn closed_strand_runtime_sends_its_refresh_on_a_deadline_wake_then_stops_w
         pearls, 0,
         "no wallpaper image reaches a closed stage ({staged} scenes staged)"
     );
+}
+
+/// The open's entrance runs from its first presented frame, not from the open: the GL activation (~20 ms) inside
+/// that frame then delays the entrance instead of jumping its first step.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_strand_entrance_starts_at_the_opens_first_presented_frame() {
+    use bead::wayland::{SceneSource, UiEvent};
+    let lab = lab_with_topics(vec!["wallpaper.active".into()]).await;
+    let extras = Extras::new(Kind::Wallpaper, lab.client.clone()).unwrap();
+    start_with_empty_wallpaper_catalogue(&extras);
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell");
+    let colors = bead::render::Palette::read(&root.join("palette.json")).unwrap();
+    let cold = crate::sound::fallback(colors.get("surface").unwrap());
+    let session = bead::ui::Session::new(
+        root.clone(),
+        "extras/main.luau".into(),
+        root.join("palette.json"),
+        colors,
+        cold,
+    );
+    let mut runtime = crate::reload::Runtime::panel_session(session, false)
+        .with_extras(extras)
+        .unwrap();
+    let woken = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = woken.clone();
+    runtime.services(Box::new(move |event| sink.lock().unwrap().push(event)));
+    if runtime.stage(UiEvent::Reload).unwrap().is_some() {
+        runtime.commit();
+    }
+    // A resting strand runs no motion of its own: a running one is the entrance.
+    let entering = |runtime: &crate::reload::Runtime| runtime.session.preview_deadline().is_some();
+    if runtime
+        .stage(UiEvent::PanelVisibility(true))
+        .unwrap()
+        .is_some()
+    {
+        runtime.commit();
+    }
+    assert!(
+        !entering(&runtime),
+        "the open's frames hold the entrance until one is presented"
+    );
+    assert_eq!(
+        runtime.session.stores.get("extras.wallpaper.entry_ms"),
+        Some(&Value::Number(0.)),
+        "held at its start"
+    );
+    runtime.presented(1);
+    let release = woken
+        .lock()
+        .unwrap()
+        .drain(..)
+        .find(|event| matches!(event, UiEvent::Model(values) if values.contains_key("extras.wallpaper.entry_ms")))
+        .expect("the first presented frame releases the entrance");
+    if runtime.stage(release).unwrap().is_some() {
+        runtime.commit();
+    }
+    assert!(entering(&runtime), "the entrance runs from that frame");
 }
 
 #[test]

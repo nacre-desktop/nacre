@@ -10652,6 +10652,18 @@ impl SceneSource for Runtime {
         if let Some(duration) = self.pending_panel_animation_duration.take() {
             self.panel_animation_hold_until = Some(now + duration + self.smooth_frame_interval);
         }
+        // Strand's entrance runs from the open's first presented frame: its GL activation stays out of the clock.
+        if let Some(wakeup) = &self.wakeup
+            && self
+                .extras
+                .as_ref()
+                .is_some_and(|extras| extras.entrance_presented())
+        {
+            wakeup(UiEvent::Model(BTreeMap::from([(
+                "extras.wallpaper.entry_ms".into(),
+                bead::core::Value::Number(-1.),
+            )])));
+        }
         let name = self.smooth_surface();
         while let Some((started, surface)) = self.smooth_key_starts.pop_front() {
             eprintln!(
