@@ -145,7 +145,7 @@ return {id="workspaces",title="Workspaces",icon="view_carousel",category="bar",d
                         ui.Text{id="collection-name",text=cap_name,width=cap_name_width,height=math.ceil(ui.text_line_height(stack_family,t.cap_font)),shrink=0,font_size=t.cap_font,family=stack_family,color="onSurface"}}
                     or ui.Box{id="stack-circles",position="absolute",left=0,top=0,width=stack_control_width,height=t.cap_height,table.unpack(circles)}})
                 or nil
-            return ui.Row{id="capsule",width=pill_width,height=t.pill_height,padding_left=5,padding_right=5,gap=capsule_gap,radius=t.pill_radius,fill=c.islands and "transparent" or c.base,clip_children=false,align="center",
+            return ui.Row{id="capsule",width=pill_width,height=t.pill_height,padding_left=5,padding_right=5,gap=capsule_gap,radius=t.pill_radius,fill=c.islands and "transparent" or c.base,clip_children=true,align="center",
             -- QML workspaceThread: a 1 px primary -> secondary -> tertiary line at 12 % behind the pearls, inset 16 px.
             thread and kit.tokens.gradients and ui.Image{id="thread",position="absolute",left=21+collection_width,right=21,top=(t.pill_height-1)/2,height=1,path="bar/assets/workspace-thread.themed.svg"} or ui.Box{id="thread",width=0,height=0,shrink=0,visible=false},
             active_left and ui.Box{id="active-capsule",position="absolute",left=5+collection_width,translate_x=slide("workspaces.active.left:"..props.instance.iid,active_left,.18,0),top=(t.pill_height-t.active_height)/2,width=slide("workspaces.active.width:"..props.instance.iid,active_width,.16,0),height=t.active_height,radius=t.active_radius,
@@ -240,7 +240,9 @@ return {id="workspaces",title="Workspaces",icon="view_carousel",category="bar",d
                 if pressed_workspace then
                     kids[#kids+1]=ui.Box{id="pressed-feedback",position="absolute",left=gs,top=0,width=animated_width,height=t.workspace_height,radius=t.workspace_radius,fill=ui.alpha("onSurface",.12),shrink=0}
                 end
-                return ui.Box{id="cell",width=(slide("workspace.cell.width:"..props.instance.iid..":"..item.id,width,.16,gs)),height=t.workspace_height,shrink=0,table.unpack(kids)}
+                -- Both clip (Platform 2026-11-30): a new pearl shows only as the pill widens, and a cell that grows for window hints
+                -- shows its icons as it opens, not over the next pearl.
+                return ui.Box{id="cell",width=(slide("workspace.cell.width:"..props.instance.iid..":"..item.id,width,.16,gs)),height=t.workspace_height,shrink=0,clip_children=true,table.unpack(kids)}
             end},
         }
     end}}}}}
