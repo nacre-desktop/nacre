@@ -258,6 +258,8 @@ impl FrameLog {
         let stages = std::mem::take(&mut self.stages);
         let stage_cpu = std::mem::take(&mut self.stage_cpu);
         let landing = std::mem::take(&mut self.landing);
+        // The frame that ended the worst gap, the burst's first frame being 0 (PANEL_SLIDE's `gap_at`).
+        let gap_at = (0..gaps.len()).fold(0, |at, i| if gaps[i] > gaps[at] { i } else { at }) + 1;
         gaps.sort_by(f32::total_cmp);
         let mean = |v: &[f32]| v.iter().sum::<f32>() / v.len().max(1) as f32;
         let phase = if std::mem::take(&mut self.opening) {
@@ -266,13 +268,14 @@ impl FrameLog {
             "move"
         };
         Some(format!(
-            "STRAND_FRAMES phase={} frames={} duration_ms={:.0} interval_mean={:.1} p95={:.1} max={:.1} stages={} stage_mean_ms={:.1} stage_max_ms={:.1} stage_cpu_mean_ms={:.1} stage_cpu_max_ms={:.1} landing_wall_ms={:.1} landing_cpu_ms={:.1}",
+            "STRAND_FRAMES phase={} frames={} duration_ms={:.0} interval_mean={:.1} p95={:.1} max={:.1} gap_at={} stages={} stage_mean_ms={:.1} stage_max_ms={:.1} stage_cpu_mean_ms={:.1} stage_cpu_max_ms={:.1} landing_wall_ms={:.1} landing_cpu_ms={:.1}",
             phase,
             gaps.len(),
             gaps.iter().sum::<f32>(),
             mean(&gaps),
             gaps[(gaps.len() * 95).div_ceil(100) - 1],
             gaps[gaps.len() - 1],
+            gap_at,
             stages.len(),
             mean(&stages),
             stages.iter().copied().fold(0., f32::max),

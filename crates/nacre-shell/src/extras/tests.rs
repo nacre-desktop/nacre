@@ -4674,7 +4674,7 @@ fn strand_frames_reports_one_line_per_burst() {
         .expect("the settle frame closes the burst");
     assert_eq!(
         line,
-        "STRAND_FRAMES phase=open frames=4 duration_ms=58 interval_mean=14.5 p95=34.0 max=34.0 stages=2 stage_mean_ms=5.0 stage_max_ms=6.0 stage_cpu_mean_ms=3.0 stage_cpu_max_ms=5.0 landing_wall_ms=3.0 landing_cpu_ms=1.5"
+        "STRAND_FRAMES phase=open frames=4 duration_ms=58 interval_mean=14.5 p95=34.0 max=34.0 gap_at=3 stages=2 stage_mean_ms=5.0 stage_max_ms=6.0 stage_cpu_mean_ms=3.0 stage_cpu_max_ms=5.0 landing_wall_ms=3.0 landing_cpu_ms=1.5"
     );
     // Only a visit's first burst is its open storyboard.
     assert!(!log.opening);
