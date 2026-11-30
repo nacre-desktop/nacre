@@ -53,9 +53,9 @@ if c.islands then
     for _,workspace in ui.resolve_for_check(ui.bind("bead.workspaces")) or {} do
         if workspace.active and workspace.occupied then busy=true end
     end
-    busy=busy or ui.resolve_for_check(ui.bind("bar.panel.open"))==true
-    -- A sampled marker on the whole thread layer: its frames patch the opacity, no Luau or relayout per frame.
-    local fade=ui.animated("bar.thread.fade",busy and .3 or 1,.22,"out-cubic")
+    -- A sampled marker on the whole thread layer: its frames patch the opacity, no Luau or relayout per frame. The panel
+    -- store is picked untracked (B0439), so opening a panel retargets the fade without re-running the bar.
+    local fade=ui.animated("bar.thread.fade",busy and .3 or ui.pick(ui.bind("bar.panel.open"),.3,1),.22,"out-cubic")
     -- Interaction CPU (Bead C4 class 2): the 48 segments are a pure function of the width, so a workspace change
     -- (which re-runs the bar) reuses them; the fade stays on the outer row, outside the memo.
     local segments=ui.memo("bar.thread.segments",{width=width},function(input)
