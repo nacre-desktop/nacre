@@ -187,7 +187,7 @@ struct State {
     /// When the open storyboard has settled and the warm hold may be taken.
     warm_due: Option<Instant>,
     /// When the open pinned its entrance at the start (`extras.wallpaper.entry_ms` 0); it waits for the open's first
-    /// presented frame, at most [`ENTRANCE_HOLD`].
+    /// committed frame, at most [`ENTRANCE_HOLD`].
     entrance_held: Option<Instant>,
     /// Source (bytes, width, height) read once per entry, so neither a pearl's caption nor its landing probes a
     /// file twice.
@@ -212,6 +212,20 @@ struct State {
     viewport: (u32, u32),
 }
 impl State {
+    /// Starts a held entrance (true if one was held); the warm hold waits for the storyboard it starts.
+    fn release_entrance(&mut self, by: &str) -> bool {
+        let Some(held) = self.entrance_held.take() else {
+            return false;
+        };
+        let now = Instant::now();
+        self.warm_due = self.warm_due.map(|_| now + STRAND_SETTLE);
+        // One write per line, so another thread's log line cannot land inside it.
+        bead::core::profile::eline(format_args!(
+            "STRAND_ENTRANCE released_by={by} held_ms={:.1}",
+            now.duration_since(held).as_secs_f64() * 1000.
+        ));
+        true
+    }
     /// How long after the last move the final pearl lands.
     fn release(&self) -> Duration {
         if self.wallpaper_wheel {
@@ -575,7 +589,7 @@ const SWATCH_ROLES: [&str; 5] = [
 /// How long after start a closed Strand keeps waking to send its once-per-boot catalogue refresh.
 const REFRESH_WINDOW: Duration = Duration::from_secs(30);
 const STRAND_SETTLE: Duration = Duration::from_millis(250);
-/// Bead reports a surface's first presented frame once: a missed one releases the held entrance after this.
+/// The held entrance's release at the latest, should the open's first committed frame never be reported.
 const ENTRANCE_HOLD: Duration = Duration::from_millis(100);
 /// The close storyboard (`close_ms` in shell/extras/tokens.luau).
 const STRAND_CLOSE: Duration = Duration::from_millis(180);
@@ -1596,7 +1610,7 @@ impl Extras {
                 "extras.wallpaper.selection_id".into(),
                 Value::Text(String::new()),
             );
-            // The entrance waits at its start for this open's first presented frame (`entrance_presented`, at most
+            // The entrance waits at its start for this open's first committed frame (`first_frame_committed`, at most
             // ENTRANCE_HOLD), so the GL activation delays it instead of jumping its first step. A golden's pin (>= 0)
             // is left alone.
             if !matches!(stores.get("extras.wallpaper.entry_ms"), Some(Value::Number(ms)) if *ms >= 0.)
@@ -1609,7 +1623,7 @@ impl Extras {
             .entrance_held
             .is_some_and(|held| held.elapsed() >= ENTRANCE_HOLD)
         {
-            state.entrance_held = None;
+            state.release_entrance("deadline");
             values.insert("extras.wallpaper.entry_ms".into(), Value::Number(-1.));
         }
         if std::mem::take(&mut state.close) {
@@ -2313,10 +2327,10 @@ impl Extras {
             self.state.borrow_mut().frames.built = Some(moving);
         }
     }
-    /// A frame was presented: whether it is the first of an open whose entrance waits for it (the runtime then
-    /// unpins the entrance, which starts its clock).
-    pub fn entrance_presented(&self) -> bool {
-        self.state.borrow_mut().entrance_held.take().is_some()
+    /// The open's first frame was committed (Bead's `slide_finished(true)`, once per open, after the GL activation):
+    /// whether its entrance was held for it (the runtime then unpins it, which starts its clock).
+    pub fn first_frame_committed(&self) -> bool {
+        self.state.borrow_mut().release_entrance("first_frame")
     }
     /// When the next thumbnail retry is due, so the runtime wakes without polling.
     pub fn thumb_retry_at(&self) -> Option<Instant> {

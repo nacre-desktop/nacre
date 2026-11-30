@@ -24,7 +24,7 @@ for index=1,#animation_query do animation_key=(animation_key*33+string.byte(anim
 -- The entrance (owner, round 4: no staged overlay): everything arrives together in one out-cubic, opacity and a small
 -- drop; the exit is the same in reverse, shorter (the panel's `return_duration` keeps the surface until it ends).
 -- Both run on `ui.animated` markers of two Boxes (B0349 group opacity), so those frames patch and bake with no Luau.
--- `extras.wallpaper.entry_ms` pins the entrance (>= 0): goldens, and extras.rs at 0 until an open's first frame is presented.
+-- `extras.wallpaper.entry_ms` pins the entrance (>= 0): goldens, and extras.rs at 0 until an open's first frame is committed.
 local opening=ui.resolve_for_check(ui.bind("panel.open"))~=false
 local pinned=ui.resolve_for_check(ui.bind("extras.wallpaper.entry_ms")) or -1
 local appear=pinned>=0 and 1-(1-math.min(1,pinned/W.open_ms))^3 or nil

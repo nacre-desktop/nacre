@@ -5560,6 +5560,21 @@ impl SceneSource for Runtime {
         if self.chat.is_some() {
             crate::app::notify_panel_visibility(open);
         }
+        // Strand's zero-length open slide finishes at its first committed frames, after the GL activation: its
+        // entrance runs from there. presented() does not fit: Bead reports it once per surface and generation, and
+        // the retained Strand keeps both across opens.
+        if open
+            && let Some(wakeup) = &self.wakeup
+            && self
+                .extras
+                .as_ref()
+                .is_some_and(|extras| extras.first_frame_committed())
+        {
+            wakeup(UiEvent::Model(BTreeMap::from([(
+                "extras.wallpaper.entry_ms".into(),
+                bead::core::Value::Number(-1.),
+            )])));
+        }
     }
     fn drag_visuals(&self) -> Vec<bead::wayland::DragVisual> {
         use bead::core::Value;
@@ -10651,18 +10666,6 @@ impl SceneSource for Runtime {
         let now = std::time::Instant::now();
         if let Some(duration) = self.pending_panel_animation_duration.take() {
             self.panel_animation_hold_until = Some(now + duration + self.smooth_frame_interval);
-        }
-        // Strand's entrance runs from the open's first presented frame: its GL activation stays out of the clock.
-        if let Some(wakeup) = &self.wakeup
-            && self
-                .extras
-                .as_ref()
-                .is_some_and(|extras| extras.entrance_presented())
-        {
-            wakeup(UiEvent::Model(BTreeMap::from([(
-                "extras.wallpaper.entry_ms".into(),
-                bead::core::Value::Number(-1.),
-            )])));
         }
         let name = self.smooth_surface();
         while let Some((started, surface)) = self.smooth_key_starts.pop_front() {

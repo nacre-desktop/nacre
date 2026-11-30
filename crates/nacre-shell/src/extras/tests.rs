@@ -1840,8 +1840,8 @@ async fn strand_takes_every_palette_step_without_reprojecting() {
         .into_iter()
         .collect();
     runtime.commit();
-    // As the host does: the open's first frame is presented, which starts its entrance.
-    runtime.presented(1);
+    // As the host does: the open's first frame is committed (its slide finishes), which starts its entrance.
+    runtime.slide_finished(true);
     for event in std::mem::take(&mut *woken.lock().unwrap()) {
         scenes.extend(runtime.stage(event).unwrap());
         runtime.commit();
@@ -3143,8 +3143,8 @@ async fn open_picker_on(
         Some("/fixture/current.jpg"),
         "the picker remembers the wallpaper it opened over"
     );
-    // The host presents the open's first frame: no entrance deadline is left among the picker's wakes.
-    extras.entrance_presented();
+    // The host commits the open's first frame: no entrance deadline is left among the picker's wakes.
+    extras.first_frame_committed();
     (extras, open, wake)
 }
 fn closed(_open: &Stores) -> Stores {
@@ -4945,10 +4945,11 @@ async fn closed_strand_runtime_sends_its_refresh_on_a_deadline_wake_then_stops_w
     );
 }
 
-/// The open's entrance runs from its first presented frame, not from the open: the GL activation (~20 ms) inside
-/// that frame then delays the entrance instead of jumping its first step.
+/// Bead's order for the retained Strand, on its open and on a reopen: PanelVisibility(true), then slide_finished(true)
+/// at the open's first committed frames, after the GL activation; no presented(), which Bead reports once per surface
+/// and generation (both survive a retained panel's close). The entrance waits at its start until slide_finished.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_strand_entrance_starts_at_the_opens_first_presented_frame() {
+async fn the_strand_entrance_starts_when_each_opens_first_frame_is_committed() {
     use bead::wayland::{SceneSource, UiEvent};
     let lab = lab_with_topics(vec!["wallpaper.active".into()]).await;
     let extras = Extras::new(Kind::Wallpaper, lab.client.clone()).unwrap();
@@ -4969,44 +4970,40 @@ async fn the_strand_entrance_starts_at_the_opens_first_presented_frame() {
     let woken = Arc::new(std::sync::Mutex::new(Vec::new()));
     let sink = woken.clone();
     runtime.services(Box::new(move |event| sink.lock().unwrap().push(event)));
-    if runtime.stage(UiEvent::Reload).unwrap().is_some() {
-        runtime.commit();
-    }
+    let stage = |runtime: &mut crate::reload::Runtime, event| {
+        if runtime.stage(event).unwrap().is_some() {
+            runtime.commit();
+        }
+    };
+    stage(&mut runtime, UiEvent::Reload);
     // A resting strand runs no motion of its own: a running one is the entrance.
     let entering = |runtime: &crate::reload::Runtime| runtime.session.preview_deadline().is_some();
-    if runtime
-        .stage(UiEvent::PanelVisibility(true))
-        .unwrap()
-        .is_some()
-    {
-        runtime.commit();
+    for visit in ["open", "reopen"] {
+        stage(&mut runtime, UiEvent::PanelVisibility(true));
+        assert!(!entering(&runtime), "{visit}: held at its start");
+        assert_eq!(
+            runtime.session.stores.get("extras.wallpaper.entry_ms"),
+            Some(&Value::Number(0.)),
+            "{visit}"
+        );
+        runtime.slide_finished(true);
+        let release = woken
+            .lock()
+            .unwrap()
+            .drain(..)
+            .find(|event| matches!(event, UiEvent::Model(values) if values.contains_key("extras.wallpaper.entry_ms")))
+            .unwrap_or_else(|| panic!("{visit}: the first committed frame releases the entrance"));
+        stage(&mut runtime, release);
+        assert!(entering(&runtime), "{visit}: the entrance runs from there");
+        stage(&mut runtime, UiEvent::PanelVisibility(false));
+        runtime.slide_finished(false);
     }
-    assert!(
-        !entering(&runtime),
-        "the open's frames hold the entrance until one is presented"
-    );
-    assert_eq!(
-        runtime.session.stores.get("extras.wallpaper.entry_ms"),
-        Some(&Value::Number(0.)),
-        "held at its start"
-    );
-    runtime.presented(1);
-    let release = woken
-        .lock()
-        .unwrap()
-        .drain(..)
-        .find(|event| matches!(event, UiEvent::Model(values) if values.contains_key("extras.wallpaper.entry_ms")))
-        .expect("the first presented frame releases the entrance");
-    if runtime.stage(release).unwrap().is_some() {
-        runtime.commit();
-    }
-    assert!(entering(&runtime), "the entrance runs from that frame");
 }
 
-/// Bead reports a surface's first presented frame only once: an open whose frame it never reports still shows its
-/// entrance, released ENTRANCE_HOLD after the open by the stage its wake-up brings.
+/// An open whose first committed frame is never reported still shows its entrance, released ENTRANCE_HOLD after the
+/// open by the stage its wake-up brings.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_held_strand_entrance_is_released_after_its_deadline_without_a_presented_frame() {
+async fn a_held_strand_entrance_is_released_after_its_deadline_without_a_first_frame() {
     use bead::wayland::{SceneSource, UiEvent};
     let lab = lab_with_topics(vec!["wallpaper.active".into()]).await;
     let extras = Extras::new(Kind::Wallpaper, lab.client.clone()).unwrap();
@@ -5049,15 +5046,42 @@ async fn a_held_strand_entrance_is_released_after_its_deadline_without_a_present
         entering(&runtime),
         "released by the stage its deadline wakes"
     );
-    // Once: a late presented frame releases nothing again.
+    // Once: a late first frame releases nothing again.
     woken.lock().unwrap().clear();
-    runtime.presented(1);
+    runtime.slide_finished(true);
     assert!(
         !woken
             .lock()
             .unwrap()
             .iter()
             .any(|event| matches!(event, UiEvent::Model(values) if values.contains_key("extras.wallpaper.entry_ms")))
+    );
+}
+
+/// The warm hold is taken once the open storyboard has settled; a held entrance starts that wait again at its release,
+/// so the warm prime never runs inside the entrance.
+#[tokio::test(flavor = "current_thread")]
+async fn a_held_entrance_moves_the_warm_hold_to_its_release() {
+    let lab = lab_with_topics(vec!["wallpaper.active".into()]).await;
+    let extras = Extras::new(Kind::Wallpaper, lab.client.clone()).unwrap();
+    start_with_empty_wallpaper_catalogue(&extras);
+    let open = Stores::default()
+        .reconcile(&BTreeMap::from([
+            ("panel.open".into(), Value::Bool(true)),
+            ("extras.kind".into(), Value::Text("wallpaper".into())),
+        ]))
+        .unwrap();
+    extras.project(&open, Some(Arc::new(|| {})));
+    let opened = extras.state.borrow().warm_due.expect("the open waits");
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    assert!(extras.first_frame_committed(), "the open held its entrance");
+    assert!(
+        extras
+            .state
+            .borrow()
+            .warm_due
+            .is_some_and(|due| due >= opened + Duration::from_millis(30)),
+        "a whole storyboard from the release"
     );
 }
 
