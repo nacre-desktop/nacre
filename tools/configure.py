@@ -232,6 +232,13 @@ def configuration_scope(app_routes_only=False, only=()):
     )
 
 
+def adoptable(relative, adopt):
+    # A Hyprland user's own ~/.config/hypr files move to the backup instead of blocking setup.
+    return nacre_modules.module_of(relative) in adopt or Path(relative).is_relative_to(
+        ".config/hypr"
+    )
+
+
 def enabled_files(root, enabled):
     return {
         path: source
@@ -351,7 +358,7 @@ def plan(
                 and source.read_text() == IDLE_WRAPPER
             )
             and not (
-                nacre_modules.module_of(relative) in adopt
+                adoptable(relative, adopt)
                 and str(relative) not in known
                 and not dest.is_symlink()
             )
@@ -514,7 +521,7 @@ def apply(
         dest = home / relative
         adopted = (
             source is not None
-            and nacre_modules.module_of(relative) in adopt
+            and adoptable(relative, adopt)
             and str(relative) not in known
             and str(relative) not in tracked
             and dest.is_file()
@@ -524,14 +531,18 @@ def apply(
             # Keep the user's own file for module disable and uninstall.
             original = nacre_modules.originals(home) / relative
             original.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            if not original.exists():
-                shutil.copy2(dest, original)
+            # Untracked, so any older copy (left by a rollback) is stale.
+            shutil.copy2(dest, original)
         if dest.exists() or dest.is_symlink():
             saved = backup / relative
             saved.parent.mkdir(parents=True, exist_ok=True)
             if not saved.exists():
                 shutil.copy2(dest, saved)
             entries.append(dict(path=str(dest), backup=str(saved)))
+            if adopted:
+                print(
+                    f"Moved your ~/{relative} to {saved}; nacre rollback or nacre uninstall --purge restores it."
+                )
         else:
             entries.append(dict(path=str(dest), backup=None))
         if source is None:
