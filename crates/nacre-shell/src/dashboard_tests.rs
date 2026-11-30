@@ -199,6 +199,26 @@ fn unknown_weather_updates_and_hardware_values_never_become_zero() -> Result<()>
     Ok(())
 }
 
+/// A fresh profile has no weather reading and no player: that is "nothing yet", not "stale data",
+/// and the idle media line must fit the 190 px card text box (about 32 characters at 12 px).
+#[test]
+fn a_fresh_profile_shows_no_stale_label_and_a_media_line_that_fits() -> Result<()> {
+    let weather =
+        json!({"health":{"available":false,"stale":true},"checked":null,"provider":"Open-Meteo"});
+    let today = Dashboard::new(
+        Page::Today,
+        Arc::new(FakeSource::new(fixture("calendar"))?),
+        Some(Arc::new(FakeSource::new(weather)?) as Arc<dyn Source>),
+        true,
+    )
+    .with_now(fixed_now)
+    .project();
+    assert_eq!(today["dashboard.stale"], Value::Bool(false));
+    let detail = crate::i18n::tr("bead.dashboard.playback-unavailable-detail", &[]);
+    assert!(detail.chars().count() <= 32, "{detail:?} would be cut off");
+    Ok(())
+}
+
 #[test]
 fn every_dashboard_page_handles_bar_pointer_and_timer_events() -> Result<()> {
     use bead::wayland::{SceneSource, UiEvent};

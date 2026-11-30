@@ -1096,7 +1096,7 @@ impl Dashboard {
                     }
                     out.insert(
                         "dashboard.stale".into(),
-                        Value::Bool(s.health.stale || !weather.connected),
+                        Value::Bool(s.health.available && (s.health.stale || !weather.connected)),
                     );
                 } else {
                     text(
@@ -1136,8 +1136,7 @@ impl Dashboard {
         out.insert(
             "dashboard.stale".into(),
             Value::Bool(
-                health.stale
-                    || !snapshot.connected
+                health.available && (health.stale || !snapshot.connected)
                     || out.get("dashboard.stale") == Some(&Value::Bool(true)),
             ),
         );

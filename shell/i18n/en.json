@@ -247,7 +247,7 @@
   "bead.dashboard.page-weather": "Weather",
   "bead.dashboard.pause": "Pause",
   "bead.dashboard.playback-unavailable": "Playback unavailable",
-  "bead.dashboard.playback-unavailable-detail": "Playback details and controls are not available yet",
+  "bead.dashboard.playback-unavailable-detail": "Playback controls unavailable",
   "bead.dashboard.refresh": "Refresh",
   "bead.dashboard.screenshots-empty": "Captures saved to Pictures/Screenshots appear here",
   "bead.dashboard.screenshots-heading": "Recent screenshots",
