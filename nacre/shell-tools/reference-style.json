@@ -38,26 +38,26 @@
     "primary_paletteKeyColor": "47a99a",
     "secondary": "82c0b5",
     "onSecondary": "101014",
-    "secondaryDim": "679a91",
+    "secondaryDim": "5e9c91",
     "secondaryContainer": "1c423c",
-    "onSecondaryContainer": "dcece8",
-    "secondaryFixed": "ace1d7",
-    "secondaryFixedDim": "8fc4ba",
+    "onSecondaryContainer": "daede9",
+    "secondaryFixed": "a3e3d7",
+    "secondaryFixedDim": "87c6ba",
     "onSecondaryFixed": "001b17",
-    "onSecondaryFixedVariant": "0d443d",
-    "secondaryPaletteKeyColor": "6fa299",
-    "secondary_paletteKeyColor": "6fa299",
-    "tertiary": "98d7cb",
+    "onSecondaryFixedVariant": "00453d",
+    "secondaryPaletteKeyColor": "66a499",
+    "secondary_paletteKeyColor": "66a499",
+    "tertiary": "abd2ca",
     "onTertiary": "101014",
-    "tertiaryDim": "779690",
+    "tertiaryDim": "739790",
     "tertiaryContainer": "1c423c",
-    "onTertiaryContainer": "e1eae8",
-    "tertiaryFixed": "bcdcd6",
-    "tertiaryFixedDim": "9fbfb9",
+    "onTertiaryContainer": "dfebe8",
+    "tertiaryFixed": "b7ded6",
+    "tertiaryFixedDim": "9bc1b9",
     "onTertiaryFixed": "001b17",
-    "onTertiaryFixedVariant": "24413c",
-    "tertiaryPaletteKeyColor": "7f9e98",
-    "tertiary_paletteKeyColor": "7f9e98",
+    "onTertiaryFixedVariant": "1f423c",
+    "tertiaryPaletteKeyColor": "7a9f98",
+    "tertiary_paletteKeyColor": "7a9f98",
     "error": "e46564",
     "onError": "101014",
     "errorDim": "fb4e54",
@@ -130,7 +130,11 @@
     "term6": "309f95",
     "term14": "309f95",
     "term7": "e0efec",
-    "term15": "e0efec"
+    "term15": "e0efec",
+    "primaryVivid": "47a99a",
+    "secondaryVivid": "66a499",
+    "tertiaryVivid": "7a9f98",
+    "onPrimaryVivid": "101014"
   },
   "engine": "orient-0.1.0.dev7-759c98fc6962-280b67b7fe2e",
   "input": {
@@ -359,55 +363,55 @@
       {
         "foreground": "tertiary",
         "background": "frame",
-        "ratio": 10.363,
+        "ratio": 10.271,
         "passes": true
       },
       {
         "foreground": "tertiary",
         "background": "surface",
-        "ratio": 11.529,
+        "ratio": 11.427,
         "passes": true
       },
       {
         "foreground": "tertiary",
         "background": "surfaceDim",
-        "ratio": 11.529,
+        "ratio": 11.427,
         "passes": true
       },
       {
         "foreground": "tertiary",
         "background": "surfaceBright",
-        "ratio": 9.235,
+        "ratio": 9.153,
         "passes": true
       },
       {
         "foreground": "tertiary",
         "background": "surfaceContainerLowest",
-        "ratio": 12.036,
+        "ratio": 11.929,
         "passes": true
       },
       {
         "foreground": "tertiary",
         "background": "surfaceContainerLow",
-        "ratio": 11.34,
+        "ratio": 11.24,
         "passes": true
       },
       {
         "foreground": "tertiary",
         "background": "surfaceContainer",
-        "ratio": 10.721,
+        "ratio": 10.626,
         "passes": true
       },
       {
         "foreground": "tertiary",
         "background": "surfaceContainerHigh",
-        "ratio": 10.062,
+        "ratio": 9.973,
         "passes": true
       },
       {
         "foreground": "tertiary",
         "background": "surfaceContainerHighest",
-        "ratio": 9.601,
+        "ratio": 9.516,
         "passes": true
       },
       {
@@ -575,109 +579,109 @@
       {
         "foreground": "secondaryDim",
         "background": "frame",
-        "ratio": 5.301,
+        "ratio": 5.327,
         "passes": true
       },
       {
         "foreground": "secondaryDim",
         "background": "surface",
-        "ratio": 5.898,
+        "ratio": 5.927,
         "passes": true
       },
       {
         "foreground": "secondaryDim",
         "background": "surfaceDim",
-        "ratio": 5.898,
+        "ratio": 5.927,
         "passes": true
       },
       {
         "foreground": "secondaryDim",
         "background": "surfaceBright",
-        "ratio": 4.724,
+        "ratio": 4.747,
         "passes": true
       },
       {
         "foreground": "secondaryDim",
         "background": "surfaceContainerLowest",
-        "ratio": 6.157,
+        "ratio": 6.187,
         "passes": true
       },
       {
         "foreground": "secondaryDim",
         "background": "surfaceContainerLow",
-        "ratio": 5.801,
+        "ratio": 5.829,
         "passes": true
       },
       {
         "foreground": "secondaryDim",
         "background": "surfaceContainer",
-        "ratio": 5.484,
+        "ratio": 5.511,
         "passes": true
       },
       {
         "foreground": "secondaryDim",
         "background": "surfaceContainerHigh",
-        "ratio": 5.147,
+        "ratio": 5.172,
         "passes": true
       },
       {
         "foreground": "secondaryDim",
         "background": "surfaceContainerHighest",
-        "ratio": 4.911,
+        "ratio": 4.935,
         "passes": true
       },
       {
         "foreground": "tertiaryDim",
         "background": "frame",
-        "ratio": 5.254,
+        "ratio": 5.261,
         "passes": true
       },
       {
         "foreground": "tertiaryDim",
         "background": "surface",
-        "ratio": 5.846,
+        "ratio": 5.854,
         "passes": true
       },
       {
         "foreground": "tertiaryDim",
         "background": "surfaceDim",
-        "ratio": 5.846,
+        "ratio": 5.854,
         "passes": true
       },
       {
         "foreground": "tertiaryDim",
         "background": "surfaceBright",
-        "ratio": 4.683,
+        "ratio": 4.689,
         "passes": true
       },
       {
         "foreground": "tertiaryDim",
         "background": "surfaceContainerLowest",
-        "ratio": 6.102,
+        "ratio": 6.111,
         "passes": true
       },
       {
         "foreground": "tertiaryDim",
         "background": "surfaceContainerLow",
-        "ratio": 5.75,
+        "ratio": 5.757,
         "passes": true
       },
       {
         "foreground": "tertiaryDim",
         "background": "surfaceContainer",
-        "ratio": 5.436,
+        "ratio": 5.443,
         "passes": true
       },
       {
         "foreground": "tertiaryDim",
         "background": "surfaceContainerHigh",
-        "ratio": 5.102,
+        "ratio": 5.109,
         "passes": true
       },
       {
         "foreground": "tertiaryDim",
         "background": "surfaceContainerHighest",
-        "ratio": 4.868,
+        "ratio": 4.874,
         "passes": true
       },
       {
@@ -1565,19 +1569,19 @@
       {
         "foreground": "onSecondaryContainer",
         "background": "secondaryContainer",
-        "ratio": 9.085,
+        "ratio": 9.119,
         "passes": true
       },
       {
         "foreground": "onTertiary",
         "background": "tertiary",
-        "ratio": 11.677,
+        "ratio": 11.573,
         "passes": true
       },
       {
         "foreground": "onTertiaryContainer",
         "background": "tertiaryContainer",
-        "ratio": 9.048,
+        "ratio": 9.074,
         "passes": true
       },
       {
@@ -1631,49 +1635,49 @@
       {
         "foreground": "onSecondaryFixed",
         "background": "secondaryFixed",
-        "ratio": 12.407,
+        "ratio": 12.425,
         "passes": true
       },
       {
         "foreground": "onSecondaryFixed",
         "background": "secondaryFixedDim",
-        "ratio": 9.214,
+        "ratio": 9.252,
         "passes": true
       },
       {
         "foreground": "onSecondaryFixedVariant",
         "background": "secondaryFixed",
-        "ratio": 7.589,
+        "ratio": 7.571,
         "passes": true
       },
       {
         "foreground": "onSecondaryFixedVariant",
         "background": "secondaryFixedDim",
-        "ratio": 5.636,
+        "ratio": 5.638,
         "passes": true
       },
       {
         "foreground": "onTertiaryFixed",
         "background": "tertiaryFixed",
-        "ratio": 12.271,
+        "ratio": 12.345,
         "passes": true
       },
       {
         "foreground": "onTertiaryFixed",
         "background": "tertiaryFixedDim",
-        "ratio": 9.09,
+        "ratio": 9.171,
         "passes": true
       },
       {
         "foreground": "onTertiaryFixedVariant",
         "background": "tertiaryFixed",
-        "ratio": 7.565,
+        "ratio": 7.585,
         "passes": true
       },
       {
         "foreground": "onTertiaryFixedVariant",
         "background": "tertiaryFixedDim",
-        "ratio": 5.604,
+        "ratio": 5.635,
         "passes": true
       },
       {
@@ -1705,7 +1709,7 @@
           "primary",
           "tertiary"
         ],
-        "distance": 0.1631,
+        "distance": 0.169,
         "distinct": true
       },
       {
@@ -1714,7 +1718,7 @@
           "secondary",
           "tertiary"
         ],
-        "distance": 0.0707,
+        "distance": 0.0746,
         "distinct": true
       },
       {
@@ -1732,7 +1736,7 @@
           "primary",
           "tertiary"
         ],
-        "distance": 0.1517,
+        "distance": 0.143,
         "distinct": true
       },
       {
@@ -1741,7 +1745,7 @@
           "secondary",
           "tertiary"
         ],
-        "distance": 0.0708,
+        "distance": 0.0621,
         "distinct": true
       },
       {
@@ -1759,7 +1763,7 @@
           "primary",
           "tertiary"
         ],
-        "distance": 0.1603,
+        "distance": 0.1629,
         "distinct": true
       },
       {
@@ -1768,7 +1772,7 @@
           "secondary",
           "tertiary"
         ],
-        "distance": 0.0701,
+        "distance": 0.0727,
         "distinct": true
       },
       {
@@ -1786,7 +1790,7 @@
           "primary",
           "tertiary"
         ],
-        "distance": 0.1626,
+        "distance": 0.1736,
         "distinct": true
       },
       {
@@ -1795,7 +1799,7 @@
           "secondary",
           "tertiary"
         ],
-        "distance": 0.0706,
+        "distance": 0.079,
         "distinct": true
       }
     ],
@@ -1836,26 +1840,26 @@
         "primary_paletteKeyColor": "a2a099",
         "secondary": "bbb9b5",
         "onSecondary": "0f1014",
-        "secondaryDim": "969491",
+        "secondaryDim": "979591",
         "secondaryContainer": "3f3e3c",
-        "onSecondaryContainer": "eaeae8",
-        "secondaryFixed": "dcdbd7",
-        "secondaryFixedDim": "bfbeba",
+        "onSecondaryContainer": "ebebe9",
+        "secondaryFixed": "dddcd7",
+        "secondaryFixedDim": "c1bfba",
         "onSecondaryFixed": "191917",
-        "onSecondaryFixedVariant": "40403d",
-        "secondaryPaletteKeyColor": "9d9c99",
-        "secondary_paletteKeyColor": "9d9c99",
-        "tertiary": "d1d0cb",
+        "onSecondaryFixedVariant": "41403d",
+        "secondaryPaletteKeyColor": "9f9d99",
+        "secondary_paletteKeyColor": "9f9d99",
+        "tertiary": "cecdca",
         "onTertiary": "0f1014",
-        "tertiaryDim": "939290",
+        "tertiaryDim": "949390",
         "tertiaryContainer": "3f3e3c",
-        "onTertiaryContainer": "e9e9e8",
-        "tertiaryFixed": "d9d8d6",
-        "tertiaryFixedDim": "bcbbb9",
+        "onTertiaryContainer": "eae9e8",
+        "tertiaryFixed": "dad9d6",
+        "tertiaryFixedDim": "bdbcb9",
         "onTertiaryFixed": "191917",
         "onTertiaryFixedVariant": "3f3e3c",
-        "tertiaryPaletteKeyColor": "9b9a98",
-        "tertiary_paletteKeyColor": "9b9a98",
+        "tertiaryPaletteKeyColor": "9c9b98",
+        "tertiary_paletteKeyColor": "9c9b98",
         "error": "847d63",
         "onError": "0f1014",
         "errorDim": "7e7553",
@@ -1928,7 +1932,11 @@
         "term6": "979695",
         "term14": "979695",
         "term7": "ededec",
-        "term15": "ededec"
+        "term15": "ededec",
+        "primaryVivid": "a2a099",
+        "secondaryVivid": "9f9d99",
+        "tertiaryVivid": "9c9b98",
+        "onPrimaryVivid": "0f1014"
       },
       "deuteranopia": {
         "surface": "111112",
@@ -1964,26 +1972,26 @@
         "primary_paletteKeyColor": "93959b",
         "secondary": "afb1b6",
         "onSecondary": "0f1014",
-        "secondaryDim": "8c8e92",
+        "secondaryDim": "8c8d92",
         "secondaryContainer": "393a3d",
-        "onSecondaryContainer": "e7e7e8",
-        "secondaryFixed": "d2d3d8",
+        "onSecondaryContainer": "e7e8e9",
+        "secondaryFixed": "d1d3d8",
         "secondaryFixedDim": "b5b7bb",
         "onSecondaryFixed": "151617",
         "onSecondaryFixedVariant": "393a3e",
         "secondaryPaletteKeyColor": "94959a",
         "secondary_paletteKeyColor": "94959a",
-        "tertiary": "c6c7cc",
+        "tertiary": "c7c8cb",
         "onTertiary": "0f1014",
         "tertiaryDim": "8d8e91",
         "tertiaryContainer": "393a3d",
-        "onTertiaryContainer": "e7e7e8",
-        "tertiaryFixed": "d2d3d7",
-        "tertiaryFixedDim": "b6b6ba",
+        "onTertiaryContainer": "e7e8e8",
+        "tertiaryFixed": "d3d4d7",
+        "tertiaryFixedDim": "b6b7ba",
         "onTertiaryFixed": "151617",
-        "onTertiaryFixedVariant": "3a3a3c",
-        "tertiaryPaletteKeyColor": "959699",
-        "tertiary_paletteKeyColor": "959699",
+        "onTertiaryFixedVariant": "3a3a3d",
+        "tertiaryPaletteKeyColor": "949599",
+        "tertiary_paletteKeyColor": "949599",
         "error": "a39761",
         "onError": "0f1014",
         "errorDim": "aa9b4f",
@@ -2056,7 +2064,11 @@
         "term6": "878a96",
         "term14": "878a96",
         "term7": "eaebec",
-        "term15": "eaebec"
+        "term15": "eaebec",
+        "primaryVivid": "93959b",
+        "secondaryVivid": "94959a",
+        "tertiaryVivid": "949599",
+        "onPrimaryVivid": "0f1014"
       },
       "tritanopia": {
         "surface": "061413",
@@ -2092,26 +2104,26 @@
         "primary_paletteKeyColor": "00aca4",
         "secondary": "6ec2bd",
         "onSecondary": "0f1111",
-        "secondaryDim": "579c97",
+        "secondaryDim": "489e99",
         "secondaryContainer": "084340",
-        "onSecondaryContainer": "d8edeb",
-        "secondaryFixed": "9de3de",
-        "secondaryFixedDim": "80c6c1",
+        "onSecondaryContainer": "d6eeec",
+        "secondaryFixed": "90e5df",
+        "secondaryFixedDim": "74c8c2",
         "onSecondaryFixed": "001c1a",
-        "onSecondaryFixedVariant": "004642",
-        "secondaryPaletteKeyColor": "5fa49f",
-        "secondary_paletteKeyColor": "5fa49f",
-        "tertiary": "85d9d3",
+        "onSecondaryFixedVariant": "004743",
+        "secondaryPaletteKeyColor": "51a6a1",
+        "secondary_paletteKeyColor": "51a6a1",
+        "tertiary": "a1d4cf",
         "onTertiary": "0f1111",
-        "tertiaryDim": "6f9794",
+        "tertiaryDim": "699895",
         "tertiaryContainer": "084340",
-        "onTertiaryContainer": "dfeae9",
-        "tertiaryFixed": "b4ddda",
-        "tertiaryFixedDim": "97c0bd",
+        "onTertiaryContainer": "dcebea",
+        "tertiaryFixed": "ade0db",
+        "tertiaryFixedDim": "91c2be",
         "onTertiaryFixed": "001c1a",
-        "onTertiaryFixedVariant": "19423f",
-        "tertiaryPaletteKeyColor": "779f9c",
-        "tertiary_paletteKeyColor": "779f9c",
+        "onTertiaryFixedVariant": "0f4340",
+        "tertiaryPaletteKeyColor": "70a09d",
+        "tertiary_paletteKeyColor": "70a09d",
         "error": "f84f66",
         "onError": "0f1111",
         "errorDim": "ff1752",
@@ -2184,7 +2196,11 @@
         "term6": "00a39c",
         "term14": "00a39c",
         "term7": "ddf0ee",
-        "term15": "ddf0ee"
+        "term15": "ddf0ee",
+        "primaryVivid": "00aca4",
+        "secondaryVivid": "51a6a1",
+        "tertiaryVivid": "70a09d",
+        "onPrimaryVivid": "0f1111"
       }
     }
   }

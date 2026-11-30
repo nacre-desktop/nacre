@@ -75,6 +75,8 @@ class PaletteCommitTest(unittest.TestCase):
                 ).read_text()
             )["colours"]
             colors["primary"] = "#123456"
+            # Borders and accent fills draw the vivid role (with a base-role fallback).
+            colors["primaryVivid"] = "#123456"
             (state / "scheme.json").write_text(
                 json.dumps({"mode": "light", "colours": colors})
             )

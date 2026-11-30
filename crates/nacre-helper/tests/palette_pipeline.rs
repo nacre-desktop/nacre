@@ -445,6 +445,12 @@ fn whole_publication_preserves_every_frozen_file_and_link() -> Result<()> {
                 historic_assets.join(entry.file_name()),
                 include_bytes!("fixtures/theme-targets-original-v1.json"),
             )?;
+        } else if entry.file_name() == "palette-presets.json" {
+            // The frozen cases were recorded with the presets from before Orient's faithful engine.
+            fs::write(
+                historic_assets.join(entry.file_name()),
+                include_bytes!("fixtures/palette-presets-original-v1.json"),
+            )?;
         } else if entry.file_name() != "theme-bundles" {
             symlink(entry.path(), historic_assets.join(entry.file_name()))?;
         }
