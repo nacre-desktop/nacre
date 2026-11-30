@@ -53,7 +53,13 @@ pub fn publish(
 /// A fresh install has no wallpaper: select the first bundled one through the normal selection.
 /// Nothing happens once any wallpaper has been presented, so a user's choice is never overwritten.
 async fn first_wallpaper(paths: &Paths, assets: &Path, engine: &Path) {
-    if paths.state.join("presentation.json").exists() {
+    // Setup seeds presentation.json and a last.txt naming the bundled demo; an applied wallpaper (the user's or
+    // this one) leaves media.json, and an older install's last.txt names its own image.
+    let state = paths.state.join("wallpaper");
+    let applied = state.join("media.json").exists()
+        || std::fs::read_to_string(state.join("last.txt"))
+            .is_ok_and(|text| !text.trim().is_empty() && !text.contains("/demo-wallpapers/"));
+    if applied {
         return;
     }
     let Ok(rows) = crate::demo_wallpapers::ensure(paths, &assets.join("demo-wallpapers"), true)
@@ -319,17 +325,36 @@ mod tests {
                 .unwrap()
                 .block_on(first_wallpaper(&paths, &assets, &engine))
         };
+        // Setup seeds presentation.json and wallpaper/last.txt, both naming the bundled demo (deployment/core).
+        let demo = "/usr/share/nacre/nacre/shell-tools/demo-wallpapers/forest.jpg";
+        std::fs::create_dir_all(paths.state.join("wallpaper"))?;
+        std::fs::write(
+            paths.state.join("presentation.json"),
+            format!(r#"{{"poster":"{demo}"}}"#),
+        )?;
+        std::fs::write(paths.state.join("wallpaper/last.txt"), format!("{demo}\n"))?;
         run();
         let first = std::fs::read_to_string(&calls)?;
         assert!(first
             .trim()
             .starts_with(paths.cache.join("demo-wallpapers").to_str().unwrap()));
         assert!(first.trim().ends_with("forest.jpg"));
-        std::fs::remove_file(&calls)?;
-        std::fs::create_dir_all(&paths.state)?;
-        std::fs::write(paths.state.join("presentation.json"), "{}")?;
-        run();
-        assert!(!calls.exists());
+        // An applied wallpaper (media.json) or an older install's own last.txt: no first-start apply over it.
+        let seeded = std::fs::read_to_string(paths.state.join("wallpaper/last.txt"))?;
+        for (file, content) in [
+            ("media.json", "{}"),
+            ("last.txt", "/home/user/Pictures/Wallpapers/own.jpg\n"),
+        ] {
+            std::fs::remove_file(&calls)?;
+            std::fs::write(paths.state.join("wallpaper").join(file), content)?;
+            run();
+            assert!(!calls.exists(), "{file} marks an applied wallpaper");
+            if file == "media.json" {
+                std::fs::remove_file(paths.state.join("wallpaper/media.json"))?;
+            }
+            std::fs::write(&calls, "")?;
+        }
+        std::fs::write(paths.state.join("wallpaper/last.txt"), seeded)?;
         Ok(())
     }
 }
