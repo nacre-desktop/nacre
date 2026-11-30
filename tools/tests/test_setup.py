@@ -469,62 +469,138 @@ class PackageSetupTests(unittest.TestCase):
                 main(["uninstall", "--purge", "--yes"])
             self.assertEqual(snapshot(home, skip=("releases",)), before)
 
-    def test_setup_moves_a_users_own_hypr_config_aside_and_restores_it(self):
+    def test_setup_moves_users_own_module_files_aside_and_restores_them(self):
         import nacre_modules
         import stat
 
         with tempfile.TemporaryDirectory() as folder:
             root, home, profile = self.fixture(folder)
-            source = root / "deployment/core/.config/hypr/hyprland.lua"
-            source.parent.mkdir(parents=True)
-            source.write_text("-- nacre\n")
-            mine = home / ".config/hypr/hyprland.lua"
-            mine.parent.mkdir(parents=True)
-            mine.write_text("-- my own Hyprland\n")
-            mine.chmod(0o640)
-            layout = {"layout": "us"}
+            demo = root / "nacre/shell-tools/demo-wallpapers"
+            demo.mkdir()
+            for name in ("forest", "coast"):
+                (demo / f"{name}.jpg").write_bytes(f"nacre {name}".encode())
+            modes = {
+                ".config/hypr/hyprland.lua": 0o640,
+                ".config/uwsm/env": 0o600,
+                ".config/kitty/kitty.conf": 0o644,
+                ".config/fish/conf.d/90-nacre.fish": 0o640,
+            }
+            for relative in modes:
+                source = root / "deployment/core" / relative
+                source.parent.mkdir(parents=True, exist_ok=True)
+                source.write_text(f"-- nacre {relative}\n")
+            mine = {relative: f"-- my own {relative}\n" for relative in modes}
+            picture = home / "Pictures/Wallpapers/nacre-forest.jpg"
+            picture.parent.mkdir(parents=True)
+            picture.write_bytes(b"my own forest photo")
+            coast = home / "Pictures/Wallpapers/nacre-coast.jpg"
+            layout = {"layout": "us", "variant": "", "model": "", "options": ""}
 
-            def setup_moves(original):
+            def plant(texts):
+                for relative, text in texts.items():
+                    path = home / relative
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(text)
+                    path.chmod(modes[relative])
+
+            def restored(texts):
+                for relative, text in texts.items():
+                    path = home / relative
+                    self.assertEqual(path.read_text(), text, relative)
+                    mode = stat.S_IMODE(path.stat().st_mode)
+                    self.assertEqual(mode, modes[relative], relative)
+                self.assertEqual(picture.read_bytes(), b"my own forest photo")
+
+            def select(args, _root, _home, interactive):
+                args.selected_modules = setup.modules(args, home, interactive)
+                return profile, layout, "hyprland"
+
+            def run_setup():
+                argv = ["--non-interactive", "--yes"]
+                argv += ["--module", "theming-kitty", "--module", "theming-fish"]
                 with contextlib.redirect_stdout(io.StringIO()) as output:
-                    record = releases.deploy_package(root, profile, layout, "hyprland")
-                self.assertEqual(mine.read_text(), "-- nacre\n")
-                prefix = "Moved your ~/.config/hypr/hyprland.lua to "
-                suffix = "; nacre rollback or nacre uninstall --purge restores it."
-                [line] = [
-                    line
-                    for line in output.getvalue().splitlines()
-                    if line.startswith(prefix)
-                ]
-                self.assertTrue(line.endswith(suffix), line)
-                saved = Path(line[len(prefix) : -len(suffix)])
-                self.assertEqual(saved.read_text(), original)
-                self.assertEqual(stat.S_IMODE(saved.stat().st_mode), 0o640)
-                return record
+                    setup.main(argv)
+                return output.getvalue().splitlines()
 
-            def restored(text):
-                self.assertEqual(mine.read_text(), text)
-                self.assertEqual(stat.S_IMODE(mine.stat().st_mode), 0o640)
+            def moved_aside(lines, texts):
+                heading = (
+                    "Moved 4 of your files aside;"
+                    " nacre rollback or nacre uninstall --purge restores them:"
+                )
+                self.assertEqual(
+                    [line for line in lines if line.startswith("Moved ")], [heading]
+                )
+                start = lines.index(heading) + 1
+                listed = {}
+                for line in lines[start : start + 4]:
+                    path, saved = line.removeprefix("  ~/").split(" -> ")
+                    listed[path] = Path(saved).read_text()
+                    self.assertEqual(
+                        stat.S_IMODE(Path(saved).stat().st_mode), modes[path]
+                    )
+                self.assertEqual(listed, texts)
+                for relative in modes:
+                    self.assertEqual(
+                        (home / relative).read_text(), f"-- nacre {relative}\n"
+                    )
+                # Demo wallpapers only add files; the user's same-named image stays.
+                self.assertEqual(picture.read_bytes(), b"my own forest photo")
+                self.assertEqual(coast.read_bytes(), b"nacre coast")
+                owned = nacre_modules.owned(home)
+                self.assertNotIn("Pictures/Wallpapers/nacre-forest.jpg", owned)
+                self.assertIn("Pictures/Wallpapers/nacre-coast.jpg", owned)
+                self.assertIn("wallpapers", nacre_modules.read(home)["enabled"])
 
+            plant(mine)
             with (
+                patch.object(setup, "ROOT", root),
+                patch.object(setup.Path, "home", return_value=home),
+                patch.object(setup.os, "geteuid", return_value=1000),
+                patch.object(setup, "daemon_stopped", contextlib.nullcontext),
+                patch.object(setup, "selection", side_effect=select),
+                patch.object(setup, "missing_packages", return_value=[]),
                 patch.object(releases, "HOME", home),
                 patch.object(releases, "STATE", home / "releases"),
             ):
-                record = setup_moves("-- my own Hyprland\n")
-                # Once Nacre installed the file, a later edit still refuses setup.
-                mine.write_text("-- nacre\n-- edited\n")
+                moved_aside(run_setup(), mine)
+                # Once Nacre installed a file, a later edit still refuses setup.
+                kitty = home / ".config/kitty/kitty.conf"
+                kitty.write_text("-- nacre .config/kitty/kitty.conf\n-- edited\n")
                 with self.assertRaisesRegex(RuntimeError, "Local edit preserved"):
-                    releases.deploy_package(root, profile, layout, "hyprland")
-                mine.write_text("-- nacre\n")
-                releases.restore(Path(record["release"]), record)
-                restored("-- my own Hyprland\n")
-                mine.write_text("-- edited after rollback\n")
-                setup_moves("-- edited after rollback\n")
+                    run_setup()
+                kitty.write_text("-- nacre .config/kitty/kitty.conf\n")
+                current = json.loads((home / "releases/current.json").read_text())
+                releases.restore(Path(current["release"]))
+                restored(mine)
+                edited = {path: text + "-- edited\n" for path, text in mine.items()}
+                plant(edited)
+                moved_aside(run_setup(), edited)
+                # A repeat setup moves nothing and still leaves the user's image alone.
+                lines = run_setup()
+                self.assertFalse([line for line in lines if line.startswith("Moved ")])
+                self.assertNotIn(
+                    "Pictures/Wallpapers/nacre-forest.jpg", nacre_modules.owned(home)
+                )
                 with contextlib.redirect_stdout(io.StringIO()):
                     nacre_modules.main(["uninstall", "--purge", "--yes"], home, root)
-                restored("-- edited after rollback\n")
-                self.assertEqual(
-                    [path.name for path in mine.parent.iterdir()], ["hyprland.lua"]
-                )
+                restored(edited)
+                self.assertFalse(coast.exists())
+
+    def test_new_install_defaults_to_demo_wallpapers_and_existing_keep_theirs(self):
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            args = setup.argparse.Namespace(modules=[])
+            self.assertEqual(setup.modules(args, home, False), ["wallpapers"])
+            with (
+                patch.object(setup, "ask", return_value="none") as prompt,
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(setup.modules(args, home, True), [])
+            self.assertEqual(prompt.call_args.args[1], "wallpapers")
+            receipt = home / ".local/state/nacre/configuration.json"
+            receipt.parent.mkdir(parents=True)
+            receipt.write_text(json.dumps({".local/bin/nacre-app": "0" * 64}))
+            self.assertEqual(setup.modules(args, home, False), [])
 
     def test_package_rollback_retains_system_runtime_reference_and_can_reapply(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -1436,8 +1512,8 @@ class PackageSetupTests(unittest.TestCase):
                 with contextlib.redirect_stdout(io.StringIO()):
                     profile, _, primary = setup.selection(args, root, home, True)
             self.assertEqual(prompts.call_count, 3)
-            # A new install defaults every optional module off.
-            self.assertEqual(prompts.call_args.args[1], "none")
+            # A new install defaults only the demo wallpapers on.
+            self.assertEqual(prompts.call_args.args[1], "wallpapers")
             self.assertEqual(args.selected_modules, ["theming-kitty"])
             self.assertEqual(primary, "niri")
             self.assertEqual(args.additional_compositors, ["hyprland"])

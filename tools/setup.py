@@ -216,6 +216,8 @@ def modules(args, home, interactive):
         if getattr(args, "only_modules", False)
         else nacre_modules.resolve(home) & set(extras)
     )
+    if not getattr(args, "only_modules", False) and not nacre_modules.owned(home):
+        chosen |= {"wallpapers"}  # A new install starts with the demo wallpapers.
     chosen |= set(getattr(args, "modules", None) or ())
     if interactive:
         for name in extras:
@@ -401,6 +403,8 @@ def main(argv=None, quiesced=False):
 
     chosen = getattr(args, "selected_modules", None)
     enabled = nacre_modules.resolve(Path.home(), chosen, selected_backends)
+    # Like nacre module enable; demo wallpapers never adopt a user's image.
+    adopt = set(chosen or ()) - {"wallpapers"}
     with tempfile.TemporaryDirectory(prefix="nacre-setup-") as temporary:
         selected = Path(temporary) / "profile.json"
         selected.write_text(json.dumps(profile))
@@ -418,6 +422,7 @@ def main(argv=None, quiesced=False):
                     keyboard,
                     validate_config=not missing,
                     modules=chosen,
+                    adopt=adopt,
                 )
             else:
                 with _writer.writer_lease(Path.home() / ".config/nacre") as lease:
@@ -430,6 +435,7 @@ def main(argv=None, quiesced=False):
                         validate_config=not missing,
                         lease=lease,
                         modules=chosen,
+                        adopt=adopt,
                     )
             print(
                 tr(
@@ -532,7 +538,7 @@ def main(argv=None, quiesced=False):
                 )
                 return 0
             result = deploy_package(
-                ROOT, profile, keyboard, selected_backends, modules=chosen
+                ROOT, profile, keyboard, selected_backends, modules=chosen, adopt=adopt
             )
             print(
                 tr(

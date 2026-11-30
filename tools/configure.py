@@ -233,9 +233,19 @@ def configuration_scope(app_routes_only=False, only=()):
 
 
 def adoptable(relative, adopt):
-    # A Hyprland user's own ~/.config/hypr files move to the backup instead of blocking setup.
-    return nacre_modules.module_of(relative) in adopt or Path(relative).is_relative_to(
-        ".config/hypr"
+    # The Hyprland session needs hypr-config: a user's own files move to the backup.
+    if Path(relative).is_relative_to(".config/hypr"):
+        return True  # Also the session module's hyprlock.conf.
+    return nacre_modules.module_of(relative) in {*adopt, "hypr-config"}
+
+
+def foreign_wallpaper(relative, home, known):
+    # Demo wallpapers only add files: a user's image of the same name stays theirs.
+    dest = home / relative
+    return (
+        nacre_modules.module_of(relative) == "wallpapers"
+        and str(relative) not in known
+        and (dest.exists() or dest.is_symlink())
     )
 
 
@@ -329,6 +339,8 @@ def plan(
             and not legacy_empty_launcher(relative, home / relative)
         ):
             continue  # Defaults seed first login; later palette/private state stays local.
+        if foreign_wallpaper(relative, home, known):
+            continue
         dest = home / relative
         current, wanted = digest(dest), wanted_digest(source, home)
         if current == wanted and not any(dest.is_relative_to(p) for p in links):
@@ -466,18 +478,15 @@ def apply(
     if policy is not None:
         atomic(home / ".config/nacre/hypridle.local.conf", policy, 0o600)
     if not changed and not links:
-        current = enabled_files(root, enabled)
+        current = [
+            p
+            for p in enabled_files(root, enabled)
+            if str(p) not in seeds and not foreign_wallpaper(p, home, known)
+        ]
         receipt = (
-            {
-                **known,
-                **{
-                    str(p): digest(home / p)
-                    for p in current
-                    if p in scope and str(p) not in seeds
-                },
-            }
+            {**known, **{str(p): digest(home / p) for p in current if p in scope}}
             if scope
-            else {str(p): digest(home / p) for p in current if str(p) not in seeds}
+            else {str(p): digest(home / p) for p in current}
         )
         atomic(manifest, json.dumps(receipt, indent=2).encode(), 0o600)
         record_modules(home, enabled, receipt)
@@ -516,7 +525,7 @@ def apply(
             if (saved / rel).is_file():
                 shutil.copy2(saved / rel, dest / rel)
     tracked = nacre_modules.read(home).get("files", {})
-    written, removed = [], []
+    written, removed, moved = [], [], []
     for relative, source in changed:
         dest = home / relative
         adopted = (
@@ -540,9 +549,7 @@ def apply(
                 shutil.copy2(dest, saved)
             entries.append(dict(path=str(dest), backup=str(saved)))
             if adopted:
-                print(
-                    f"Moved your ~/{relative} to {saved}; nacre rollback or nacre uninstall --purge restores it."
-                )
+                moved.append(f"  ~/{relative} -> {saved}")
         else:
             entries.append(dict(path=str(dest), backup=None))
         if source is None:
@@ -565,6 +572,12 @@ def apply(
     atomic(manifest, json.dumps(known, indent=2).encode(), 0o600)
     record_modules(home, enabled, known, written, removed)
     atomic(backup / "manifest.json", json.dumps(entries, indent=2).encode(), 0o600)
+    if moved:
+        print(
+            f"Moved {len(moved)} of your files aside; nacre rollback or nacre uninstall --purge restores them:",
+            *moved,
+            sep="\n",
+        )
     return backup
 
 
