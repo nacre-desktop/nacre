@@ -111,11 +111,8 @@ class ConfigurationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root, home = Path(directory) / "repo", Path(directory) / "home"
             (root / "nacre/desktop").mkdir(parents=True)
-            (root / "nacre/shell-tools/branding").mkdir(parents=True)
             source = module.ROOT / "nacre/desktop/nacre-widgets.desktop"
             shutil.copy2(source, root / "nacre/desktop/nacre-widgets.desktop")
-            icon = module.ROOT / "nacre/shell-tools/branding/nacre-widgets.svg"
-            shutil.copy2(icon, root / "nacre/shell-tools/branding/nacre-widgets.svg")
             module.apply(home, root)
             target = home / ".local/share/applications/nacre-widgets.desktop"
             self.assertEqual(target.read_bytes(), source.read_bytes())
@@ -133,11 +130,12 @@ class ConfigurationTests(unittest.TestCase):
             self.assertEqual(app["StartupWMClass"], "nacre-widgets")
             self.assertEqual(app["Icon"], "nacre-widgets")
             self.assertIn("Utility", app["Categories"])
-            installed_icon = (
-                home / ".local/share/icons/hicolor/scalable/apps/nacre-widgets.svg"
+            # The palette publisher draws the icon (branding.rs), not configure.
+            self.assertFalse(
+                (
+                    home / ".local/share/icons/hicolor/scalable/apps/nacre-widgets.svg"
+                ).exists()
             )
-            self.assertEqual(installed_icon.read_bytes(), icon.read_bytes())
-            self.assertEqual(icon.read_text().count("<rect "), 8)
 
     def test_nacre_ai_installs_the_actual_executable_controller(self):
         with tempfile.TemporaryDirectory() as directory:

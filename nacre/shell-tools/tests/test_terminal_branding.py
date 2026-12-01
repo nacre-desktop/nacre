@@ -165,7 +165,7 @@ class TerminalBrandingTests(unittest.TestCase):
             for name in (
                 "logo-data.js.in",
                 "logo-widget.qml.in",
-                *(app + "-label.svg.in" for app in branding.APPLICATIONS),
+                *(p.name for p in (ROOT / "nacre/shell-tools").glob("*-label.svg.in")),
             ):
                 shutil.copyfile(ROOT / "nacre/shell-tools" / name, tools / name)
             shutil.copyfile(

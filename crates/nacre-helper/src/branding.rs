@@ -9,7 +9,14 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
-pub const APPLICATIONS: [&str; 5] = ["ai", "brain", "settings", "colors", "notifications"];
+pub const APPLICATIONS: [&str; 6] = [
+    "ai",
+    "brain",
+    "settings",
+    "colors",
+    "notifications",
+    "widgets",
+];
 pub const VIEWBOX: &str = "2.8 3 58 58";
 pub fn master(assets: &Path) -> Result<PathBuf> {
     let path = assets.join("branding/nacre-master.svg");

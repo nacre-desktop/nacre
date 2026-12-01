@@ -34,7 +34,7 @@ fn fixture() -> Result<Value> {
     let packed: Value = serde_json::from_slice(&raw)?;
     assert_eq!(
         packed["payload_sha256"],
-        "fb1250592693f803f3654553e2d7f529110d3053b4bbba9b07694d538bfc1c65"
+        "191216f4bcd072e0f746e0e6af2369af94705001c9ab479bfb8b7372190be1fe"
     );
     expanded(&packed["data"], &packed["strings"])
 }
