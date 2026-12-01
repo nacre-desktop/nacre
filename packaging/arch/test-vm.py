@@ -191,6 +191,31 @@ def main():
             timeout=180,
         )
 
+    def keys(*combos):
+        """Press each combo (QMP qcodes, space-separated) on the VM's own keyboard."""
+        with socket.socket(socket.AF_UNIX) as sock:
+            sock.connect(str(out / "qmp.sock"))
+            stream = sock.makefile("rw")
+            stream.readline()
+            commands = [{"execute": "qmp_capabilities"}] + [
+                {
+                    "execute": "send-key",
+                    "arguments": {
+                        "keys": [
+                            {"type": "qcode", "data": key} for key in combo.split()
+                        ]
+                    },
+                }
+                for combo in combos
+            ]
+            for command in commands:
+                stream.write(json.dumps(command) + "\n")
+                stream.flush()
+                while "return" not in (reply := json.loads(stream.readline())):
+                    if "error" in reply:
+                        raise RuntimeError("QMP: " + reply["error"]["desc"])
+                time.sleep(0.2)
+
     def finish(name=None):
         nonlocal stage, started
         rows.append((stage, "PASS", time.monotonic() - started))
@@ -292,6 +317,50 @@ systemctl --user is-active nacre-shell.service
             ).split()
             if sources in ([], ["u", "0"]):
                 raise RuntimeError("The ScreenCast portal offers no sources")
+        if args.tier == "nacre-niri":
+            # Session lock (Clasp C0043 F/A/B'), on the VM keyboard: while hyprlock holds the
+            # lock an IPC quit and bound keys do nothing, and the password still unlocks with
+            # the bound Super+T and Super+G pressed mid-entry (r3122 forwarded binds into it).
+            # hyprlock starts as Nacre's lock_cmd would: hypridle's logind session can be one
+            # of this harness's ssh logins, so Super+L (loginctl lock-session) is not used.
+            guest("echo tester:lockpw42 | sudo chpasswd")
+            windows = (
+                ENVIRONMENT
+                + "nacre-niri msg --json windows | python -c "
+                + shlex.quote(
+                    "import json,sys; print(sorted(w['id'] for w in json.load(sys.stdin)))"
+                )
+            )
+            before, owner = guest(windows), guest("pgrep -o -x nacre-niri")
+            guest("systemd-run --user --collect hyprlock")
+            if not guest(
+                "for i in $(seq 20); do pgrep -x hyprlock && break; sleep 0.5; done; true"
+            ).strip():
+                raise RuntimeError("hyprlock did not start")
+            time.sleep(2)
+            guest(
+                ENVIRONMENT + "nacre-niri msg action quit --skip-confirmation || true"
+            )
+            keys(
+                "meta_l q",
+                "meta_l shift a",
+                "esc",
+                *"lock",
+                "meta_l t",
+                "meta_l g",
+                *"pw42",
+                "ret",
+            )
+            state = guest(
+                "for i in $(seq 20); do pgrep -x hyprlock >/dev/null || break; sleep 0.5; done;"
+                " sleep 3; pgrep -x hyprlock >/dev/null && echo locked || echo unlocked"
+            )
+            if state.strip() != "unlocked":
+                raise RuntimeError("hyprlock did not take the password")
+            if guest("pgrep -o -x nacre-niri || true") != owner:
+                raise RuntimeError("An IPC quit ended the locked session")
+            if guest(windows) != before:
+                raise RuntimeError("A bound key acted while the session was locked")
 
     def interrupted(signum, frame):
         raise RuntimeError("Interrupted by signal " + str(signum))
@@ -335,6 +404,7 @@ bootcmd:
  -drive {q(f"file={out}/seed.iso,media=cdrom,readonly=on")}
  -netdev user,id=net0,hostfwd=tcp:127.0.0.1:{port}-:22
  -serial {q(f"file:{out}/serial.log")}
+ -qmp {q(f"unix:{out}/qmp.sock,server=on,wait=off")}
 """
             vm = subprocess.Popen(
                 shlex.split(command), stdout=log, stderr=subprocess.STDOUT
