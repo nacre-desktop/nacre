@@ -9,4 +9,4 @@ hl.window_rule({name="nacre-native-controls",match={class="^nacre-control$"},cen
 hl.config({xwayland={force_zero_scaling=true}})
 hl.window_rule({name="nacre-settings-bead",match={class="^nacre-settings$"},center=true,float=true,size={"min(max(monitor_w*0.75,720),1100)","min(max(monitor_h*0.8,540),800)"}})
 hl.window_rule({name="nacre-colors-bead",match={class="^nacre-colors$"},center=true,float=true,size={"1100","760"}})
-hl.window_rule({name="nacre-welcome-bead",match={class="^nacre-welcome$"},center=true,float=true})
+hl.window_rule({name="nacre-welcome-bead",match={class="^nacre-welcome$"},center=true,float=true,size={"min(max(monitor_w*0.75,720),1100)","min(max(monitor_h*0.8,540),800)"}})

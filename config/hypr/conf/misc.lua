@@ -7,4 +7,8 @@ hl.config({
         disable_splash_rendering = true,
         disable_hyprland_logo = true,
     },
+    -- Welcome is the first-run screen: Hyprland's own update news would open over it.
+    ecosystem = {
+        no_update_news = true,
+    },
 })

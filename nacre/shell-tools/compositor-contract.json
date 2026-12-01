@@ -1354,6 +1354,14 @@
           "centered": true,
           "floating": true
         },
+        "backend": {
+          "hyprland": {
+            "size": [
+              "min(max(monitor_w*0.75,720),1100)",
+              "min(max(monitor_h*0.8,540),800)"
+            ]
+          }
+        },
         "id": "nacre-welcome-bead"
       }
     ],
