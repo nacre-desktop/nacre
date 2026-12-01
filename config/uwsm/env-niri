@@ -7,7 +7,7 @@ export NIRI_CONFIG="$HOME/.config/nacre/niri/config.kdl"
 # are deployed by tools/configure.py, never read from the retired experiment tree.
 if [ -r "$HOME/.local/share/nacre/niri-on-pc/session/source-revision" ]; then
     export NIRI_CONFIG="$HOME/.local/share/nacre/niri-on-pc/session/config/config.kdl"
-    export PATH="$HOME/.config/uwsm/niri-session-bin:$PATH"
+    export PATH="$HOME/.config/uwsm/session-bin:$HOME/.config/uwsm/niri-session-bin:$PATH"
 fi
 # The GNOME screencast portal chooses its own backend. Do not force a global GDK
 # backend in this session (see niri's Important Software documentation).

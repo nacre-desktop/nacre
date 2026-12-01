@@ -1,0 +1,11 @@
+#!/bin/sh
+# Nacre's lock paths (binds, the Lock action, idle and before-sleep hooks) run a bare `loginctl lock-session`.
+# hypridle picks its logind session once at start, so after a tty login next to an older ssh or VT session it
+# can listen on one that later closes. Lock here directly instead, guarded like hypridle's lock_cmd.
+if [ "$#" = 1 ] && [ "$1" = lock-session ] && [ -x /usr/bin/hyprlock ]; then
+    if pgrep -u "$(id -u)" -x hyprlock >/dev/null; then
+        exit 0
+    fi
+    exec /usr/bin/hyprlock
+fi
+exec /usr/bin/loginctl "$@"

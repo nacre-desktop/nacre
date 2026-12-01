@@ -92,6 +92,17 @@ install. If no share picker appears, check `pacman -Q xdg-desktop-portal-gnome`
 (Hyprland: `xdg-desktop-portal-hyprland`), install it if missing, then log out
 and back in.
 
+## The screen does not lock
+
+Nacre's own lock paths (Super+L, the power key, the Lock action, idle and
+before-sleep locking) start `hyprlock` directly. A lock that comes from outside
+Nacre, such as `loginctl lock-sessions` run by an administrator, goes through
+hypridle. hypridle picks its logind session once, when it starts, so after you log
+in on a tty while an older ssh or VT session of yours is open, it can be listening
+on that other session. Once that session closes, outside lock requests do nothing.
+Log out and back in, or run `systemctl --user restart hypridle.service` (on niri:
+`nacre-niri-lock.service`).
+
 ## Updates
 
 ```sh

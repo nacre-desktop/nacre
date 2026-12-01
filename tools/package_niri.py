@@ -485,6 +485,11 @@ def session(home=None, compositor="niri"):
     subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
     # Let UWSM own export and logout cleanup of the static session variables.
     environment = {**os.environ, **TOOLKIT_ENVIRONMENT}
+    # UWSM always exports PATH, so binds, hypridle and the daemon lock through session-bin/loginctl.
+    session_bin = Path(__file__).resolve().parents[1] / "config/uwsm/session-bin"
+    environment["PATH"] = (
+        str(session_bin) + os.pathsep + environment.get("PATH", os.defpath)
+    )
     environment["NACRE_COMPOSITOR"] = "niri"
     environment["XDG_CURRENT_DESKTOP"] = "niri"
     # UWSM continues to expose the standard desktop identity and finalizes the

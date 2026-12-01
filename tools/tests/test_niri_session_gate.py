@@ -112,7 +112,12 @@ class NiriSessionGateTests(unittest.TestCase):
             line.split("=", 1) for line in result.splitlines() if "=" in line
         )
         self.assertTrue(
-            exported["PATH"].startswith(folder + "/.config/uwsm/niri-session-bin:")
+            exported["PATH"].startswith(
+                folder
+                + "/.config/uwsm/session-bin:"
+                + folder
+                + "/.config/uwsm/niri-session-bin:"
+            )
         )
         self.assertNotIn("niri-on-pc/session-bin", exported["PATH"])
 

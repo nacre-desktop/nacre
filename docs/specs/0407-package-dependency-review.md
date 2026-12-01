@@ -28,7 +28,7 @@ means absence is already handled by a hidden capability, fallback, or clear erro
 | `kcolorscheme` | Dolphin style plugin uses KDE color libraries (`nacre/shell-tools/install-dolphin.py:65-69`). | optdepend |
 | `gtk3` | Palette publishes GTK settings as files; GTK is needed only by GTK apps (`crates/nacre-helper/src/classic_state.rs:733-768`). | optdepend |
 | `hypridle` | Idle service is installed by each compositor session (`tools/package_niri.py:389-398`, `tools/package_hyprland.py:38`). | move |
-| `hyprlock` | Idle lock command and Niri lock route (`config/hypr/hypridle.conf:3`, `config/uwsm/niri-session-bin/loginctl:5-8`). | move |
+| `hyprlock` | Idle lock command and Niri lock route (`config/hypr/hypridle.conf:3`, `config/uwsm/session-bin/loginctl:5-10`). | move |
 | `grim` | Screenshot actions and capture control (`config/niri/bindings.kdl:15-16`, `crates/nacre-helper/src/daemon/control_center.rs:200-203`). | keep |
 | `slurp` | Screenshot selection (`config/niri/bindings.kdl:15-16`, `crates/nacre-helper/src/daemon/control_center.rs:200-203`). | keep |
 | `wl-clipboard` | Screenshot copy and Niri clipboard watcher (`config/niri/bindings.kdl:15-16`, `tools/package_niri.py:329`). | keep |

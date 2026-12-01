@@ -1644,6 +1644,11 @@ class PackageSetupTests(unittest.TestCase):
                 self.assertEqual(environment[name], value)
             self.assertNotIn("HYPRLAND_INSTANCE_SIGNATURE", environment)
             self.assertNotIn("GDK_BACKEND", environment)
+            self.assertTrue(
+                environment["PATH"].startswith(
+                    str(TOOLS.resolve().parent / "config/uwsm/session-bin") + os.pathsep
+                )
+            )
 
     def test_niri_services_start_only_after_environment_is_published(self):
         with patch.object(package_niri.subprocess, "run") as commands:
@@ -1773,6 +1778,11 @@ path.write_text(json.dumps(events))
             self.assertEqual(environment["NACRE_COMPOSITOR"], "hyprland")
             self.assertNotIn("NIRI_CONFIG", environment)
             self.assertNotIn("NIRI_SOCKET", environment)
+            self.assertTrue(
+                environment["PATH"].startswith(
+                    str(TOOLS.resolve().parent / "config/uwsm/session-bin") + os.pathsep
+                )
+            )
 
     def test_distro_alias_mapping_and_unsupported_os(self):
         with tempfile.TemporaryDirectory() as folder:

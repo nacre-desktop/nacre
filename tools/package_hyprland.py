@@ -66,6 +66,11 @@ def session(home=None):
         )
     subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
     environment = dict(os.environ, NACRE_COMPOSITOR="hyprland")
+    # UWSM always exports PATH, so binds, hypridle and the daemon lock through session-bin/loginctl.
+    session_bin = Path(__file__).resolve().parents[1] / "config/uwsm/session-bin"
+    environment["PATH"] = (
+        str(session_bin) + os.pathsep + environment.get("PATH", os.defpath)
+    )
     for name in ("NIRI_SOCKET", "NIRI_CONFIG"):
         environment.pop(name, None)
     os.execvpe(

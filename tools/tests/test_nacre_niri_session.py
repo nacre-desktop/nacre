@@ -607,7 +607,7 @@ class NacreNiriSessionTests(unittest.TestCase):
             prepared = home / ".local/share/nacre/niri-on-pc/session"
             (prepared / "config").mkdir(parents=True)
             (prepared / "source-revision").write_text("fixture\n")
-            wrapper_dir = home / ".config/uwsm/niri-session-bin"
+            wrapper_dir = home / ".config/uwsm/session-bin"
             wrapper_dir.mkdir(parents=True)
             loginctl = wrapper_dir / "loginctl"
             loginctl.write_text("#!/bin/sh\nexit 0\n")
