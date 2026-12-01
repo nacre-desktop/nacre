@@ -194,12 +194,13 @@ else
     local PILL_H=BTN+2*T.spacing.xs
     local footer_top=H-E-PILL_H
     local search_top=E+BTN+GAP
-    add(kit.TextInput{id="search",position="absolute",left=E,top=search_top,width=INNER,height=BTN,
+    -- The same pill as the message input below; no focus ring, the caret shows focus (Bead's ring is a fixed 8 px rect).
+    add(kit.TextInput{id="search",position="absolute",left=E,top=search_top,width=INNER,height=PILL_H,
         text=ui.bind("launcher.search"),placeholder=ui.tr("bead.panel.launcher-search"),padding=T.spacing.sm,padding_left=T.spacing.lg+T.icons.small+T.spacing.sm,padding_right=T.spacing.lg,
-        radius=T.radii.full,font_size=CAPTION,fill="surfaceContainerHigh",focus_ring=true})
-    add(ui.Text{id="search-icon",position="absolute",left=E+T.spacing.md,top=search_top,width=T.icons.small,height=BTN,text="search",font_size=px(T.icons.small),family=T.fonts.icon,text_align="center",color="onSurfaceVariant"})
+        radius=T.radii.full,font_size=BODY,fill="surfaceContainerHigh",focus_ring=false})
+    add(ui.Text{id="search-icon",position="absolute",left=E+T.spacing.md,top=search_top,width=T.icons.small,height=PILL_H,text="search",font_size=px(T.icons.small),family=T.fonts.icon,text_align="center",color="onSurfaceVariant"})
     local warning=get("launcher.warning")
-    local rows_top=search_top+BTN+T.spacing.sm
+    local rows_top=search_top+PILL_H+T.spacing.sm
     local warning_h=warning~="" and META_H+T.spacing.xs or 0
     if warning_h>0 then add(ui.Text{id="launcher-warning",position="absolute",left=E,top=rows_top,width=INNER,height=warning_h,text=warning,font_size=CAPTION,color="onSurfaceVariant"}) end
     rows_top+=warning_h
