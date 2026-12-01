@@ -1,7 +1,7 @@
 //! N0049: the `capabilities` topic, the flags the Settings registry's `visibleWhen`/`enabledWhen`
 //! reference. The values are the ones QML's `NacreSettingsCapabilities` computed, taken from what
 //! the daemon already publishes (`compositor`, `settings.store.desktop`, `settings.store.profile`)
-//! plus three probes made once per daemon start: input devices, `powerprofilesctl` and `pacman`.
+//! plus three probes made once per daemon start: input devices, power-profiles-daemon and `pacman`.
 //! Registry flags absent from the active capability contract,
 //! are absent and consumers evaluate them as false, exactly as QML did.
 //!
@@ -12,7 +12,7 @@ use super::{
     behaviours::changed,
     hub::{failure, Hub, Shared},
 };
-use crate::{process, Result};
+use crate::Result;
 use nacre_protocol::{
     core_services::Health,
     pill_controls::PillEmpty,
@@ -44,6 +44,8 @@ pub struct Env {
     /// `/sys/class/power_supply`
     pub power_supply: PathBuf,
     pub powerprofilesctl: String,
+    /// power-profiles-daemon over the system bus: unreachable (None), else whether it offers "performance".
+    pub profiles: fn() -> futures_util::future::LocalBoxFuture<'static, Option<bool>>,
     pub which: Arc<dyn Fn(&str) -> bool + Send + Sync>,
 }
 impl Env {
@@ -53,6 +55,16 @@ impl Env {
             paths: crate::paths::Paths::environment().expect("daemon home paths"),
             power_supply: "/sys/class/power_supply".into(),
             powerprofilesctl: "powerprofilesctl".into(),
+            profiles: || {
+                Box::pin(async {
+                    let read = async {
+                        let system = zbus::Connection::system().await.ok()?;
+                        super::behaviours::profile_service(&system).await
+                    };
+                    let (_, performance) = tokio::time::timeout(PROBE_LIMIT, read).await.ok()??;
+                    Some(performance)
+                })
+            },
             which: Arc::new(|program| {
                 if program.contains('/') {
                     return std::path::Path::new(program).is_file();
@@ -91,7 +103,7 @@ fn laptop_battery(dir: &std::path::Path) -> bool {
         })
     })
 }
-fn probe(env: &Env) -> Probe {
+fn probe(env: &Env, profiles: Option<bool>) -> Probe {
     use std::io::Read;
     let mut text = String::new();
     let touchpad = std::fs::File::open(&env.devices)
@@ -101,17 +113,10 @@ fn probe(env: &Env) -> Probe {
             let lower = text.to_ascii_lowercase();
             lower.contains("touchpad") || lower.contains("trackpad")
         };
-    let run = |args: &[&str]| {
-        let mut command = std::process::Command::new(&env.powerprofilesctl);
-        command.args(args).env_remove("NOTIFY_SOCKET");
-        process::capture(command, None, PROBE_LIMIT)
-            .ok()
-            .filter(|output| output.status.success())
-            .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
-    };
-    let power_profiles = (env.which)(&env.powerprofilesctl) && run(&["get"]).is_some();
-    let performance_profile =
-        power_profiles && run(&["list"]).is_some_and(|list| list.contains("performance"));
+    // A D-Bus read, not two `powerprofilesctl` Python start-ups (~110 ms CPU at each login); setting a
+    // profile still runs the tool, so it must be installed.
+    let power_profiles = (env.which)(&env.powerprofilesctl) && profiles.is_some();
+    let performance_profile = power_profiles && profiles == Some(true);
     // Packaged niri follows the same verified-unlock gate as source niri.
     let niri_idle = crate::niri_session_gate::allowed(
         "idle",
@@ -267,8 +272,8 @@ pub fn available_methods(hub: &Hub) -> BTreeMap<String, Method> {
     methods
 }
 async fn run_with(hub: Shared, env: Env) -> Result<()> {
-    let probing = env.clone();
-    let mut probed = crate::process::offload(move || probe(&probing)).await?;
+    let (probing, profiles) = (env.clone(), (env.profiles)().await);
+    let mut probed = crate::process::offload(move || probe(&probing, profiles)).await?;
     let mut notices = hub.borrow().observe();
     hub.borrow_mut().service("capabilities", "running", 0)?;
     loop {
@@ -285,8 +290,8 @@ async fn run_with(hub: Shared, env: Env) -> Result<()> {
                 ],
             ) => result?,
             () = REFRESH.notified() => {
-                let probing = env.clone();
-                probed = crate::process::offload(move || probe(&probing)).await?;
+                let (probing, profiles) = (env.clone(), (env.profiles)().await);
+                probed = crate::process::offload(move || probe(&probing, profiles)).await?;
             }
         }
     }

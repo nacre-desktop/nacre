@@ -675,7 +675,9 @@ async fn on_battery(system: &zbus::Connection) -> Option<bool> {
 }
 
 /// The reachable power-profiles-daemon: its proxy and whether it offers "performance".
-async fn profile_service(system: &zbus::Connection) -> Option<(zbus::Proxy<'static>, bool)> {
+pub(super) async fn profile_service(
+    system: &zbus::Connection,
+) -> Option<(zbus::Proxy<'static>, bool)> {
     for (destination, path) in PROFILE_SERVICES {
         let Ok(service) = proxy(system, destination, path, destination).await else {
             continue;

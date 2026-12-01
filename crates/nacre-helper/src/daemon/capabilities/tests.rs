@@ -1,21 +1,20 @@
-//! Fakes only: a temp input-device list and a script for `powerprofilesctl`.
+//! Fakes only: a temp input-device list, a `powerprofilesctl` file and the daemon's D-Bus answer.
 use super::*;
 use serde_json::json;
-use std::os::unix::fs::PermissionsExt;
 
 fn hub() -> Shared {
     Hub::new("caps".into(), false, Duration::from_millis(1)).shared()
 }
-fn env(dir: &std::path::Path, devices: &str, profiles: &str, pacman: bool) -> Env {
+fn env(dir: &std::path::Path, devices: &str, pacman: bool) -> Env {
     std::fs::write(dir.join("devices"), devices).unwrap();
     let ctl = dir.join("powerprofilesctl");
-    std::fs::write(&ctl, format!("#!/bin/sh\n{profiles}")).unwrap();
-    std::fs::set_permissions(&ctl, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(&ctl, "").unwrap();
     Env {
         devices: dir.join("devices"),
         paths: crate::paths::Paths::new(dir),
         power_supply: dir.join("power_supply"),
         powerprofilesctl: ctl.display().to_string(),
+        profiles: || Box::pin(async { Some(true) }),
         which: Arc::new(move |program| {
             if program == "pacman" {
                 pacman
@@ -43,13 +42,15 @@ fn state(hub: &Shared) -> CapabilitiesState {
 #[test]
 fn probes_read_devices_power_profiles_and_pacman() {
     let dir = tempfile::tempdir().unwrap();
-    let both = "case \"$1\" in get) echo balanced;; list) printf '* balanced:\\n\\n  performance:\\n';; esac\n";
     // A laptop battery counts; a mouse's battery (`scope` Device) and mains do not.
     supply(dir.path(), "AC", "Mains", None);
     supply(dir.path(), "hidpp_battery_0", "Battery", Some("Device"));
-    assert!(!probe(&env(dir.path(), "", both, true)).battery);
+    assert!(!probe(&env(dir.path(), "", true), Some(true)).battery);
     supply(dir.path(), "BAT0", "Battery", Some("System"));
-    let p = probe(&env(dir.path(), "N: Name=\"Elan Touchpad\"\n", both, true));
+    let p = probe(
+        &env(dir.path(), "N: Name=\"Elan Touchpad\"\n", true),
+        Some(true),
+    );
     assert_eq!(
         p,
         Probe {
@@ -66,12 +67,14 @@ fn probes_read_devices_power_profiles_and_pacman() {
     std::fs::remove_dir_all(dir.path().join("power_supply/BAT0")).unwrap();
     supply(dir.path(), "BAT1", "Battery", None);
     assert!(
-        probe(&env(dir.path(), "", both, true)).battery,
+        probe(&env(dir.path(), "", true), Some(true)).battery,
         "no scope file: still a battery"
     );
     std::fs::remove_dir_all(dir.path().join("power_supply")).unwrap();
-    let saver = "case \"$1\" in get) echo balanced;; list) printf '* balanced:\\n\\n  power-saver:\\n';; esac\n";
-    let p = probe(&env(dir.path(), "N: Name=\"Keyboard\"\n", saver, false));
+    let p = probe(
+        &env(dir.path(), "N: Name=\"Keyboard\"\n", false),
+        Some(false),
+    );
     assert_eq!(
         p,
         Probe {
@@ -85,18 +88,18 @@ fn probes_read_devices_power_profiles_and_pacman() {
             performance_profile: false
         }
     );
-    // A failing or missing tool means no power profiles.
-    assert!(!probe(&env(dir.path(), "", "exit 1\n", true)).power_profiles);
-    let gone = env(dir.path(), "", both, true);
+    // An unreachable daemon or a missing tool means no power profiles.
+    assert!(!probe(&env(dir.path(), "", true), None).power_profiles);
+    let gone = env(dir.path(), "", true);
     std::fs::remove_file(&gone.powerprofilesctl).unwrap();
-    assert!(!probe(&gone).power_profiles);
+    assert!(!probe(&gone, Some(true)).power_profiles);
 }
 
 #[test]
 fn niri_idle_requires_verified_unlock_even_with_the_packaged_lock_service() {
     let dir = tempfile::tempdir().unwrap();
-    let env = env(dir.path(), "", "exit 1\n", false);
-    assert!(!probe(&env).niri_idle);
+    let env = env(dir.path(), "", false);
+    assert!(!probe(&env, None).niri_idle);
     let acceptance = env.paths.config.join("niri-on-pc/acceptance.json");
     std::fs::create_dir_all(acceptance.parent().unwrap()).unwrap();
     std::fs::write(
@@ -104,20 +107,20 @@ fn niri_idle_requires_verified_unlock_even_with_the_packaged_lock_service() {
         r#"{"phase":"nacre","backendReady":true,"unlockVerified":false}"#,
     )
     .unwrap();
-    assert!(!probe(&env).niri_idle);
+    assert!(!probe(&env, None).niri_idle);
     std::fs::write(
         &acceptance,
         r#"{"phase":"nacre","backendReady":true,"unlockVerified":true}"#,
     )
     .unwrap();
-    assert!(probe(&env).niri_idle);
+    assert!(probe(&env, None).niri_idle);
     std::fs::remove_file(acceptance).unwrap();
     let unit = dir
         .path()
         .join(".config/systemd/user/nacre-niri-lock.service");
     std::fs::create_dir_all(unit.parent().unwrap()).unwrap();
     std::fs::write(unit, "[Service]\n").unwrap();
-    assert!(!probe(&env).niri_idle);
+    assert!(!probe(&env, None).niri_idle);
 }
 
 #[test]
@@ -297,12 +300,7 @@ fn the_topic_is_published_and_follows_its_inputs() {
                 assert!(!state(&hub).flags["niriWorkspaces"]);
                 let task = tokio::task::spawn_local(run_with(
                     hub.clone(),
-                    env(
-                        dir.path(),
-                        "N: Name=\"Touchpad\"\n",
-                        "echo balanced\n",
-                        true,
-                    ),
+                    env(dir.path(), "N: Name=\"Touchpad\"\n", true),
                 ));
                 for _ in 0..200 {
                     if state(&hub).flags["touchpad"] {
