@@ -323,7 +323,8 @@ systemctl --user is-active nacre-shell.service
             # ssh sessions open (hypridle's own logind session is one of them). On nacre-niri
             # (Clasp C0043 F/A/B') an IPC quit and bound keys also do nothing, and the password
             # still unlocks with the bound Super+T and Super+G pressed mid-entry (r3122
-            # forwarded binds into it).
+            # forwarded binds into it). C/D/E: grabs at lock time, a VT switch and an output
+            # coming back must not uncover a magenta marker window (checked with grim).
             guest("echo tester:lockpw42 | sudo chpasswd")
             niri = args.tier == "nacre-niri"
             windows = (
@@ -333,8 +334,39 @@ systemctl --user is-active nacre-shell.service
                     "import json,sys; print(sorted(w['id'] for w in json.load(sys.stdin)))"
                 )
             )
+
+            def shown():
+                """Whether a capture shows the magenta marker window (no lock covers it)."""
+                share = guest(
+                    ENVIRONMENT
+                    + "grim -t ppm - | python -c "
+                    + shlex.quote(
+                        "import sys; d = sys.stdin.buffer.read().split(b'\\n', 3)[3]; print("
+                        "sum(d[i:i + 3] == b'\\xff\\x00\\xff' for i in range(0, len(d), 3)) * 100 // (len(d) // 3))"
+                    )
+                )
+                return int(share) > 0
+
+            def covered(event):
+                if not guest("pgrep -x hyprlock || true").strip() or shown():
+                    raise RuntimeError(event + " uncovered the locked session")
+
             if niri:
+                # The floating Welcome tour would hide most of the marker; Nacre's kitty config is translucent.
+                guest(
+                    ENVIRONMENT
+                    + "nacre-niri msg action close-window; nacre-niri msg action spawn --"
+                    " kitty --config NONE -o background=#ff00ff -o foreground=#ff00ff; sleep 4"
+                )
+                if not shown():
+                    raise RuntimeError("The marker window is not on screen")
                 before, owner = guest(windows), guest("pgrep -o -x nacre-niri")
+                # C (also below): a pending color pick is cancelled at lock time.
+                guest(
+                    ENVIRONMENT
+                    + "setsid -f nacre-niri msg pick-color </dev/null >/tmp/pick 2>&1;"
+                    " sleep 1; [ ! -s /tmp/pick ]"
+                )
 
             def lock(trigger, event):
                 trigger()
@@ -357,10 +389,18 @@ systemctl --user is-active nacre-shell.service
             if not niri:
                 unlock(*"lockpw42")
             else:
+                if "No color was picked" not in guest("cat /tmp/pick"):
+                    raise RuntimeError("A color pick outlived the lock")
                 guest(
                     ENVIRONMENT
                     + "nacre-niri msg action quit --skip-confirmation || true"
                 )
+                # E: a VT switch away and back keeps the lock.
+                keys("ctrl alt f2")
+                time.sleep(3)
+                keys("ctrl alt f1")
+                time.sleep(3)
+                covered("A VT switch")
                 unlock(
                     "meta_l q",
                     "meta_l shift a",
@@ -373,15 +413,30 @@ systemctl --user is-active nacre-shell.service
             # Before sleep: hypridle's before_sleep_cmd must lock too. Its PrepareForSleep
             # match has no sender filter, so an emitted signal stands in for a suspend.
             prepare = "busctl emit /org/freedesktop/login1 org.freedesktop.login1.Manager PrepareForSleep b "
+            if niri:  # C: the screenshot UI open at lock time is closed, not drawn over the lock.
+                guest(ENVIRONMENT + "nacre-niri msg action screenshot; sleep 2")
             lock(
                 lambda: guest(prepare + "true; sleep 2; " + prepare + "false"),
                 "The sleep signal",
             )
+            if niri:
+                covered("The screenshot UI")
             unlock(*"lockpw42")
+            if niri:
+                keys("ret")  # would save a screenshot if its UI were still open
+                if guest("sleep 2; ls -A ~/Pictures/Screenshots 2>/dev/null || true"):
+                    raise RuntimeError("The screenshot UI outlived the lock")
             if niri and guest("pgrep -o -x nacre-niri || true") != owner:
                 raise RuntimeError("An IPC quit ended the locked session")
             if niri and guest(windows) != before:
                 raise RuntimeError("A bound key acted while the session was locked")
+            if niri:  # D: lock with the only output off; turning it on shows the lock.
+                output = "nacre-niri msg output $(nacre-niri msg --json outputs | jq -r 'keys[0]') "
+                guest(ENVIRONMENT + output + "off; sleep 2")
+                lock(lambda: keys("meta_l l"), "Super+L with no output")
+                guest(ENVIRONMENT + output + "on; sleep 3")
+                covered("Turning the output on")
+                unlock(*"lockpw42")
 
     def interrupted(signum, frame):
         raise RuntimeError("Interrupted by signal " + str(signum))
