@@ -76,6 +76,10 @@ After package changes, Nacre shows the private setup plan and asks before
 applying it. The bar's Updates item uses the same updater. Review the package
 summary and log in again if the compositor or shell needs a restart.
 
+Coming from the 0.1.0dev2 preview: after upgrading, run `nacre update`, then log
+out and back in. Until you do, Super+L and the lock before suspend can fail to
+lock the screen, because the fixed lock path only applies to a new login.
+
 ## Uninstall
 
 Review the removal plan first, then remove Nacre's files and the packages:
