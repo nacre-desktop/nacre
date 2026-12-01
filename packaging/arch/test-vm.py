@@ -318,11 +318,10 @@ systemctl --user is-active nacre-shell.service
             if sources in ([], ["u", "0"]):
                 raise RuntimeError("The ScreenCast portal offers no sources")
         if args.tier == "nacre-niri":
-            # Session lock (Clasp C0043 F/A/B'), on the VM keyboard: while hyprlock holds the
-            # lock an IPC quit and bound keys do nothing, and the password still unlocks with
+            # Session lock (Clasp C0043 F/A/B'), on the VM keyboard: Super+L locks even with
+            # this harness's older ssh sessions open (hypridle's own logind session is one of
+            # them), an IPC quit and bound keys do nothing, and the password still unlocks with
             # the bound Super+T and Super+G pressed mid-entry (r3122 forwarded binds into it).
-            # hyprlock starts as Nacre's lock_cmd would: hypridle's logind session can be one
-            # of this harness's ssh logins, so Super+L (loginctl lock-session) is not used.
             guest("echo tester:lockpw42 | sudo chpasswd")
             windows = (
                 ENVIRONMENT
@@ -332,16 +331,29 @@ systemctl --user is-active nacre-shell.service
                 )
             )
             before, owner = guest(windows), guest("pgrep -o -x nacre-niri")
-            guest("systemd-run --user --collect hyprlock")
-            if not guest(
-                "for i in $(seq 20); do pgrep -x hyprlock && break; sleep 0.5; done; true"
-            ).strip():
-                raise RuntimeError("hyprlock did not start")
-            time.sleep(2)
+
+            def lock(trigger, event):
+                trigger()
+                if not guest(
+                    "for i in $(seq 20); do pgrep -x hyprlock && break; sleep 0.5; done; true"
+                ).strip():
+                    raise RuntimeError(event + " did not start hyprlock")
+                time.sleep(2)
+
+            def unlock(*typed):
+                keys(*typed, "ret")
+                state = guest(
+                    "for i in $(seq 20); do pgrep -x hyprlock >/dev/null || break; sleep 0.5; done;"
+                    " sleep 3; pgrep -x hyprlock >/dev/null && echo locked || echo unlocked"
+                )
+                if state.strip() != "unlocked":
+                    raise RuntimeError("hyprlock did not take the password")
+
+            lock(lambda: keys("meta_l l"), "Super+L")
             guest(
                 ENVIRONMENT + "nacre-niri msg action quit --skip-confirmation || true"
             )
-            keys(
+            unlock(
                 "meta_l q",
                 "meta_l shift a",
                 "esc",
@@ -349,14 +361,15 @@ systemctl --user is-active nacre-shell.service
                 "meta_l t",
                 "meta_l g",
                 *"pw42",
-                "ret",
             )
-            state = guest(
-                "for i in $(seq 20); do pgrep -x hyprlock >/dev/null || break; sleep 0.5; done;"
-                " sleep 3; pgrep -x hyprlock >/dev/null && echo locked || echo unlocked"
+            # Before sleep: hypridle's before_sleep_cmd must lock too. Its PrepareForSleep
+            # match has no sender filter, so an emitted signal stands in for a suspend.
+            prepare = "busctl emit /org/freedesktop/login1 org.freedesktop.login1.Manager PrepareForSleep b "
+            lock(
+                lambda: guest(prepare + "true; sleep 2; " + prepare + "false"),
+                "The sleep signal",
             )
-            if state.strip() != "unlocked":
-                raise RuntimeError("hyprlock did not take the password")
+            unlock(*"lockpw42")
             if guest("pgrep -o -x nacre-niri || true") != owner:
                 raise RuntimeError("An IPC quit ended the locked session")
             if guest(windows) != before:
