@@ -221,7 +221,7 @@ class TerminalBrandingTests(unittest.TestCase):
                 (
                     home / ".local/share/icons/hicolor/scalable/apps/nacre-ai.svg"
                 ).read_bytes(),
-                (folder / "nacre-ai.svg").read_bytes(),
+                (folder / "nacre-ai-compact.svg").read_bytes(),
             )
             pixels = (
                 list(image.get_flattened_data())

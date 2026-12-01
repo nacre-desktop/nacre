@@ -458,10 +458,11 @@ pub fn publish(colors: &Map<String, Value>, paths: &Paths, assets: &Path) -> Res
         } else {
             format!("nacre-{app}")
         };
+        // App icons use the flat mark, like the bar and launcher logos (owner 2026-12-01).
         let variant = if app.is_empty() {
-            "full".into()
+            "compact".into()
         } else {
-            format!("{app}-full")
+            format!("{app}-compact")
         };
         atomic(
             &paths

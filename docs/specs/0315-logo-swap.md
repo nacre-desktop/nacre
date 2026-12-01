@@ -15,7 +15,8 @@ template extraction:
 
 - the helper's `full`/`compact`/`symbolic` templates and their five app
   variants, which give the published `nacre*.svg`/`nacre*.png`, the hicolor
-  icons, the lock PNG and the kitty terminal PNG;
+  icons (`compact` since 2026-12-01, so the launcher matches the bar logo), the
+  lock PNG and the kitty terminal PNG;
 - the login `nacre/login/LogoData.js` and `Logo.qml`, and the Brain web symbol
   in `brain/web/index.html` (regenerated with `tools/generate_branding.py --build`);
 - the native shell's themed copies: the compact ones in `shell/bar`, `shell/ui`
