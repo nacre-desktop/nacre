@@ -317,12 +317,15 @@ systemctl --user is-active nacre-shell.service
             ).split()
             if sources in ([], ["u", "0"]):
                 raise RuntimeError("The ScreenCast portal offers no sources")
-        if args.tier == "nacre-niri":
-            # Session lock (Clasp C0043 F/A/B'), on the VM keyboard: Super+L locks even with
-            # this harness's older ssh sessions open (hypridle's own logind session is one of
-            # them), an IPC quit and bound keys do nothing, and the password still unlocks with
-            # the bound Super+T and Super+G pressed mid-entry (r3122 forwarded binds into it).
+        # An upgraded session (restart) still runs the old session files until `nacre update`.
+        if args.tier in ("nacre-niri", "hyprland") and not restart:
+            # Session lock, on the VM keyboard: Super+L locks even with this harness's older
+            # ssh sessions open (hypridle's own logind session is one of them). On nacre-niri
+            # (Clasp C0043 F/A/B') an IPC quit and bound keys also do nothing, and the password
+            # still unlocks with the bound Super+T and Super+G pressed mid-entry (r3122
+            # forwarded binds into it).
             guest("echo tester:lockpw42 | sudo chpasswd")
+            niri = args.tier == "nacre-niri"
             windows = (
                 ENVIRONMENT
                 + "nacre-niri msg --json windows | python -c "
@@ -330,7 +333,8 @@ systemctl --user is-active nacre-shell.service
                     "import json,sys; print(sorted(w['id'] for w in json.load(sys.stdin)))"
                 )
             )
-            before, owner = guest(windows), guest("pgrep -o -x nacre-niri")
+            if niri:
+                before, owner = guest(windows), guest("pgrep -o -x nacre-niri")
 
             def lock(trigger, event):
                 trigger()
@@ -350,18 +354,22 @@ systemctl --user is-active nacre-shell.service
                     raise RuntimeError("hyprlock did not take the password")
 
             lock(lambda: keys("meta_l l"), "Super+L")
-            guest(
-                ENVIRONMENT + "nacre-niri msg action quit --skip-confirmation || true"
-            )
-            unlock(
-                "meta_l q",
-                "meta_l shift a",
-                "esc",
-                *"lock",
-                "meta_l t",
-                "meta_l g",
-                *"pw42",
-            )
+            if not niri:
+                unlock(*"lockpw42")
+            else:
+                guest(
+                    ENVIRONMENT
+                    + "nacre-niri msg action quit --skip-confirmation || true"
+                )
+                unlock(
+                    "meta_l q",
+                    "meta_l shift a",
+                    "esc",
+                    *"lock",
+                    "meta_l t",
+                    "meta_l g",
+                    *"pw42",
+                )
             # Before sleep: hypridle's before_sleep_cmd must lock too. Its PrepareForSleep
             # match has no sender filter, so an emitted signal stands in for a suspend.
             prepare = "busctl emit /org/freedesktop/login1 org.freedesktop.login1.Manager PrepareForSleep b "
@@ -370,9 +378,9 @@ systemctl --user is-active nacre-shell.service
                 "The sleep signal",
             )
             unlock(*"lockpw42")
-            if guest("pgrep -o -x nacre-niri || true") != owner:
+            if niri and guest("pgrep -o -x nacre-niri || true") != owner:
                 raise RuntimeError("An IPC quit ended the locked session")
-            if guest(windows) != before:
+            if niri and guest(windows) != before:
                 raise RuntimeError("A bound key acted while the session was locked")
 
     def interrupted(signum, frame):
