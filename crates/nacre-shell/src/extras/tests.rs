@@ -1738,7 +1738,9 @@ async fn a_wheel_burst_over_strand_steps_live_and_starts_one_switch_for_its_last
     let mut runtime = crate::reload::Runtime::panel_session(session, true)
         .with_extras(extras)
         .unwrap();
-    runtime.services(Box::new(|_| {}));
+    let woken = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = woken.clone();
+    runtime.services(Box::new(move |event| sink.lock().unwrap().push(event)));
     assert!(runtime.viewport(1920, 1200));
     runtime.stage(UiEvent::Reload).unwrap();
     assert!(runtime.commit());
@@ -1771,7 +1773,7 @@ async fn a_wheel_burst_over_strand_steps_live_and_starts_one_switch_for_its_last
     };
     let mut picks = vec![selection(&runtime)];
     let mut steps = Vec::new();
-    for _ in 0..3 {
+    for step in 0..3 {
         steps.push(std::time::Instant::now());
         runtime
             .stage(UiEvent::Scroll {
@@ -1783,7 +1785,26 @@ async fn a_wheel_burst_over_strand_steps_live_and_starts_one_switch_for_its_last
         runtime.commit();
         picks.push(selection(&runtime));
         tokio::time::sleep(Duration::from_millis(30)).await;
+        if step == 0 {
+            // A wallpaper committed mid-burst (another output's landing, a poster): the luma watch wakes every Strand,
+            // and that stage must neither land the pick nor call the daemon.
+            woken.lock().unwrap().clear();
+            let luma = crate::wallpaper_luma::Luma {
+                on_surface: 0.8,
+                surface: 0.02,
+                cells: Vec::new(),
+            };
+            crate::wallpaper_luma::publish("strand-wheel-burst", Arc::new(luma));
+            let wakes = std::mem::take(&mut *woken.lock().unwrap());
+            assert!(!wakes.is_empty(), "the luma watch wakes Strand");
+            for event in wakes {
+                if runtime.stage(event).unwrap().is_some() {
+                    runtime.commit();
+                }
+            }
+        }
     }
+    crate::wallpaper_luma::remove("strand-wheel-burst");
     assert!(
         picks.windows(2).all(|pair| pair[0] != pair[1]),
         "each wheel step advances the selection by one: {picks:?}"
@@ -1794,7 +1815,12 @@ async fn a_wheel_burst_over_strand_steps_live_and_starts_one_switch_for_its_last
         .windows(2)
         .all(|pair| pair[1] - pair[0] < WALLPAPER_SETTLE)
     {
-        assert!(lab.calls.try_recv().is_err(), "nothing switches mid-burst");
+        let stray: Vec<_> = std::iter::from_fn(|| lab.calls.try_recv().ok()).collect();
+        let gaps: Vec<_> = steps.windows(2).map(|pair| pair[1] - pair[0]).collect();
+        assert!(
+            stray.is_empty(),
+            "nothing switches mid-burst: {stray:?} (steps {gaps:?} apart)"
+        );
     } else {
         while lab.calls.try_recv().is_ok() {}
     }
