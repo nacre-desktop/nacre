@@ -8,7 +8,10 @@ use serde_json::{Value as Json, json};
 use std::{collections::BTreeMap, path::Path};
 
 fn model_harness() -> (Harness, std::path::PathBuf) {
-    let root = std::env::temp_dir().join(format!("bead-widget-app-{}", std::process::id()));
+    // Tests run in parallel: one directory per call, or one test deletes another's.
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let call = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let root = std::env::temp_dir().join(format!("bead-widget-app-{}-{call}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let app = root.join("widgets/app");
     std::fs::create_dir_all(&app).unwrap();
