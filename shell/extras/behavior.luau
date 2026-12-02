@@ -4,10 +4,13 @@ local function body_height(s)
 end
 
 local function wallpaper_item_matches(item,s)
+  local query=tostring(s["extras.query"] or "")
+  -- No words match every row: build nothing (this runs for every row, several times a move).
+  if not query:find("%S") then return true end
   local text=(tostring(item.title or "").." "..tostring(item.id or "")):lower()
   -- "video" and "still" also match the media type (a still is an image that is not animated).
   local media=item.kind=="video" and "video" or (item.animated~=true and "still" or "")
-  for word in tostring(s["extras.query"] or ""):lower():gmatch("%S+") do
+  for word in query:lower():gmatch("%S+") do
     if not text:find(word,1,true) and word~=media then return false end
   end
   return true
@@ -65,9 +68,11 @@ local function source_rows(s)
     kind == "overview" and (s["extras.windows"] or {}) or (s["extras.rows"] or {})
 end
 
-local function filtered(s)
+-- `selection`: normalized_selection(s), when the caller has it already.
+local function filtered(s, selection)
   local kind, query, source = source_rows(s)
-  local out, selection = {}, normalized_selection(s)
+  local out = {}
+  selection = selection or normalized_selection(s)
   for _, source_item in ipairs(source) do
     -- Palette rows arrive already filtered and ordered by menu.query. Luau must not
     -- change the engine's query semantics, ranking, or result order.
@@ -145,13 +150,14 @@ local function step(s, delta)
     s["extras.scroll"] = math.clamp((s["extras.scroll"] or 0)+delta*step_size,0,maximum)
     return
   end
-  local count = #filtered(s)
   local current=normalized_selection(s)
+  local rows=filtered(s,current)
+  local count = #rows
   local index = count == 0 and 1 or (kind == "wallpaper" and ((current-1+delta)%count)+1 or math.clamp(current+delta,1,count))
   if kind=="wallpaper" then s["extras.wallpaper.position"]=unwrapped_selection(s,index,count,current) end
   s["extras.selection"] = index
   if kind == "wallpaper" then
-    local item=filtered(s)[index]
+    local item=rows[index]
     s["extras.wallpaper.selection_id"]=item and item.id or ""
     if item then s["extras.request"]="wallpaper:move:"..tostring(item.id) end
   end
@@ -173,7 +179,8 @@ local function choose(s)
     s["extras.selection"] = kind == "wallpaper" and normalized_selection(s) or 1
     s["extras.selection_query"] = query
   end
-  local item = filtered(s)[normalized_selection(s)]
+  local selection=normalized_selection(s)
+  local item = filtered(s,selection)[selection]
   if not item or item.disabled == true then return end
   if kind == "wallpaper" then s["extras.wallpaper.selection_id"]=item.id end
   if kind == "overview" then s["extras.request"] = "focus:"..tostring(item.id)
@@ -258,11 +265,12 @@ local exports = {
       local previous=normalized_selection(s)
       s["extras.selection_query"] = query
       if s["extras.kind"] == "wallpaper" then s["extras.wallpaper.selection_id"] = id end
-      for index, item in ipairs(filtered(s)) do
+      local rows=filtered(s)
+      for index, item in ipairs(rows) do
         if item.id == id then
           s["extras.selection"] = index
           if s["extras.kind"]=="wallpaper" then
-            s["extras.wallpaper.position"]=unwrapped_selection(s,index,#filtered(s),previous)
+            s["extras.wallpaper.position"]=unwrapped_selection(s,index,#rows,previous)
           end
           return
         end

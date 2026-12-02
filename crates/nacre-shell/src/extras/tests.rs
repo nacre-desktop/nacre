@@ -4313,6 +4313,138 @@ pub(crate) async fn retirement() {
     }
 }
 
+/// Strand's filter, selection and step paths, over stills, videos and animated images, with no query, a blank one,
+/// words that match title, path and media type, none, and selections in, out of and missing from the filter. The
+/// transcript is what the behaviour produced before its O(N) constant was cut (e54a8372b): it must not change.
+#[test]
+fn strand_filter_selection_and_steps_keep_their_results() -> bead_test::Result<()> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell");
+    let palette = bead::render::Palette::read(&root.join("palette.json"))?;
+    let fallback = crate::sound::fallback(palette.get("surface")?);
+    let mut session = bead::ui::Session::new(
+        root.clone(),
+        "extras/main.luau".into(),
+        root.join("palette.json"),
+        palette,
+        fallback,
+    );
+    let initial = session.reload()?;
+    session.commit(initial);
+    let path = root.join("extras/behavior.luau");
+    let behavior = bead::ui::script::Script::load(&std::fs::read(&path)?, &path).unwrap();
+    let row = |id: &str, kind: &str, animated: bool, title: &str, active: bool| json!({"id":id,"kind":kind,"animated":animated,"title":title,"thumbnail":"","preview":"","active":active});
+    let rows = Value::list(vec![
+        row("/w/Aurora.png", "image", false, "Aurora Borealis", false),
+        row("/w/coast.jpg", "image", false, "Coast", true),
+        row("/w/garden-path.jpg", "image", false, "Garden path", false),
+        row("/w/movie.mp4", "video", false, "Movie night", false),
+        row("/w/anim.gif", "image", true, "Animated garden", false),
+        row("/w/last.jpg", "image", false, "Last light", false),
+        row("/w/GARDEN-2.png", "image", false, "Second", false),
+        row("/w/clip.webm", "video", false, "Clip", false),
+    ]);
+    let short = |value: Option<&Value>| match value {
+        Some(Value::Text(text)) => text.rsplit('/').next().unwrap_or_default().to_owned(),
+        Some(Value::Number(number)) => number.to_string(),
+        other => format!("{other:?}"),
+    };
+    let mut transcript = String::new();
+    for query in [
+        "",
+        "   ",
+        "garden",
+        "GARDEN path",
+        "video",
+        "still garden",
+        "zzz",
+    ] {
+        for selected in ["", "/w/coast.jpg", "/w/movie.mp4", "/w/nope.jpg"] {
+            let mut stores = session.stores.clone();
+            stores.commit(BTreeMap::from([
+                ("extras.kind".into(), Value::Text("wallpaper".into())),
+                ("extras.rows".into(), rows.clone()),
+                ("extras.query".into(), Value::Text(query.into())),
+                ("extras.selection_query".into(), Value::Text(String::new())),
+                ("extras.selection".into(), Value::Number(3.)),
+                ("extras.wallpaper.position".into(), Value::Number(17.)),
+                (
+                    "extras.wallpaper.selection_id".into(),
+                    Value::Text(selected.into()),
+                ),
+            ]))?;
+            let Value::List(found) = behavior.resolve("extras.filtered", &stores).unwrap() else {
+                panic!("rows")
+            };
+            let found: Vec<String> = found
+                .iter()
+                .map(|row| {
+                    let id = row["id"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .rsplit('/')
+                        .next()
+                        .unwrap_or_default();
+                    format!("{id}{}", if row["selected"] == true { "*" } else { "" })
+                })
+                .collect();
+            let mut line = format!("{query:?} {selected:?} [{}]", found.join(" "));
+            for (action, argument) in [
+                ("extras.next", Value::Bool(true)),
+                ("extras.prev", Value::Bool(true)),
+                ("strand_wheel", Value::Number(-1.)),
+                ("extras.choose", Value::Bool(true)),
+                ("extras.select", Value::Text("/w/garden-path.jpg".into())),
+            ] {
+                let after = behavior.action(action, &stores, argument).unwrap();
+                let keys = [
+                    "extras.selection",
+                    "extras.wallpaper.position",
+                    "extras.wallpaper.selection_id",
+                    "extras.request",
+                ];
+                let values: Vec<String> = keys.iter().map(|key| short(after.get(key))).collect();
+                line += &format!(" {action}=({})", values.join(","));
+            }
+            transcript += &line;
+            transcript.push('\n');
+        }
+    }
+    assert_eq!(
+        transcript, STRAND_BEHAVIOR_TRANSCRIPT,
+        "STRAND_TRANSCRIPT_BEGIN\n{transcript}STRAND_TRANSCRIPT_END"
+    );
+    Ok(())
+}
+const STRAND_BEHAVIOR_TRANSCRIPT: &str = r#""" "" [Aurora.png coast.jpg* garden-path.jpg movie.mp4 anim.gif last.jpg GARDEN-2.png clip.webm] extras.next=(3,3,garden-path.jpg,garden-path.jpg) extras.prev=(1,1,Aurora.png,Aurora.png) strand_wheel=(1,1,Aurora.png,Aurora.png) extras.choose=(3,17,coast.jpg,coast.jpg) extras.select=(3,3,garden-path.jpg,)
+"" "/w/coast.jpg" [Aurora.png coast.jpg* garden-path.jpg movie.mp4 anim.gif last.jpg GARDEN-2.png clip.webm] extras.next=(3,3,garden-path.jpg,garden-path.jpg) extras.prev=(1,1,Aurora.png,Aurora.png) strand_wheel=(1,1,Aurora.png,Aurora.png) extras.choose=(3,17,coast.jpg,coast.jpg) extras.select=(3,3,garden-path.jpg,)
+"" "/w/movie.mp4" [Aurora.png coast.jpg garden-path.jpg movie.mp4* anim.gif last.jpg GARDEN-2.png clip.webm] extras.next=(5,5,anim.gif,anim.gif) extras.prev=(3,3,garden-path.jpg,garden-path.jpg) strand_wheel=(3,3,garden-path.jpg,garden-path.jpg) extras.choose=(3,17,movie.mp4,movie.mp4) extras.select=(3,3,garden-path.jpg,)
+"" "/w/nope.jpg" [Aurora.png coast.jpg* garden-path.jpg movie.mp4 anim.gif last.jpg GARDEN-2.png clip.webm] extras.next=(3,3,garden-path.jpg,garden-path.jpg) extras.prev=(1,1,Aurora.png,Aurora.png) strand_wheel=(1,1,Aurora.png,Aurora.png) extras.choose=(3,17,coast.jpg,coast.jpg) extras.select=(3,3,garden-path.jpg,)
+"   " "" [Aurora.png coast.jpg* garden-path.jpg movie.mp4 anim.gif last.jpg GARDEN-2.png clip.webm] extras.next=(3,3,garden-path.jpg,garden-path.jpg) extras.prev=(1,1,Aurora.png,Aurora.png) strand_wheel=(1,1,Aurora.png,Aurora.png) extras.choose=(2,17,coast.jpg,coast.jpg) extras.select=(3,3,garden-path.jpg,)
+"   " "/w/coast.jpg" [Aurora.png coast.jpg* garden-path.jpg movie.mp4 anim.gif last.jpg GARDEN-2.png clip.webm] extras.next=(3,3,garden-path.jpg,garden-path.jpg) extras.prev=(1,1,Aurora.png,Aurora.png) strand_wheel=(1,1,Aurora.png,Aurora.png) extras.choose=(2,17,coast.jpg,coast.jpg) extras.select=(3,3,garden-path.jpg,)
+"   " "/w/movie.mp4" [Aurora.png coast.jpg garden-path.jpg movie.mp4* anim.gif last.jpg GARDEN-2.png clip.webm] extras.next=(5,5,anim.gif,anim.gif) extras.prev=(3,3,garden-path.jpg,garden-path.jpg) strand_wheel=(3,3,garden-path.jpg,garden-path.jpg) extras.choose=(4,17,movie.mp4,movie.mp4) extras.select=(3,3,garden-path.jpg,)
+"   " "/w/nope.jpg" [Aurora.png coast.jpg* garden-path.jpg movie.mp4 anim.gif last.jpg GARDEN-2.png clip.webm] extras.next=(3,3,garden-path.jpg,garden-path.jpg) extras.prev=(1,1,Aurora.png,Aurora.png) strand_wheel=(1,1,Aurora.png,Aurora.png) extras.choose=(2,17,coast.jpg,coast.jpg) extras.select=(3,3,garden-path.jpg,)
+"garden" "" [garden-path.jpg anim.gif GARDEN-2.png*] extras.next=(1,4,garden-path.jpg,garden-path.jpg) extras.prev=(2,2,anim.gif,anim.gif) strand_wheel=(2,2,anim.gif,anim.gif) extras.choose=(3,17,GARDEN-2.png,GARDEN-2.png) extras.select=(1,4,garden-path.jpg,)
+"garden" "/w/coast.jpg" [garden-path.jpg anim.gif GARDEN-2.png*] extras.next=(1,4,garden-path.jpg,garden-path.jpg) extras.prev=(2,2,anim.gif,anim.gif) strand_wheel=(2,2,anim.gif,anim.gif) extras.choose=(3,17,GARDEN-2.png,GARDEN-2.png) extras.select=(1,4,garden-path.jpg,)
+"garden" "/w/movie.mp4" [garden-path.jpg anim.gif GARDEN-2.png*] extras.next=(1,4,garden-path.jpg,garden-path.jpg) extras.prev=(2,2,anim.gif,anim.gif) strand_wheel=(2,2,anim.gif,anim.gif) extras.choose=(3,17,GARDEN-2.png,GARDEN-2.png) extras.select=(1,4,garden-path.jpg,)
+"garden" "/w/nope.jpg" [garden-path.jpg anim.gif GARDEN-2.png*] extras.next=(1,4,garden-path.jpg,garden-path.jpg) extras.prev=(2,2,anim.gif,anim.gif) strand_wheel=(2,2,anim.gif,anim.gif) extras.choose=(3,17,GARDEN-2.png,GARDEN-2.png) extras.select=(1,4,garden-path.jpg,)
+"GARDEN path" "" [garden-path.jpg*] extras.next=(1,17,garden-path.jpg,garden-path.jpg) extras.prev=(1,17,garden-path.jpg,garden-path.jpg) strand_wheel=(1,17,garden-path.jpg,garden-path.jpg) extras.choose=(1,17,garden-path.jpg,garden-path.jpg) extras.select=(1,17,garden-path.jpg,)
+"GARDEN path" "/w/coast.jpg" [garden-path.jpg*] extras.next=(1,17,garden-path.jpg,garden-path.jpg) extras.prev=(1,17,garden-path.jpg,garden-path.jpg) strand_wheel=(1,17,garden-path.jpg,garden-path.jpg) extras.choose=(1,17,garden-path.jpg,garden-path.jpg) extras.select=(1,17,garden-path.jpg,)
+"GARDEN path" "/w/movie.mp4" [garden-path.jpg*] extras.next=(1,17,garden-path.jpg,garden-path.jpg) extras.prev=(1,17,garden-path.jpg,garden-path.jpg) strand_wheel=(1,17,garden-path.jpg,garden-path.jpg) extras.choose=(1,17,garden-path.jpg,garden-path.jpg) extras.select=(1,17,garden-path.jpg,)
+"GARDEN path" "/w/nope.jpg" [garden-path.jpg*] extras.next=(1,17,garden-path.jpg,garden-path.jpg) extras.prev=(1,17,garden-path.jpg,garden-path.jpg) strand_wheel=(1,17,garden-path.jpg,garden-path.jpg) extras.choose=(1,17,garden-path.jpg,garden-path.jpg) extras.select=(1,17,garden-path.jpg,)
+"video" "" [movie.mp4 clip.webm*] extras.next=(1,1,movie.mp4,movie.mp4) extras.prev=(1,1,movie.mp4,movie.mp4) strand_wheel=(1,1,movie.mp4,movie.mp4) extras.choose=(2,17,clip.webm,clip.webm) extras.select=(3,17,garden-path.jpg,)
+"video" "/w/coast.jpg" [movie.mp4 clip.webm*] extras.next=(1,1,movie.mp4,movie.mp4) extras.prev=(1,1,movie.mp4,movie.mp4) strand_wheel=(1,1,movie.mp4,movie.mp4) extras.choose=(2,17,clip.webm,clip.webm) extras.select=(3,17,garden-path.jpg,)
+"video" "/w/movie.mp4" [movie.mp4* clip.webm] extras.next=(2,18,clip.webm,clip.webm) extras.prev=(2,18,clip.webm,clip.webm) strand_wheel=(2,18,clip.webm,clip.webm) extras.choose=(1,17,movie.mp4,movie.mp4) extras.select=(3,17,garden-path.jpg,)
+"video" "/w/nope.jpg" [movie.mp4 clip.webm*] extras.next=(1,1,movie.mp4,movie.mp4) extras.prev=(1,1,movie.mp4,movie.mp4) strand_wheel=(1,1,movie.mp4,movie.mp4) extras.choose=(2,17,clip.webm,clip.webm) extras.select=(3,17,garden-path.jpg,)
+"still garden" "" [garden-path.jpg GARDEN-2.png*] extras.next=(1,1,garden-path.jpg,garden-path.jpg) extras.prev=(1,1,garden-path.jpg,garden-path.jpg) strand_wheel=(1,1,garden-path.jpg,garden-path.jpg) extras.choose=(2,17,GARDEN-2.png,GARDEN-2.png) extras.select=(1,1,garden-path.jpg,)
+"still garden" "/w/coast.jpg" [garden-path.jpg GARDEN-2.png*] extras.next=(1,1,garden-path.jpg,garden-path.jpg) extras.prev=(1,1,garden-path.jpg,garden-path.jpg) strand_wheel=(1,1,garden-path.jpg,garden-path.jpg) extras.choose=(2,17,GARDEN-2.png,GARDEN-2.png) extras.select=(1,1,garden-path.jpg,)
+"still garden" "/w/movie.mp4" [garden-path.jpg GARDEN-2.png*] extras.next=(1,1,garden-path.jpg,garden-path.jpg) extras.prev=(1,1,garden-path.jpg,garden-path.jpg) strand_wheel=(1,1,garden-path.jpg,garden-path.jpg) extras.choose=(2,17,GARDEN-2.png,GARDEN-2.png) extras.select=(1,1,garden-path.jpg,)
+"still garden" "/w/nope.jpg" [garden-path.jpg GARDEN-2.png*] extras.next=(1,1,garden-path.jpg,garden-path.jpg) extras.prev=(1,1,garden-path.jpg,garden-path.jpg) strand_wheel=(1,1,garden-path.jpg,garden-path.jpg) extras.choose=(2,17,GARDEN-2.png,GARDEN-2.png) extras.select=(1,1,garden-path.jpg,)
+"zzz" "" [] extras.next=(1,1,,) extras.prev=(1,1,,) strand_wheel=(1,1,,) extras.choose=(1,17,,) extras.select=(3,17,garden-path.jpg,)
+"zzz" "/w/coast.jpg" [] extras.next=(1,1,,) extras.prev=(1,1,,) strand_wheel=(1,1,,) extras.choose=(1,17,coast.jpg,) extras.select=(3,17,garden-path.jpg,)
+"zzz" "/w/movie.mp4" [] extras.next=(1,1,,) extras.prev=(1,1,,) strand_wheel=(1,1,,) extras.choose=(1,17,movie.mp4,) extras.select=(3,17,garden-path.jpg,)
+"zzz" "/w/nope.jpg" [] extras.next=(1,1,,) extras.prev=(1,1,,) strand_wheel=(1,1,,) extras.choose=(1,17,nope.jpg,) extras.select=(3,17,garden-path.jpg,)
+"#;
+
 #[tokio::test(flavor = "current_thread")]
 async fn keyboard_search_and_focus_use_the_actual_luau_view() {
     use bead::wayland::{SceneSource, UiEvent};
