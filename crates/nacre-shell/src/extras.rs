@@ -543,11 +543,13 @@ impl WallpaperActivationQueue {
         }
     }
 }
-/// A thumbnail that settled without an image (not written yet) is asked for again once after this,
-/// then once more after the second delay, then left blank for the visit.
+/// A thumbnail that settled without an image (not written yet) or pick data is asked for again after this, then
+/// after doubling delays (retries at about 0.5, 2, 5, 11, 23 and 47 s), then left blank for the visit at about 95 s:
+/// the daemon's palette prewarm samples each clip in turn (about 1.2 s each), so an open with 19 videos in view
+/// had its last palettes 47 s after the first answer (2026-11-30).
 const THUMB_RETRY_FIRST: Duration = Duration::from_millis(if cfg!(test) { 40 } else { 500 });
-const THUMB_RETRY_NEXT: Duration = Duration::from_millis(if cfg!(test) { 80 } else { 1500 });
-const THUMB_RETRIES: u8 = 2;
+const THUMB_RETRY_NEXT: Duration = Duration::from_millis(if cfg!(test) { 20 } else { 1500 });
+const THUMB_RETRIES: u8 = 6;
 /// Strand moves, and the wallpaper change they cause, run for this long (out-quint, like the pearls).
 const WALLPAPER_MOVE_MS: u32 = 500;
 /// Moves closer together than twice this are a glide (a held key, a flick): the strand draws them as one sweep.
@@ -2156,7 +2158,7 @@ impl Extras {
                     .or_insert((0, now + THUMB_RETRY_FIRST));
                 if slot.0 <= THUMB_RETRIES && now >= slot.1 {
                     if slot.0 < THUMB_RETRIES {
-                        *slot = (slot.0 + 1, now + THUMB_RETRY_NEXT);
+                        *slot = (slot.0 + 1, now + THUMB_RETRY_NEXT * (1 << slot.0));
                         state.catalogue_settled_handles.remove(&logical);
                     } else {
                         slot.0 = THUMB_RETRIES + 1;

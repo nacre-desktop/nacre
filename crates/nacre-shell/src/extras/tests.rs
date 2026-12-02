@@ -3180,65 +3180,64 @@ fn thumbnail_scene(handles: &[&str]) -> bead::render::Scene {
         ..Scene::empty(8., 6.)
     }
 }
+/// Drives the picker over `id`'s card until `until` (or 2.5 s); each catalogue ask is settled, then `after` runs
+/// with the ask's number. Returns when each ask came.
+async fn retry_asks(
+    lab: &mut Lab,
+    extras: &Extras,
+    open: &Stores,
+    wake: &CallWake,
+    id: &str,
+    after: impl Fn(&Extras, usize),
+    until: impl Fn(&Extras) -> bool,
+) -> Vec<Duration> {
+    let started = std::time::Instant::now();
+    let mut asked = Vec::new();
+    while started.elapsed() < Duration::from_millis(2500) && !until(extras) {
+        extras.project(open, Some(wake.clone()));
+        extras.attach_images(&mut thumbnail_scene(&[id]), Some(wake.clone()));
+        if let Ok(Some((method, params))) =
+            tokio::time::timeout(Duration::from_millis(10), lab.calls.recv()).await
+        {
+            assert_eq!(method, "wallpaper.catalogue");
+            assert_eq!(params["ids"], json!([id]));
+            asked.push(started.elapsed());
+            for _ in 0..200 {
+                extras.project(open, Some(wake.clone()));
+                if extras.state.borrow().catalogue.is_none() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            after(extras, asked.len());
+        }
+    }
+    asked
+}
 #[tokio::test(flavor = "current_thread")]
-async fn a_thumbnail_that_settles_empty_is_retried_twice_then_given_up() {
+async fn a_thumbnail_that_settles_empty_is_retried_with_growing_delays_then_given_up() {
     let mut lab = lab_with_topics(vec!["wallpaper.active".into()]).await;
     let (extras, open, wake) = open_picker(&mut lab).await;
     let blank = "/fixture/next.jpg";
     let handle = format!("thumbnail:{blank}");
     // Its file is not there (yet) and the reply does not change that.
-    let unready = |extras: &Extras| {
+    let unready = |extras: &Extras, _: usize| {
         extras.state.borrow_mut().catalogue_result.iter_mut().for_each(|entry| {
             entry["thumbnail"] = "/fixture/not-written-yet.jpg".into();
             entry["palette"] = json!({"mode":"dark","colours":{"background":"#102030","onSurface":"#f0f0f0","primary":"#22aa88"}});
         });
     };
-    unready(&extras);
-    let settle = |extras: &Extras| extras.state.borrow().catalogue.is_none();
-    let mut requests = 0;
-    // First sight, then each due retry: one request apiece; a not-yet-due look asks nothing.
-    for (wait, asks) in [
-        (0, true),
-        (0, false),
-        (60, true),
-        (100, true),
-        (100, false),
-        (100, false),
-    ] {
-        tokio::time::sleep(Duration::from_millis(wait)).await;
-        extras.project(&open, Some(wake.clone()));
-        extras.attach_images(&mut thumbnail_scene(&[blank]), Some(wake.clone()));
-        let got = tokio::time::timeout(Duration::from_millis(150), lab.calls.recv())
-            .await
-            .ok()
-            .flatten();
-        {
-            let state = extras.state.borrow();
-            assert_eq!(
-                got.is_some(),
-                asks,
-                "step after {wait} ms: {got:?} settled={:?} retries={:?} pending={} open={}",
-                state.catalogue_settled_handles,
-                state.thumb_retries,
-                state.catalogue.is_some(),
-                state.wallpaper_open
-            );
-        }
-        if let Some((method, params)) = got {
-            assert_eq!(method, "wallpaper.catalogue");
-            assert_eq!(params["ids"], json!([blank]));
-            requests += 1;
-            for _ in 0..200 {
-                extras.project(&open, Some(wake.clone()));
-                if settle(&extras) {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-            unready(&extras);
-        }
-    }
-    assert_eq!(requests, 3, "the first ask and exactly two retries");
+    unready(&extras, 0);
+    let asked = retry_asks(&mut lab, &extras, &open, &wake, blank, unready, |_| false).await;
+    assert_eq!(
+        asked.len(),
+        1 + usize::from(THUMB_RETRIES),
+        "the first ask and one per retry, nothing after the give-up: {asked:?}"
+    );
+    assert!(
+        asked[6] - asked[5] >= THUMB_RETRY_NEXT * 8,
+        "the waits double (the sixth is 16x the first): {asked:?}"
+    );
     assert_eq!(
         extras.state.borrow().thumb_retries[&handle].0,
         THUMB_RETRIES + 1
@@ -3252,6 +3251,42 @@ async fn a_thumbnail_that_settles_empty_is_retried_twice_then_given_up() {
         extras.state.borrow().thumb_retries.is_empty(),
         "the count resets on close"
     );
+}
+#[tokio::test(flavor = "current_thread")]
+async fn a_video_palette_the_prewarm_writes_after_the_second_retry_still_reaches_its_card() {
+    let mut lab = lab_with_topics(vec!["wallpaper.active".into()]).await;
+    let (extras, open, wake) = open_picker(&mut lab).await;
+    let video = "/fixture/next.mp4";
+    // The daemon answers at once, but its palette marker for a clip lands seconds later (2026-12-02: 3.5-4.5 s
+    // after the first answer), so the first three answers carry no palette.
+    let prewarming = |extras: &Extras, asked: usize| {
+        if asked < 4 {
+            let mut state = extras.state.borrow_mut();
+            let entry = state
+                .catalogue_result
+                .iter_mut()
+                .find(|entry| entry["id"] == video)
+                .unwrap();
+            entry.as_object_mut().unwrap().remove("palette");
+        }
+    };
+    prewarming(&extras, 0);
+    let picked = |extras: &Extras| {
+        extras.state.borrow().catalogue_result.iter().any(|entry| {
+            entry["id"] == video
+                && entry.get("palette").is_some_and(valid_catalogue_palette)
+                && !entry["video_predecode"].is_null()
+        })
+    };
+    let asked = retry_asks(&mut lab, &extras, &open, &wake, video, prewarming, picked).await;
+    assert!(
+        picked(&extras),
+        "pick data arrived; asks {asked:?}, retries {:?}",
+        extras.state.borrow().thumb_retries
+    );
+    assert_eq!(asked.len(), 4);
+    extras.attach_images(&mut thumbnail_scene(&[video]), Some(wake));
+    assert!(extras.state.borrow().thumb_retries.is_empty());
 }
 #[tokio::test(flavor = "current_thread")]
 async fn a_thumbnail_that_loads_is_never_retried() {
