@@ -2,11 +2,15 @@
 //! design prototype's `themeVars`/`reach`, Final.dc.html). Surfaces take the wallpaper's main hue
 //! at the locked MEDIUM tint (about 10 % lightness in dark, 95 % in light), ink is pearl or plum,
 //! and every text accent keeps its OKLCH hue and chroma while its tone moves until it reads on all
-//! nine surfaces; the vivid roles keep the key colour's tone as near as the graphic floors allow.
+//! nine surfaces; the vivid roles take the key colour, or the wallpaper's salient cluster for it, at the
+//! tone nearest to it that the graphic floors allow. With a wallpaper, the text accents start from the same
+//! sources (accent option D, owner 2026-12-04).
 use crate::Result;
 use orient_core::{
     accessibility::{audit, BACKGROUNDS, TEXT_ROLES},
-    colour::{clean, color as oklch, contrast, foreground, lch, luminance, readable, vivid},
+    colour::{
+        clean, color as oklch, contrast, foreground, hue_distance, lch, luminance, readable, vivid,
+    },
     palette::VIVID_ROLES,
 };
 use serde_json::{json, Map, Value};
@@ -24,6 +28,7 @@ const ORIENT: [(&str, &str); 5] = [
     ("orientIce", "b9d5f3"),
     ("orientMint", "bfe9d9"),
 ];
+const ROLES: [&str; 3] = ["primary", "secondary", "tertiary"];
 const TEXT_RATIO: f64 = 4.6;
 const ICON_RATIO: f64 = 3.6;
 
@@ -218,6 +223,19 @@ pub fn fill(colours: &mut Map<String, Value>, light: bool) {
 
 /// Rewrites the surface, ink and accent roles of `colours` in place.
 pub fn recolour(colours: &mut Map<String, Value>, light: bool, highlight: &str, neutral: bool) {
+    recolour_from(colours, light, highlight, neutral, &Default::default());
+    letters(colours, light);
+}
+
+/// `recolour` with the text accents (and the bar's icon and clock, which follow them) started from `text` where it
+/// names a source; the surfaces and the signal keep Orient's accents.
+fn recolour_from(
+    colours: &mut Map<String, Value>,
+    light: bool,
+    highlight: &str,
+    neutral: bool,
+    text: &[Option<String>; 3],
+) {
     let accent = |name| role(colours, name);
     let mut hues: Vec<String> = ["primary", "secondary"]
         .iter()
@@ -245,6 +263,11 @@ pub fn recolour(colours: &mut Map<String, Value>, light: bool, highlight: &str, 
             0.15,
         )
     };
+    for (name, source) in ROLES.into_iter().zip(text) {
+        if let Some(source) = source {
+            put(colours, name, source);
+        }
+    }
     let ladder: [(&str, String); 9] = if light {
         [
             ("surfaceContainerLowest", mix(&surface, WHITE, 0.7)),
@@ -335,8 +358,13 @@ pub fn recolour(colours: &mut Map<String, Value>, light: bool, highlight: &str, 
             put(colours, &on, &fg);
         }
     }
-    // Graphics: the key colour's own tone, nearest to it that holds the floors on every ground it sits on
-    // (icons and ON chips also sit on the high containers: 2.6:1 there on most dark wallpapers before 2026-12-02).
+    vivids(colours, ink, &[None, None, None]);
+}
+
+/// Graphics: each accent's source (its key colour unless `sources` names another) at the tone nearest to
+/// it that holds the floors on every ground it sits on (icons and ON chips also sit on the high
+/// containers: 2.6:1 there on most dark wallpapers before 2026-12-02).
+fn vivids(colours: &mut Map<String, Value>, ink: &str, sources: &[Option<String>; 3]) {
     let ground =
         |names: &[&str]| -> Vec<String> { names.iter().filter_map(|n| role(colours, n)).collect() };
     let (base, raised) = (
@@ -348,11 +376,17 @@ pub fn recolour(colours: &mut Map<String, Value>, light: bool, highlight: &str, 
             "surfaceContainerHighest",
         ]),
     );
-    for name in ["primary", "secondary", "tertiary"] {
+    for (name, pick) in ["primary", "secondary", "tertiary"]
+        .into_iter()
+        .zip(sources)
+    {
         let Some(text) = role(colours, name) else {
             continue;
         };
-        let source = role(colours, &format!("{name}PaletteKeyColor")).unwrap_or(text);
+        let source = pick
+            .clone()
+            .or_else(|| role(colours, &format!("{name}PaletteKeyColor")))
+            .unwrap_or(text);
         if let Ok(value) = vivid(&source, &base, &raised) {
             if name == "primary" {
                 let label = foreground(&value).unwrap_or_else(|_| ink.into());
@@ -363,16 +397,174 @@ pub fn recolour(colours: &mut Map<String, Value>, light: bool, highlight: &str, 
     }
 }
 
-/// The post-step on a whole Orient palette document (`mode`, `source`, `colours`).
+/// Launcher letters and selected chips draw `primary` on a 12 % primaryVivid tint of these grounds: a text accent in
+/// the vivid's own hue fell to 4.37:1 there in light (2026-12-03 colour options, D). Runs on the final vivid.
+fn letters(colours: &mut Map<String, Value>, light: bool) {
+    let (Some(text), Some(over)) = (role(colours, "primary"), role(colours, "primaryVivid")) else {
+        return;
+    };
+    let mut grounds: Vec<String> = BACKGROUNDS
+        .iter()
+        .filter_map(|n| role(colours, n))
+        .collect();
+    for name in ["surface", "surfaceContainerLow", "surfaceContainer"] {
+        grounds.extend(role(colours, name).map(|ground| mix(&ground, &over, 0.12)));
+    }
+    if let Some(fitted) = readable(&text, &grounds, TEXT_RATIO)
+        .ok()
+        .filter(|f| *f != text)
+    {
+        let ink = if light { PLUM } else { PEARL };
+        put(
+            colours,
+            "onPrimary",
+            &foreground(&fitted).unwrap_or_else(|_| ink.into()),
+        );
+        put(colours, "primary", &fitted);
+    }
+}
+
+/// Salience, hex and OKLCH of one shade cluster.
+type Cluster = (f64, String, [f64; 3]);
+
+/// The wallpaper's salient clusters, best first. Salience is chroma x lightness x a little area, over clusters
+/// of at least 0.05 % of the image.
+fn salient_pool(palette: &Value) -> Vec<Cluster> {
+    let mut pool: Vec<Cluster> = palette["source"]["clusters"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|cluster| {
+            let area = cluster["coverage"].as_f64()?;
+            let hex = clean(cluster["hex"].as_str()?).ok()?;
+            let [light, chroma, hue] = lch(&hex).ok()?;
+            (area >= 0.0005 && chroma >= 0.05 && (0.40..=0.96).contains(&light))
+                .then(|| (chroma * light * area.powf(0.25), hex, [light, chroma, hue]))
+        })
+        .collect();
+    pool.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    pool
+}
+
+/// Smallest hue distance between the three accents; a near-grey one counts as no hue of its own.
+fn spread(accents: &[Cluster]) -> f64 {
+    if accents.iter().any(|c| c.2[1] < 0.03) {
+        return 0.0;
+    }
+    [(0, 1), (0, 2), (1, 2)]
+        .iter()
+        .map(|&(i, j)| hue_distance(accents[i].2[2], accents[j].2[2]))
+        .fold(180.0, f64::min)
+}
+
+/// The accents' sources (owner 2026-12-04, option D "Bold"): the primary as in `salient`; the secondary and then the
+/// tertiary take the cluster (or their own observed key) furthest in hue from the accents already chosen: weight
+/// min(distance, 60 degrees) x cbrt(salience), first among those 30 degrees or more away, then 20. `salient` stands
+/// unless that sets the three 5 degrees further apart and at least 20 in all.
+fn varied(palette: &Value, pool: &[Cluster]) -> [Option<String>; 3] {
+    let mut picks = salient(palette, pool);
+    let key =
+        |name: &str| clean(palette["colours"][format!("{name}PaletteKeyColor")].as_str()?).ok();
+    let mut b: Vec<Cluster> = Vec::new();
+    for (name, pick) in ROLES.into_iter().zip(&picks) {
+        let Some(hex) = pick.clone().or_else(|| key(name)) else {
+            return picks;
+        };
+        let Ok(c) = lch(&hex) else {
+            return picks;
+        };
+        let area = palette["roleSources"][name]["coverage"].as_f64();
+        let salience = c[1] * c[0] * area.unwrap_or(0.0).powf(0.25);
+        let known = pool.iter().find(|cluster| cluster.1 == hex);
+        b.push(known.cloned().unwrap_or((salience, hex, c)));
+    }
+    let mut chosen = vec![b[0].clone()];
+    for (i, name) in ROLES.into_iter().enumerate().skip(1) {
+        let kind = palette["roleSources"][name]["type"].as_str();
+        let observed = kind == Some("observed");
+        let distance = |c: &Cluster| {
+            chosen
+                .iter()
+                .map(|s| hue_distance(c.2[2], s.2[2]))
+                .fold(180.0, f64::min)
+        };
+        let weight = |c: &Cluster| distance(c).min(60.0) * c.0.cbrt();
+        let candidates: Vec<&Cluster> = pool
+            .iter()
+            .filter(|c| c.2[1] >= 0.07)
+            .chain(observed.then_some(&b[i]).filter(|c| c.2[1] >= 0.03))
+            .collect();
+        let pick = [30.0, 20.0].into_iter().find_map(|gate| {
+            candidates
+                .iter()
+                .filter(|c| distance(c) >= gate)
+                .max_by(|x, y| weight(x).total_cmp(&weight(y)).then(x.1.cmp(&y.1)))
+                .map(|c| (*c).clone())
+        });
+        // Picked and signature accents keep theirs.
+        let free = observed || kind == Some("derived");
+        let pick = pick.filter(|_| free).unwrap_or_else(|| b[i].clone());
+        chosen.push(pick);
+    }
+    if spread(&chosen) >= (spread(&b) + 5.0).max(20.0) {
+        for (i, name) in ROLES.into_iter().enumerate() {
+            picks[i] = Some(chosen[i].1.clone()).filter(|hex| key(name).as_ref() != Some(hex));
+        }
+    }
+    picks
+}
+
+/// Sources for the graphic accents from the wallpaper's salient shade clusters (owner 2026-12-02: "the
+/// super neon green taken as well"): Orient's keys are pigment-weighted means, so a family's highlights
+/// and small vivid hues never reach them. An observed key takes the most salient cluster within 20° of
+/// its hue that is more chromatic than it; a derived key (a greyer copy of the seed) takes the most
+/// salient cluster 9° or more from every source already chosen; picked and signature accents keep theirs.
+fn salient(palette: &Value, pool: &[Cluster]) -> [Option<String>; 3] {
+    let mut picks: [Option<String>; 3] = Default::default();
+    let mut chosen: Vec<(String, f64)> = Vec::new();
+    for (name, slot) in ["primary", "secondary", "tertiary"]
+        .into_iter()
+        .zip(&mut picks)
+    {
+        let key = palette["colours"][format!("{name}PaletteKeyColor")].as_str();
+        let Some((key, [_, chroma, hue])) =
+            key.and_then(|key| Some((clean(key).ok()?, lch(key).ok()?)))
+        else {
+            continue;
+        };
+        let pick = match palette["roleSources"][name]["type"].as_str() {
+            Some("observed") => pool.iter().find(|(_, hex, c)| {
+                hue_distance(c[2], hue) <= 20.0
+                    && c[1] > chroma
+                    && chosen.iter().all(|s| &s.0 != hex)
+            }),
+            Some("derived") => pool
+                .iter()
+                .find(|(_, _, c)| chosen.iter().all(|s| hue_distance(c[2], s.1) >= 9.0)),
+            _ => None,
+        };
+        *slot = pick.map(|(_, hex, _)| hex.clone());
+        chosen.push(pick.map_or((key, hue), |(_, hex, c)| (hex.clone(), c[2])));
+    }
+    picks
+}
+
+/// The post-step on a whole Orient palette document (`mode`, `source`, `roleSources`, `colours`).
 pub fn apply(palette: &mut Value, neutral: bool) -> Result<()> {
     let Some((_, highlight)) = tones(&palette["source"]) else {
         return Ok(());
     };
     let light = palette["mode"] == "light";
+    // The text accents (and the bar's icon and clock) start from the same sources as the graphic ones.
+    let picks = varied(palette, &salient_pool(palette));
     let colours = palette["colours"]
         .as_object_mut()
         .ok_or("Invalid palette colors")?;
-    recolour(colours, light, &highlight, neutral);
+    recolour_from(colours, light, &highlight, neutral, &picks);
+    if picks.iter().any(Option::is_some) {
+        vivids(colours, if light { PLUM } else { PEARL }, &picks);
+    }
+    letters(colours, light);
     palette["accessibility"] = audit(colours)?;
     Ok(())
 }
@@ -380,7 +572,7 @@ pub fn apply(palette: &mut Value, neutral: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use orient_core::colour::{hue_distance, VIVID_BASE_RATIO, VIVID_RAISED_RATIO};
+    use orient_core::colour::{VIVID_BASE_RATIO, VIVID_RAISED_RATIO};
 
     /// The 16 wallpapers the designer checked: accent 1-3, shadow tone, highlight tone.
     const DESIGNER: [[&str; 5]; 16] = [
@@ -526,31 +718,192 @@ mod tests {
             for (light, neutral) in [(false, false), (false, true), (true, false), (true, true)] {
                 let mut c = roles(&accents);
                 recolour(&mut c, light, &highlight.to_lowercase(), neutral);
-                let tag = format!("{accents:?} light={light} neutral={neutral}");
-                for role in ["primaryVivid", "secondaryVivid", "tertiaryVivid"] {
-                    for bg in ["frame", "surface"] {
-                        assert!(
-                            ratio(&c, role, bg) >= VIVID_BASE_RATIO,
-                            "{role} on {bg}: {tag}"
-                        );
-                    }
-                    for bg in [
-                        "surfaceContainerLow",
-                        "surfaceContainer",
-                        "surfaceContainerHigh",
-                        "surfaceContainerHighest",
-                    ] {
-                        assert!(
-                            ratio(&c, role, bg) >= VIVID_RAISED_RATIO,
-                            "{role} on {bg}: {tag}"
-                        );
-                    }
-                }
+                vivid_floors_hold(&c, &format!("{accents:?} light={light} neutral={neutral}"));
+            }
+        }
+    }
+
+    fn vivid_floors_hold(c: &Map<String, Value>, tag: &str) {
+        for role in ["primaryVivid", "secondaryVivid", "tertiaryVivid"] {
+            for bg in ["frame", "surface"] {
                 assert!(
-                    ratio(&c, "onPrimaryVivid", "primaryVivid") >= 4.5,
-                    "label: {tag}"
+                    ratio(c, role, bg) >= VIVID_BASE_RATIO,
+                    "{role} on {bg}: {tag}"
                 );
             }
+            for bg in [
+                "surfaceContainerLow",
+                "surfaceContainer",
+                "surfaceContainerHigh",
+                "surfaceContainerHighest",
+            ] {
+                assert!(
+                    ratio(c, role, bg) >= VIVID_RAISED_RATIO,
+                    "{role} on {bg}: {tag}"
+                );
+            }
+        }
+        assert!(
+            ratio(c, "onPrimaryVivid", "primaryVivid") >= 4.5,
+            "label: {tag}"
+        );
+    }
+
+    #[test]
+    fn vivid_roles_take_salient_clusters_over_dull_keys() {
+        // The dark green wallpaper of 2026-12-02: one dull mean as the key, greyer derived copies of it,
+        // and a small neon green and lantern yellow that the mean hides (a 0.01 % red speck stays out).
+        let clusters: Vec<Value> = [
+            ("3a402c", 0.58),
+            ("b0c465", 0.0008),
+            ("949549", 0.0008),
+            ("ff0000", 0.0001),
+        ]
+        .map(|(hex, coverage)| json!({"hex": hex, "coverage": coverage}))
+        .into();
+        for light in [false, true] {
+            let mode = if light { "light" } else { "dark" };
+            // Orient's own roles for that key: no companion, so secondary and tertiary are derived copies.
+            let colours = orient_core::palette::generate("3a402c", &json!({"mode": mode})).unwrap();
+            let mut palette = json!({
+                "mode": mode,
+                "source": {"body": {"dark": {"hex": "1d2016"}, "light": {"hex": "e6e8d8"}}, "clusters": clusters},
+                "roleSources": {"primary": {"type": "observed"}, "secondary": {"type": "derived"}, "tertiary": {"type": "picked"}},
+                "colours": colours,
+            });
+            apply(&mut palette, false).unwrap();
+            let c = palette["colours"].as_object().unwrap();
+            let mut keys = colours.clone();
+            recolour(&mut keys, light, "e6e8d8", false);
+            for (role, want) in [("primaryVivid", "b0c465"), ("secondaryVivid", "949549")] {
+                let (got, want) = (lch(&get(c, role)).unwrap(), lch(want).unwrap());
+                assert!(
+                    hue_distance(got[2], want[2]) <= 2.0 && got[1] > 0.08,
+                    "{role} {got:?} light={light}"
+                );
+            }
+            // A picked accent keeps its key.
+            assert_eq!(get(c, "tertiaryVivid"), get(&keys, "tertiaryVivid"));
+            vivid_floors_hold(c, &format!("salient light={light}"));
+        }
+    }
+
+    /// A red wallpaper with a big orange and small yellow and blue spots (option D's palette document).
+    fn spotted(light: bool) -> Value {
+        let mode = if light { "light" } else { "dark" };
+        let clusters: Vec<Value> = [
+            ("e03030", 0.3),
+            ("e07020", 0.2),
+            ("e0c020", 0.001),
+            ("3060e0", 0.001),
+        ]
+        .map(|(hex, coverage)| json!({"hex": hex, "coverage": coverage}))
+        .into();
+        json!({
+            "mode": mode,
+            "source": {"body": {"dark": {"hex": "201414"}, "light": {"hex": "f2e6e6"}}, "clusters": clusters},
+            "roleSources": {"primary": {"type": "observed"}, "secondary": {"type": "derived"}, "tertiary": {"type": "derived"}},
+            "colours": orient_core::palette::generate("a04040", &json!({"mode": mode})).unwrap(),
+        })
+    }
+
+    #[test]
+    fn varied_sets_the_accents_apart_in_hue_where_the_wallpaper_has_the_hues() {
+        let hue = |hex: &str| lch(hex).unwrap()[2];
+        let near = |got: &str, want: &str| hue_distance(hue(got), hue(want)) <= 10.0;
+        let palette = spotted(false);
+        let pool = salient_pool(&palette);
+        // The most salient pick puts the orange beside the red; option D reaches for the yellow and the blue.
+        let b = salient(&palette, &pool);
+        assert!(near(b[1].as_deref().unwrap(), "e07020"), "{b:?}");
+        let d = varied(&palette, &pool);
+        assert!(near(d[0].as_deref().unwrap(), "e03030"), "{d:?}");
+        assert!(near(d[1].as_deref().unwrap(), "e0c020"), "{d:?}");
+        assert!(near(d[2].as_deref().unwrap(), "3060e0"), "{d:?}");
+        for light in [false, true] {
+            let mut palette = spotted(light);
+            apply(&mut palette, false).unwrap();
+            let c = palette["colours"].as_object().unwrap();
+            for (role, want) in [("secondaryVivid", "e0c020"), ("tertiaryVivid", "3060e0")] {
+                assert!(near(&get(c, role), want), "{role} light={light}");
+            }
+            vivid_floors_hold(c, &format!("varied light={light}"));
+        }
+    }
+
+    #[test]
+    fn text_accents_and_the_bar_follow_the_accent_sources_and_nothing_else_moves() {
+        let hue = |c: &Map<String, Value>, role: &str| lch(&get(c, role)).unwrap()[2];
+        for light in [false, true] {
+            let mut palette = spotted(light);
+            let mut plain = palette["colours"].as_object().unwrap().clone();
+            recolour(&mut plain, light, "f2e6e6", false);
+            apply(&mut palette, false).unwrap();
+            let c = palette["colours"].as_object().unwrap();
+            // Each text accent takes its vivid's hue; the bar's icon and clock (a white mix or an HLS reach of the
+            // secondary and tertiary) come near theirs, nearer than they were.
+            for (text, vivid, within) in [
+                ("primary", "primaryVivid", 6.0),
+                ("secondary", "secondaryVivid", 6.0),
+                ("tertiary", "tertiaryVivid", 6.0),
+                ("icon", "secondaryVivid", 20.0),
+                ("clock", "tertiaryVivid", 20.0),
+            ] {
+                let gap = hue_distance(hue(c, text), hue(c, vivid));
+                let before = hue_distance(hue(&plain, text), hue(c, vivid));
+                assert!(
+                    gap <= within && (text.ends_with("ary") || gap < before),
+                    "{text} {gap:.1} (was {before:.1}) from {vivid}, light={light}"
+                );
+            }
+            for role in BACKGROUNDS.iter().chain(&[
+                "onSurface",
+                "onSurfaceVariant",
+                "error",
+                "signal",
+                "ink",
+                "ink2",
+                "ink3",
+            ]) {
+                assert_eq!(get(c, role), get(&plain, role), "{role} light={light}");
+            }
+        }
+    }
+
+    #[test]
+    fn launcher_letters_read_on_their_tinted_tile() {
+        let tiles = ["surface", "surfaceContainerLow", "surfaceContainer"];
+        for (light, vivid, seed) in [(true, "1a3cff", "3050ff"), (false, "ffe066", "d8b030")] {
+            let mut c = roles(&["9DBFEA", "7FA9DA", "C9DCF3"]);
+            recolour(&mut c, light, "dce8f7", false);
+            // A text accent in the vivid's own hue, just readable on the tiles' plain grounds.
+            let plain: Vec<String> = tiles.iter().map(|n| get(&c, n)).collect();
+            put(&mut c, "primaryVivid", vivid);
+            put(
+                &mut c,
+                "primary",
+                &readable(seed, &plain, TEXT_RATIO).unwrap(),
+            );
+            let on = |c: &Map<String, Value>, ground: &str| {
+                contrast(&get(c, "primary"), &mix(&get(c, ground), vivid, 0.12)).unwrap()
+            };
+            if light {
+                assert!(
+                    on(&c, "surface") < TEXT_RATIO,
+                    "the fixture starts below the floor"
+                );
+            }
+            letters(&mut c, light);
+            for ground in tiles {
+                assert!(on(&c, ground) >= TEXT_RATIO, "{ground} light={light}");
+            }
+            for ground in BACKGROUNDS {
+                assert!(
+                    ratio(&c, "primary", ground) >= TEXT_RATIO,
+                    "{ground} light={light}"
+                );
+            }
+            assert!(ratio(&c, "onPrimary", "primary") >= 4.5, "light={light}");
         }
     }
 
