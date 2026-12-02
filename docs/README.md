@@ -7,5 +7,6 @@
 - [Development](development/ci.md): build and check the Nacre product shell.
 - [Architecture](architecture/foundation.md): system structure, services, protocol and licensing.
 - [v0.1 checklist](v0.1-checklist.md): what must land before the public preview.
+- [v0.1 release checklist](v0.1-release-checklist.md): the first-impression bar, the cut and the launch post.
 - [Specifications](specs/README.md): development units and their historical decisions.
 - [Research](research/bead-vs-qml-shell-benchmark-20261110.md): measurements and technical investigations.
