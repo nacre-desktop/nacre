@@ -726,7 +726,7 @@ pub struct Runtime {
     dock_subscriptions: Vec<bead::core::source::Subscription>,
     status_subscription: Option<bead::core::source::Subscription>,
     status_control_subscription: Option<bead::core::source::Subscription>,
-    extras: Option<std::rc::Rc<crate::extras::Extras>>,
+    pub(crate) extras: Option<std::rc::Rc<crate::extras::Extras>>,
     /// Strand's arrow moves, one per `STRAND_MIN_STEP` at most.
     strand_steps: crate::extras::StepGate,
     prompt: Option<std::rc::Rc<crate::prompt::Prompt>>,
@@ -3592,6 +3592,15 @@ impl Runtime {
         let callback = wake.clone();
         self.extras_wake = Some(wake);
         self.session.set_projector(Box::new(move |stores| {
+            #[cfg(test)]
+            if crate::extras::REFUSE_NEXT_UPDATE.take() {
+                return Err(bead::ui::Diagnostic::new(
+                    std::path::Path::new("extras/behavior.luau"),
+                    1,
+                    1,
+                    "runtime error: script exceeded 50 ms execution limit",
+                ));
+            }
             Ok(projector.project(stores, callback.lock().ok().and_then(|w| w.clone())))
         }));
         self.actions.register("extras.do", "extras.control")?;
@@ -6891,12 +6900,15 @@ impl SceneSource for Runtime {
                     Some(bead::core::Value::Text(s)) => s.clone(),
                     _ => String::new(),
                 };
+                let mut queued = None;
                 if !request.is_empty() {
                     let wakeup = self
                         .wakeup
                         .clone()
                         .ok_or("extras event channel unavailable")?;
-                    self.extras.as_ref().unwrap().act(
+                    let extras = self.extras.as_ref().unwrap();
+                    queued = Some(extras.queued_pick());
+                    extras.act(
                         &request,
                         &self.session.stores,
                         std::sync::Arc::new(move || wakeup(UiEvent::Model(BTreeMap::new()))),
@@ -6910,8 +6922,13 @@ impl SceneSource for Runtime {
                         bead::core::Value::Text(String::new()),
                     );
                 }
-                let scene = self.session.update(values)?;
-                return self.finish_scene(scene);
+                let scene = self.session.update(values);
+                if scene.is_err()
+                    && let (Some(extras), Some(queued)) = (&self.extras, queued)
+                {
+                    extras.restore_pick(queued);
+                }
+                return self.finish_scene(scene?);
             }
         }
         // Welcome: Enter advances the tour, except on a tile of the page itself (QML parity).

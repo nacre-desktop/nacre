@@ -115,6 +115,13 @@ struct Query {
 }
 /// (boot, image revision, active id, entry count, catalogue generation)
 type RowsKey = (Option<String>, u64, Option<String>, usize, u64);
+/// The pick waiting for the strand's rest, and when the strand moved to it.
+type QueuedPick = (Option<(String, CallWake)>, Option<Instant>);
+#[cfg(test)]
+thread_local! {
+    /// Tests: the next Strand projection fails, as an update the Luau watchdog refuses does.
+    pub(crate) static REFUSE_NEXT_UPDATE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 #[derive(Default)]
 struct State {
     /// The pearl the strand rests on, so the pre-decoded window follows it.
@@ -1950,6 +1957,18 @@ impl Extras {
             self.activate_wallpaper(id, WALLPAPER_MOVE_MS, wake);
         }
         self.state.borrow_mut().frames.landed(started);
+    }
+    pub fn queued_pick(&self) -> QueuedPick {
+        let state = self.state.borrow();
+        (state.wallpaper_pending.clone(), state.wallpaper_moved_at)
+    }
+    /// A refused update (the Luau watchdog) never showed the pick its step queued: the one queued before waits again.
+    /// Enter has applied its own pick and leaves none queued: nothing to take back.
+    pub fn restore_pick(&self, before: QueuedPick) {
+        let mut state = self.state.borrow_mut();
+        if state.wallpaper_pending.is_some() {
+            (state.wallpaper_pending, state.wallpaper_moved_at) = before;
+        }
     }
     /// Runs on the runtime's deadline wake: once the pick has been still for WALLPAPER_SETTLE and the running
     /// transition has ended, the latest pick applies.

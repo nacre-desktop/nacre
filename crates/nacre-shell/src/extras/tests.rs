@@ -1846,6 +1846,131 @@ async fn a_wheel_burst_over_strand_steps_live_and_starts_one_switch_for_its_last
     let rest: Vec<_> = std::iter::from_fn(|| lab.calls.try_recv().ok()).collect();
     assert!(read_only(&rest), "and only one: {rest:?}");
 }
+/// A wheel step whose update is refused (the Luau watchdog) leaves no pick to land at rest, and the pick queued before
+/// it still lands: the desktop never shows a pearl the strand did not select.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refused_step_queues_no_pick_and_keeps_the_one_before_it() {
+    use bead::wayland::{SceneSource, UiEvent};
+    let mut lab = lab_with_topics(vec!["wallpaper.active".into()]).await;
+    let extras = Extras::new(Kind::Wallpaper, lab.client.clone()).unwrap();
+    start_with_empty_wallpaper_catalogue(&extras);
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell");
+    let colors = bead::render::Palette::read(&root.join("palette.json")).unwrap();
+    let cold = crate::sound::fallback(colors.get("surface").unwrap());
+    let session = bead::ui::Session::new(
+        root.clone(),
+        "extras/main.luau".into(),
+        root.join("palette.json"),
+        colors,
+        cold,
+    );
+    let mut runtime = crate::reload::Runtime::panel_session(session, true)
+        .with_extras(extras)
+        .unwrap();
+    runtime.services(Box::new(|_| {}));
+    assert!(runtime.viewport(1920, 1200));
+    runtime.stage(UiEvent::Reload).unwrap();
+    runtime.commit();
+    let cards = |runtime: &crate::reload::Runtime| -> Vec<bead::render::Rect> {
+        runtime.session.view_nodes().iter()
+            .filter(|node| matches!(&node.action_arg, Some(Value::Text(argument)) if argument.starts_with("wallpaper:select:")))
+            .map(|node| bead::ui::rect(&node.draw))
+            .collect()
+    };
+    for _ in 0..400 {
+        if runtime
+            .stage(UiEvent::Model(BTreeMap::new()))
+            .unwrap()
+            .is_some()
+        {
+            runtime.commit();
+        }
+        if !cards(&runtime).is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let card = *cards(&runtime).first().expect("a pearl to step over");
+    let (x, y) = (card.x + card.w / 2., card.y + card.h / 2.);
+    let selection = |runtime: &crate::reload::Runtime| {
+        runtime
+            .session
+            .stores
+            .get("extras.wallpaper.selection_id")
+            .cloned()
+    };
+    // As Bead's worker does with a stage that fails: it shows the error scene, which drops the pending update.
+    let refuse = |runtime: &mut crate::reload::Runtime, event: UiEvent| {
+        crate::extras::REFUSE_NEXT_UPDATE.set(true);
+        let staged = runtime.stage(event);
+        crate::extras::REFUSE_NEXT_UPDATE.set(false);
+        let Err(error) = staged else {
+            panic!("the update is refused")
+        };
+        runtime.error_scene(error.to_string());
+    };
+    // At rest: every switch sent, once a queued pick has been still for WALLPAPER_SETTLE.
+    async fn switches(runtime: &mut crate::reload::Runtime, lab: &mut Lab) -> Vec<Json> {
+        tokio::time::sleep(WALLPAPER_SETTLE + Duration::from_millis(50)).await;
+        let mut sent = Vec::new();
+        for _ in 0..20 {
+            if runtime
+                .stage(UiEvent::Model(BTreeMap::new()))
+                .unwrap()
+                .is_some()
+            {
+                runtime.commit();
+            }
+            while let Ok((method, params)) = lab.calls.try_recv() {
+                if method != "wallpaper.catalogue" {
+                    assert_eq!(method, "wallpaper.activate");
+                    sent.push(params["id"].clone());
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        sent
+    }
+    let scroll = || UiEvent::Scroll { x, y, delta: 1. };
+    let shown = selection(&runtime);
+    refuse(&mut runtime, scroll());
+    assert_eq!(selection(&runtime), shown, "a refused step selects nothing");
+    assert!(
+        switches(&mut runtime, &mut lab).await.is_empty(),
+        "and switches nothing"
+    );
+    runtime.stage(scroll()).unwrap();
+    runtime.commit();
+    let picked = selection(&runtime);
+    assert_ne!(picked, shown, "an accepted step moves the strand");
+    refuse(&mut runtime, scroll());
+    assert_eq!(selection(&runtime), picked);
+    let sent = switches(&mut runtime, &mut lab).await;
+    let id = |pick: &Option<Value>| match pick {
+        Some(Value::Text(id)) => Json::from(id.to_string()),
+        other => panic!("a selection, not {other:?}"),
+    };
+    assert_eq!(
+        sent,
+        [id(&picked)],
+        "the accepted pick lands, the refused never"
+    );
+    // Enter applies its pick even when its update is refused, and the pick it took is not queued again.
+    runtime.stage(scroll()).unwrap();
+    runtime.commit();
+    let entered = selection(&runtime);
+    refuse(
+        &mut runtime,
+        UiEvent::Command {
+            command: "enter".into(),
+            shift: false,
+        },
+    );
+    let extras = runtime.extras.clone().unwrap();
+    assert!(extras.state.borrow().wallpaper_pending.is_none());
+    let sent = switches(&mut runtime, &mut lab).await;
+    assert_eq!(sent, [id(&entered)], "once");
+}
 // A wallpaper palette tween restages Strand at every step, with the bar: no Strand scene opts out of the steps
 // (with the last step only, its `primary` thread snapped ~500 ms after the bar had eased: a second colour change),
 // and each step only re-colours the scene; it never reprojects the strand (rows, images, caption).
