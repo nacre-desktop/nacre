@@ -1,10 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Shell strings: the built-in English table and `tr` for Rust-side text.
 //! The same table backs the Luau `tr`, so a daemon-less preview reads correctly.
+const BUILTIN: &str = include_str!("../../../shell/i18n/en.json");
 pub fn init() {
     crate::theme::init();
     static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| bead::ui::i18n::set_builtin(include_str!("../../../shell/i18n/en.json")));
+    ONCE.call_once(|| bead::ui::i18n::set_builtin(BUILTIN));
+}
+/// The daemon's catalog. A fresh process already draws the built-in English, and installing a first
+/// catalog that only repeats it reloads every open view (a cold chat's second Reload), so it is skipped.
+pub fn install(revision: u64, entries: bead::ui::i18n::Entries) {
+    if bead::ui::i18n::revision() == 0 && repeats_builtin(&entries) {
+        return;
+    }
+    bead::ui::i18n::install(revision, entries);
+}
+fn repeats_builtin(entries: &bead::ui::i18n::Entries) -> bool {
+    serde_json::from_str::<bead::ui::i18n::Entries>(BUILTIN).is_ok_and(|builtin| {
+        entries
+            .iter()
+            .all(|(id, text)| builtin.get(id) == Some(text))
+    })
 }
 pub fn tr(id: &str, args: &[(&str, &str)]) -> String {
     init();
@@ -78,6 +94,24 @@ mod tests {
             }
         }
         ids
+    }
+    #[test]
+    fn a_fresh_process_skips_the_daemons_english_catalog_so_no_open_view_reloads() {
+        // What the daemon serves for English: the `bead.` ids of this same table.
+        let english: bead::ui::i18n::Entries =
+            serde_json::from_str::<bead::ui::i18n::Entries>(super::BUILTIN)
+                .unwrap()
+                .into_iter()
+                .filter(|(id, _)| id.starts_with("bead."))
+                .collect();
+        super::init();
+        super::install(1, english.clone());
+        // Nothing installed, so no catalog listener ran: a cold chat's runtime gets no second Reload.
+        assert_eq!(bead::ui::i18n::revision(), 0);
+        let mut translated = english;
+        let id = translated.keys().next().unwrap().clone();
+        translated.insert(id, bead::ui::i18n::Message::Text("Oversatt".into()));
+        assert!(!super::repeats_builtin(&translated));
     }
     #[test]
     fn the_english_table_and_the_sources_agree() {

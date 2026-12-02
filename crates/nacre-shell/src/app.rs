@@ -991,7 +991,7 @@ pub fn run(cli: &[String]) -> Result<(), Box<dyn Error>> {
             .map(|t| Arc::new(t) as Arc<dyn bead::core::source::Source>)
     };
     let _i18n = client.as_ref().and_then(|client| {
-        let sink: crate::i18n_source::Sink = Arc::new(bead::ui::i18n::install);
+        let sink: crate::i18n_source::Sink = Arc::new(crate::i18n::install);
         crate::i18n_source::Service::start(topic(client, "i18n")?, sink).ok()
     });
     // The look follows the owner's settings like the shell's: motion, text style, frame size.

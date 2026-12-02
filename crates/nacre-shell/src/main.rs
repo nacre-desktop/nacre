@@ -658,7 +658,7 @@ fn start(
     i18n::init();
     let _i18n_service = _ui_provider.as_ref().and_then(|client| {
         let topic = client.topic("i18n").ok()?;
-        let sink: i18n_source::Sink = std::sync::Arc::new(bead::ui::i18n::install);
+        let sink: i18n_source::Sink = std::sync::Arc::new(i18n::install);
         i18n_source::Service::start(std::sync::Arc::new(topic), sink).ok()
     });
     // B0035: the owner's Nacre settings, read-only and live. Without the topics (no
