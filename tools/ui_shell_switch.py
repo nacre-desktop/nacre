@@ -274,8 +274,9 @@ class UiShell(f4.Switch):
     def _prune_copies(self, root, keep=3):
         """Remove Bead copies nothing selects any more: each is ~270 MB and every update adds one.
 
-        Kept: the newest `keep` installs and known-good launchers (recovery targets), and the copy the
-        drop-in or a release snapshot's saved drop-in starts. Only install copies are removed.
+        Kept: the newest `keep` installs and known-good launchers (recovery targets), the copy the
+        drop-in or a release snapshot's saved drop-in starts, and any copy a running process uses.
+        Only install copies are removed.
         """
         records = self.records()
 
@@ -299,6 +300,16 @@ class UiShell(f4.Switch):
             for path in files:
                 if path.is_file():
                     kept.update(started.findall(path.read_text(errors="replace")))
+            # An app window (`nacre-shell --app`) keeps running from the copy it started from.
+            # /proc links are canonical paths; HOME may not be.
+            roots = "|".join(re.escape(str(r)) for r in {root, root.resolve()})
+            running = re.compile(rf"(?:{roots})/([0-9a-f]{{32}})(?:[/ ]|$)")
+            proc = Path("/proc")
+            for link in (*proc.glob("[0-9]*/exe"), *proc.glob("[0-9]*/cwd")):
+                try:
+                    kept.update(running.findall(os.readlink(link)))
+                except OSError:
+                    pass  # Gone, or another user's process.
             for r in records:
                 version = root / r["id"]
                 if (

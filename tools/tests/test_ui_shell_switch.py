@@ -628,6 +628,26 @@ class SwitchTests(Base):
         self.assertEqual(switch.selected_launcher(), launchers[6])
         self.assertFalse(switch.launcher_reasons(launchers[0]))
 
+    def test_install_keeps_a_copy_a_running_process_uses(self):
+        shell = self.build_shell()
+        switch = self.switch()
+        launchers, child = [], None
+        try:
+            for n in range(5):
+                self.launcher.write_text(f"#!/bin/sh\n# build {n}\n")
+                launchers.append(switch.install(self.launcher, shell)["launcher"])
+                if n == 0:
+                    # An app window opened from the first copy stays open across the updates.
+                    child = subprocess.Popen(
+                        ["sleep", "60"], cwd=Path(launchers[0]).parent
+                    )
+        finally:
+            if child:
+                child.kill()
+                child.wait()
+        alive = [Path(launcher).parent.is_dir() for launcher in launchers]
+        self.assertEqual(alive, [True, False, True, True, True])
+
     def test_install_rejects_symlinked_shell_assets(self):
         shell = self.build_shell()
         external = self.home / "external"
