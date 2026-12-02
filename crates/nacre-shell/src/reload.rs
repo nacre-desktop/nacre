@@ -5561,8 +5561,8 @@ impl SceneSource for Runtime {
             crate::app::notify_panel_visibility(open);
         }
         // Strand's zero-length open slide finishes at its first committed frames, after the GL activation: its
-        // entrance runs from there. presented() does not fit: Bead reports it once per surface and generation, and
-        // the retained Strand keeps both across opens.
+        // entrance runs from there, or once its pearls are ready. presented() does not fit: Bead reports it once per
+        // surface and generation, and the retained Strand keeps both across opens.
         if open
             && let Some(wakeup) = &self.wakeup
             && self

@@ -183,8 +183,11 @@ struct State {
     /// When the open storyboard has settled and the warm hold may be taken.
     warm_due: Option<Instant>,
     /// When the open pinned its entrance at the start (`extras.wallpaper.entry_ms` 0); it waits for the open's first
-    /// committed frame, at most [`ENTRANCE_HOLD`].
+    /// committed frame and its pearls' images, at most [`ENTRANCE_HOLD`] (see [`State::entrance_release`]).
     entrance_held: Option<Instant>,
+    /// The held open's first committed frame, and when its first stage with rows showed the pearls.
+    entrance_committed: bool,
+    entrance_rows: Option<Instant>,
     /// Source (bytes, width, height) read once per entry, so neither a pearl's caption nor its landing probes a
     /// file twice.
     wallpaper_sizes: std::collections::BTreeMap<String, (u64, u32, u32)>,
@@ -220,6 +223,24 @@ impl State {
                     && self.catalogue_settled_handles.contains(*handle)
             })
             .map(|(_, (_, due))| *due)
+    }
+    /// Why a held entrance may start now, if it may. Held, the pearls are drawn at opacity 0, so Bead's worker
+    /// hydrates their images behind the frame (B0377) instead of baking them into the entrance's first frames (a
+    /// 33-67 ms gap at frame 2-3 live): it starts after the open's first committed frame and ENTRANCE_HYDRATE after
+    /// the first stage that showed the pearls, at once with no rows and no catalogue on its way, at ENTRANCE_HOLD at
+    /// the latest.
+    fn entrance_release(&self) -> Option<&'static str> {
+        let held = self.entrance_held?;
+        let now = Instant::now();
+        if now >= held + ENTRANCE_HOLD {
+            Some("deadline")
+        } else if !self.entrance_committed {
+            None
+        } else if let Some(rows) = self.entrance_rows {
+            (now >= rows + ENTRANCE_HYDRATE).then_some("rows")
+        } else {
+            self.catalogue.is_none().then_some("empty")
+        }
     }
     /// Starts a held entrance (true if one was held); the warm hold waits for the storyboard it starts.
     fn release_entrance(&mut self, by: &str) -> bool {
@@ -594,8 +615,10 @@ const SWATCH_ROLES: [&str; 5] = [
 /// How long after start a closed Strand keeps waking to send its once-per-boot catalogue refresh.
 const REFRESH_WINDOW: Duration = Duration::from_secs(30);
 const STRAND_SETTLE: Duration = Duration::from_millis(250);
-/// The held entrance's release at the latest, should the open's first committed frame never be reported.
-const ENTRANCE_HOLD: Duration = Duration::from_millis(100);
+/// The held entrance's release at the latest, should the open's first committed frame or its rows never come.
+const ENTRANCE_HOLD: Duration = Duration::from_millis(300);
+/// The worker's time to hydrate the held pearls' images (desktop: 33 ms on a reopen, 67 ms on the first-ever open).
+const ENTRANCE_HYDRATE: Duration = Duration::from_millis(100);
 /// The close storyboard (`close_ms` in shell/extras/tokens.luau).
 const STRAND_CLOSE: Duration = Duration::from_millis(180);
 /// A topic the view reads; Strand swaps its own across a close (N0231b).
@@ -1614,20 +1637,24 @@ impl Extras {
                 "extras.wallpaper.selection_id".into(),
                 Value::Text(String::new()),
             );
-            // The entrance waits at its start for this open's first committed frame (`first_frame_committed`, at most
-            // ENTRANCE_HOLD), so the GL activation delays it instead of jumping its first step. A golden's pin (>= 0)
-            // is left alone.
+            // The entrance waits at its start for this open's first committed frame (`first_frame_committed`) and its
+            // pearls' images (`State::entrance_release`), so neither the GL activation nor their bake jumps its first
+            // steps. A golden's pin (>= 0) is left alone.
             if !matches!(stores.get("extras.wallpaper.entry_ms"), Some(Value::Number(ms)) if *ms >= 0.)
             {
                 state.entrance_held = Some(Instant::now());
+                (state.entrance_committed, state.entrance_rows) = (false, None);
                 values.insert("extras.wallpaper.entry_ms".into(), Value::Number(0.));
             }
         }
-        if state
-            .entrance_held
-            .is_some_and(|held| held.elapsed() >= ENTRANCE_HOLD)
+        if state.entrance_held.is_some()
+            && state.entrance_rows.is_none()
+            && matches!(values.get("extras.rows"), Some(Value::List(rows)) if !rows.is_empty())
         {
-            state.release_entrance("deadline");
+            state.entrance_rows = Some(Instant::now());
+        }
+        if let Some(by) = state.entrance_release() {
+            state.release_entrance(by);
             values.insert("extras.wallpaper.entry_ms".into(), Value::Number(-1.));
         }
         if std::mem::take(&mut state.close) {
@@ -2275,9 +2302,12 @@ impl Extras {
         }
     }
     /// The open's first frame was committed (Bead's `slide_finished(true)`, once per open, after the GL activation):
-    /// whether its entrance was held for it (the runtime then unpins it, which starts its clock).
+    /// whether that released its held entrance (the runtime then unpins it, which starts its clock). One still waiting
+    /// for its pearls is released by the stage its wake-up brings.
     pub fn first_frame_committed(&self) -> bool {
-        self.state.borrow_mut().release_entrance("first_frame")
+        let mut state = self.state.borrow_mut();
+        state.entrance_committed = true;
+        state.entrance_release().is_some() && state.release_entrance("first_frame")
     }
     /// When the next thumbnail retry is due, so the runtime wakes without polling.
     pub fn thumb_retry_at(&self) -> Option<Instant> {
@@ -2292,6 +2322,12 @@ impl Extras {
             .chain(trailing)
             .chain(state.warm_due)
             .chain(state.entrance_held.map(|held| held + ENTRANCE_HOLD))
+            .chain(
+                state
+                    .entrance_held
+                    .and(state.entrance_rows)
+                    .map(|rows| rows + ENTRANCE_HYDRATE),
+            )
             .chain(state.peek_release_at)
             .chain(
                 state
