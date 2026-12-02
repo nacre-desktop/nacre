@@ -314,13 +314,18 @@ pub fn recolour(colours: &mut Map<String, Value>, light: bool, highlight: &str, 
             put(colours, &on, &fg);
         }
     }
-    // Graphics: the key colour's own tone, nearest to it that holds the floors on this ground.
-    let ground = |names: [&str; 2]| -> Vec<String> {
-        names.iter().filter_map(|n| role(colours, n)).collect()
-    };
+    // Graphics: the key colour's own tone, nearest to it that holds the floors on every ground it sits on
+    // (icons and ON chips also sit on the high containers: 2.6:1 there on most dark wallpapers before 2026-12-02).
+    let ground =
+        |names: &[&str]| -> Vec<String> { names.iter().filter_map(|n| role(colours, n)).collect() };
     let (base, raised) = (
-        ground(["frame", "surface"]),
-        ground(["surfaceContainerLow", "surfaceContainer"]),
+        ground(&["frame", "surface"]),
+        ground(&[
+            "surfaceContainerLow",
+            "surfaceContainer",
+            "surfaceContainerHigh",
+            "surfaceContainerHighest",
+        ]),
     );
     for name in ["primary", "secondary", "tertiary"] {
         let Some(text) = role(colours, name) else {
@@ -508,7 +513,12 @@ mod tests {
                             "{role} on {bg}: {tag}"
                         );
                     }
-                    for bg in ["surfaceContainerLow", "surfaceContainer"] {
+                    for bg in [
+                        "surfaceContainerLow",
+                        "surfaceContainer",
+                        "surfaceContainerHigh",
+                        "surfaceContainerHighest",
+                    ] {
                         assert!(
                             ratio(&c, role, bg) >= VIVID_RAISED_RATIO,
                             "{role} on {bg}: {tag}"
