@@ -530,7 +530,7 @@ impl Chrome {
         });
         let rim = if sheen() {
             format!(
-                r#"<path d="{}" fill="none" stroke="url(#rim)" stroke-width="1" opacity="{}" stroke-linecap="butt"/>"#,
+                r#"<path d="{}" fill="none" stroke="url(#rim)" stroke-width="1" stroke-opacity="{}" stroke-linecap="butt"/>"#,
                 contour.rim,
                 if engaged { 0.25 } else { 0.16 }
             )
@@ -1583,13 +1583,13 @@ mod tests {
         assert!(
             tiles
                 .iter()
-                .all(|t| String::from_utf8_lossy(&t.svg).contains("opacity=\"0.16\""))
+                .all(|t| String::from_utf8_lossy(&t.svg).contains("stroke-opacity=\"0.16\""))
         );
         let active = factory((1920, 1200), true, None).unwrap();
         assert!(
             active
                 .iter()
-                .all(|t| String::from_utf8_lossy(&t.svg).contains("opacity=\"0.25\""))
+                .all(|t| String::from_utf8_lossy(&t.svg).contains("stroke-opacity=\"0.25\""))
         );
     }
     fn settings() -> FrameSettings {
