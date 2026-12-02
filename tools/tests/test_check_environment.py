@@ -46,3 +46,29 @@ class CheckEnvironmentTests(unittest.TestCase):
             with patch.dict(os.environ, environment, clear=True):
                 os.environ["HOME"] = "/isolated-runtime-home"
                 self.assertEqual(check.test_environment()["CARGO_HOME"], cache)
+
+    def test_suites_never_see_the_account_home(self):
+        account = {
+            "HOME": "/home/owner",
+            "XDG_CONFIG_HOME": "/home/owner/.config",
+            "XDG_RUNTIME_DIR": "/run/user/1000",
+            "NACRE_DAEMON_SOCKET": "/run/user/1000/nacre/daemon.sock",
+        }
+        with patch.dict(os.environ, account):
+            environment = check.test_environment()
+            again = check.test_environment()
+        home = Path(environment["HOME"])
+        self.assertTrue(home.name.startswith("nacre-check-home-"), home)
+        self.assertTrue(home.is_dir())
+        self.assertEqual(again["HOME"], str(home), "one private HOME per process")
+        for key in (
+            "XDG_CONFIG_HOME",
+            "XDG_CACHE_HOME",
+            "XDG_STATE_HOME",
+            "XDG_DATA_HOME",
+            "XDG_RUNTIME_DIR",
+        ):
+            self.assertTrue(Path(environment[key]).is_relative_to(home), key)
+        runtime = Path(environment["XDG_RUNTIME_DIR"])
+        self.assertEqual(runtime.stat().st_mode & 0o777, 0o700)
+        self.assertNotIn("NACRE_DAEMON_SOCKET", environment)

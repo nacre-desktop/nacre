@@ -3,6 +3,7 @@
 
 import argparse
 import ast
+import atexit
 import json
 import os
 from pathlib import Path
@@ -46,6 +47,9 @@ def run(command, env=None, stdout_only=False):
     return result.stdout if stdout_only else result.stdout + result.stderr
 
 
+_PRIVATE_HOME = []
+
+
 def test_environment():
     """Exercise checkout fixtures independently of the running desktop session."""
     environment = dict(os.environ)
@@ -53,11 +57,29 @@ def test_environment():
     # fixtures instead of refetching the pinned Bead graph into every fake HOME.
     environment.setdefault("CARGO_HOME", str(Path.home() / ".cargo"))
     environment.setdefault("CARGO_BUILD_JOBS", "2")
+    # Suites write under HOME and XDG_* and reach the daemon through the runtime
+    # dir, so every caller gets one disposable HOME per process, not only
+    # check.py's own run (2026-11-30: a suite run through this helper alone
+    # paused the owner's video wallpaper and wrote test data into ~/.config/nacre).
+    if not _PRIVATE_HOME:
+        _PRIVATE_HOME.append(Path(tempfile.mkdtemp(prefix="nacre-check-home-")))
+        atexit.register(shutil.rmtree, _PRIVATE_HOME[0], True)
+    home = _PRIVATE_HOME[0]
+    (home / "runtime").mkdir(mode=0o700, exist_ok=True)
+    environment.update(
+        HOME=str(home),
+        XDG_RUNTIME_DIR=str(home / "runtime"),
+        XDG_CONFIG_HOME=str(home / "config"),
+        XDG_CACHE_HOME=str(home / "cache"),
+        XDG_STATE_HOME=str(home / "state"),
+        XDG_DATA_HOME=str(home / "data"),
+    )
     for key in (
         "NACRE_COMPOSITOR",
         "NACRE_COMPOSITOR_TOOLS",
         "NACRE_PEARL_TOOLS",
         "NIRI_SOCKET",
+        "NACRE_DAEMON_SOCKET",
         "NIRI_CONFIG",
         "NACRE_NIRI_CONFIG",
         "NACRE_NIRI_DESKTOP_CONFIG",
@@ -286,15 +308,7 @@ def main():
 if __name__ == "__main__":
     # Static config analyses also need checkout routing. This changes only the
     # checker process, leaving the invoking desktop/deployment environment intact.
-    with tempfile.TemporaryDirectory(prefix="nacre-check-home-") as folder:
-        isolated = test_environment()
-        isolated.update(
-            HOME=folder,
-            XDG_CONFIG_HOME=str(Path(folder) / "config"),
-            XDG_CACHE_HOME=str(Path(folder) / "cache"),
-            XDG_STATE_HOME=str(Path(folder) / "state"),
-            XDG_DATA_HOME=str(Path(folder) / "data"),
-        )
-        os.environ.clear()
-        os.environ.update(isolated)
-        main()
+    isolated = test_environment()
+    os.environ.clear()
+    os.environ.update(isolated)
+    main()
