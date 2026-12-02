@@ -192,9 +192,15 @@ struct State {
     /// When the open pinned its entrance at the start (`extras.wallpaper.entry_ms` 0); it waits for the open's first
     /// committed frame and its pearls' images, at most [`ENTRANCE_HOLD`] (see [`State::entrance_release`]).
     entrance_held: Option<Instant>,
-    /// The held open's first committed frame, and when its first stage with rows showed the pearls.
+    /// The held open's first committed frame; the last built scene's image revision and its pearls without an image;
+    /// the revision of the scene the worker last reported nothing pending for (`images_pending`).
     entrance_committed: bool,
-    entrance_rows: Option<Instant>,
+    entrance_scene: u64,
+    entrance_missing: std::collections::BTreeSet<String>,
+    /// Pearls the catalogue has answered for whose image has not loaded since: a failed one never holds the entrance
+    /// again (kept across closes, unlike `thumb_retries`).
+    entrance_failed: std::collections::BTreeSet<String>,
+    entrance_ready: Option<u64>,
     /// Source (bytes, width, height) read once per entry, so neither a pearl's caption nor its landing probes a
     /// file twice.
     wallpaper_sizes: std::collections::BTreeMap<String, (u64, u32, u32)>,
@@ -233,20 +239,23 @@ impl State {
     }
     /// Why a held entrance may start now, if it may. Held, the pearls are drawn at opacity 0, so Bead's worker
     /// hydrates their images behind the frame (B0377) instead of baking them into the entrance's first frames (a
-    /// 33-67 ms gap at frame 2-3 live): it starts after the open's first committed frame and ENTRANCE_HYDRATE after
-    /// the first stage that showed the pearls, at once with no rows and no catalogue on its way, at ENTRANCE_HOLD at
-    /// the latest.
+    /// 33-67 ms gap at frame 2-3 live). It starts after the open's first committed frame, once every pearl on show has
+    /// its image or its answer, now or on an earlier open (pick data never holds it) and the worker has reported nothing pending for a scene of
+    /// these rows (B0466); at once when no rows are coming; at ENTRANCE_HOLD at the latest.
     fn entrance_release(&self) -> Option<&'static str> {
         let held = self.entrance_held?;
-        let now = Instant::now();
-        if now >= held + ENTRANCE_HOLD {
+        if held.elapsed() >= ENTRANCE_HOLD {
             Some("deadline")
         } else if !self.entrance_committed {
             None
-        } else if let Some(rows) = self.entrance_rows {
-            (now >= rows + ENTRANCE_HYDRATE).then_some("rows")
-        } else {
+        } else if self.catalogue_result.is_empty() {
             self.catalogue.is_none().then_some("empty")
+        } else {
+            (self.entrance_ready == Some(self.image_revision)
+                && self
+                    .entrance_missing
+                    .is_subset(&self.catalogue_settled_handles))
+            .then_some("ready")
         }
     }
     /// Starts a held entrance (true if one was held); the warm hold waits for the storyboard it starts.
@@ -622,10 +631,8 @@ const SWATCH_ROLES: [&str; 5] = [
 /// How long after start a closed Strand keeps waking to send its once-per-boot catalogue refresh.
 const REFRESH_WINDOW: Duration = Duration::from_secs(30);
 const STRAND_SETTLE: Duration = Duration::from_millis(250);
-/// The held entrance's release at the latest, should the open's first committed frame or its rows never come.
+/// The held entrance's release at the latest, should the open's first committed frame or its images never come.
 const ENTRANCE_HOLD: Duration = Duration::from_millis(300);
-/// The worker's time to hydrate the held pearls' images (desktop: 33 ms on a reopen, 67 ms on the first-ever open).
-const ENTRANCE_HYDRATE: Duration = Duration::from_millis(100);
 /// The close storyboard (`close_ms` in shell/extras/tokens.luau).
 const STRAND_CLOSE: Duration = Duration::from_millis(180);
 /// A topic the view reads; Strand swaps its own across a close (N0231b).
@@ -1186,6 +1193,9 @@ impl Extras {
                 state.catalogue_refreshing = false;
                 let request_ids = std::mem::take(&mut state.catalogue_request_ids);
                 let request_handles = std::mem::take(&mut state.catalogue_request_handles);
+                state
+                    .entrance_failed
+                    .extend(request_handles.iter().cloned());
                 let raw_catalogue = reply.ok();
                 let catalogue = raw_catalogue
                     .as_ref()
@@ -1650,15 +1660,9 @@ impl Extras {
             if !matches!(stores.get("extras.wallpaper.entry_ms"), Some(Value::Number(ms)) if *ms >= 0.)
             {
                 state.entrance_held = Some(Instant::now());
-                (state.entrance_committed, state.entrance_rows) = (false, None);
+                (state.entrance_committed, state.entrance_ready) = (false, None);
                 values.insert("extras.wallpaper.entry_ms".into(), Value::Number(0.));
             }
-        }
-        if state.entrance_held.is_some()
-            && state.entrance_rows.is_none()
-            && matches!(values.get("extras.rows"), Some(Value::List(rows)) if !rows.is_empty())
-        {
-            state.entrance_rows = Some(Instant::now());
         }
         if let Some(by) = state.entrance_release() {
             state.release_entrance(by);
@@ -2139,6 +2143,8 @@ impl Extras {
         let mut state = self.state.borrow_mut();
         let mut visible_handles = std::collections::BTreeSet::new();
         let mut attached_bytes = 0usize;
+        state.entrance_scene = state.image_revision;
+        state.entrance_missing.clear();
         let scene_handles: std::collections::BTreeSet<String> = scene
             .primitives
             .iter()
@@ -2226,8 +2232,12 @@ impl Extras {
                 cached_wallpaper_image(&mut state, &file, LIMIT).map(|bytes| (bytes, file))
             });
             let Some((bytes, file)) = loaded else {
+                if !state.entrance_failed.contains(&logical) {
+                    state.entrance_missing.insert(logical);
+                }
                 continue;
             };
+            state.entrance_failed.remove(&logical);
             if !scene.asset_data.contains_key(&file) {
                 let cost = bytes.len() + file.capacity() + 128;
                 if attached_bytes + cost > LIMIT {
@@ -2328,6 +2338,15 @@ impl Extras {
         state.entrance_committed = true;
         state.entrance_release().is_some() && state.release_entrance("first_frame")
     }
+    /// Bead's worker after each stage it builds and when its prefetch drains (B0466): whether the scene still waits on
+    /// zero-opacity images. True when a held entrance may now start: the runtime wakes a stage, whose projection
+    /// releases it unless that stage brings new rows. Known gap: if a new scene's bake fails, a drain of the old
+    /// scene's prefetch counts for it.
+    pub fn images_pending(&self, pending: bool) -> bool {
+        let mut state = self.state.borrow_mut();
+        state.entrance_ready = (!pending).then_some(state.entrance_scene);
+        state.entrance_release().is_some()
+    }
     /// When the next thumbnail retry is due, so the runtime wakes without polling.
     pub fn thumb_retry_at(&self) -> Option<Instant> {
         let state = self.state.borrow();
@@ -2341,12 +2360,6 @@ impl Extras {
             .chain(trailing)
             .chain(state.warm_due)
             .chain(state.entrance_held.map(|held| held + ENTRANCE_HOLD))
-            .chain(
-                state
-                    .entrance_held
-                    .and(state.entrance_rows)
-                    .map(|rows| rows + ENTRANCE_HYDRATE),
-            )
             .chain(state.peek_release_at)
             .chain(
                 state

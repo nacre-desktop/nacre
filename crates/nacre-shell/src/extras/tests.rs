@@ -2026,6 +2026,8 @@ async fn strand_takes_every_palette_step_without_reprojecting() {
         };
         scenes.extend(runtime.stage(event).unwrap());
         runtime.commit();
+        // As Bead's worker reports after each stage: nothing waits (its entrance starts once its rows are in).
+        runtime.images_pending(false);
         while lab.calls.try_recv().is_ok() {}
         if press.is_some_and(|press| frame > press + 40) {
             break;
@@ -5368,98 +5370,308 @@ async fn closed_strand_runtime_sends_its_refresh_on_a_deadline_wake_then_stops_w
     );
 }
 
-/// Bead's order for the retained Strand, on its open and on a reopen: PanelVisibility(true), then slide_finished(true)
-/// at the open's first committed frames, after the GL activation; no presented(), which Bead reports once per surface
-/// and generation (both survive a retained panel's close). The entrance waits at its start, every image at opacity 0
-/// so Bead's worker hydrates the pearls behind the frame, until ENTRANCE_HYDRATE after the first stage that showed
-/// them: on the first open they come with the catalogue, after the first frame; on the reopen at once.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_strand_entrance_starts_once_its_first_frame_is_committed_and_its_pearls_are_ready() {
-    use bead::render::Primitive;
-    use bead::wayland::{SceneSource, UiEvent};
-    let lab = lab_with_topics(vec!["wallpaper.active".into()]).await;
-    let extras = Extras::new(Kind::Wallpaper, lab.client.clone()).unwrap();
-    start_with_empty_wallpaper_catalogue(&extras);
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell");
-    let colors = bead::render::Palette::read(&root.join("palette.json")).unwrap();
-    let cold = crate::sound::fallback(colors.get("surface").unwrap());
-    let session = bead::ui::Session::new(
-        root.clone(),
-        "extras/main.luau".into(),
-        root.join("palette.json"),
-        colors,
-        cold,
-    );
-    let mut runtime = crate::reload::Runtime::panel_session(session, false)
-        .with_extras(extras)
-        .unwrap();
-    let woken = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let sink = woken.clone();
-    runtime.services(Box::new(move |event| sink.lock().unwrap().push(event)));
-    let stage = |runtime: &mut crate::reload::Runtime, event| {
-        let scene = runtime.stage(event).unwrap();
+/// A Strand runtime driven as Bead's worker drives it (B0466): `slide_finished(true)` at the open's first committed
+/// frame, `images_pending` after each stage and when the prefetch drains, and the stages it wakes itself for.
+struct HeldStrand {
+    runtime: crate::reload::Runtime,
+    woken: Arc<std::sync::Mutex<Vec<bead::wayland::UiEvent>>>,
+}
+impl HeldStrand {
+    fn new(lab: &Lab) -> Self {
+        use bead::wayland::{SceneSource, UiEvent};
+        let extras = Extras::new(Kind::Wallpaper, lab.client.clone()).unwrap();
+        start_with_empty_wallpaper_catalogue(&extras);
+        // This boot is seen: the first open lists and hydrates, never shows a snapshot another test wrote.
+        extras.state.borrow_mut().wallpaper_boot = lab.client.status().boot.clone();
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell");
+        let colors = bead::render::Palette::read(&root.join("palette.json")).unwrap();
+        let cold = crate::sound::fallback(colors.get("surface").unwrap());
+        let session = bead::ui::Session::new(
+            root.clone(),
+            "extras/main.luau".into(),
+            root.join("palette.json"),
+            colors,
+            cold,
+        );
+        let runtime = crate::reload::Runtime::panel_session(session, false)
+            .with_extras(extras)
+            .unwrap();
+        let mut strand = Self {
+            runtime,
+            woken: Default::default(),
+        };
+        let sink = strand.woken.clone();
+        strand
+            .runtime
+            .services(Box::new(move |event| sink.lock().unwrap().push(event)));
+        strand.stage(UiEvent::Reload);
+        strand
+    }
+    fn stage(&mut self, event: bead::wayland::UiEvent) -> Option<bead::render::Scene> {
+        use bead::wayland::SceneSource;
+        let scene = self.runtime.stage(event).unwrap();
         if scene.is_some() {
-            runtime.commit();
+            self.runtime.commit();
         }
         scene
-    };
-    stage(&mut runtime, UiEvent::Reload);
-    // A resting strand runs no motion of its own: a running one is the entrance.
-    let entering = |runtime: &crate::reload::Runtime| runtime.session.preview_deadline().is_some();
-    let entry = |runtime: &crate::reload::Runtime| {
-        runtime
+    }
+    fn extras(&self) -> std::rc::Rc<Extras> {
+        self.runtime.extras.clone().unwrap()
+    }
+    /// Opens; the hold's cap is out of reach, so only the first frame and the images' reports can release it.
+    fn open(&mut self) -> Option<bead::render::Scene> {
+        let scene = self.stage(bead::wayland::UiEvent::PanelVisibility(true));
+        let extras = self.extras();
+        let mut state = extras.state.borrow_mut();
+        assert!(state.entrance_held.is_some(), "the open holds its entrance");
+        state.entrance_held = Some(Instant::now() + Duration::from_secs(3600));
+        scene
+    }
+    /// Stages the model wakes the runtime asked for, as the worker does.
+    fn wakes(&mut self) {
+        let events = std::mem::take(&mut *self.woken.lock().unwrap());
+        for event in events {
+            if matches!(event, bead::wayland::UiEvent::Model(_)) {
+                self.stage(event);
+            }
+        }
+    }
+    /// The worker's prefetch drains: whether that call itself wakes a stage (a stage wakes the next one, so earlier
+    /// wakes are dropped first; the drain's stage covers them). Then stages it.
+    fn drain(&mut self) -> bool {
+        use bead::wayland::SceneSource;
+        self.woken.lock().unwrap().clear();
+        self.runtime.images_pending(false);
+        let woke = !self.woken.lock().unwrap().is_empty();
+        self.wakes();
+        woke
+    }
+    fn entry(&self) -> Option<Value> {
+        self.runtime
             .session
             .stores
             .get("extras.wallpaper.entry_ms")
             .cloned()
-    };
-    let rows = |runtime: &crate::reload::Runtime| matches!(runtime.session.stores.get("extras.rows"), Some(Value::List(rows)) if !rows.is_empty());
-    for visit in ["open", "reopen"] {
-        let mut scene = stage(&mut runtime, UiEvent::PanelVisibility(true));
-        assert!(!entering(&runtime), "{visit}: held at its start");
-        assert_eq!(entry(&runtime), Some(Value::Number(0.)), "{visit}");
-        runtime.slide_finished(true);
-        assert!(
-            !woken.lock().unwrap().drain(..).any(|event| matches!(event, UiEvent::Model(values) if values.contains_key("extras.wallpaper.entry_ms"))),
-            "{visit}: the first committed frame comes before the pearls are ready"
-        );
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while !rows(&runtime) {
-            assert!(Instant::now() < deadline, "{visit}: the catalogue arrives");
-            tokio::time::sleep(Duration::from_millis(5)).await;
-            scene = stage(&mut runtime, UiEvent::Model(BTreeMap::new())).or(scene);
-        }
-        let shown = Instant::now();
-        assert_eq!(
-            entry(&runtime),
-            Some(Value::Number(0.)),
-            "{visit}: held while they hydrate"
-        );
-        let scene = scene.expect("a held scene");
-        assert!(
-            scene
-                .primitives
-                .iter()
-                .all(|p| !matches!(p, Primitive::Image { opacity, .. } if *opacity > 0.)),
-            "{visit}: held, every image is drawn at opacity 0, so Bead bakes none into the frame (B0377)"
-        );
-        assert!(
-            runtime
-                .wakeup_at()
-                .is_some_and(|due| due <= shown + ENTRANCE_HYDRATE),
-            "{visit}: the hold wakes the runtime for its release"
-        );
-        tokio::time::sleep_until((shown + ENTRANCE_HYDRATE).into()).await;
-        stage(&mut runtime, UiEvent::Model(BTreeMap::new()));
-        assert_eq!(
-            entry(&runtime),
-            Some(Value::Number(-1.)),
-            "{visit}: released by the stage its wake brings"
-        );
-        assert!(entering(&runtime), "{visit}: the entrance runs from there");
-        stage(&mut runtime, UiEvent::PanelVisibility(false));
-        runtime.slide_finished(false);
     }
+    fn held(&self) -> bool {
+        self.entry() == Some(Value::Number(0.))
+    }
+    fn rows(&self) -> bool {
+        matches!(self.runtime.session.stores.get("extras.rows"), Some(Value::List(rows)) if !rows.is_empty())
+    }
+    /// Stages until `done` (the lab's catalogue replies arrive in their own time).
+    async fn until(&mut self, mut done: impl FnMut(&Self) -> bool) {
+        for _ in 0..400 {
+            self.stage(bead::wayland::UiEvent::Model(BTreeMap::new()));
+            if done(self) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("the catalogue never answered")
+    }
+    /// The visible pearls carry the lab's thumbnails: the catalogue has settled.
+    fn hydrated(&self) -> bool {
+        let thumbnail = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../shell/sample.png")
+            .canonicalize()
+            .unwrap();
+        self.runtime
+            .session
+            .current_scene()
+            .primitives
+            .iter()
+            .filter(
+                |p| matches!(p, bead::render::Primitive::Image { path, .. } if *path == thumbnail),
+            )
+            .count()
+            == 4
+    }
+    /// A first visit that settles its catalogue, then closes; the reopen finds its rows at once.
+    async fn visit(&mut self) {
+        use bead::wayland::{SceneSource, UiEvent};
+        self.open();
+        self.runtime.slide_finished(true);
+        self.until(Self::hydrated).await;
+        self.runtime.images_pending(false);
+        self.wakes();
+        assert_eq!(
+            self.entry(),
+            Some(Value::Number(-1.)),
+            "the first visit ran its entrance"
+        );
+        self.stage(UiEvent::PanelVisibility(false));
+        self.runtime.slide_finished(false);
+        self.wakes();
+    }
+}
+
+/// (a) A warm reopen: the worker reports nothing pending for its first stage with rows, so the entrance starts with
+/// the first committed frame (Bead's order: PanelVisibility(true), then slide_finished(true) after the GL activation).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_warm_strand_reopen_starts_its_entrance_with_its_first_frame() {
+    use bead::wayland::SceneSource;
+    let lab = lab_with_topics(vec!["wallpaper.active".into()]).await;
+    let mut strand = HeldStrand::new(&lab);
+    strand.visit().await;
+    strand.open();
+    assert!(strand.held() && strand.rows(), "held, its rows on show");
+    strand.runtime.images_pending(false);
+    strand.wakes();
+    assert!(
+        strand.held(),
+        "nothing starts before the first committed frame"
+    );
+    strand.runtime.slide_finished(true);
+    strand.wakes();
+    assert_eq!(
+        strand.entry(),
+        Some(Value::Number(-1.)),
+        "the first frame releases it, no wait"
+    );
+}
+
+/// (b) A reopen after the idle release: its pearls are drawn at opacity 0, so Bead's worker hydrates them behind the
+/// frame (B0377) and reports them pending until its prefetch drains; the entrance starts on that drain, not before.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_strand_reopen_with_images_to_hydrate_starts_its_entrance_on_the_drain() {
+    use bead::render::Primitive;
+    use bead::wayland::{SceneSource, UiEvent};
+    let lab = lab_with_topics(vec!["wallpaper.active".into()]).await;
+    let mut strand = HeldStrand::new(&lab);
+    strand.visit().await;
+    let scene = strand.open().expect("a reopened scene");
+    assert!(strand.held() && strand.rows());
+    assert!(
+        scene
+            .primitives
+            .iter()
+            .all(|p| !matches!(p, Primitive::Image { opacity, .. } if *opacity > 0.)),
+        "held, every image is drawn at opacity 0, so Bead bakes none into the frame"
+    );
+    strand.runtime.images_pending(true);
+    strand.runtime.slide_finished(true);
+    strand.wakes();
+    assert!(strand.held(), "its images are still hydrating");
+    strand.stage(UiEvent::Model(BTreeMap::new()));
+    strand.runtime.images_pending(true);
+    strand.wakes();
+    assert!(strand.held(), "held while they hydrate");
+    assert!(strand.drain(), "the drain wakes a stage");
+    assert_eq!(
+        strand.entry(),
+        Some(Value::Number(-1.)),
+        "which starts the entrance"
+    );
+}
+
+/// (c) The first-ever open: its rows come with the catalogue listing, its pearls' thumbnails with a second reply. The
+/// first batch reports nothing pending while the second is on its way; the reply's stage brings new rows with every
+/// image missing, so the entrance holds again until the worker drains them (Platform 12-02: released on the first
+/// batch, the second baked 35 ms into the drop).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_first_strand_open_holds_its_entrance_again_for_its_second_batch_of_images() {
+    use bead::wayland::SceneSource;
+    let lab = lab_with_topics(vec!["wallpaper.active".into()]).await;
+    let mut strand = HeldStrand::new(&lab);
+    strand.open();
+    strand.runtime.slide_finished(true);
+    // The first stage that shows rows is the listing reply's: it asks for their thumbnails, whose reply only a
+    // later stage can take. The worker reports this first batch (knots, shades, sheen) drained.
+    strand.until(HeldStrand::rows).await;
+    assert!(strand.held() && !strand.hydrated());
+    strand.runtime.images_pending(false);
+    let waiting = strand.extras().state.borrow().entrance_release().is_none();
+    assert!(waiting, "the thumbnails are on their way");
+    // The reply's stage brings new rows (a new image revision) with every thumbnail missing: still held.
+    strand.until(HeldStrand::hydrated).await;
+    assert!(strand.held(), "the second batch holds it again");
+    // Nor does a report for a scene built before its rows changed (here: projected, their scene not built yet).
+    let extras = strand.extras();
+    extras.state.borrow_mut().image_revision += 1;
+    strand.runtime.images_pending(false);
+    assert!(extras.state.borrow().entrance_release().is_none());
+    extras.state.borrow_mut().image_revision -= 1;
+    strand.runtime.images_pending(true);
+    strand.wakes();
+    assert!(strand.held(), "held while they hydrate");
+    assert!(strand.drain(), "the drain wakes a stage");
+    assert_eq!(
+        strand.entry(),
+        Some(Value::Number(-1.)),
+        "released once they drain"
+    );
+}
+
+/// (d) Every pearl on show has its thumbnail and only pick data is on its way (a palette the helper still computes, at
+/// seconds per reply): the entrance starts with its first frame.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pick_data_on_its_way_never_holds_the_strand_entrance() {
+    use bead::wayland::SceneSource;
+    let lab = lab_with_topics(vec!["wallpaper.active".into()]).await;
+    let mut strand = HeldStrand::new(&lab);
+    strand.visit().await;
+    let extras = strand.extras();
+    for entry in &mut extras.state.borrow_mut().catalogue_result {
+        entry["palette"] = Json::Null;
+    }
+    strand.open();
+    assert!(strand.hydrated() && extras.state.borrow().catalogue.is_some());
+    strand.runtime.images_pending(false);
+    strand.runtime.slide_finished(true);
+    assert!(extras.state.borrow().entrance_held.is_none(), "no wait");
+}
+
+/// (e) A thumbnail that cannot load releases the entrance with the others, and never holds a later open; a pearl not
+/// tried yet still holds.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_thumbnail_that_failed_once_never_holds_the_strand_entrance_again() {
+    use bead::wayland::{SceneSource, UiEvent};
+    let mut entries: Vec<_> = ["a", "broken", "b", "c", "d"]
+        .map(|id| {
+            json!({"id":format!("/fixture/{id}.jpg"),"kind":"image","animated":false,"title":id,
+                "thumbnail":"","preview":"","active":id == "a"})
+        })
+        .into();
+    entries[1]["fixture_thumbnail"] = "/fixture/cannot-load.jpg".into();
+    let lab = lab_with_catalogue(entries.into()).await;
+    let mut strand = HeldStrand::new(&lab);
+    let extras = strand.extras();
+    let held = || extras.state.borrow().entrance_held.is_some();
+    let visit_ends = |strand: &mut HeldStrand| {
+        strand.wakes();
+        strand.stage(UiEvent::PanelVisibility(false));
+        strand.runtime.slide_finished(false);
+        strand.wakes();
+    };
+    strand.open();
+    strand.until(HeldStrand::hydrated).await;
+    strand.runtime.images_pending(false);
+    strand.runtime.slide_finished(true);
+    assert!(!held(), "released with the others");
+    visit_ends(&mut strand);
+
+    strand.open();
+    assert!(
+        extras.state.borrow().catalogue.is_some(),
+        "it is asked for again"
+    );
+    strand.runtime.images_pending(false);
+    strand.runtime.slide_finished(true);
+    assert!(!held(), "but holds nothing");
+    visit_ends(&mut strand);
+
+    extras.state.borrow_mut().catalogue_result[0]["thumbnail"] = "".into();
+    strand.open();
+    strand.runtime.images_pending(false);
+    strand.runtime.slide_finished(true);
+    assert!(held(), "one not tried yet holds");
+    // Its answer ends that, even one that rebuilds no scene.
+    let mut state = extras.state.borrow_mut();
+    state
+        .catalogue_settled_handles
+        .insert("thumbnail:/fixture/a.jpg".into());
+    assert_eq!(state.entrance_release(), Some("ready"));
 }
 
 /// The held entrance draws every image at opacity 0: Bead bakes none into the held frame, its worker hydrates them

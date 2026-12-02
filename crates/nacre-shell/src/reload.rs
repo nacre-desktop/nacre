@@ -5585,6 +5585,17 @@ impl SceneSource for Runtime {
             )])));
         }
     }
+    // B0466: Strand's held entrance starts once the worker has its pearls' images; a stage releases it.
+    fn images_pending(&mut self, pending: bool) {
+        if let Some(wakeup) = &self.wakeup
+            && self
+                .extras
+                .as_ref()
+                .is_some_and(|extras| extras.images_pending(pending))
+        {
+            wakeup(UiEvent::Model(BTreeMap::new()));
+        }
+    }
     fn drag_visuals(&self) -> Vec<bead::wayland::DragVisual> {
         use bead::core::Value;
 
