@@ -60,7 +60,7 @@ use tokio::{task::JoinHandle, time::MissedTickBehavior};
 
 pub const TOPIC: &str = "dashboard.system";
 const TICK: Duration = Duration::from_secs(2);
-const WARM: Duration = Duration::from_millis(500);
+const WARM: Duration = Duration::from_millis(150);
 /// GPU sysfs/NVML reads are the heaviest source: every fifth tick (10 s).
 const GPU_EVERY: u32 = 5;
 const NETWORK_SAMPLES: usize = 32;
@@ -106,12 +106,6 @@ fn parse_cpu(text: &str) -> Option<Cpu> {
         total: columns.iter().sum(),
         idle: columns[3] + columns.get(4).copied().unwrap_or(0),
     })
-}
-fn read_cpu(sources: &Sources) -> Option<Cpu> {
-    fs::read_to_string(sources.proc.join("stat"))
-        .ok()
-        .as_deref()
-        .and_then(parse_cpu)
 }
 fn cpu_percent(before: Cpu, after: Cpu) -> Option<f64> {
     let total = after.total.checked_sub(before.total).filter(|t| *t > 0)?;
@@ -426,9 +420,6 @@ async fn finished<T>(job: &mut Option<JoinHandle<T>>) -> Option<T> {
 pub async fn run(hub: Shared, sources: Sources) -> Result<()> {
     let mut interest = hub.borrow_mut().watch_interest(TOPIC);
     hub.borrow_mut().service("dashboard-system", "running", 0)?;
-    // Keep a one-time baseline so the first subscribed sample can publish a
-    // CPU rate immediately. No reads repeat while the topic is idle.
-    let mut cpu_baseline = read_cpu(&sources);
     // The running compositor version cannot change: read it off the executor
     // on the first subscription, again only while it is unknown.
     let mut niri_version = None;
@@ -443,10 +434,8 @@ pub async fn run(hub: Shared, sources: Sources) -> Result<()> {
                 .ok()
                 .flatten();
         }
-        let mut metrics = Metrics {
-            cpu: cpu_baseline,
-            ..Metrics::default()
-        };
+        // No baseline survives a close: an old one makes the first rate an average over minutes.
+        let mut metrics = Metrics::default();
         let now_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_millis() as u64);
@@ -463,13 +452,13 @@ pub async fn run(hub: Shared, sources: Sources) -> Result<()> {
             tokio::select! {
                 changed = interest.changed() => changed?,
                 _ = timer.tick() => {
-                    // Warm up quickly: a counter needs two reads before a rate.
+                    // Warm up quickly: a counter needs two reads before a rate, and the first rate
+                    // should land mid-slide of the panel's open, not in a lone frame after it.
                     if ticks == 1 {
                         timer = tokio::time::interval_at(tokio::time::Instant::now() + TICK, TICK);
                         timer.set_missed_tick_behavior(MissedTickBehavior::Skip);
                     }
                     metrics.sample(&sources, Instant::now());
-                    cpu_baseline = metrics.cpu;
                     if listing.is_none() {
                         let proc = sources.proc.clone();
                         listing = Some(tokio::task::spawn_blocking(move || dashboard_system::snapshot(&proc)));
@@ -726,9 +715,6 @@ mod tests {
                 tokio::time::sleep(Duration::from_millis(300)).await;
                 let idle = read(&hub);
                 assert!(!idle.health.available && idle.memory.is_none() && idle.network.is_empty());
-                // The daemon sampled the CPU baseline while idle. The first
-                // post-open read must therefore already produce a percentage.
-                fs::write(dir.path().join("stat"), "cpu  200 0 200 1400 200 0 0 0\n")?;
                 let (client, _wake) = hub.borrow_mut().add_client()?;
                 hub.borrow_mut().subscribe(client, &[TOPIC.into()], false)?;
                 tokio::time::sleep(Duration::from_millis(300)).await;
@@ -739,7 +725,11 @@ mod tests {
                     s.health.available && s.memory.is_some()
                 })
                 .await;
-                assert_eq!(read(&hub).cpu_percent, Some(20.0), "first read after open");
+                assert_eq!(
+                    read(&hub).cpu_percent,
+                    None,
+                    "no stale baseline: no rate yet"
+                );
                 let host = read(&hub).host.expect("host block");
                 assert_eq!(host.os.as_deref(), Some("Fixture Linux 1"));
                 assert_eq!(host.uptime_s, Some(90061));
