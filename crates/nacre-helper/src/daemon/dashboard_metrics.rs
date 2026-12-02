@@ -60,7 +60,7 @@ use tokio::{task::JoinHandle, time::MissedTickBehavior};
 
 pub const TOPIC: &str = "dashboard.system";
 const TICK: Duration = Duration::from_secs(2);
-const WARM: Duration = Duration::from_millis(150);
+const WARM: Duration = Duration::from_millis(500);
 /// GPU sysfs/NVML reads are the heaviest source: every fifth tick (10 s).
 const GPU_EVERY: u32 = 5;
 const NETWORK_SAMPLES: usize = 32;
@@ -184,7 +184,10 @@ impl Metrics {
     fn sample(&mut self, sources: &Sources, now: Instant) {
         let read = |name: &str| fs::read_to_string(sources.proc.join(name)).ok();
         let cpu = read("stat").as_deref().and_then(parse_cpu);
-        self.cpu_percent = self.cpu.zip(cpu).and_then(|(a, b)| cpu_percent(a, b));
+        // No baseline yet (a fresh subscription): keep the carried reading, which the panel already shows.
+        if self.cpu.is_some() {
+            self.cpu_percent = self.cpu.zip(cpu).and_then(|(a, b)| cpu_percent(a, b));
+        }
         self.cpu = cpu;
         self.memory = read("meminfo").as_deref().and_then(parse_memory);
         let interface = read("net/route").as_deref().and_then(route_interface);
@@ -423,6 +426,7 @@ pub async fn run(hub: Shared, sources: Sources) -> Result<()> {
     // The running compositor version cannot change: read it off the executor
     // on the first subscription, again only while it is unknown.
     let mut niri_version = None;
+    let mut last_cpu = None;
     loop {
         publish_idle(&hub)?;
         while !*interest.borrow() {
@@ -434,8 +438,13 @@ pub async fn run(hub: Shared, sources: Sources) -> Result<()> {
                 .ok()
                 .flatten();
         }
-        // No baseline survives a close: an old one makes the first rate an average over minutes.
-        let mut metrics = Metrics::default();
+        // No baseline survives a close (an old one makes the first rate an average over minutes), but the last
+        // reading does: the shell keeps showing it while closed, and replacing it with none would repaint the
+        // reopening panel's ring at its second frame and again when the fresh rate lands.
+        let mut metrics = Metrics {
+            cpu_percent: last_cpu,
+            ..Metrics::default()
+        };
         let now_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_millis() as u64);
@@ -452,13 +461,14 @@ pub async fn run(hub: Shared, sources: Sources) -> Result<()> {
             tokio::select! {
                 changed = interest.changed() => changed?,
                 _ = timer.tick() => {
-                    // Warm up quickly: a counter needs two reads before a rate, and the first rate
-                    // should land mid-slide of the panel's open, not in a lone frame after it.
+                    // Warm up quickly: a counter needs two reads before a rate. WARM lands the fresh rate
+                    // after the panel's ~380 ms open slide, so it never restages the sliding content.
                     if ticks == 1 {
                         timer = tokio::time::interval_at(tokio::time::Instant::now() + TICK, TICK);
                         timer.set_missed_tick_behavior(MissedTickBehavior::Skip);
                     }
                     metrics.sample(&sources, Instant::now());
+                    last_cpu = metrics.cpu_percent;
                     if listing.is_none() {
                         let proc = sources.proc.clone();
                         listing = Some(tokio::task::spawn_blocking(move || dashboard_system::snapshot(&proc)));
@@ -597,6 +607,20 @@ mod tests {
         fs::write(first.path().join("net/dev"), dev(10, 10, 0))?;
         metrics.sample(&sources, start + Duration::from_secs(4));
         assert_eq!(metrics.samples.len(), 1);
+        // A resubscription carries the last reading over its first, baseline-only read, then takes the fresh rate.
+        let mut reopened = Metrics {
+            cpu_percent: Some(37.0),
+            ..Metrics::default()
+        };
+        reopened.sample(&sources, start + Duration::from_secs(6));
+        assert_eq!(reopened.cpu_percent, Some(37.0), "carried, not none");
+        fs::write(first.path().join("stat"), "cpu  300 0 300 2100 300 0 0 0\n")?;
+        reopened.sample(&sources, start + Duration::from_secs(7));
+        assert_eq!(
+            reopened.cpu_percent,
+            Some(20.0),
+            "the fresh window replaces it"
+        );
         Ok(())
     }
 
