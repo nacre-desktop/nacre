@@ -389,6 +389,52 @@ fn an_idle_system_topic_keeps_the_host_card() -> Result<()> {
     Ok(())
 }
 
+/// The uptime's minute tick patches one bound text: no Luau, no layout. In the row text it re-ran the
+/// page on every open a minute or more after the last, prewarmed or not (first open, 2026-12-02).
+#[test]
+fn an_uptime_minute_patches_the_today_host_card() -> Result<()> {
+    static NOW: AtomicU64 = AtomicU64::new(1_800_000_000_000);
+    let mut data = fixture("system");
+    data["host"] = json!({"os":"Fixture Linux","kernel":"6.10","boot_ms":1_799_996_340_000_u64});
+    let dashboard = Dashboard::new(
+        Page::Today,
+        Arc::new(FakeSource::new(fixture("calendar"))?),
+        None,
+        true,
+    )
+    .with_now(|| NOW.load(Ordering::Relaxed))
+    .with_overview(Some(Arc::new(FakeSource::new(data)?)), None, None);
+    let mut h = Harness::load(
+        &root(),
+        Path::new("dashboard/today/main.luau"),
+        &root().join("palette.json"),
+        BTreeMap::new(),
+        Config {
+            width: 1048,
+            height: 714,
+            scale: 1.5,
+        },
+    )?;
+    let shows = |h: &mut Harness, wanted: &str| -> Result<bool> {
+        use bead::render::Primitive;
+        let values = dashboard.project_with_stores(&h.session.stores);
+        let scene = h.session.update_model(values)?.ok_or("Today projection")?;
+        h.session.commit(scene.clone());
+        let shown = |p: &Primitive| matches!(p, Primitive::Text { text, .. } if text == wanted);
+        Ok(scene.primitives.iter().any(shown))
+    };
+    assert!(shows(&mut h, "Up 1h 1m")?, "the card shows the uptime");
+    NOW.fetch_add(60_000, Ordering::Relaxed);
+    let layouts = h.counters().layouts;
+    assert!(shows(&mut h, "Up 1h 2m")?, "the tick reaches the card");
+    assert_eq!(
+        h.counters().layouts,
+        layouts,
+        "the tick takes the patch path: no layout"
+    );
+    Ok(())
+}
+
 #[test]
 fn today_stages_system_samples_only_while_open_and_only_when_a_shown_reading_moves() -> Result<()> {
     use bead::wayland::{SceneSource, UiEvent};

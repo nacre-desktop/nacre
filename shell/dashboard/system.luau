@@ -67,7 +67,7 @@ return function()
     for i,item in ipairs(ui.resolve_for_check(ui.bind("dashboard.host"))) do
         table.insert(i<=3 and host[1] or host[2],ui.Row{id="host-"..item.id,width=144,height=24,gap=4,align="center",
             ui.Text{text=item.icon,family="Material Symbols Rounded",font_size=16,width=20,height=20,color="ink2"},
-            ui.Text{text=item.text,width=120,height=18,font_size=12,color="onSurface"}})
+            ui.Text{text=item.id=="timer" and ui.bind("dashboard.host.uptime") or item.text,width=120,height=18,font_size=12,color="onSurface"}})
     end
     local page={id="system",width=940,height=562,
         ui.Box{id="metric-band",position="absolute",left=0,top=0,width=width,height=bandHeight,radius=20,fill="raised",

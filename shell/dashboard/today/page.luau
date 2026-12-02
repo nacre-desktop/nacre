@@ -129,7 +129,7 @@ return function()
         hostRows[i]=ui.Row{id="host-"..item.id,width=l.hostInfo,height=hostRowHeight,gap=6,align="center",
             ui.Text{text=item.icon,family="Material Symbols Rounded",font_size=l.hostIconSize,width=20,height=20,
                 color="ink2"},
-            ui.Text{text=item.text,width=l.hostInfo-26,height=20,font_size=l.hostTextSize,color="onSurface"}}
+            ui.Text{text=item.id=="timer" and ui.bind("dashboard.host.uptime") or item.text,width=l.hostInfo-26,height=20,font_size=l.hostTextSize,color="onSurface"}}
     end
     local updateIndex=host[#host] and host[#host].id=="memory" and #hostRows or #hostRows+1
     table.insert(hostRows,updateIndex,ui.Row{id="updates",width=l.hostInfo,height=hostRowHeight,gap=6,align="center",

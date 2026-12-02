@@ -23,7 +23,7 @@ local function desktop(props,_settings,_data)
     local account,uptime
     for _,row in host do
         if row.id=="badge" then account=row.text end
-        if row.id=="timer" then uptime=row.text end
+        if row.id=="timer" then uptime=ui.bind("dashboard.host.uptime") end
     end
     local enabled=ui.resolve_for_check(ui.bind("session.enabled"))==true and ui.resolve_for_check(ui.bind("session.busy"))~=true
     local asking=ui.resolve_for_check(ui.bind("session.confirm_action")) or ""

@@ -1028,17 +1028,20 @@ pub(super) fn host(s: &DashboardSystemState, now: fn() -> u64, out: &mut BTreeMa
             ("minutes", m.to_string()),
         ];
         let args: Vec<(&str, &str)> = args.iter().map(|(k, v)| (*k, v.as_str())).collect();
-        row(
-            "timer",
-            tr(
-                if d > 0 {
-                    "bead.dashboard.host-uptime-days"
-                } else {
-                    "bead.dashboard.host-uptime"
-                },
-                &args,
-            ),
-        )
+        let uptime = tr(
+            if d > 0 {
+                "bead.dashboard.host-uptime-days"
+            } else {
+                "bead.dashboard.host-uptime"
+            },
+            &args,
+        );
+        // Bound, not a row text: a minute tick patches one text instead of re-running the page's Luau.
+        out.insert(
+            "dashboard.host.uptime".into(),
+            Value::Text(line(&uptime, 40)),
+        );
+        row("timer", String::new())
     }));
     rows.extend(h.kernel.as_deref().map(|k| row("memory", k.into())));
     out.insert("dashboard.host".into(), Value::list(rows));

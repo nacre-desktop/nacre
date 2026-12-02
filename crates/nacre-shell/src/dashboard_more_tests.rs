@@ -835,21 +835,18 @@ fn host_card_counts_uptime_locally_and_is_absent_without_a_host_block() {
         .collect::<Vec<_>>();
     assert_eq!(
         card,
-        [
-            "fixture",
-            "Fixture Linux",
-            "Hyprland",
-            "Up 1d 1h 0m",
-            "6.0.0-fixture"
-        ]
+        ["fixture", "Fixture Linux", "Hyprland", "", "6.0.0-fixture"]
     );
+    // The timer row's text is a bound scalar, so a minute tick doesn't change the list.
+    assert_eq!(text(&model, "dashboard.host.uptime"), "Up 1d 1h 0m");
     // Only the daemon's boot-relative reading: members are independent and optional.
     let mut data = system_with_metrics();
     data["host"] = json!({"uptime_s": 3 * 3600 + 5 * 60});
     let model = page_view(Page::System, data).project();
     let card = rows(&model, "dashboard.host");
     assert_eq!(card[0]["text"], json!("Linux"));
-    assert_eq!(card[2]["text"], json!("Up 3h 5m"));
+    assert_eq!(card[2]["id"], json!("timer"));
+    assert_eq!(text(&model, "dashboard.host.uptime"), "Up 3h 5m");
     assert_eq!(card.len(), 3);
     assert!(
         !page_view(Page::System, fixture("system"))
