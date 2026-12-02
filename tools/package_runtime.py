@@ -69,7 +69,16 @@ def prepare_bead(home, root):
         for path in [*version.rglob("*"), *(home / unit for unit in BEAD_UNITS)]
         if path.is_file() and not path.is_symlink()
     ]
-    record_modules(home, nacre_modules.resolve(home), {}, written)
+    # Copies the install pruned leave the file manifest with their directory.
+    bead = BEAD_STATE[0]
+    present = {path.name for path in (home / bead).iterdir()}
+    gone = [
+        relative
+        for relative in nacre_modules.read(home).get("files", {})
+        if Path(relative).is_relative_to(bead)
+        and Path(relative).relative_to(bead).parts[0] not in present
+    ]
+    record_modules(home, nacre_modules.resolve(home), {}, written, gone)
     return result
 
 

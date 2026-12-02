@@ -264,11 +264,53 @@ class UiShell(f4.Switch):
             raise
         record["status"] = "complete"
         self.save(record)
+        self._prune_copies(root)
         return {
             "status": "complete",
             "launcher": str(launcher),
             "version": record["id"],
         }
+
+    def _prune_copies(self, root, keep=3):
+        """Remove Bead copies nothing selects any more: each is ~270 MB and every update adds one.
+
+        Kept: the newest `keep` installs and known-good launchers (recovery targets), and the copy the
+        drop-in or a release snapshot's saved drop-in starts. Only install copies are removed.
+        """
+        records = self.records()
+
+        def newest(operation, done):
+            rows = [r for r in records if r["operation"] == operation and done(r)]
+            return {Path(r.get("launcher", "")).parent.name for r in rows[-keep:]}
+
+        kept = newest("install", lambda r: r["status"] == "complete")
+        kept |= newest("bead", lambda r: r.get("known_good", r["status"] == "complete"))
+        started = re.compile(re.escape(str(root)) + r"/([0-9a-f]{32})/launch")
+        try:
+            files = [self.dropin]
+            for release in (self.state / "releases").glob("*/release.json"):
+                entries = json.loads(release.read_text()).get("entries", [])
+                files += [
+                    Path(e["backup"])
+                    for e in entries
+                    if e.get("kind") == "file"
+                    and e.get("path", "").endswith(DROPIN_NAME)
+                ]
+            for path in files:
+                if path.is_file():
+                    kept.update(started.findall(path.read_text(errors="replace")))
+            for r in records:
+                version = root / r["id"]
+                if (
+                    r["operation"] == "install"
+                    and r["id"] not in kept
+                    and version.is_dir()
+                ):
+                    # Without its launcher a half-removed copy fails every launcher check.
+                    (version / "launch").unlink(missing_ok=True)
+                    shutil.rmtree(version)
+        except (OSError, ValueError, KeyError):
+            pass  # An unreadable snapshot or a failed removal stops pruning; the next install retries.
 
     @staticmethod
     def _tree_digest(root):

@@ -599,6 +599,35 @@ class SwitchTests(Base):
         self.assertEqual(rollback["launcher"], first["launcher"])
         self.assertEqual(switch.selected_launcher(), first["launcher"])
 
+    def test_install_keeps_three_copies_and_any_a_drop_in_or_snapshot_starts(self):
+        shell = self.build_shell()
+        switch = self.switch()
+        launchers = []
+        for n in range(7):
+            self.launcher.write_text(f"#!/bin/sh\n# build {n}\n")
+            launchers.append(switch.install(self.launcher, shell)["launcher"])
+            if n == 0:
+                release = self.state / "releases/20261202T000000Z"
+                (release / "snapshot").mkdir(parents=True)
+                (release / "snapshot/0").write_bytes(m.dropin_text(launchers[0]))
+                entry = {
+                    "kind": "file",
+                    "path": str(switch.dropin),
+                    "backup": str(release / "snapshot/0"),
+                }
+                (release / "release.json").write_text(json.dumps({"entries": [entry]}))
+            if n == 1:
+                switch.begin(
+                    "bead", launcher=launchers[1], status="complete", known_good=True
+                )
+            if n == 2:
+                switch.dropin.parent.mkdir(parents=True, exist_ok=True)
+                switch.dropin.write_bytes(m.dropin_text(launchers[2]))
+        alive = [Path(launcher).parent.is_dir() for launcher in launchers]
+        self.assertEqual(alive, [True, True, True, False, True, True, True])
+        self.assertEqual(switch.selected_launcher(), launchers[6])
+        self.assertFalse(switch.launcher_reasons(launchers[0]))
+
     def test_install_rejects_symlinked_shell_assets(self):
         shell = self.build_shell()
         external = self.home / "external"

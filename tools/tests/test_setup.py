@@ -328,6 +328,23 @@ class PackageSetupTests(unittest.TestCase):
             self.assertIn("confirm applying the printed plan", result.stdout)
             self.assertIn("--compositor", result.stdout)
 
+    def test_prepare_bead_drops_pruned_copies_from_the_file_manifest(self):
+        import nacre_modules
+
+        with tempfile.TemporaryDirectory() as folder:
+            root, home, _ = self.fixture(folder)
+            launcher = Path(package_runtime.prepare_bead(home, root)["launcher"])
+            gone = str(package_runtime.BEAD_STATE[0] / ("0" * 32) / "launch")
+            state = nacre_modules.read(home)
+            state["files"][gone] = dict(
+                module=nacre_modules.module_of(gone), original=False
+            )
+            nacre_modules.write(home, state)
+            package_runtime.prepare_bead(home, root)
+            files = nacre_modules.read(home)["files"]
+            self.assertNotIn(gone, files)
+            self.assertIn(str(launcher.relative_to(home)), files)
+
     def test_apply_is_offline_repeatable_preserves_private_state_and_rolls_back(self):
         with tempfile.TemporaryDirectory() as folder:
             root, home, profile = self.fixture(folder)
