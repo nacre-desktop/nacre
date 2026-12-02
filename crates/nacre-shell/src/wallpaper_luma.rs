@@ -145,6 +145,28 @@ pub(crate) fn applied() {
     }
 }
 
+/// Strand's thread: whether the wallpaper's upper half, where the thread hangs, reads better under the scheme's
+/// `surface` than under its ink `onSurface` (a light ground under a dark scheme, or the reverse), so the thread
+/// leans toward `surface`. Strand's panel does not know its output, so every committed output counts.
+pub(crate) fn thread_ground_clash() -> bool {
+    let state = state().lock().unwrap_or_else(|p| p.into_inner());
+    clash(state.committed.values().map(|luma| &**luma))
+}
+fn clash<'a>(lumas: impl Iterator<Item = &'a Luma>) -> bool {
+    let contrast = |a: f32, b: f32| (a.max(b) + 0.05) / (a.min(b) + 0.05);
+    let (mut ink, mut backing) = (0., 0.);
+    for luma in lumas {
+        let upper = &luma.cells[..luma.cells.len().min(COLS * (ROWS + 1) / 2)];
+        if upper.is_empty() {
+            continue;
+        }
+        let wall = upper.iter().sum::<f32>() / upper.len() as f32;
+        ink += contrast(luma.on_surface, wall);
+        backing += contrast(luma.surface, wall);
+    }
+    backing > ink
+}
+
 pub(crate) fn remove(output: &str) {
     state()
         .lock()
@@ -227,6 +249,35 @@ mod tests {
             panic!("list")
         };
         assert_eq!(row[0]["cells"].as_array().map(Vec::len), Some(COLS * ROWS));
+    }
+
+    #[test]
+    fn the_thread_leans_toward_surface_only_where_the_scheme_ink_does_not_read() {
+        // Dark scheme (light ink): a light upper half clashes, a dark one does not; the lower half never counts.
+        let dark_scheme = |upper: f32, lower: f32| Luma {
+            on_surface: 0.85,
+            surface: 0.01,
+            cells: (0..COLS * ROWS)
+                .map(|i| if i < COLS * 5 { upper } else { lower })
+                .collect(),
+        };
+        assert!(clash([dark_scheme(0.7, 0.02)].iter()));
+        assert!(!clash([dark_scheme(0.03, 0.9)].iter()));
+        // Light scheme (dark ink): the reverse.
+        let light = Luma {
+            on_surface: 0.02,
+            surface: 0.9,
+            ..dark_scheme(0.03, 0.03)
+        };
+        assert!(clash([light.clone()].iter()));
+        assert!(!clash(
+            [Luma {
+                cells: vec![0.7; COLS * ROWS],
+                ..light
+            }]
+            .iter()
+        ));
+        assert!(!clash(std::iter::empty()), "no wallpaper committed yet");
     }
 
     #[test]

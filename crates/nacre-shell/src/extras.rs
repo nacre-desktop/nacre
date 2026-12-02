@@ -1533,6 +1533,10 @@ impl Extras {
                 "extras.viewport.height".into(),
                 Value::Number((output_height - frame.top - frame.bottom).max(1.) as f64),
             );
+            values.insert(
+                "extras.wallpaper.ground_clash".into(),
+                Value::Bool(crate::wallpaper_luma::thread_ground_clash()),
+            );
         }
         if let Some(query) = next_query {
             values.insert("extras.query".into(), Value::Text(query));

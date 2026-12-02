@@ -5836,6 +5836,17 @@ impl SceneSource for Runtime {
                 },
             )));
         }
+        // Strand's projection reads the luma for its thread (`extras.wallpaper.ground_clash`): an empty update re-runs it.
+        if self
+            .extras
+            .as_ref()
+            .is_some_and(|extras| extras.kind == crate::extras::Kind::Wallpaper)
+        {
+            let wakeup = wakeup.clone();
+            self.wallpaper_luma_watch = Some(crate::wallpaper_luma::watch(std::sync::Arc::new(
+                move || wakeup(UiEvent::Model(BTreeMap::new())),
+            )));
+        }
         if self.bar || self.widget_app {
             let state_wakeup = wakeup.clone();
             let wakeup = wakeup.clone();

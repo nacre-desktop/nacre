@@ -1888,11 +1888,18 @@ async fn strand_takes_every_palette_step_without_reprojecting() {
             .unwrap()
             .expect("a step re-colours Strand");
         runtime.commit();
-        assert_eq!(
-            strand_thread(&scene),
-            Some(step["primary"]),
-            "the thread takes it"
-        );
+        // Other tests commit wallpapers into the process-wide luma, so the thread may lean toward `surface`.
+        let thread = if runtime.session.stores.get("extras.wallpaper.ground_clash")
+            == Some(&Value::Bool(true))
+        {
+            std::array::from_fn(|i| {
+                (f64::from(step["primary"][i]) * 0.4 + f64::from(step["surface"][i]) * 0.6).round()
+                    as u8
+            })
+        } else {
+            step["primary"]
+        };
+        assert_eq!(strand_thread(&scene), Some(thread), "the thread takes it");
     }
     assert_eq!(
         runtime.session.stores.revision(),
@@ -2507,6 +2514,78 @@ fn a_big_catalogue_renders_at_most_eleven_pearls() -> bead_test::Result<()> {
     }
     let at_rest = strand_harness(47, "mixed", "", 20., (1440, 900), 1., &thumbnails)?;
     assert_eq!(pearl_images(&at_rest), 11);
+    let _ = std::fs::remove_dir_all(&thumbnails);
+    Ok(())
+}
+/// Owner (2026-12-02): every pearl and knot hangs centred on the thread, at 1x and 1.5x. Bead strokes a Polyline's
+/// points inside its rect inset by half the stroke (bead-render `polyline_points`), so the thread is read that way.
+/// The thread is one stroke, no dark rim; on a ground the scheme's ink does not read on it leans toward `surface`.
+#[test]
+fn strand_pearls_and_knots_sit_on_one_thread() -> bead_test::Result<()> {
+    use bead::render::Primitive;
+    let thumbnails = std::env::temp_dir().join(format!("strand-centred-{}", std::process::id()));
+    for (logical, scale) in [((2013, 825), 1.), ((1920, 1200), 1.5)] {
+        let mut harness = strand_harness(9, "image", "", 5., logical, scale, &thumbnails)?;
+        let scene = harness.scene();
+        let thread = strand_layer(scene, "thread").ok_or("no thread")?;
+        let Some(Primitive::Polyline {
+            rect,
+            points,
+            stroke_width: stroke,
+            ..
+        }) = scene.primitives[thread.own.clone()].first()
+        else {
+            return Err("the thread is a polyline".into());
+        };
+        let drawn: Vec<(f32, f32)> = points
+            .iter()
+            .map(|p| {
+                (
+                    rect.x + stroke / 2. + p[0] * (rect.w - stroke),
+                    rect.y + stroke / 2. + p[1] * (rect.h - stroke),
+                )
+            })
+            .collect();
+        let mut centred = 0;
+        for layer in &scene.layers {
+            let Some((_, id)) = layer.id.rsplit_once('.') else {
+                continue;
+            };
+            if !id.starts_with("pearl-") && !id.starts_with("knot-") {
+                continue;
+            }
+            let (x, y) = (
+                layer.bounds.x + layer.bounds.w / 2.,
+                layer.bounds.y + layer.bounds.h / 2.,
+            );
+            let i = drawn.partition_point(|p| p.0 < x);
+            let ((x0, y0), (x1, y1)) = (drawn[i - 1], drawn[i]);
+            let off = y - (y0 + (y1 - y0) * (x - x0) / (x1 - x0));
+            assert!(
+                off.abs() <= 0.75,
+                "{logical:?} at {scale}: {id} ({x}, {y}) hangs {off:+.2} px off the thread"
+            );
+            centred += 1;
+        }
+        assert_eq!(centred, 17, "9 pearls and 8 knots");
+        let lines = scene
+            .primitives
+            .iter()
+            .filter(|p| matches!(p, Primitive::Polyline { .. }))
+            .count();
+        assert_eq!(lines, 1, "one stroke, no dark rim under it");
+        let plain = strand_thread(harness.scene()).ok_or("no thread")?;
+        harness.update(BTreeMap::from([(
+            "extras.wallpaper.ground_clash".into(),
+            Value::Bool(true),
+        )]))?;
+        let leaning = strand_thread(harness.scene()).ok_or("no thread")?;
+        let light = |c: [u8; 4]| c[..3].iter().map(|v| u32::from(*v)).sum::<u32>();
+        assert!(
+            light(leaning) < light(plain),
+            "a light wallpaper under the dark scheme darkens the thread: {leaning:?} vs {plain:?}"
+        );
+    }
     let _ = std::fs::remove_dir_all(&thumbnails);
     Ok(())
 }

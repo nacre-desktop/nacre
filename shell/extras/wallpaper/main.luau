@@ -198,11 +198,12 @@ local function knot_node(i)
     opacity=along(keys,poses,function(p) return p.shown end)}
 end
 
--- Silk: a dark shadow stroke under the thread, each ONE polyline sampled from the catenary (a point every ~3.5 px,
--- Bead's cap is 256 points, still within 0.01 px of the curve at 2880 px), so the curve has no joints. Bead strokes
--- one colour per polyline, so the thread is the wallpaper's `primary` role. The box spans the panel width and the sag
--- height: a wide, shallow strip, which keeps the CPU renderer's repair scratch small.
-local function silk(id,colour,stroke)
+-- Silk: ONE polyline sampled from the catenary (a point every ~3.5 px, Bead's cap is 256 points, still within 0.01 px
+-- of the curve at 2880 px), so the curve has no joints. Bead strokes one colour per polyline: the wallpaper's
+-- `primaryVivid`, leaning toward `surface` on a ground the scheme's ink does not read on (wallpaper_luma.rs); no dark
+-- rim (owner: a double black line on light wallpapers). The box spans the panel width and the sag height: a wide,
+-- shallow strip, which keeps the CPU renderer's repair scratch small.
+local function silk(colour)
   local steps=math.min(255,math.ceil(width/3.5))
   local top,bottom,curve=math.huge,-math.huge,{}
   for step=0,steps do
@@ -211,13 +212,17 @@ local function silk(id,colour,stroke)
     curve[#curve+1]={x,y}
     top,bottom=math.min(top,y),math.max(bottom,y)
   end
-  local pad=stroke*s+2
-  local left,box_width,box_height=-pad,width+2*pad,bottom-top+2*pad
+  -- Bead strokes the points inside the box inset by half the stroke, and the layout snaps the box to whole pixels:
+  -- a whole-pixel box and points normalised to its inset keep the thread through the pearls' centres.
+  local line=W.silk_stroke*s
+  local left,box_top=-math.ceil(line+2),math.floor(top-line-2)
+  local box_width,box_height=math.ceil(width)-2*left,math.ceil(bottom+line+2)-box_top
   local points={}
-  for _,point in ipairs(curve) do points[#points+1]={(point[1]-left)/box_width,(point[2]-top+pad)/box_height} end
-  return ui.Polyline{id=id,position="absolute",left=left,top=top-pad,width=box_width,height=box_height,points=points,stroke_width=stroke*s,color=colour}
+  for _,point in ipairs(curve) do points[#points+1]={(point[1]-left-line/2)/(box_width-line),(point[2]-box_top-line/2)/(box_height-line)} end
+  return ui.Polyline{id="thread",position="absolute",left=left,top=box_top,width=box_width,height=box_height,points=points,stroke_width=line,color=colour}
 end
-local strand_nodes={silk("thread-shadow",W.silk_shadow,W.silk_stroke+3),silk("thread","primaryVivid",W.silk_stroke)}
+local ground_clash=ui.resolve_for_check(ui.bind("extras.wallpaper.ground_clash"))==true
+local strand_nodes={silk(ground_clash and ui.tint("primaryVivid","surface",W.silk_ground_mix) or "primaryVivid")}
 
 -- Every pearl drawn at some point of the move (at rest: those within reach), the knots between them, then the
 -- pearls farthest from `to` first, so the chosen one draws on top.

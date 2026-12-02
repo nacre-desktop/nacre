@@ -47,7 +47,7 @@ return {
     veil_from=.45, veil_max=.88, veil="extras/wallpaper/assets/veil.svg", sheen="extras/wallpaper/assets/sheen.svg", glow="extras/wallpaper/assets/glow.svg", shade="extras/wallpaper/assets/shade.svg",
     ink={255,255,255,255}, ink_soft={245,241,248,255},
     silk={{244,201,218},{216,200,244},{185,214,245},{191,234,219},{242,228,186}},
-    silk_shadow={0,0,0,150}, knot_fill={235,228,242,255}, pearl_edge={255,255,255,56}, pearl_sheen={255,255,255,255},
+    silk_ground_mix=.6, knot_fill={235,228,242,255}, pearl_edge={255,255,255,56}, pearl_sheen={255,255,255,255},
     thumbnail_fallback_icon=36,
     name_top=205, name_height=56, name_font=46, meta_top=265, meta_height=16, meta_font=13, meta_gap=14,
     dot=12, dot_gap=5, dot_edge={255,255,255,76},
