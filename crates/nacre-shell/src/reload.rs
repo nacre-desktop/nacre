@@ -9052,7 +9052,7 @@ impl SceneSource for Runtime {
         }
         let reload = matches!(event, UiEvent::Reload);
         if reload {
-            self.fonts.clear();
+            self.fonts.reload();
             if self.launcher_initial_projection.get()
                 && let Some(menu) = &self.launcher
             {

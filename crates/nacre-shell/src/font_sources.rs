@@ -117,7 +117,7 @@ unsafe extern "C" {
 type Selections = bead::core::cache::Lru<Selection, Vec<PathBuf>>;
 /// One cache for the process: panels rebuild their session on every open, and each fresh
 /// runtime and text meter would otherwise rerun Fontconfig for the same font set.
-// shortcut: fonts installed while the shell runs show up only after a reload clears this.
+// shortcut: fonts installed while the shell runs show up only after a hot reload clears this.
 static SELECTIONS: LazyLock<Mutex<Selections>> =
     LazyLock::new(|| Mutex::new(Selections::new("font-selector", 512 * 1024)));
 fn selections() -> MutexGuard<'static, Selections> {
@@ -126,6 +126,7 @@ fn selections() -> MutexGuard<'static, Selections> {
 #[derive(Default)]
 pub struct Selector {
     ascii: bool,
+    reloaded: bool,
 }
 impl Selector {
     /// Select for printable ASCII as well, so the first typed query reuses the opening
@@ -134,8 +135,12 @@ impl Selector {
         self.ascii = true;
         self
     }
-    pub fn clear(&mut self) {
-        selections().clear();
+    /// A runtime's Reload. The first one (every panel start, prewarm prepares included) keeps the
+    /// selections other views made; only a later, hot reload drops them.
+    pub fn reload(&mut self) {
+        if std::mem::replace(&mut self.reloaded, true) {
+            selections().clear();
+        }
     }
     pub fn select(&mut self, scene: &Scene) -> Result<Vec<PathBuf>> {
         let _profile = bead::core::profile::Span::new("font_select");
@@ -435,5 +440,25 @@ mod tests {
         // shared entry instead of asking Fontconfig (which knows no such family).
         assert_eq!(Selector::default().select(&scene).unwrap(), probe);
         assert_eq!(select(&scene).unwrap(), probe);
+    }
+
+    /// A prewarm prepare starts a fresh runtime, and its first Reload wiped every other view's
+    /// selections, so the next dashboard open ran Fontconfig again (0.7 ms). Only a hot reload drops them.
+    #[test]
+    fn a_fresh_runtimes_first_reload_keeps_other_views_font_selections() {
+        let key = (
+            BTreeSet::from([("Nacre First Reload Probe".to_owned(), 400)]),
+            BTreeSet::from(['a']),
+        );
+        let probe = vec![PathBuf::from("/nacre-first-reload-probe.ttf")];
+        selections().insert(key.clone(), probe, 64).unwrap();
+        let mut prepared = Selector::default().with_ascii();
+        prepared.reload();
+        assert!(
+            selections().get(&key).is_some(),
+            "a first Reload keeps them"
+        );
+        prepared.reload();
+        assert!(selections().get(&key).is_none(), "a hot reload drops them");
     }
 }
