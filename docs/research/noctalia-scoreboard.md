@@ -8,7 +8,7 @@ History and the original method: [N0300](noctalia-vs-nacre-benchmark-20261112.md
 
 ## Rows
 
-| Row | Runs N/Nc | Nacre | Noctalia | Idle CPU % | Idle niri CPU % | Idle wakeups/s | Interaction CPU % | Interaction stack CPU % | Interaction GPU % | PSS MiB | Unreclaimable MiB | GPU buffers MiB | PSS+GPU MiB | PSS+GPU after use MiB | Growth MiB | Launch s | Launcher first frame ms | Launcher late frames | PPT idle W | PPT interaction W | Interaction energy J |
+| Row | Runs N/Nc | Nacre | Noctalia | Idle CPU % | Idle niri CPU % | Idle wakeups/s | Interaction CPU % | Interaction stack CPU % | Interaction GPU % | PSS MiB | Unreclaimable MiB | GPU buffers MiB | PSS+GPU MiB | PSS+GPU after use MiB | Growth MiB | Launch s (shell ready, daemon already running) | Launcher first compositor commit ms | Launcher late frames | PPT idle W | PPT interaction W | Interaction energy J |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | N0300 desktop 2026-11-13 (baseline, prior harness) | 3/3 | 382f36de6 | v5.4.1 | 0.12 / 0.42 | n/a | 7.1 / 15.3 | 1.2 / 23.5 | n/a | host busy +9.9 / +2.9 pp | 119 / 127 | 63 / 68 | n/a | n/a | n/a | +3.7 / +31.4 | 0.219 / 0.113 | n/a | n/a | -0.05 / -0.25 | +0.58 / +0.45 | n/a |
 | desktop smoke 2026-11-13 (`short`, one run each; indicative) | 1/1 | 5cb5e22a2 | v5.4.1 | 0.127 / 0.079 | 0.022 / 0.025 | 8.0 / 15.2 | 1.3 / 17.4 | 3.1 / 18.6 | 2.8 / 0.0 | 119 / 131 | 62 / 71 | 99 / 0 | 218 / 131 | n/a | +2.1 / +49.8 | 0.131 / 0.018 | 18 / 12 | 0 / 0 | +0.08 / -0.27 | +0.93 / +0.73 | n/a |
@@ -23,9 +23,11 @@ niri and its labwc parent, which both shells drive identically. Idle wakeups
 are voluntary + involuntary context switches per second. PSS, unreclaimable
 (anon + shmem + swap) and GPU buffers (amdgpu fdinfo resident, not in PSS) are
 taken at the end of the idle window; growth is PSS at the end of the arm minus
-that. Launch is shell start to its bar layer listed by niri. First frame is the
-IPC open call (client start included) to the first frame niri composites; late
-frames are animation gaps over 25 ms. PPT is package power above the arm's own
+that. Launch is "shell ready (daemon already running)": shell start to its bar layer
+listed by niri, with Nacre's daemon already answering (see the 2026-12-03 correction).
+First frame is now called "first compositor commit": the IPC open call (client start
+included) to the first frame niri composites after it, which is not visible content
+(same correction). Late frames are animation gaps over 25 ms. PPT is package power above the arm's own
 no-shell baseline. Rows before N0308 used one-tick CPU over the last idle
 minute and host-global GPU busy; their columns are not comparable cell for cell.
 PSS+GPU is the memory v0.1 row 73 gates (GL buffers are outside PSS): at the end
@@ -33,7 +35,8 @@ of idle, and "after use" at the end of the arm. Interaction energy is that PPT
 over the interaction window, in joules; it is reported, not gated. The 11-16 row's
 new cells come from re-summarizing its runs.
 
-Panel open latency (first frame ms, late frames in brackets; Noctalia / Nacre),
+Panel open latency (first compositor commit ms, was "first frame"; late frames in
+brackets; Noctalia / Nacre),
 five opens per panel, each the one call that shell's key sends. Noctalia's
 control center stands in for Nacre's dashboard and control panel; Nacre's session
 (power menu) and clipboard are launcher routes:
@@ -45,8 +48,9 @@ control center stands in for Nacre's dashboard and control panel; Nacre's sessio
 | desktop 2026-11-25 at a4c7a110b | 3/3 | a4c7a110b | 18 / 12 (0 / 0) | 18 / 12 (0 / 0) | 18 / 12 (0 / 0) | 18 / 12 (0 / 0) | 18 / 12 (0 / 0) |
 
 `summarize.py` prints both rows and the row 73 gate: Nacre at or under Noctalia on
-idle CPU, idle wakeups, launch, PSS+GPU before and after first use and every
-panel's first frame. Interaction CPU (shell + daemon against Noctalia's whole
+idle CPU, idle wakeups, shell ready (daemon already running), PSS+GPU before and
+after first use and every panel's first compositor commit (see the correction below for
+what each one is). Interaction CPU (shell + daemon against Noctalia's whole
 shell) is reported beside interaction energy, not gated (owner 2026-11-25: v0.1
 takes only the minimal fixes for it). Nacre still uses more of it: 5.1, then 3.3 %
 at f3997131c and 37939e8ae, against 1.2 %.
@@ -122,6 +126,117 @@ Pins: Noctalia v5.4.1 is `815aebe1cfd79c9a18197441eea92f0b275035fc` (built from
 source in the row's stage); stock niri is the distribution package of the day
 (`pins.json` and each run's `result.json` keep binary hashes).
 
+## Correction 2026-12-03
+
+Platform audited what each side of every row includes. The tables above keep their
+old values; the corrected reading is here.
+
+**CPU: ticks are now the value.** The gate summed each thread's `schedstat` as last
+seen by a 1 Hz sampler, so a process or thread that exits between two samples is
+lost. `utime + stime + cutime + cstime` (`cpu_pct_ticks`, in every `result.json`)
+loses nothing; over 270 s its resolution is 0.004 % of a core. Noctalia spawns
+nothing while idle, so its two values agree; Nacre's differ. Medians, % of a core,
+Noctalia / Nacre, old value then ticks:
+
+| Run | Idle CPU old | Idle CPU ticks | Interaction CPU old | Interaction CPU ticks |
+| --- | --- | --- | --- | --- |
+| f3997131c (11-16) | 0.127 / 0.034 | 0.126 / 0.044 | 1.1 / 5.1 | 1.15 / 5.73 |
+| 37939e8ae (11-25) | 0.122 / 0.032 | 0.122 / 0.037 | 1.2 / 3.3 | 1.25 / 3.88 |
+| a4c7a110b (11-25) | 0.122 / 0.030 | 0.122 / 0.041 | 1.2 / 3.2 | 1.25 / 3.53 |
+| 66d962347, c036b6598, d8cec2944, 37fbed427, 040be83f8 (11-26 to 11-29) | 0.119 to 0.122 / 0.032 to 0.036 | 0.122 / 0.033 to 0.044 | 1.22 to 1.27 / 2.78 to 2.95 | 1.25 to 1.28 / 3.26 to 3.43 |
+| e552a998e (12-02) | 0.120 / 0.140 | 0.122 / **0.259** | 1.27 / 2.64 | 1.26 / **3.02** |
+| 02ecca71d (12-02), Nacre only, cold / warm | 0.137 / 0.049 | **0.248 / 0.148** | 2.63 / 2.65 | 3.07 / 3.07 |
+
+The idle gate (Nacre at or under Noctalia, 270 s window) is **not met at e552a998e
+and 02ecca71d**, warm or cold. The "0.049 % warm" reading was wrong: the samples
+missed the update check's short processes. Runs through 040be83f8 (11-29) stay ahead
+of Noctalia by ticks. What changed is 8a4e71921, which delays the daemon's first update
+check to 90 s after it starts, so it now always falls inside the 30-300 s window. One
+check costs about 0.28 CPU-s warm (checkupdates) and 0.58 CPU-s with the AUR query, and
+repeats every 30 min, so a 270 s window weighs it about 6.7 times as much as a full
+30 min cycle would (about 0.016 to 0.032 % of a core spread over 30 min;
+derived, not measured). The gate's window is not changed. The old smoke, dev-2 and N0300
+rows have no result files left to restate.
+
+**Paired run, both shells on one main (2026-12-03, adc974716, 3/3 per cell, Nacre drew no
+wallpaper, see below).** Same window as before for the first rows; the second is one
+30 min cycle (window 30 to 1830 s, one update check in it), 1 arm per shell, more are
+queued. Medians [range], Noctalia / Nacre. Wakeups are context switches from a 20 ms
+sampler of every helper, so the old 1 Hz figures were low.
+
+| Row | Idle CPU % (ticks) | Wakeups/s | Verdict |
+| --- | --- | --- | --- |
+| 270 s window, cold | 0.122 [0.118, 0.126] / 0.259 [0.259, 0.263] | 7.6 / 14.0 [12.5, 16.3] | **not met** |
+| 270 s window, warm (AUR answer cached) | 0.122 / 0.155 [0.155, 0.155] | 7.6 / 9.2 [6.9, 10.8] | **not met** |
+| 30 min cycle, warm | 0.119 / 0.056 | 6.8 / 5.0 | Nacre ahead (1 arm each) |
+
+Interaction CPU (ticks) 1.26 / 2.92 [2.90, 2.97]. The 270 s row stays the defined gate
+and stays not met; which row a claim rests on is the owner's decision. PSS+GPU MiB before
+use 231.7 / 139.7 and after 208.4 / 166.3 in the cold arms.
+
+**Idle wakeups.** The 1 Hz values have the same loss and no tick fallback, so Nacre's
+5.66/s (warm, 02ecca71d) was a lower bound and never a pass against 6.68/s; the paired
+run above measures them with the 20 ms sampler.
+
+**Launch.** "Launch" is the shell only: Nacre's daemon, which answers 0.150 s after it
+starts in the same runs (read by a 0.1 s poll plus a client start, so an upper bound), is
+not included, while Noctalia's 0.122 s is its whole process. An earlier sum, "daemon +
+shell 0.167 s", is withdrawn: it was the time the daemon answers, not a launch, because
+nacre-shell does not wait for the daemon (its unit has no dependency on it; the daemon's
+socket starts it on the shell's connection). Measured 2026-12-03 at adc974716 with the
+clock started before the daemon exists (socket activation as the product does it, warm
+page cache, no cache drops): the bar layer is listed by niri after 0.036 and 0.037 s for
+Nacre (2 runs) and 0.122, 0.133 and 0.156 s for Noctalia (3 runs); the daemon answers at
+0.163 s. This is a mapped layer, not necessarily with its data, so the cold-launch gate
+row is **layer met, content open**: a capture arm with content defined in advance is the
+next step. The shell-only 0.017 s stays as information.
+
+**Wallpaper.** From e552a998e on, Nacre's arms drew no wallpaper, while Noctalia always
+drew the fixture image; through 040be83f8 both drew it. It was this harness: the daemon
+refuses a wallpaper record without every role of `reference-style.json`, which gained four
+vivid roles on 30 November (693753863, 6d3247268), and the harness replaced the record's
+colours with `shell/palette.json`, which lacks them. Every Nacre bench row from e552a998e
+and 02ecca71d on is "Nacre drew no wallpaper" (memory, CPU and the panels' pixels) until a
+drawn pair says otherwise; the probe runs are listed next. The harness now merges the
+colours and checks the wallpaper on screen, for both shells, before an arm counts.
+
+Runs since 30 November that drew no wallpaper for Nacre, so do not reuse their figures
+unlabelled (from the shell's COMMITTED lines; the rows above that name a build are the
+bench arms): every bench arm (row73-e552a998e, idle-aur, idle-argv, warm-login,
+updates-defer, the 2026-12-03 paired, cold-launch and open arms), the cadence run, every
+first-open run, reveal-ab, b0458-ab, action-cost (b0439), every islands-* run, bar-ws,
+pearl, slit-b, slit-hop, slit-plain and slit-trace. Runs that did draw one: smooth-all,
+dash-ab, b0467, paint-split, the Strand runs (moves, opens, pss, stages, settle, glide,
+video), idle-btop, chat-slit and video-ab. The gap and paint costs run the same code, over
+another background; nothing was re-run to size the difference.
+
+**First compositor commit.** The "first frame" columns are the first niri commit after
+the open call by any surface. For Nacre it lands at about 11 ms for every panel, while
+the panel's held first pose (opacity 0) is presented at about 21 to 26 ms and its first
+moving frame at about 28 ms (niri log, 120 Hz). So 10.8 to 11.3 ms against Noctalia's
+17.9 to 18.3 ms says nothing about visible latency for either shell. Not compared as
+visible latency until a capture probe measures it.
+
+**Memory.** Each side is its shell tree (plus Nacre's daemon); niri and labwc are not
+included for either. Nacre's SHM surfaces are shared with niri, so PSS gives it half of
+them; Noctalia's GL buffers are counted whole from fdinfo (and again in niri's).
+Direction: favours Nacre, size unquantified. "After use" is taken 90 s after the last
+input, when Nacre's daemon has dropped again (82 to 61 MiB in e552a998e's run 1). GL
+libraries: Nacre maps them at the first Strand open, so they are in "after use" and not
+in "before"; Noctalia maps them from launch. With niri included (e552a998e run 1,
+end of idle): Noctalia 397.7 MiB, Nacre 275.9 MiB; shared buffers may then count twice.
+Raw post-use growth stays the headline; smaps split it in a separate Strand run
+(2026-12-03, e92031b87, three Strand opens, 130 s after the last, shell only): +39.1 MiB
+PSS is +18.6 file-backed (GL libraries about 19.9, of which 3.3 are relocated dirty pages)
+and +20.5 anon/dirty. The gate rows have no such split.
+
+**Other harnesses.** Action-cost (b0439) reads the live tree's ticks with reaped children,
+so it is not affected, and neither is the login measurement (699 to 395 ms, a 5 ms poll
+plus perf following children). The reveal A/B's niri figure is not affected either (ticks
+and schedstat agree within 0.01 of a point in all six runs re-read). The Strand per-move
+CPU (LIVE against PREVIEW, B0459) reads the shell process and the video helper, without
+reaped helpers or the daemon's palette work, so it is a lower bound and was not re-run.
+
 ## Where Nacre still loses
 
 Ranked by size, from the rows above and a `perf` profile of the interaction
@@ -192,7 +307,7 @@ harness does now:
 | Change | Why |
 | --- | --- |
 | niri and labwc trees sampled per arm; "stack" CPU = shell + daemon + niri + labwc | A CPU-raster shell's SHM buffers make niri upload textures on the CPU; a dmabuf shell's don't. Same compositors and config in both arms, so their difference is shell-caused. |
-| CPU from per-thread `schedstat` (ns) over the whole idle window (570 s) | N0300's ticks over 60 s could not resolve the idle numbers it published; `cpu_pct_ticks` keeps the old method for cross-checks. |
+| CPU from per-thread `schedstat` (ns) over the whole idle window (570 s); ticks since 2026-12-03 for every claimed value | N0300's ticks over 60 s could not resolve the idle numbers it published; `cpu_pct_ticks` keeps the old method for cross-checks. |
 | Per-thread CPU and wakeups, named by tree, process and thread | Turns "daemon 11.8 %" into a thread the owners can act on. Context switches stay a wakeup proxy, not timer wakeups. |
 | GPU time and GPU buffer memory per tree from amdgpu `fdinfo` (desktop) | A GL shell's textures and swapchain are outside PSS; Nacre's SHM buffers are inside it. Memory is only comparable with both. |
 | Frame probe: niri runs with `WAYLAND_DEBUG=client`, so each composited frame is a timestamped commit to labwc | Open-to-first-frame latency and animation gaps, identical for both shells; replaces the 100 ms-polled "layer listed" proxy. |
