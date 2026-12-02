@@ -28,8 +28,14 @@ fn first_check_at(
 }
 static LANE: OnceLock<Arc<tokio::sync::Mutex<()>>> = OnceLock::new();
 
+/// The timer restarts when a check starts, but `checked` is stamped when it finishes (up to its two 90 s command
+/// deadlines later); without this slack every other tick would find the count 1799 s old and skip, checking hourly.
+const CHECK_SLACK: Duration = Duration::from_secs(300);
+
 fn refresh_due_at(checked: Option<f64>, now: f64) -> bool {
-    checked.is_none_or(|checked| !checked.is_finite() || now - checked >= INTERVAL.as_secs_f64())
+    checked.is_none_or(|checked| {
+        !checked.is_finite() || now - checked >= (INTERVAL - CHECK_SLACK).as_secs_f64()
+    })
 }
 
 fn refresh_due(hub: &Shared) -> bool {
@@ -354,10 +360,12 @@ mod tests {
     }
 
     #[test]
-    fn periodic_refresh_waits_at_least_thirty_minutes() {
+    fn periodic_refresh_runs_every_thirty_minutes() {
         assert!(refresh_due_at(None, 10_000.0));
-        assert!(!refresh_due_at(Some(10_000.0), 10_000.0 + 1_799.0));
-        assert!(refresh_due_at(Some(10_000.0), 10_000.0 + 1_800.0));
+        // A tick 30 min after a check started is due although the check finished up to 180 s later.
+        assert!(refresh_due_at(Some(10_001.0), 10_000.0 + 1_800.0));
+        assert!(refresh_due_at(Some(10_180.0), 10_000.0 + 1_800.0));
+        assert!(!refresh_due_at(Some(10_000.0), 10_000.0 + 1_499.0));
         assert!(!refresh_due_at(Some(10_001.0), 10_000.0));
     }
 }
