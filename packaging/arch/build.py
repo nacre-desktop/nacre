@@ -124,7 +124,13 @@ def build(root, output, sources):
     for name in ("nacre-shell", "bead-wallpaper-video", "nacre-wallpaper-decode"):
         shutil.copy2(cargo_target / "release" / name, bundle_bin / name)
         (bundle_bin / name).chmod(0o755)
-    shutil.copytree(root / "shell", bundle / "shell", dirs_exist_ok=True)
+    # shell/tests is test goldens (27 MB), and every Bead copy would carry it.
+    shutil.copytree(
+        root / "shell",
+        bundle / "shell",
+        ignore=shutil.ignore_patterns("tests"),
+        dirs_exist_ok=True,
+    )
     for name in ("dolphin-style/styles", "thunar-style"):
         (native / name).mkdir(parents=True, exist_ok=True)
     compiler_flags = shlex.split(os.environ.get("CFLAGS", ""))

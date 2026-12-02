@@ -65,6 +65,8 @@ def verify_ui_shell(bundle):
         raise RuntimeError(f"Missing UI shell palette: {bundle / 'shell/palette.json'}")
     if not (bundle / "shell/bar").is_dir():
         raise RuntimeError(f"Missing UI shell bar bundle: {bundle / 'shell/bar'}")
+    if (bundle / "shell/tests").exists():
+        raise RuntimeError(f"UI shell bundle ships its tests: {bundle / 'shell/tests'}")
 
 
 def main():

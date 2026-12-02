@@ -36,7 +36,7 @@ BEAD_UNITS = tuple(
         "nacre-qml-windows.service",
     )
 )
-# Release snapshots copy the journal but only list the Bead copies (~270 MB each):
+# Release snapshots copy the journal but only list the Bead copies (~40 MB each):
 # installs keep every copy a snapshot's saved drop-in starts.
 BEAD_STATE = (Path(".local/state/nacre/ui-shell"),)
 BEAD_COPIES = Path(".local/share/nacre/bead")

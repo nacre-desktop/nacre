@@ -272,7 +272,7 @@ class UiShell(f4.Switch):
         }
 
     def _prune_copies(self, root, keep=3):
-        """Remove Bead copies nothing selects any more: each is ~270 MB and every update adds one.
+        """Remove Bead copies nothing selects any more: each is ~40 MB and every update adds one.
 
         Kept: the newest `keep` installs and known-good launchers (recovery targets), the copy the
         drop-in or a release snapshot's saved drop-in starts, and any copy a running process uses.
