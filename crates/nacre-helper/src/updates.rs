@@ -6,7 +6,7 @@ use std::{
     fs,
     io::{IsTerminal, Write},
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -206,7 +206,45 @@ fn parse_package_line(line: &str, aur: bool) -> Result<UpdatePackage> {
         repo: repo.to_owned(),
     })
 }
-fn count_updates() -> Result<Value> {
+/// `yay`/`paru -Qua` asks the AUR and is ~90 % of a check's CPU, so its answer is kept for 6 h while no package is
+/// installed, upgraded or removed (pacman's local database keeps its mtime); a refresh request asks again.
+const AUR_KEEP: Duration = Duration::from_secs(6 * 3600);
+fn aur_output(
+    tool: &str,
+    file: &Path,
+    local: &Path,
+    force: bool,
+    query: impl FnOnce() -> Result<std::process::Output>,
+) -> Result<std::process::Output> {
+    // Read before the query: a package change while it runs makes the next check ask again.
+    let stamp = fs::metadata(local)
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map(|age| age.as_nanos().to_string());
+    let kept = stamp.as_ref().filter(|_| !force).and_then(|stamp| {
+        let fresh = fs::metadata(file).ok()?.modified().ok()?.elapsed().ok()? < AUR_KEEP;
+        let text = fs::read_to_string(file).ok()?;
+        let (at, stdout) = text.split_once('\n')?;
+        (fresh && at == stamp).then(|| stdout.as_bytes().to_vec())
+    });
+    if let Some(stdout) = kept {
+        return Ok(std::process::Output {
+            status: Default::default(),
+            stdout,
+            stderr: Vec::new(),
+        });
+    }
+    let out = query()?;
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let code = out.status.code().unwrap_or(1);
+    let ok = count_result(tool, code, &stdout, &String::from_utf8_lossy(&out.stderr)).is_ok();
+    if let Some(stamp) = stamp.filter(|_| ok) {
+        let _ = fs::write(file, format!("{stamp}\n{stdout}"));
+    }
+    Ok(out)
+}
+fn count_updates(p: &Paths, force_aur: bool) -> Result<Value> {
     let mut commands = Vec::<Vec<String>>::new();
     if available("checkupdates") {
         commands.push(vec!["checkupdates".into()]);
@@ -220,8 +258,14 @@ fn count_updates() -> Result<Value> {
         }
     }
     commands.retain(|cmd| available(&cmd[0]));
+    let kept = p.cache.join("updates-aur");
+    let local = Path::new("/var/lib/pacman/local");
     collect_counts(&commands, |cmd| {
-        run_command(cmd, Duration::from_secs(90), "dashboard update count")
+        let query = || run_command(cmd, Duration::from_secs(90), "dashboard update count");
+        match cmd {
+            [tool, aur] if aur == "-Qua" => aur_output(tool, &kept, local, force_aur, query),
+            _ => query(),
+        }
     })
 }
 fn collect_counts(
@@ -304,7 +348,7 @@ fn cache_lock(p: &Paths) -> Result<Option<nix::fcntl::Flock<fs::File>>> {
     }
 }
 
-pub(crate) fn dashboard_count() -> Result<Value> {
+pub(crate) fn dashboard_count(force_aur: bool) -> Result<Value> {
     // Linux priority is per thread: lower only this short-lived offload worker.
     // Children inherit it without adding another nice increment to an already
     // nice-10 daemon, as wrapping every command with `nice -n 10` would do.
@@ -313,7 +357,7 @@ pub(crate) fn dashboard_count() -> Result<Value> {
     }
     let p = Paths::environment()?;
     let _guard = cache_lock(&p)?.ok_or("An update check is already running")?;
-    count_updates()
+    count_updates(&p, force_aur)
 }
 
 fn refresh(p: &Paths) -> Result<()> {
@@ -321,7 +365,7 @@ fn refresh(p: &Paths) -> Result<()> {
         return Ok(());
     };
     let target = cache(p);
-    let data = count_updates()?;
+    let data = count_updates(p, false)?;
     let tmp = target.with_extension("next");
     if tmp.exists() && fs::symlink_metadata(&tmp)?.file_type().is_symlink() {
         return Err("refusing linked update cache temporary".into());
@@ -631,6 +675,36 @@ mod count_worker_tests {
 
         assert!(collect_counts(&command, |_| Ok(output(1, "", "mirror failed"))).is_err());
         assert!(collect_counts(&command, |_| Ok(output(0, "broken package row\n", ""))).is_err());
+    }
+
+    #[test]
+    fn the_aur_answer_is_kept_six_hours_until_a_refresh_or_a_package_change() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let (file, local) = (root.path().join("updates-aur"), root.path().join("local"));
+        fs::create_dir(&local)?;
+        let rows = "ripgrep 14.1-1 -> 14.1-2\n";
+        let asks = std::cell::Cell::new(0);
+        let ask = |force: bool, answer: std::process::Output| -> Result<u32> {
+            let out = aur_output("yay", &file, &local, force, || {
+                asks.set(asks.get() + 1);
+                Ok(answer)
+            })?;
+            assert_eq!(out.stdout, rows.as_bytes());
+            Ok(asks.get())
+        };
+        let answer = || output(0, rows, "");
+        assert_eq!(ask(false, answer())?, 1, "nothing kept yet");
+        assert_eq!(ask(false, answer())?, 1, "kept");
+        assert_eq!(ask(true, answer())?, 2, "a refresh asks again");
+        fs::File::open(&local)?.set_modified(UNIX_EPOCH + Duration::from_secs(1))?;
+        assert_eq!(ask(false, answer())?, 3, "the local db changed");
+        fs::File::open(&file)?.set_modified(SystemTime::now() - AUR_KEEP - AUR_KEEP / 100)?;
+        assert_eq!(ask(false, answer())?, 4, "older than six hours");
+        assert_eq!(ask(false, answer())?, 4, "kept again");
+        fs::write(&file, "corrupt")?;
+        ask(false, output(1, rows, "AUR unreachable"))?;
+        assert_eq!(ask(false, answer())?, 6, "a failed query is not kept");
+        Ok(())
     }
 
     #[test]

@@ -88,7 +88,7 @@ fn publish(hub: &Shared, state: &UpdatesState) -> crate::Result<()> {
     Ok(())
 }
 
-pub(super) fn start(hub: Shared) -> Result<(), Failure> {
+pub(super) fn start(hub: Shared, force_aur: bool) -> Result<(), Failure> {
     let guard = LANE
         .get_or_init(|| Arc::new(tokio::sync::Mutex::new(())))
         .clone()
@@ -105,7 +105,7 @@ pub(super) fn start(hub: Shared) -> Result<(), Failure> {
         // The guard belongs to the blocking job: cancelling a client cannot release
         // the lane while package tools are still running. Each command has a 90 s deadline.
         let result = crate::process::offload(move || {
-            let data = crate::updates::dashboard_count().map_err(|_| ());
+            let data = crate::updates::dashboard_count(force_aur).map_err(|_| ());
             (data, guard)
         })
         .await;
@@ -175,7 +175,7 @@ pub fn dispatch(hub: Shared, params: Value) -> Result<Value, Failure> {
         let wake = state.updates_wake.clone();
         (subscribed, wake)
     };
-    start(hub.clone())?;
+    start(hub.clone(), true)?;
     if subscribed {
         if let Some(wake) = wake {
             wake.notify_one();
@@ -271,7 +271,7 @@ pub async fn run(
         }
         if pending {
             if force || refresh_due(&hub) {
-                let _ = start(hub.clone());
+                let _ = start(hub.clone(), false);
             }
             pending = false;
             force = false;
