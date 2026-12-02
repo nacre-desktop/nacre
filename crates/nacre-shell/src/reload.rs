@@ -8505,7 +8505,7 @@ impl SceneSource for Runtime {
                     self.session
                         .action_values("extras.select", bead::core::Value::Text(id.into()))?,
                 );
-                format!("wallpaper:move:{id}")
+                format!("wallpaper:land:{id}")
             } else {
                 request.clone()
             };

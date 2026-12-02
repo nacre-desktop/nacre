@@ -1792,13 +1792,13 @@ async fn a_wheel_burst_over_strand_steps_live_and_starts_one_switch_for_its_last
     // mid-way only if a loaded host spaced two steps that far apart; then those landings are legitimate.
     if steps
         .windows(2)
-        .all(|pair| pair[1] - pair[0] < WALLPAPER_WHEEL_RELEASE)
+        .all(|pair| pair[1] - pair[0] < WALLPAPER_SETTLE)
     {
         assert!(lab.calls.try_recv().is_err(), "nothing switches mid-burst");
     } else {
         while lab.calls.try_recv().is_ok() {}
     }
-    tokio::time::sleep(WALLPAPER_WHEEL_RELEASE).await;
+    tokio::time::sleep(WALLPAPER_SETTLE).await;
     let (method, params) = next_wallpaper_runtime_call(&mut runtime, &mut lab.calls).await;
     assert_eq!(method, "wallpaper.activate");
     assert_eq!(
@@ -3564,14 +3564,18 @@ async fn the_fallback_returns_to_the_previous_workspace_on_close() {
     assert_eq!(params, json!({"output":"OUT","workspace":3}));
 }
 #[tokio::test(flavor = "current_thread")]
-async fn a_move_activates_at_once_with_a_500_ms_out_quint_fade() {
+async fn a_move_applies_once_it_settles_with_a_500_ms_out_quint_fade() {
     let mut lab = lab_with_topics(vec!["wallpaper.active".into()]).await;
     let (extras, open, wake) = open_picker(&mut lab).await;
     extras.act("wallpaper:move:/fixture/next.jpg", &open, wake);
+    extras.fire_pending_move();
+    assert!(lab.calls.try_recv().is_err(), "the strand moves first");
+    tokio::time::sleep(WALLPAPER_SETTLE).await;
+    extras.fire_pending_move();
     assert_eq!(
         activated(&mut lab).await,
         "/fixture/next.jpg",
-        "no settle: the step activates when it is made"
+        "the still pick applies"
     );
     if let Some(preview) = extras.wallpaper_preview() {
         let fade = preview.take_fade().expect("the strand asked for a fade");
@@ -3586,7 +3590,26 @@ async fn a_move_activates_at_once_with_a_500_ms_out_quint_fade() {
     }
 }
 #[tokio::test(flavor = "current_thread")]
-async fn five_quick_moves_end_on_the_last_id() {
+async fn a_single_move_applies_as_the_strand_comes_to_rest_not_at_300_ms() {
+    let mut lab = lab_with_topics(vec!["wallpaper.active".into()]).await;
+    let (extras, open, wake) = open_picker(&mut lab).await;
+    extras.act("wallpaper:move:/fixture/next.jpg", &open, wake);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    extras.fire_pending_move();
+    assert!(
+        lab.calls.try_recv().is_err(),
+        "300 ms after the key the strand still eases in"
+    );
+    tokio::time::sleep(Duration::from_millis(u64::from(WALLPAPER_MOVE_MS) - 300)).await;
+    extras.fire_pending_move();
+    assert_eq!(
+        activated(&mut lab).await,
+        "/fixture/next.jpg",
+        "applied as the strand comes to rest"
+    );
+}
+#[tokio::test(flavor = "current_thread")]
+async fn five_quick_moves_apply_once_on_the_last_id() {
     let mut lab = lab_with_topics(vec!["wallpaper.active".into()]).await;
     let (extras, open, wake) = open_picker(&mut lab).await;
     for id in [
@@ -3601,9 +3624,9 @@ async fn five_quick_moves_end_on_the_last_id() {
             &open,
             wake.clone(),
         );
+        extras.fire_pending_move();
     }
-    // The first move fired at once; its fade is the one in flight, the rest wait for its end.
-    tokio::time::sleep(Duration::from_millis(WALLPAPER_MOVE_MS.into())).await;
+    tokio::time::sleep(WALLPAPER_SETTLE).await;
     extras.fire_pending_move();
     let (mut last, mut calls) = (None, 0);
     while let Ok(Some((method, params))) =
@@ -3617,34 +3640,33 @@ async fn five_quick_moves_end_on_the_last_id() {
         last.as_ref().and_then(Json::as_str),
         Some("/fixture/animated.gif")
     );
-    assert_eq!(calls, 2, "the first step, then one follow to the latest");
+    assert_eq!(calls, 1, "a burst applies once");
 }
 #[tokio::test(flavor = "current_thread")]
-async fn a_step_mid_fade_waits_for_its_end_and_one_after_it_does_not() {
+async fn a_pick_that_settles_mid_fade_waits_for_its_end() {
     let mut lab = lab_with_topics(vec!["wallpaper.active".into()]).await;
     let (extras, open, wake) = open_picker(&mut lab).await;
     extras.act("wallpaper:move:/fixture/next.jpg", &open, wake.clone());
-    extras.state.borrow_mut().wallpaper_fade = Duration::from_millis(120);
-    tokio::time::sleep(Duration::from_millis(40)).await;
-    // Mid-fade: held back, not a second transition; the latest of several wins.
-    extras.act("wallpaper:move:/fixture/next.mp4", &open, wake.clone());
-    extras.act("wallpaper:move:/fixture/animated.gif", &open, wake.clone());
+    tokio::time::sleep(WALLPAPER_SETTLE).await;
     extras.fire_pending_move();
     assert_eq!(activated(&mut lab).await, "/fixture/next.jpg");
+    // One transition at a time: the next pick settles while this one still fades.
+    extras.state.borrow_mut().wallpaper_fade = WALLPAPER_SETTLE + Duration::from_millis(200);
+    extras.act("wallpaper:move:/fixture/next.mp4", &open, wake.clone());
+    extras.act("wallpaper:move:/fixture/animated.gif", &open, wake);
+    tokio::time::sleep(WALLPAPER_SETTLE).await;
+    extras.fire_pending_move();
     assert!(
         lab.calls.try_recv().is_err(),
         "nothing else starts while the fade runs"
     );
-    let ends = extras.thumb_retry_at().expect("the follow is scheduled");
-    assert!(ends > Instant::now(), "its deadline is the fade's end");
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(
+        extras.state.borrow().wallpaper_pending.is_some(),
+        "the pick waits for the fade"
+    );
+    tokio::time::sleep(Duration::from_millis(250)).await; // the fade has ended
     extras.fire_pending_move();
     assert_eq!(activated(&mut lab).await, "/fixture/animated.gif");
-    // A tap after the fade ended starts the next one at once, as before.
-    extras.state.borrow_mut().wallpaper_fade = Duration::from_millis(30);
-    tokio::time::sleep(Duration::from_millis(60)).await;
-    extras.act("wallpaper:move:/fixture/next.jpg", &open, wake);
-    assert_eq!(activated(&mut lab).await, "/fixture/next.jpg");
 }
 #[tokio::test(flavor = "current_thread")]
 async fn a_wheel_burst_starts_one_switch_on_the_last_pick_after_its_quiet_window() {
@@ -3660,7 +3682,7 @@ async fn a_wheel_burst_starts_one_switch_on_the_last_pick_after_its_quiet_window
         extras.fire_pending_move();
     }
     assert!(lab.calls.try_recv().is_err(), "nothing starts mid-burst");
-    tokio::time::sleep(WALLPAPER_WHEEL_RELEASE).await;
+    tokio::time::sleep(WALLPAPER_SETTLE).await;
     extras.fire_pending_move();
     assert_eq!(activated(&mut lab).await, "/fixture/next.mp4");
     assert!(lab.calls.try_recv().is_err(), "one switch for the burst");
@@ -3686,7 +3708,7 @@ async fn a_later_landing_wins_over_one_in_flight_and_reuses_its_moves_metadata()
             .insert(id.into(), read);
         extras.act(&format!("wallpaper:wheel:{id}"), &open, wake.clone());
         extras.state.borrow_mut().wallpaper_fade = Duration::from_millis(1);
-        tokio::time::sleep(WALLPAPER_WHEEL_RELEASE).await;
+        tokio::time::sleep(WALLPAPER_SETTLE).await;
         extras.fire_pending_move();
         let queue = queue.lock().unwrap();
         let sent = &queue
@@ -3722,11 +3744,10 @@ async fn a_later_landing_wins_over_one_in_flight_and_reuses_its_moves_metadata()
     );
 }
 #[tokio::test(flavor = "current_thread")]
-async fn a_three_second_hold_retargets_the_wallpaper_at_the_cap_and_ends_on_the_last_id() {
+async fn a_three_second_hold_applies_once_on_the_last_id() {
     let mut lab = lab_with_topics(vec!["wallpaper.active".into()]).await;
     let (extras, open, wake) = open_picker(&mut lab).await;
     let ids = ["next.jpg", "animated.gif", "next.mp4"];
-    let (mut fires, mut seen) = (0, None);
     for step in 0..90 {
         extras.act(
             &format!("wallpaper:move:/fixture/{}", ids[step % 3]),
@@ -3735,51 +3756,30 @@ async fn a_three_second_hold_retargets_the_wallpaper_at_the_cap_and_ends_on_the_
         );
         tokio::time::sleep(Duration::from_millis(33)).await;
         extras.fire_pending_move(); // the runtime's deadline wake
-        let fired = extras.state.borrow().wallpaper_fired_at;
-        if fired != seen {
-            (fires, seen) = (fires + 1, fired);
-        }
     }
-    tokio::time::sleep(WALLPAPER_RELEASE).await;
-    extras.fire_pending_move(); // the landing
-    // 3 s: the 500 ms leading fade, then one follow per 180 ms fade (about 14), and the landing.
-    assert!((10..=19).contains(&fires), "a 3 s hold: {fires} retargets");
-    assert_eq!(
-        extras.state.borrow().wallpaper_shown.as_deref(),
-        Some("/fixture/next.mp4"),
-        "the hold ends on the last pearl"
+    assert!(
+        extras.state.borrow().wallpaper_fired_at.is_none(),
+        "nothing applies while the key is held"
     );
+    tokio::time::sleep(WALLPAPER_SETTLE).await;
+    extras.fire_pending_move();
+    assert_eq!(activated(&mut lab).await, "/fixture/next.mp4");
+    assert!(lab.calls.try_recv().is_err(), "once, on the last pearl");
     assert!(extras.state.borrow().wallpaper_pending.is_none());
 }
 #[tokio::test(flavor = "current_thread")]
 async fn the_predecode_window_is_replanned_only_where_a_move_lands() {
     let mut lab = lab_with_topics(vec!["wallpaper.active".into()]).await;
     let (extras, open, wake) = open_picker(&mut lab).await;
-    extras.act("wallpaper:move:/fixture/next.jpg", &open, wake.clone());
-    assert!(
-        !extras.state.borrow().wallpaper_prefetched,
-        "the first move fired"
-    );
     extras.state.borrow_mut().wallpaper_prefetched = true;
-    extras.act("wallpaper:move:/fixture/animated.gif", &open, wake.clone());
+    extras.act("wallpaper:move:/fixture/next.jpg", &open, wake.clone());
+    extras.act("wallpaper:move:/fixture/animated.gif", &open, wake);
+    extras.fire_pending_move();
     assert!(
         extras.state.borrow().wallpaper_prefetched,
-        "a held-back move leaves the plan alone"
+        "moves leave the plan alone"
     );
-    extras.state.borrow_mut().wallpaper_fade = Duration::from_millis(60);
-    tokio::time::sleep(Duration::from_millis(80)).await;
-    let fired = extras.state.borrow().wallpaper_fired_at;
-    extras.act("wallpaper:move:/fixture/next.mp4", &open, wake);
-    assert_ne!(
-        extras.state.borrow().wallpaper_fired_at,
-        fired,
-        "a glide retarget fired"
-    );
-    assert!(
-        extras.state.borrow().wallpaper_prefetched,
-        "and left the plan alone too"
-    );
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    tokio::time::sleep(WALLPAPER_SETTLE).await;
     extras.fire_pending_move();
     assert!(
         !extras.state.borrow().wallpaper_prefetched,
@@ -3792,14 +3792,14 @@ async fn a_pending_pick_lands_when_esc_closes_and_nothing_restores_the_origin() 
     let (extras, open, wake) = open_picker(&mut lab).await;
     extras.act("wallpaper:move:/fixture/next.jpg", &open, wake.clone());
     extras.act("wallpaper:move:/fixture/animated.gif", &open, wake.clone());
-    assert_eq!(activated(&mut lab).await, "/fixture/next.jpg");
+    assert!(lab.calls.try_recv().is_err(), "nothing applied mid-burst");
     extras.project(&closed(&open), Some(wake));
     assert_eq!(
         activated(&mut lab).await,
         "/fixture/animated.gif",
         "the held-back pick lands"
     );
-    tokio::time::sleep(WALLPAPER_RETARGET_CAP).await;
+    tokio::time::sleep(WALLPAPER_SETTLE).await;
     extras.fire_pending_move();
     tokio::time::sleep(Duration::from_millis(60)).await;
     assert!(
@@ -3819,12 +3819,16 @@ async fn a_landed_pick_stays_on_esc_and_enter_adds_no_second_activation() {
     );
     extras.project(&open, Some(wake.clone()));
     extras.act("wallpaper:move:/fixture/next.jpg", &open, wake.clone());
+    tokio::time::sleep(WALLPAPER_SETTLE).await;
+    extras.fire_pending_move();
     assert_eq!(activated(&mut lab).await, "/fixture/next.jpg");
     extras.project(&closed(&open), Some(wake.clone()));
     tokio::time::sleep(Duration::from_millis(60)).await;
     assert!(lab.calls.try_recv().is_err(), "Esc leaves the pick");
     extras.project(&open, Some(wake.clone()));
     extras.act("wallpaper:move:/fixture/animated.gif", &open, wake.clone());
+    tokio::time::sleep(WALLPAPER_SETTLE).await;
+    extras.fire_pending_move();
     assert_eq!(activated(&mut lab).await, "/fixture/animated.gif");
     extras.act(
         "wallpaper:commit:/fixture/animated.gif",
@@ -3841,34 +3845,20 @@ async fn a_landed_pick_stays_on_esc_and_enter_adds_no_second_activation() {
     );
 }
 #[tokio::test(flavor = "current_thread")]
-async fn a_key_burst_holds_the_palette_until_its_landing() {
+async fn a_click_on_a_pearl_applies_it_at_once() {
     let mut lab = lab_with_topics(vec!["wallpaper.active".into()]).await;
     let (extras, open, wake) = open_picker(&mut lab).await;
-    if let Some(queue) = &extras.wallpaper_actions {
-        queue.lock().unwrap().preview = Some(Arc::new(crate::wallpaper::Preview::default()));
-    }
-    extras.act("wallpaper:move:/fixture/next.jpg", &open, wake.clone());
-    assert!(
-        extras.state.borrow().palette_visit.is_none(),
-        "a single press lands at once"
-    );
-    extras.act("wallpaper:move:/fixture/animated.gif", &open, wake.clone());
-    extras.state.borrow_mut().wallpaper_fade = Duration::from_millis(1);
-    tokio::time::sleep(Duration::from_millis(5)).await;
-    extras.act("wallpaper:move:/fixture/next.mp4", &open, wake.clone());
-    assert!(
-        extras.state.borrow().palette_visit.is_some(),
-        "a glide fire holds the palette"
-    );
-    tokio::time::sleep(WALLPAPER_RETARGET_CAP + WALLPAPER_RELEASE).await;
-    extras.fire_pending_move();
-    assert!(
-        extras.state.borrow().palette_visit.is_none(),
-        "the landing ends the hold"
+    extras.act("wallpaper:land:/fixture/next.jpg", &open, wake);
+    assert_eq!(activated(&mut lab).await, "/fixture/next.jpg");
+    assert!(extras.state.borrow().wallpaper_pending.is_none());
+    assert_eq!(
+        extras.state.borrow().wallpaper_focus.as_deref(),
+        Some("/fixture/next.jpg"),
+        "the strand moved there too"
     );
 }
-/// A close asks for at most one palette change: after a burst's landing (on its last glide pick: the one re-ask for
-/// the real palette) it asks for nothing more, and a close that cuts a burst short lands it with that one re-ask.
+/// A close asks for at most one palette change: a burst that settled applied once and its close asks for nothing
+/// more; a close that cuts a burst short applies it with that one ask.
 #[tokio::test(flavor = "current_thread")]
 async fn a_strand_close_asks_for_at_most_one_palette_change() {
     use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
@@ -3887,55 +3877,43 @@ async fn a_strand_close_asks_for_at_most_one_palette_change() {
         .lock()
         .unwrap()
         .preview = Some(preview.clone());
-    let primary = |red: u8| {
-        bead::render::Palette(Arc::new(std::collections::HashMap::from([(
-            "primary".to_owned(),
-            [red, 0, 0, 255],
-        )])))
+    let burst = |ids: [&str; 3]| {
+        for id in ids {
+            extras.act(
+                &format!("wallpaper:move:/fixture/{id}"),
+                &open,
+                wake.clone(),
+            );
+            extras.fire_pending_move();
+        }
     };
-    // A tap that lands, then a burst whose glide pick shows with the held palette.
-    let burst = async |lab: &mut Lab| {
-        extras.act("wallpaper:move:/fixture/animated.gif", &open, wake.clone());
-        assert_eq!(activated(lab).await, "/fixture/animated.gif");
-        extras.act("wallpaper:move:/fixture/next.jpg", &open, wake.clone());
-        extras.state.borrow_mut().wallpaper_fade = Duration::from_millis(1);
-        tokio::time::sleep(Duration::from_millis(5)).await;
-        extras.act("wallpaper:move:/fixture/next.mp4", &open, wake.clone());
-        assert_eq!(activated(lab).await, "/fixture/next.mp4");
-        assert!(
-            extras.state.borrow().palette_visit.is_some(),
-            "the glide holds"
-        );
-        preview.frame_palette("DP-1", primary(9), Some(primary(1)));
-    };
-    // Every ask is a frame request (a selection's or a re-ask): a possible palette change.
+    // Every ask is a frame request (a selection's): a possible palette change.
     let asks = || asked.load(SeqCst);
-    burst(&mut lab).await;
-    tokio::time::sleep(WALLPAPER_RETARGET_CAP + WALLPAPER_RELEASE).await;
     let before = asks();
+    burst(["animated.gif", "next.jpg", "next.mp4"]);
+    assert_eq!(asks(), before, "nothing is asked mid-burst");
+    tokio::time::sleep(WALLPAPER_SETTLE).await;
     extras.fire_pending_move();
-    assert_eq!(
-        asks() - before,
-        1,
-        "the landing on the glide pick re-asks once"
-    );
+    assert_eq!(activated(&mut lab).await, "/fixture/next.mp4");
+    assert_eq!(asks() - before, 1, "the settled pick asks once");
     extras.project(&closed(&open), Some(wake.clone()));
     assert_eq!(
         asks() - before,
         1,
         "a landed visit's close asks for nothing"
     );
-    tokio::time::sleep(WALLPAPER_RETARGET_CAP + WALLPAPER_RELEASE).await;
     extras.project(&open, Some(wake.clone()));
-    burst(&mut lab).await;
+    burst(["next.mp4", "animated.gif", "next.jpg"]);
     let before = asks();
     extras.project(&closed(&open), Some(wake.clone()));
+    assert_eq!(activated(&mut lab).await, "/fixture/next.jpg");
     assert_eq!(
         asks() - before,
         1,
-        "a close mid-burst lands it with one re-ask"
+        "a close mid-burst applies it with one ask"
     );
-    tokio::time::sleep(Duration::from_millis(60)).await;
+    tokio::time::sleep(WALLPAPER_SETTLE).await;
+    extras.fire_pending_move();
     assert!(
         lab.calls.try_recv().is_err(),
         "and no activation after close"

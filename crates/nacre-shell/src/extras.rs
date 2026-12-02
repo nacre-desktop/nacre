@@ -123,15 +123,13 @@ struct State {
     wallpaper_origin: Option<String>,
     /// The last id this visit set; `None` while the desktop still shows the origin. Closing keeps it.
     wallpaper_shown: Option<String>,
-    /// Strand moves arrive in bursts (a held arrow, a trackpad): when the last one fired, the newest one that
-    /// has not landed with the normal fade yet, and when the last move arrived (the strand glides meanwhile).
+    /// Strand moves arrive in bursts (a held arrow, a trackpad, the wheel): when the last switch fired, the newest
+    /// pick that has not been applied yet, and when the last move arrived (the strand glides meanwhile).
     wallpaper_fired_at: Option<Instant>,
-    /// How long the transition that move started runs: the next one waits for it (one fade in flight).
+    /// How long the transition that switch started runs: the next one waits for it (one fade in flight).
     wallpaper_fade: Duration,
     wallpaper_pending: Option<(String, CallWake)>,
     wallpaper_moved_at: Option<Instant>,
-    /// The last move came from the wheel, which lands later than a released key.
-    wallpaper_wheel: bool,
     wallpaper_gliding: bool,
     /// Counts the picker's opens: the strand's animation state is per visit, so a reopen never glides in from where the last visit left off.
     visit: u64,
@@ -225,14 +223,6 @@ impl State {
             now.duration_since(held).as_secs_f64() * 1000.
         ));
         true
-    }
-    /// How long after the last move the final pearl lands.
-    fn release(&self) -> Duration {
-        if self.wallpaper_wheel {
-            WALLPAPER_WHEEL_RELEASE
-        } else {
-            WALLPAPER_RELEASE
-        }
     }
 }
 /// STRAND_FRAMES, for live audits: the Strand panel's own pacing over one burst of motion (the open, a move, a
@@ -549,13 +539,18 @@ const THUMB_RETRY_NEXT: Duration = Duration::from_millis(if cfg!(test) { 80 } el
 const THUMB_RETRIES: u8 = 2;
 /// Strand moves, and the wallpaper change they cause, run for this long (out-quint, like the pearls).
 const WALLPAPER_MOVE_MS: u32 = 500;
-/// One wallpaper transition runs per output at a time: a move that arrives while it fades waits for its end and then
-/// targets the latest pearl (last wins); no move for `WALLPAPER_RELEASE` lands the last one with the normal fade.
-/// Moves closer together than twice this are a glide (a held key, a flick): they follow with a quick fade of this
-/// length.
+/// Moves closer together than twice this are a glide (a held key, a flick): the strand draws them as one sweep.
 const WALLPAPER_RETARGET_CAP: Duration = Duration::from_millis(180);
 const WALLPAPER_GLIDE_FADE_MS: u32 = 180;
-const WALLPAPER_RELEASE: Duration = Duration::from_millis(100);
+/// The desktop and its palette follow a pick once the strand has come to rest on it (the pearls' move runs
+/// WALLPAPER_MOVE_MS, shell/extras/tokens.luau move_duration), and never sooner than 300 ms after the last input (owner
+/// 2026-12-02: "once you stop on one"). A fade started while the strand still eased in cost ~10 % extra Strand frames
+/// and 2.5x its stage CPU there. One wallpaper transition runs at a time, so a pick that settles while one fades waits.
+const WALLPAPER_SETTLE: Duration = Duration::from_millis(if WALLPAPER_MOVE_MS > 300 {
+    WALLPAPER_MOVE_MS as u64
+} else {
+    300
+});
 /// A held arrow's moves are never queued: one that arrives less than this after the last accepted move is dropped, so
 /// a backlog (slow frames) drained after the key is released collapses to one step instead of a runaway glide. It sits
 /// below the schedule's 62 ms minimum repeat interval, so a real repeat always passes.
@@ -575,8 +570,6 @@ impl StepGate {
         true
     }
 }
-/// A wheel burst starts one wallpaper switch, aimed at its last pearl, this long after its last step (the pearls slide live meanwhile).
-const WALLPAPER_WHEEL_RELEASE: Duration = Duration::from_millis(160);
 /// Strand's open storyboard (shell/extras/tokens.luau open_ms): the warm hold waits for it.
 /// The caption's palette dots (shell/extras/tokens.luau palette_roles).
 const SWATCH_ROLES: [&str; 5] = [
@@ -1952,7 +1945,7 @@ impl Extras {
     /// Runs on the runtime's deadline wake: once the running transition has ended, the held-back move (the latest
     /// pearl) starts the next one, with the normal fade when the burst is over.
     fn fire_pending_move(&self) {
-        let (id, wake, landing) = {
+        let (id, wake) = {
             let mut state = self.state.borrow_mut();
             if state
                 .wallpaper_fired_at
@@ -1960,48 +1953,32 @@ impl Extras {
             {
                 return;
             }
-            let over = state
+            // No switch mid-burst: the pick applies once it has been still for WALLPAPER_SETTLE.
+            if state
                 .wallpaper_moved_at
-                .is_none_or(|at| at.elapsed() >= state.release());
-            // Wheel steps never start a switch mid-burst (decoding and fading for each starves the GPU): wait for the quiet window.
-            if state.wallpaper_wheel && !over {
+                .is_some_and(|at| at.elapsed() < WALLPAPER_SETTLE)
+            {
                 return;
             }
-            let Some((id, wake)) = state.wallpaper_pending.clone() else {
+            let Some(pending) = state.wallpaper_pending.take() else {
                 return;
             };
-            if over {
-                state.wallpaper_pending = None;
-            }
-            (id, wake, over)
+            pending
         };
-        self.fire_move(
-            &id,
-            if landing {
-                WALLPAPER_MOVE_MS
-            } else {
-                WALLPAPER_GLIDE_FADE_MS
-            },
-            wake,
-        );
+        self.fire_move(&id, WALLPAPER_MOVE_MS, wake);
     }
     pub fn act(&self, request: &str, stores: &Stores, wake: CallWake) {
         if self.kind == Kind::Wallpaper {
-            if let Some((id, wheel)) = request
+            if let Some(id) = request
                 .strip_prefix("wallpaper:move:")
-                .map(|id| (id, false))
-                .or_else(|| {
-                    request
-                        .strip_prefix("wallpaper:wheel:")
-                        .map(|id| (id, true))
-                })
+                .or_else(|| request.strip_prefix("wallpaper:wheel:"))
             {
-                // The wallpaper moves with the strand: one transition in flight. A move that arrives while it
-                // runs waits for its end (the trailing one in `fire_pending_move`), and the latest wins.
+                // Owner 2026-12-02: the strand moves at once; the desktop and its palette follow once the pick has
+                // been still for WALLPAPER_SETTLE (`fire_pending_move`, on the runtime's deadline wake), so their
+                // fade never runs under the strand's motion and a burst applies once. Enter and a click apply at once.
                 let now = Instant::now();
                 let mut state = self.state.borrow_mut();
                 state.wallpaper_focus = Some(id.into());
-                state.wallpaper_wheel = wheel;
                 let (_, width, height) = *state
                     .wallpaper_sizes
                     .entry(id.into())
@@ -2011,26 +1988,14 @@ impl Extras {
                     .wallpaper_moved_at
                     .is_some_and(|at| now.duration_since(at) < 2 * WALLPAPER_RETARGET_CAP);
                 state.wallpaper_moved_at = Some(now);
-                let due = !wheel
-                    && state
-                        .wallpaper_fired_at
-                        .is_none_or(|at| now.duration_since(at) >= state.wallpaper_fade);
-                let burst = state.wallpaper_gliding;
-                drop(state);
-                if burst || !due {
-                    self.state.borrow_mut().wallpaper_pending = Some((id.into(), wake.clone()));
-                }
-                if due {
-                    self.fire_move(
-                        id,
-                        if burst {
-                            WALLPAPER_GLIDE_FADE_MS
-                        } else {
-                            WALLPAPER_MOVE_MS
-                        },
-                        wake,
-                    );
-                }
+                state.wallpaper_pending = Some((id.into(), wake));
+                return;
+            }
+            if let Some(id) = request.strip_prefix("wallpaper:land:") {
+                // A click on a pearl moves the strand there and applies it at once.
+                self.act(&format!("wallpaper:move:{id}"), stores, wake.clone());
+                self.state.borrow_mut().wallpaper_pending = None;
+                self.fire_move(id, WALLPAPER_MOVE_MS, wake);
                 return;
             }
             if let Some(id) = request.strip_prefix("wallpaper:commit:") {
@@ -2336,15 +2301,9 @@ impl Extras {
     pub fn thumb_retry_at(&self) -> Option<Instant> {
         let state = self.state.borrow();
         let trailing = state.wallpaper_pending.as_ref().and_then(|_| {
-            let ends = state.wallpaper_fired_at? + state.wallpaper_fade;
-            let quiet = state.wallpaper_moved_at? + state.release();
-            Some(if state.wallpaper_wheel {
-                ends.max(quiet)
-            } else if ends > Instant::now() {
-                ends
-            } else {
-                quiet
-            })
+            let quiet = state.wallpaper_moved_at? + WALLPAPER_SETTLE;
+            let ends = state.wallpaper_fired_at.map(|at| at + state.wallpaper_fade);
+            Some(ends.map_or(quiet, |ends| ends.max(quiet)))
         });
         state
             .thumb_retries
