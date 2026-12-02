@@ -939,11 +939,6 @@ pub fn run(cli: &[String]) -> Result<(), Box<dyn Error>> {
             }
         }
     }
-    // Fontconfig's init and the bundled faces (~6 ms, what the shell does at its start) overlap the
-    // app's startup instead of its first frame; the first selection waits on the lock if it is early.
-    let _ = std::thread::Builder::new()
-        .name("font-warm".into())
-        .spawn(crate::font_sources::provision_installed);
     let colors = Palette::read(&palette)
         .or_else(|_| Palette::parse(include_bytes!("../../../shell/palette.json")))?;
     crate::i18n::init();
