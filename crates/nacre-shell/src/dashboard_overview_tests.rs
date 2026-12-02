@@ -391,11 +391,14 @@ fn an_idle_system_topic_keeps_the_host_card() -> Result<()> {
 
 /// The uptime's minute tick patches one bound text: no Luau, no layout. In the row text it re-ran the
 /// page on every open a minute or more after the last, prewarmed or not (first open, 2026-12-02).
+/// A playing track's progress arc is bound the same way.
 #[test]
 fn an_uptime_minute_patches_the_today_host_card() -> Result<()> {
     static NOW: AtomicU64 = AtomicU64::new(1_800_000_000_000);
     let mut data = fixture("system");
     data["host"] = json!({"os":"Fixture Linux","kernel":"6.10","boot_ms":1_799_996_340_000_u64});
+    let mut player = fixture("player");
+    player["players"]["items"]["player-1"]["position_updated_ms"] = json!(1_800_000_000_000_u64);
     let dashboard = Dashboard::new(
         Page::Today,
         Arc::new(FakeSource::new(fixture("calendar"))?),
@@ -403,6 +406,7 @@ fn an_uptime_minute_patches_the_today_host_card() -> Result<()> {
         true,
     )
     .with_now(|| NOW.load(Ordering::Relaxed))
+    .with_player(Some(Arc::new(FakeSource::new(player)?)))
     .with_overview(Some(Arc::new(FakeSource::new(data)?)), None, None);
     let mut h = Harness::load(
         &root(),
@@ -415,18 +419,29 @@ fn an_uptime_minute_patches_the_today_host_card() -> Result<()> {
             scale: 1.5,
         },
     )?;
-    let shows = |h: &mut Harness, wanted: &str| -> Result<bool> {
+    let shows = |h: &mut Harness, wanted: &str, sweep: f32| -> Result<bool> {
         use bead::render::Primitive;
         let values = dashboard.project_with_stores(&h.session.stores);
         let scene = h.session.update_model(values)?.ok_or("Today projection")?;
         h.session.commit(scene.clone());
         let shown = |p: &Primitive| matches!(p, Primitive::Text { text, .. } if text == wanted);
-        Ok(scene.primitives.iter().any(shown))
+        let swept = |p: &Primitive| match p {
+            Primitive::Arc { sweep_angle, .. } => (sweep_angle - sweep).abs() < 0.01,
+            _ => false,
+        };
+        Ok(scene.primitives.iter().any(shown) && scene.primitives.iter().any(swept))
     };
-    assert!(shows(&mut h, "Up 1h 1m")?, "the card shows the uptime");
+    // 42 s into the 180 s fixture track, then a minute later.
+    assert!(
+        shows(&mut h, "Up 1h 1m", 84.)?,
+        "the card shows the uptime and progress"
+    );
     NOW.fetch_add(60_000, Ordering::Relaxed);
     let layouts = h.counters().layouts;
-    assert!(shows(&mut h, "Up 1h 2m")?, "the tick reaches the card");
+    assert!(
+        shows(&mut h, "Up 1h 2m", 204.)?,
+        "the tick reaches the card and the arc"
+    );
     assert_eq!(
         h.counters().layouts,
         layouts,

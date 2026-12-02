@@ -18,7 +18,7 @@ return {stores={
     ["dashboard.gauges"]={{id="cpu",label=tr("bead.dashboard.gauge-cpu"),icon="developer_board",value="—",detail=tr("bead.dashboard.gauge-unavailable")},{id="memory",label=tr("bead.dashboard.gauge-memory"),icon="memory",value="—",detail=tr("bead.dashboard.gauge-unavailable")},{id="gpu",label=tr("bead.dashboard.gauge-gpu"),icon="view_in_ar",value="—",detail=tr("bead.dashboard.gauge-unavailable")}},
     ["dashboard.can_seek"]=false,["dashboard.art"]=false,
     ["dashboard.net_down"]={},["dashboard.net_up"]={},["dashboard.net_rate"]="—",["dashboard.net_up_rate"]="—",["dashboard.net_peak"]="",
-    ["dashboard.customize"]=false,["dashboard.state"]="unavailable",["dashboard.progress"]=0,["dashboard.minutes"]=25,
+    ["dashboard.customize"]=false,["dashboard.state"]="unavailable",["dashboard.progress"]=0,["dashboard.progress.sweep"]=0,["dashboard.minutes"]=25,
 },actions={close=function(s) s["panel.open"]=false end,
     ["dashboard.do"]=function(_) end,
     ["dashboard.select"]=function(s,id)

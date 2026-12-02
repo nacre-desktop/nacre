@@ -534,6 +534,8 @@ impl Dashboard {
                 out.entry(format!("dashboard.{key}"))
                     .or_insert(Value::Bool(false));
             }
+            out.entry("dashboard.progress.sweep".into())
+                .or_insert(Value::Number(0.));
         }
         out.entry("dashboard.state".into())
             .or_insert(Value::Text("unavailable".into()));
@@ -634,6 +636,10 @@ impl Dashboard {
             .zip(p.length_ms)
             .map_or(0., |(at, len)| at as f64 / len as f64);
         out.insert("dashboard.progress".into(), Value::Number(progress));
+        // Bound by Today's arc: a playing track's position patches it instead of re-running the page.
+        // `max` first: a zero-length track's 0/0 progress draws no arc, not a NaN sweep.
+        let sweep = (progress.max(0.) * 360.).min(360.);
+        out.insert("dashboard.progress.sweep".into(), Value::Number(sweep));
         out.insert("dashboard.can_previous".into(), Value::Bool(p.can_previous));
         out.insert("dashboard.can_toggle".into(), Value::Bool(p.can_play_pause));
         out.insert("dashboard.can_next".into(), Value::Bool(p.can_next));

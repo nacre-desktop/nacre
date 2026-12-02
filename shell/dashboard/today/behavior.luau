@@ -110,7 +110,7 @@ local dashboard={stores={
     ["dashboard.gauge.storage.value"]="—",["dashboard.gauge.storage.sweep"]=0,
     ["dashboard.can_seek"]=false,["dashboard.art"]=false,
     ["dashboard.net_down"]={},["dashboard.net_up"]={},["dashboard.net_rate"]="—",["dashboard.net_up_rate"]="—",["dashboard.net_peak"]="",
-    ["dashboard.customize"]=false,["dashboard.state"]="unavailable",["dashboard.progress"]=0,["dashboard.minutes"]=25,
+    ["dashboard.customize"]=false,["dashboard.state"]="unavailable",["dashboard.progress"]=0,["dashboard.progress.sweep"]=0,["dashboard.minutes"]=25,
 },actions={close=function(s) s["panel.open"]=false end},computed={}}
 
 for key,value in pairs(dashboard.stores) do base.stores[key]=value end
