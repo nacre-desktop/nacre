@@ -356,6 +356,19 @@ def _restore_locked(release, record=None, force=False, *, lease):
         elif e["kind"] == "file":
             lease.ensure_valid()
             shutil.copy2(e["backup"], path)
+    if "bead_copies" in record:
+        import package_runtime
+
+        # Package snapshots list their Bead copies, not copy them: later copies go.
+        copies = HOME / package_runtime.BEAD_COPIES
+        for version in sorted(copies.iterdir()) if copies.is_dir() else ():
+            if (
+                version.name not in record["bead_copies"]
+                and version.is_dir()
+                and not version.is_symlink()
+            ):
+                lease.ensure_valid()
+                shutil.rmtree(version)
     if live:
         subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
         desktop.reload()
@@ -844,7 +857,9 @@ def _deploy_package_locked(
     ]
     revision = package_runtime.metadata(repo)["revision"]
     release, record = capture(repo, revision, extra, package=True, lease=lease)
+    copies = HOME / package_runtime.BEAD_COPIES
     record.update(
+        bead_copies=sorted(p.name for p in copies.iterdir()) if copies.is_dir() else [],
         deployment="package",
         compositor=selected[0],
         compositors=list(selected),

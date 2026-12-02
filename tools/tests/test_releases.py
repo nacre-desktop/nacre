@@ -414,6 +414,7 @@ class ReleaseTests(unittest.TestCase):
                 metadata=Mock(return_value={"revision": "fixture"}),
                 apply=Mock(),
                 legacy_units=Mock(),
+                BEAD_COPIES=Path("bead"),
             )
             setup = SimpleNamespace(
                 supported_compositors=Mock(return_value=["mock"]),

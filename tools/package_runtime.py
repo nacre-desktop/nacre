@@ -36,10 +36,10 @@ BEAD_UNITS = tuple(
         "nacre-qml-windows.service",
     )
 )
-BEAD_STATE = (
-    Path(".local/share/nacre/bead"),
-    Path(".local/state/nacre/ui-shell"),
-)
+# Release snapshots copy the journal but only list the Bead copies (~270 MB each):
+# installs keep every copy a snapshot's saved drop-in starts.
+BEAD_STATE = (Path(".local/state/nacre/ui-shell"),)
+BEAD_COPIES = Path(".local/share/nacre/bead")
 
 # Old package-runtime receipt entries retained solely so upgrades can remove
 # the two exact links created by the former QML source setup.
@@ -70,7 +70,7 @@ def prepare_bead(home, root):
         if path.is_file() and not path.is_symlink()
     ]
     # Copies the install pruned leave the file manifest with their directory.
-    bead = BEAD_STATE[0]
+    bead = BEAD_COPIES
     present = {path.name for path in (home / bead).iterdir()}
     gone = [
         relative

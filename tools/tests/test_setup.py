@@ -334,7 +334,7 @@ class PackageSetupTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root, home, _ = self.fixture(folder)
             launcher = Path(package_runtime.prepare_bead(home, root)["launcher"])
-            gone = str(package_runtime.BEAD_STATE[0] / ("0" * 32) / "launch")
+            gone = str(package_runtime.BEAD_COPIES / ("0" * 32) / "launch")
             state = nacre_modules.read(home)
             state["files"][gone] = dict(
                 module=nacre_modules.module_of(gone), original=False
@@ -627,10 +627,20 @@ class PackageSetupTests(unittest.TestCase):
                 patch.object(releases, "STATE", home / "releases"),
             ):
                 releases.deploy_package(root, profile, {"layout": "us"}, "hyprland")
+                dropin = home / package_runtime.BEAD_UNITS[0]
+                first, copies = dropin.read_text(), home / package_runtime.BEAD_COPIES
+                # A second Bead build: the snapshot lists the first copy, not a copy of it.
+                (root.parent.parent / "lib/nacre/ui-shell/shell/second").write_text("")
                 record = releases.deploy_package(
                     root, profile, {"layout": "us"}, "hyprland"
                 )
+                self.assertEqual(len(list(copies.iterdir())), 2)
+                self.assertNotIn(str(copies), [e["path"] for e in record["entries"]])
                 releases.restore(Path(record["release"]), record)
+                # The restored drop-in starts the first copy; the second one is gone.
+                self.assertEqual(dropin.read_text(), first)
+                [version] = copies.iterdir()
+                self.assertIn(f"ExecStart={version}/launch start", first)
                 self.assertEqual(
                     (home / ".local/share/nacre/shell/tools").resolve(),
                     root / "nacre/shell-tools",

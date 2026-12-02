@@ -548,10 +548,8 @@ printf '%s\\n' 'Server = https://mirror.osbeck.com/archlinux/$repo/os/$arch' 'Se
             )
             guest("sudo pacman-key --list-keys " + FINGERPRINT)  # from nacre-keyring
             finish("setup")
-            guest(
-                f"printf 'y\\n' | nacre setup --non-interactive --profile default --layout us --compositor {args.tier} --yes --install-deps",
-                timeout=600,
-            )
+            setup = f"printf 'y\\n' | nacre setup --non-interactive --profile default --layout us --compositor {args.tier} --yes --install-deps"
+            guest(setup, timeout=600)
 
             def managed_files():
                 return [
@@ -637,6 +635,47 @@ printf '%s\\n' 'Server = https://mirror.osbeck.com/archlinux/$repo/os/$arch' 'Se
                     session("screenshot-upgrade.png", "uwsm stop;")
                 if editable:
                     guest("sha256sum -c /tmp/edit.sha256")  # The user edit survived.
+            finish("rollback")
+            # Snapshots only list the Bead copies: rolling back past a second build starts the
+            # first copy again and removes the second one.
+            dropin = (
+                "~/.config/systemd/user/nacre-shell.service.d/60-nacre-ui-shell.conf"
+            )
+            selected = (
+                f"grep -o '/home/tester/.local/share/nacre/bead/[0-9a-f]*/' {dropin}"
+            )
+            first = guest(selected).strip()
+            extra = "/usr/lib/nacre/ui-shell/shell/vm-gate-second-build"
+            guest(
+                "rm /tmp/start-session; uwsm stop; sudo systemctl stop getty@tty1.service; "
+                f"sudo touch {extra}; {setup}; sudo rm {extra}",
+                timeout=600,
+            )
+            second = guest(selected).strip()
+            release = guest(
+                "jq -r .release ~/.local/state/nacre/releases/current.json"
+            ).strip()
+            guest("du -sh " + release)  # The snapshot's size, in rollback.log.
+            entries = json.loads(guest(f"cat {release}/release.json"))["entries"]
+            if any(e["path"].endswith("/.local/share/nacre/bead") for e in entries):
+                raise RuntimeError("The release snapshot copies the Bead builds")
+            if second == first:
+                raise RuntimeError("The second Bead build was not selected")
+            guest("nacre rollback; systemctl --user daemon-reload")
+            if guest(selected).strip() != first:
+                raise RuntimeError("The rollback did not restore the first drop-in")
+            if guest(f"test ! -e {second} || echo kept"):
+                raise RuntimeError("The rollback kept the second Bead copy")
+            if "ok" not in guest(
+                f"{first}launch check >/dev/null 2>&1 && echo ok || :"
+            ):
+                raise RuntimeError("The restored drop-in starts a missing Bead copy")
+            session("screenshot-rollback.png", ":;")
+            shell = "$(systemctl --user show -p MainPID --value nacre-shell.service)"
+            if not guest(f"readlink /proc/{shell}/exe").startswith(first):
+                raise RuntimeError(
+                    "The shell did not start from the rolled-back Bead copy"
+                )
             finish("update")
             update = guest(
                 "nacre --help 2>&1 | grep -qw update || echo 'SKIP: update absent in candidate'"
