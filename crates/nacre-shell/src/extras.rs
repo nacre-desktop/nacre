@@ -133,8 +133,6 @@ struct State {
     wallpaper_gliding: bool,
     /// Counts the picker's opens: the strand's animation state is per visit, so a reopen never glides in from where the last visit left off.
     visit: u64,
-    /// The palette hold of the running key burst (see `Preview::hold_palette`); the landing ends it.
-    palette_visit: Option<u64>,
     /// Pixel size of the last previewed (or opening) wallpaper, for the strand's caption.
     wallpaper_resolution: Option<(String, u32, u32)>,
     frames: FrameLog,
@@ -541,7 +539,6 @@ const THUMB_RETRIES: u8 = 2;
 const WALLPAPER_MOVE_MS: u32 = 500;
 /// Moves closer together than twice this are a glide (a held key, a flick): the strand draws them as one sweep.
 const WALLPAPER_RETARGET_CAP: Duration = Duration::from_millis(180);
-const WALLPAPER_GLIDE_FADE_MS: u32 = 180;
 /// The desktop and its palette follow a pick once the strand has come to rest on it (the pearls' move runs
 /// WALLPAPER_MOVE_MS, shell/extras/tokens.luau move_duration), and never sooner than 300 ms after the last input (owner
 /// 2026-12-02: "once you stop on one"). A fade started while the strand still eased in cost ~10 % extra Strand frames
@@ -1693,31 +1690,12 @@ impl Extras {
                 self.peek_release(wake);
             }
             if let Some((id, wake)) = landing {
-                self.fire_move(&id, WALLPAPER_MOVE_MS, wake);
+                self.fire_move(&id, wake);
             }
-            self.release_palette(true); // a hold nothing landed on (the last glide pick was the landing)
         } else if open {
             self.peek_resolve(wake);
         } else if settled {
             self.peek_release(wake);
-        }
-    }
-    /// A key burst's glides keep the palette the desktop had (no palette tween on the bar and other panels per
-    /// intermediate pick); the landing ends the hold.
-    fn hold_palette(&self) {
-        if self.state.borrow().palette_visit.is_none() {
-            let visit = self
-                .wallpaper_preview()
-                .map(|preview| preview.hold_palette());
-            self.state.borrow_mut().palette_visit = visit;
-        }
-    }
-    /// End the hold. `reask`: no landing follows, so the frame is asked for again to take its palette tween now.
-    fn release_palette(&self, reask: bool) {
-        let preview = self.wallpaper_preview();
-        let visit = self.state.borrow_mut().palette_visit.take();
-        if let (Some(preview), Some(visit)) = (preview, visit) {
-            preview.release_palette(visit, reask);
         }
     }
     /// Clear the windows away so the real wallpaper preview is what the owner sees.
@@ -1909,17 +1887,15 @@ impl Extras {
             preview.cancel(generation);
         }
     }
-    /// One retarget of the wallpaper (and of the pre-decoded window around the pearl) for a strand move.
-    fn fire_move(&self, id: &str, fade_ms: u32, wake: CallWake) {
+    /// Apply a pick: the wallpaper (and the pre-decoded window around its pearl) follow it.
+    fn fire_move(&self, id: &str, wake: CallWake) {
         let started = (Instant::now(), bead::core::profile::thread_cpu_ns());
         let mut state = self.state.borrow_mut();
         state.wallpaper_fired_at = Some(Instant::now());
-        state.wallpaper_fade = Duration::from_millis(fade_ms.into());
-        // The pre-decoded window follows the pearl a move lands on, not every pearl a glide passes: each
-        // re-plan cost the panel worker 3-5 ms and set off 4K decodes for windows the glide had already left.
-        if fade_ms == WALLPAPER_MOVE_MS {
-            state.wallpaper_prefetched = false;
-        }
+        state.wallpaper_fade = Duration::from_millis(WALLPAPER_MOVE_MS.into());
+        // The pre-decoded window follows the pearl a pick lands on, not every pearl the strand passes: each
+        // re-plan cost the panel worker 3-5 ms and set off 4K decodes for windows already left behind.
+        state.wallpaper_prefetched = false;
         let unchanged = state
             .wallpaper_shown
             .as_ref()
@@ -1929,21 +1905,13 @@ impl Extras {
             state.wallpaper_shown = Some(id.into());
         }
         drop(state);
-        if fade_ms == WALLPAPER_GLIDE_FADE_MS {
-            self.hold_palette();
-        } else {
-            // The landing's own frame carries its palette: one tween, like a normal set.
-            self.release_palette(unchanged);
-        }
         if !unchanged {
-            self.activate_wallpaper(id, fade_ms, wake);
+            self.activate_wallpaper(id, WALLPAPER_MOVE_MS, wake);
         }
-        if fade_ms == WALLPAPER_MOVE_MS {
-            self.state.borrow_mut().frames.landed(started);
-        }
+        self.state.borrow_mut().frames.landed(started);
     }
-    /// Runs on the runtime's deadline wake: once the running transition has ended, the held-back move (the latest
-    /// pearl) starts the next one, with the normal fade when the burst is over.
+    /// Runs on the runtime's deadline wake: once the pick has been still for WALLPAPER_SETTLE and the running
+    /// transition has ended, the latest pick applies.
     fn fire_pending_move(&self) {
         let (id, wake) = {
             let mut state = self.state.borrow_mut();
@@ -1965,7 +1933,7 @@ impl Extras {
             };
             pending
         };
-        self.fire_move(&id, WALLPAPER_MOVE_MS, wake);
+        self.fire_move(&id, wake);
     }
     pub fn act(&self, request: &str, stores: &Stores, wake: CallWake) {
         if self.kind == Kind::Wallpaper {
@@ -1995,7 +1963,7 @@ impl Extras {
                 // A click on a pearl moves the strand there and applies it at once.
                 self.act(&format!("wallpaper:move:{id}"), stores, wake.clone());
                 self.state.borrow_mut().wallpaper_pending = None;
-                self.fire_move(id, WALLPAPER_MOVE_MS, wake);
+                self.fire_move(id, wake);
                 return;
             }
             if let Some(id) = request.strip_prefix("wallpaper:commit:") {
@@ -2004,7 +1972,7 @@ impl Extras {
                 state.wallpaper_pending = None;
                 state.close = true;
                 drop(state);
-                self.fire_move(id, WALLPAPER_MOVE_MS, wake);
+                self.fire_move(id, wake);
                 return;
             }
             if let Some(id) = request.strip_prefix("wallpaper:activate:") {
