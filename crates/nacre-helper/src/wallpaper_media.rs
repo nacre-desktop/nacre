@@ -214,7 +214,10 @@ pub struct Media {
     pub hour: Option<u32>,
     pub palette_command: Option<PaletteCommand>,
 }
-pub(crate) const PALETTE_CACHE_COUNT: usize = 64;
+/// Prepared palettes kept on disk: a whole library in both modes (the owner's 257 items x 2). At 64, browsing
+/// evicted palettes the next visit had to recompute, ~7.5 s of CPU per 4K clip. A file is ~130-190 KB, about half of
+/// it Orient's 64-cluster list (which the salient vivid accents read), so 512 is ~65-95 MB.
+pub(crate) const PALETTE_CACHE_COUNT: usize = 512;
 const PALETTE_PREWARM_COUNT: usize = 32;
 const CATALOGUE_PALETTE_LIMIT: usize = 64;
 
@@ -2684,6 +2687,18 @@ mod thumbnail_cache_tests {
             .count();
         assert_eq!(markers, 64);
         assert_eq!(fs::read(unrelated)?, b"keep");
+        Ok(())
+    }
+
+    #[test]
+    fn the_palette_cache_keeps_a_whole_library_in_both_modes() -> Result<()> {
+        let folder = tempfile::tempdir()?;
+        for index in 0..300 {
+            let key = format!("{index:064x}");
+            fs::write(folder.path().join(format!("{key}.palette.json")), b"{}")?;
+        }
+        trim_palette_cache(folder.path(), PALETTE_CACHE_COUNT)?;
+        assert_eq!(fs::read_dir(folder.path())?.count(), 300, "nothing evicted");
         Ok(())
     }
 
