@@ -1802,6 +1802,8 @@ async fn a_wheel_burst_over_strand_steps_live_and_starts_one_switch_for_its_last
                     runtime.commit();
                 }
             }
+            // Unlike a wheel step's, its stage lands a pick still for WALLPAPER_SETTLE: it counts in the gaps.
+            steps.push(std::time::Instant::now());
         }
     }
     crate::wallpaper_luma::remove("strand-wheel-burst");
@@ -1811,15 +1813,24 @@ async fn a_wheel_burst_over_strand_steps_live_and_starts_one_switch_for_its_last
     );
     // A pending pick lands only when a later stage finds its release passed, so the burst may switch
     // mid-way only if a loaded host spaced two steps that far apart; then those landings are legitimate.
+    // Mid-burst Strand may only fetch read-only data: the visible pearls' thumbnails and pick data, whose request a
+    // slow host delivers late (CI: the fetch the first scene with rows queued reached the lab mid-burst). Any other
+    // call fails, a switch or one nobody listed here.
+    const READ_ONLY: [&str; 1] = ["wallpaper.catalogue"];
+    let read_only = |calls: &[(String, Json)]| {
+        calls
+            .iter()
+            .all(|(method, _)| READ_ONLY.contains(&method.as_str()))
+    };
     if steps
         .windows(2)
         .all(|pair| pair[1] - pair[0] < WALLPAPER_SETTLE)
     {
-        let stray: Vec<_> = std::iter::from_fn(|| lab.calls.try_recv().ok()).collect();
+        let calls: Vec<_> = std::iter::from_fn(|| lab.calls.try_recv().ok()).collect();
         let gaps: Vec<_> = steps.windows(2).map(|pair| pair[1] - pair[0]).collect();
         assert!(
-            stray.is_empty(),
-            "nothing switches mid-burst: {stray:?} (steps {gaps:?} apart)"
+            read_only(&calls),
+            "nothing switches mid-burst: {calls:?} (steps {gaps:?} apart)"
         );
     } else {
         while lab.calls.try_recv().is_ok() {}
@@ -1832,7 +1843,8 @@ async fn a_wheel_burst_over_strand_steps_live_and_starts_one_switch_for_its_last
         picks.pop().unwrap(),
         "one switch, for the last pick: {params} after {picks:?}"
     );
-    assert!(lab.calls.try_recv().is_err(), "and only one");
+    let rest: Vec<_> = std::iter::from_fn(|| lab.calls.try_recv().ok()).collect();
+    assert!(read_only(&rest), "and only one: {rest:?}");
 }
 // A wallpaper palette tween restages Strand at every step, with the bar: no Strand scene opts out of the steps
 // (with the last step only, its `primary` thread snapped ~500 ms after the bar had eased: a second colour change),
