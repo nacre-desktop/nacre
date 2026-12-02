@@ -508,11 +508,17 @@ fn warm_catalogue(
         }
         for primitive in &scene.primitives {
             let Primitive::Image {
-                path, rect, fit, ..
+                path,
+                rect,
+                fit,
+                bake_size,
+                ..
             } = primitive
             else {
                 continue;
             };
+            // Bead bakes a bake_size image at that size, whatever rect draws it (B0328): warm the size it looks up.
+            let rect = &bake_size.map_or(*rect, |(w, h)| bead::render::Rect::new(0., 0., w, h));
             scene_images += 1;
             let Some(handle) = path
                 .to_str()
@@ -674,6 +680,68 @@ mod tests {
             "a new wallpaper warms"
         );
         assert!(!still_warm(None, &identity, 7));
+    }
+
+    /// A reopened Strand bakes every pearl thumbnail from the warm cache: the warmer warms each at the size Bead bakes
+    /// it (B0328 bake_size). At the rest rect, the pearls two slots out and the far ones missed it.
+    #[test]
+    fn a_reopened_strand_bakes_every_warmed_thumbnail_from_the_cache() {
+        use bead::render::tree::{ImagePolicy, TreeCache};
+        crate::i18n::init();
+        let dir = std::env::temp_dir().join(format!("strand-warm-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let entries: Vec<Json> = (0..12)
+            .map(|index| {
+                let thumbnail = dir.join(format!("thumb-{index:02}.png"));
+                image::RgbaImage::from_pixel(320, 200, image::Rgba([40, 90, 20 * index, 255]))
+                    .save(&thumbnail)
+                    .unwrap();
+                json!({"id":format!("/fixture/wallpaper-{index:02}"),"kind":"image","animated":false,
+                    "title":"Wallpaper","thumbnail":thumbnail,"preview":"","active":index == 5})
+            })
+            .collect();
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell");
+        let palette = Palette::read(&root.join("palette.json")).unwrap();
+        // The live geometry (WALLPAPER_WARM viewport=1920x1200 size=1900x1140 scale=1.500).
+        let geometry = WarmGeometry {
+            viewport: (1920., 1200.),
+            inner: (1900., 1140.),
+            scale: 1.5,
+        };
+        let warm = warm_catalogue(&root, &palette, &entries, geometry).expect("warmed");
+        assert_eq!(warm.warmed, warm.requested);
+        // The selected strand at rest with its thumbnails' bytes, as attach_images hands it to the worker.
+        let mut scene = warm.fallback_scene.expect("the selected strand");
+        scene
+            .primitives
+            .retain(|p| matches!(p, Primitive::Image { path, .. } if path.starts_with(&dir)));
+        (scene.layers, scene.clips) = Default::default();
+        for primitive in &scene.primitives {
+            if let Primitive::Image { path, .. } = primitive {
+                let bytes = std::fs::read(path).unwrap();
+                scene.asset_data.insert(path.clone(), bytes.into());
+            }
+        }
+        let thumbnails = scene.primitives.len() as u64;
+        let before = bead::render::large_image_cache_stats();
+        let mut cache = TreeCache::default().with_image_policy(ImagePolicy::UploadOnly);
+        cache.prepare(&scene, geometry.scale).unwrap();
+        // The worker prepares each image in its frame, or behind it while it is drawn at opacity 0 (B0377).
+        let frame = cache.frame.clone().unwrap();
+        for payload in frame.items.iter().filter_map(|item| item.image.clone()) {
+            payload.prepare().unwrap();
+        }
+        while let Some(payload) = cache.next_prefetch() {
+            payload.prepare().unwrap();
+        }
+        let after = bead::render::large_image_cache_stats();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            thumbnails >= 11,
+            "the strand shows its pearls: {thumbnails}"
+        );
+        assert_eq!(after.misses, before.misses, "a pearl missed the warm cache");
+        assert_eq!(after.hits - before.hits, thumbnails, "every pearl is a hit");
     }
 
     fn geometry(width: f32, scale: f32) -> WarmGeometry {
