@@ -208,6 +208,19 @@ struct State {
     viewport: (u32, u32),
 }
 impl State {
+    /// When the thumbnail retries a stage can act on are due: `attach_images` only advances a slot whose handle the
+    /// scene shows and the catalogue has settled. Bumping the rows for any other due slot re-evaluated the whole
+    /// Strand view on every frame of a move (~22 times a move) for nothing.
+    fn actionable_retries(&self) -> impl Iterator<Item = Instant> + '_ {
+        self.thumb_retries
+            .iter()
+            .filter(|(handle, (count, _))| {
+                *count <= THUMB_RETRIES
+                    && self.catalogue_visible_handles.contains(*handle)
+                    && self.catalogue_settled_handles.contains(*handle)
+            })
+            .map(|(_, (_, due))| *due)
+    }
     /// Starts a held entrance (true if one was held); the warm hold waits for the storyboard it starts.
     fn release_entrance(&mut self, by: &str) -> bool {
         let Some(held) = self.entrance_held.take() else {
@@ -1115,12 +1128,7 @@ impl Extras {
                     }
                 }
             }
-            if open
-                && state
-                    .thumb_retries
-                    .values()
-                    .any(|(count, due)| *count <= THUMB_RETRIES && *due <= Instant::now())
-            {
+            if open && state.actionable_retries().any(|due| due <= Instant::now()) {
                 // New handles rebuild the rows, which brings the scene back through attach_images.
                 state.image_revision = state.image_revision.wrapping_add(1);
             }
@@ -2274,10 +2282,7 @@ impl Extras {
             Some(ends.map_or(quiet, |ends| ends.max(quiet)))
         });
         state
-            .thumb_retries
-            .values()
-            .filter(|(count, _)| *count <= THUMB_RETRIES)
-            .map(|(_, due)| *due)
+            .actionable_retries()
             .chain(trailing)
             .chain(state.warm_due)
             .chain(state.entrance_held.map(|held| held + ENTRANCE_HOLD))

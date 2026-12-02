@@ -3844,6 +3844,41 @@ async fn a_landed_pick_stays_on_esc_and_enter_adds_no_second_activation() {
         "the pick had landed: no second activation"
     );
 }
+/// A due thumbnail retry rebuilds the rows (a full Strand view evaluation) only when the stage can act on it: its
+/// pearl is in the scene and the catalogue has settled it. Otherwise every frame of a move re-evaluated the view.
+#[tokio::test(flavor = "current_thread")]
+async fn a_due_retry_rebuilds_the_rows_only_for_a_visible_settled_pearl() {
+    let mut lab = lab_with_topics(vec!["wallpaper.active".into()]).await;
+    let (extras, open, wake) = open_picker(&mut lab).await;
+    let handle = "thumbnail:/fixture/next.mp4".to_owned();
+    extras
+        .state
+        .borrow_mut()
+        .thumb_retries
+        .insert(handle.clone(), (0, Instant::now()));
+    let revision = || extras.state.borrow().image_revision;
+    let before = revision();
+    extras.project(&open, Some(wake.clone()));
+    assert_eq!(revision(), before, "its pearl is not in the scene");
+    extras
+        .state
+        .borrow_mut()
+        .catalogue_visible_handles
+        .insert(handle.clone());
+    extras.project(&open, Some(wake.clone()));
+    assert_eq!(
+        revision(),
+        before,
+        "shown, but the catalogue has not settled it"
+    );
+    extras
+        .state
+        .borrow_mut()
+        .catalogue_settled_handles
+        .insert(handle);
+    extras.project(&open, Some(wake));
+    assert_ne!(revision(), before, "now the stage can retry it");
+}
 #[tokio::test(flavor = "current_thread")]
 async fn a_click_on_a_pearl_applies_it_at_once() {
     let mut lab = lab_with_topics(vec!["wallpaper.active".into()]).await;
