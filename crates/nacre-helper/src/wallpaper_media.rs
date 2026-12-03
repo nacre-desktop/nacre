@@ -2749,6 +2749,127 @@ mod thumbnail_cache_tests {
         Ok(())
     }
 
+    /// The scheme a packaged install starts with: named "default", the fixed palette.
+    fn packaged_scheme(media: &Media, mode: &str) -> Result<Value> {
+        media.preference(&json!({"paletteMode":mode}))?;
+        let mut scheme = orient_core::engine::default_palette(&json!({"mode":mode}))?;
+        scheme["engine"] = json!(crate::orient::engine_id());
+        fs::create_dir_all(&media.paths.state)?;
+        fs::write(
+            media.paths.state.join("scheme.json"),
+            serde_json::to_vec(&scheme)?,
+        )?;
+        Ok(scheme)
+    }
+    fn plain_image(media: &Media, name: &str, rgb: [u8; 3]) -> Result<PathBuf> {
+        let image = media.library.join(name);
+        image::RgbImage::from_pixel(64, 64, image::Rgb(rgb)).save(&image)?;
+        Ok(image)
+    }
+    fn scheme_after(
+        media: &Media,
+        cli: &mut crate::palette_cli::Cli,
+        path: &Path,
+    ) -> Result<Value> {
+        media.select(cli, path)?;
+        state::read(&media.paths.state.join("scheme.json"), Value::Null)
+    }
+
+    #[test]
+    fn the_first_presentation_keeps_the_packaged_palette() -> Result<()> {
+        for mode in ["dark", "light"] {
+            let (_home, media) = media_fixture()?;
+            let seeded = packaged_scheme(&media, mode)?;
+            let mut cli = test_palette_cli(&media)?;
+            let image = plain_image(&media, "first.png", [200, 40, 40])?;
+            let scheme = scheme_after(&media, &mut cli, &image)?;
+            assert_eq!(scheme["name"], "default", "{mode}");
+            assert_eq!(scheme["colours"], seeded["colours"], "{mode}");
+            if mode == "dark" {
+                assert_eq!(scheme["colours"]["primary"], "47a99a");
+            }
+            assert!(media.wallpaper_state().join("media.json").exists());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_pick_on_a_presented_packaged_scheme_takes_the_pictures_palette() -> Result<()> {
+        for mode in ["dark", "light"] {
+            let (_home, mut media) = media_fixture()?;
+            let seeded = packaged_scheme(&media, mode)?;
+            let mut cli = test_palette_cli(&media)?;
+            let images = [
+                plain_image(&media, "red.png", [200, 40, 40])?,
+                plain_image(&media, "blue.png", [40, 60, 200])?,
+                plain_image(&media, "green.png", [40, 160, 60])?,
+            ];
+            // An install from before this, whose first wallpaper was presented long ago.
+            media.atomic_selection_value(
+                &media.wallpaper_state().join("media.json"),
+                &json!({"path":images[2],"poster":images[2]}),
+            )?;
+            let red = scheme_after(&media, &mut cli, &images[0])?;
+            let blue = scheme_after(&media, &mut cli, &images[1])?;
+            for scheme in [&red, &blue] {
+                assert_eq!(scheme["name"], "dynamic", "{mode}");
+                assert_eq!(scheme["mode"], mode);
+                assert_ne!(scheme["colours"]["primary"], seeded["colours"]["primary"]);
+                assert!(scheme["colours"]["raised"].is_string());
+            }
+            assert_ne!(red["colours"]["primary"], blue["colours"]["primary"]);
+
+            // The scheme is now one the prepared path accepts: no palette command runs.
+            let id = images[2].canonicalize()?.to_string_lossy().into_owned();
+            assert_eq!(media.prewarm_catalogue(&mut cli, &[id])?["computed"], 1);
+            media.palette_command = Some(Box::new(|_| Err("not prepared".into())));
+            let green = scheme_after(&media, &mut cli, &images[2])?;
+            assert_eq!(green["mode"], mode);
+            assert_ne!(green["colours"]["primary"], blue["colours"]["primary"]);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_fixed_palette_still_wins_over_the_picked_picture() -> Result<()> {
+        let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../nacre/shell-tools");
+        let read = |name: &str| -> Result<Value> {
+            Ok(serde_json::from_slice(&fs::read(assets.join(name))?)?)
+        };
+        let presets = read("palette-presets.json")?;
+        let bundles = read("theme-bundles/catalog.json")?;
+        for (id, list) in [
+            ("ocean", &presets),
+            ("bundle:rose-pine", &bundles["bundles"]),
+        ] {
+            for mode in ["dark", "light"] {
+                let (_home, media) = media_fixture()?;
+                packaged_scheme(&media, mode)?;
+                media.preference(&json!({"palettePreset":id}))?;
+                let mut cli = test_palette_cli(&media)?;
+                let image = plain_image(&media, "red.png", [200, 40, 40])?;
+                media.atomic_selection_value(
+                    &media.wallpaper_state().join("media.json"),
+                    &json!({"path":image,"poster":image}),
+                )?;
+                media.select(&mut cli, &image)?;
+                cli.publisher.apply_palette(Some(&image), false)?;
+                let fixed = list
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find(|item| item["id"] == id)
+                    .ok_or("Missing palette")?;
+                let shown = state::read(&media.paths.state.join("presentation.json"), json!({}))?;
+                assert_eq!(shown["mode"], mode, "{id}");
+                for (role, value) in fixed["modes"][mode].as_object().ok_or("Missing roles")? {
+                    assert_eq!(&shown["colours"][role], value, "{id} {mode}: {role}");
+                }
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn a_wallpaper_the_palette_engine_cannot_sample_skips_only_itself() -> Result<()> {
         let (_home, mut media) = media_fixture()?;

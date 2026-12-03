@@ -841,7 +841,9 @@ impl Cli {
             }
             generated = orient::from_image(&self.analysis_path(&path, args)?, &options)?;
         }
-        if data["name"] == "default" {
+        // The first presentation keeps the packaged palette: first-login colours are the owner's open question
+        // (SH-1203-11), and this whole block goes if they should come from the wallpaper.
+        if data["name"] == "default" && !self.paths.state.join("wallpaper/media.json").exists() {
             generated = orient_core::engine::default_palette(
                 &json!({"mode":generated["mode"],"variant":data["variant"],"flavour":data["flavour"]}),
             )?;
