@@ -747,6 +747,14 @@ fn enum_rows_are_segments_to_four_options_and_a_drop_down_beyond() {
             .unwrap()
             .starts_with("set:colors.palette.source|")
     );
+    let saved = json!({"palettePreset":"favorite:0123456789abcdef"});
+    let picker = doc("wallpaper-picker", 1, saved);
+    let (settings, _) = fixture_with(json!({}), &[("settings.store.wallpaper-picker", picker)]);
+    let colors = items(&settings.project(&stores("colors", "")));
+    let source = row(&colors, "colors.palette.source");
+    assert_eq!(source["text"], "Saved palette or theme");
+    let options = source["options"].as_array().unwrap();
+    assert!(options.len() == 31 && options.iter().all(|option| option["selected"] == false));
 }
 
 /// B0058 slice 2: launcher, apps and the dashboard sub-pages.

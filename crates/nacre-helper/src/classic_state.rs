@@ -1139,11 +1139,11 @@ impl Publisher {
             "wallpaper-picker",
             json!({}),
         )?;
-        let preset = options
+        let mut preset = options
             .get("palettePreset")
             .and_then(Value::as_str)
             .unwrap_or("wallpaper");
-        let fixed = preset != "wallpaper";
+        let mut fixed = preset != "wallpaper";
         if fixed {
             let presets: Value =
                 serde_json::from_slice(&fs::read(self.assets.join("palette-presets.json"))?)?;
@@ -1174,15 +1174,20 @@ impl Publisher {
                 .and_then(Value::as_str)
                 .unwrap_or("dark");
             let chosen = presets.iter().find(|value| value["id"] == preset);
-            if chosen.is_none() || !["dark", "light"].contains(&mode) {
+            if chosen.is_none() && nacre_protocol::settings::saved_palette(preset) {
+                // A deleted one: the wallpaper's own palette, in scheme.json already.
+                (preset, fixed) = ("wallpaper", false);
+            } else if chosen.is_none() || !["dark", "light"].contains(&mode) {
                 return Err(tr(
                     "helper.classic-state.invalid-fixed-palette-preference",
                     "Invalid fixed palette preference",
                 )
                 .into());
             }
-            data["mode"] = json!(mode);
-            data["colours"] = chosen.unwrap()["modes"][mode].clone();
+            if let Some(chosen) = chosen {
+                data["mode"] = json!(mode);
+                data["colours"] = chosen["modes"][mode].clone();
+            }
         }
         let colors = validated_colors(&data, &self.assets)?;
         if fixed {

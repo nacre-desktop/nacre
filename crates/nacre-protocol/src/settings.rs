@@ -118,6 +118,29 @@ pub fn store_id(value: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
 }
 
+/// A saved palette or a theme bundle: palette sources beside the registry's listed ones.
+pub fn saved_palette(value: &str) -> bool {
+    let is = |prefix: &str, length: std::ops::RangeInclusive<usize>, allowed: fn(&u8) -> bool| {
+        value
+            .strip_prefix(prefix)
+            .is_some_and(|id| length.contains(&id.len()) && id.as_bytes().iter().all(allowed))
+    };
+    is(
+        "favorite:",
+        16..=16,
+        |c| matches!(c, b'0'..=b'9' | b'a'..=b'f'),
+    ) || is(
+        "bundle:",
+        1..=64,
+        |c| matches!(c, b'0'..=b'9' | b'a'..=b'z' | b'-'),
+    )
+}
+
+/// Whether `value` is a saved palette for the palette source, whose options list only the built-in ones.
+pub fn saved_source(setting: &Value, value: &Value) -> bool {
+    setting["id"] == "colors.palette.source" && value.as_str().is_some_and(saved_palette)
+}
+
 pub fn key_path(value: &[String]) -> bool {
     !value.is_empty()
         && value.len() <= 16

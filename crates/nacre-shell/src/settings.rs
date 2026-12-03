@@ -918,9 +918,12 @@ impl Settings {
             Some("integer" | "number") => value.is_number(),
             Some("string") => value.is_string(),
             Some("array") => value.is_array(),
-            Some("enum") => setting["options"]
-                .as_array()
-                .is_some_and(|o| o.iter().any(|o| o["value"] == value)),
+            Some("enum") => {
+                setting["options"]
+                    .as_array()
+                    .is_some_and(|o| o.iter().any(|o| o["value"] == value))
+                    || nacre_protocol::settings::saved_source(setting, &value)
+            }
             _ => false,
         };
         if fits { value } else { default }
@@ -1065,6 +1068,9 @@ impl Settings {
                         .iter()
                         .find(|o| o["selected"] == true)
                         .map_or(Json::from(""), |o| o["label"].clone());
+                    if nacre_protocol::settings::saved_source(setting, &shown) {
+                        row["text"] = tr("bead.settings.palette-saved", &[]).into();
+                    }
                 } else {
                     row["kind"] = "choice".into();
                 }

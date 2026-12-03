@@ -95,6 +95,14 @@ fn external_handoffs_keep_the_row_label() {
 }
 
 #[test]
+fn a_saved_theme_row_applies_its_palette() {
+    let (act, _, _) = planned(json!({"row":{"id":"saved","kind":"action","name":"Saved",
+        "operation":"software-theme","value":"favorite:0123456789abcdef","disabled":false},"catalog_rev":1}));
+    assert!(matches!(act, Act::Run { ref input, .. }
+        if input.as_deref().is_some_and(|input| input.contains("favorite:0123456789abcdef"))));
+}
+
+#[test]
 fn theme_bundle_rows_dispatch_to_bundle_apply() {
     let (act, keep_open, _) = planned(json!({
         "catalog_rev": 1,

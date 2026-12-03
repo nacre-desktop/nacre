@@ -398,9 +398,13 @@ fn act(row: &MenuUiRow) -> Result<(Act, bool, Option<MenuView>), Option<&'static
         "accent" if !text.is_empty() && text.len() <= 64 => {
             stay(theme(json!({"paletteAccent": text})))
         }
-        "software-theme" if word(text) && row.bundle != Some(true) => stay(theme(
-            json!({"palettePreset": text, "paletteMode": row.theme_mode.as_deref().unwrap_or("dark")}),
-        )),
+        "software-theme"
+            if row.bundle != Some(true) && word(text.strip_prefix("favorite:").unwrap_or(text)) =>
+        {
+            stay(theme(
+                json!({"palettePreset": text, "paletteMode": row.theme_mode.as_deref().unwrap_or("dark")}),
+            ))
+        }
         "software-theme"
             if row.bundle == Some(true) && word(text.strip_prefix("bundle:").unwrap_or(text)) =>
         {

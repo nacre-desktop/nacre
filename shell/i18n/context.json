@@ -702,6 +702,7 @@
   "bead.settings.off": "Settings window: label of the off choice of a two-way switch.",
   "bead.settings.on": "Settings window: label of the on choice of a two-way switch.",
   "bead.settings.paired": "Settings window, Bluetooth page: state of a paired device that is not connected.",
+  "bead.settings.palette-saved": "Settings window, Colours page: the palette source drop-down while a saved palette or a theme is in use; the drop-down does not list those.",
   "bead.settings.permission-denied": "Settings window: shown when the system refused a change that needs a password.",
   "bead.settings.preset-docked": "Settings window, Workflows page: name of the docked desktop preset.",
   "bead.settings.preset-focused": "Settings window, Workflows page: name of the focused desktop preset.",

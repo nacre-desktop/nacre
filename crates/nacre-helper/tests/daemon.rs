@@ -757,6 +757,122 @@ fn settings_writer_native_concurrency_hand_edits_and_killed_publication_keep_val
     restarted.0.wait()?;
     Ok(())
 }
+/// The settings daemon once refused every saved palette and theme bundle; a tool without a daemon writes the file itself.
+#[test]
+fn saved_palettes_and_bundles_apply_through_the_settings_daemon() -> Result<()> {
+    let home = tempfile::Builder::new().prefix("palette-").tempdir()?;
+    fs::set_permissions(home.path(), fs::Permissions::from_mode(0o700))?;
+    let source_path = home.path().join("niri.sock");
+    let _source = Source::new(source_path.clone())?;
+    let private = home.path().join("private");
+    fs::create_dir(&private)?;
+    fs::set_permissions(&private, fs::Permissions::from_mode(0o700))?;
+    let endpoint = private.join("daemon.sock");
+    let notify = home.path().join("notify.sock");
+    let notifications = UnixDatagram::bind(&notify)?;
+    notifications.set_read_timeout(Some(Duration::from_secs(10)))?;
+    let start = || -> Result<Process> {
+        let daemon = Process(
+            command(home.path(), &source_path, &endpoint)
+                .arg("daemon")
+                .env("NOTIFY_SOCKET", &notify)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()?,
+        );
+        recv(&notifications, &mut [0; 256])?;
+        Ok(daemon)
+    };
+    // The branding step needs this one program; nothing else of the host is reachable.
+    let programs = home.path().join("bin");
+    fs::create_dir(&programs)?;
+    let renderer = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+        .map(|path| path.join("rsvg-convert"))
+        .find(|path| path.is_file())
+        .ok_or("rsvg-convert (librsvg) is not installed")?;
+    std::os::unix::fs::symlink(renderer, programs.join("rsvg-convert"))?;
+    let tool = |arguments: &[&str], input: Value| -> Result<Value> {
+        let mut child = command(home.path(), &source_path, &endpoint)
+            .env(
+                "NACRE_HELPER_TOOLS",
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../nacre/shell-tools"),
+            )
+            .env("PATH", &programs)
+            .args(arguments)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        writeln!(child.stdin.take().ok_or("Missing tool input")?, "{input}")?;
+        let output = child.wait_with_output()?;
+        if !output.status.success() {
+            return Err(format!("{arguments:?} failed: {output:?}").into());
+        }
+        Ok(serde_json::from_slice(&output.stdout).unwrap_or(Value::Null))
+    };
+    let store = |name: &str| {
+        let request = json!({ "store": name }).to_string();
+        tool(&["ctl", "call", "settings.get", &request], Value::Null)
+    };
+    let expect_preset = |preset: &str| -> Result<()> {
+        let picker = store("wallpaper-picker")?;
+        assert_eq!(picker["error"], Value::Null, "{picker}");
+        assert_eq!(picker["data"]["palettePreset"], preset);
+        let presentation = home.path().join("state/nacre/presentation.json");
+        let presentation: Value = serde_json::from_slice(&fs::read(presentation)?)?;
+        assert_eq!(presentation["palettePreset"], preset);
+        Ok(())
+    };
+    let image = home.path().join("lake.png");
+    image::RgbImage::from_fn(320, 200, |x, y| {
+        image::Rgb([(x / 2) as u8, 90 + (y / 4) as u8, 170])
+    })
+    .save(&image)?;
+    let daemon = start()?;
+    let preview = tool(&["colors", "preview"], json!({"image":image,"mode":"dark"}))?;
+    tool(
+        &["colors", "favorite"],
+        json!({"id":preview["id"],"name":"Lake"}),
+    )?;
+    let favorite = store("colors")?["data"]["favorites"][0]["id"].clone();
+    let preset = format!("favorite:{}", favorite.as_str().ok_or("Missing favourite")?);
+    let apply = |mode: &str| -> Result<()> {
+        let preview = tool(
+            &["colors", "preview"],
+            json!({"image":image,"mode":mode,"favoriteId":favorite}),
+        )?;
+        tool(&["colors", "apply"], json!({"id":preview["id"]}))?;
+        expect_preset(&preset)
+    };
+    apply("dark")?;
+    for mode in ["dark", "light"] {
+        tool(
+            &["software-library", "bundle-apply", "bundle:catppuccin"],
+            json!({"mode":mode,"scope":"palette"}),
+        )?;
+        expect_preset("bundle:catppuccin")?;
+    }
+    apply("light")?;
+    drop(daemon);
+    let _daemon = start()?;
+    expect_preset(&preset)?;
+    tool(
+        &["wallpaper-media", "preferences"],
+        json!({"rotationMinutes":20}),
+    )?;
+    // Deleted while in use: the settings stay writable and the palette is the wallpaper's again.
+    tool(&["colors", "delete"], json!({ "id": favorite }))?;
+    tool(&["classic-state"], Value::Null)?;
+    let presentation = fs::read(home.path().join("state/nacre/presentation.json"))?;
+    let presentation: Value = serde_json::from_slice(&presentation)?;
+    assert_eq!(presentation["palettePreset"], "wallpaper");
+    tool(
+        &["wallpaper-media", "preferences"],
+        json!({"rotationMinutes":25}),
+    )?;
+    Ok(())
+}
+
 fn next_message(reader: &mut BufReader<ChildStdout>) -> Result<nacre_protocol::Message> {
     let line = next_line(reader)?;
     Ok(nacre_protocol::framing::decode(&line[..line.len() - 1])?)

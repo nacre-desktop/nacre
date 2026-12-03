@@ -37,7 +37,7 @@ pub fn valid_value(setting: &Value, value: &Value) -> bool {
                     || expected.is_number()
                         && value.is_number()
                         && expected.as_f64() == value.as_f64()
-            })
+            }) || nacre_protocol::settings::saved_source(setting, value)
         }),
         _ => false,
     };
@@ -297,9 +297,6 @@ pub fn provider_field(store: &str, key: &str, value: &Value) -> bool {
             ]
             .contains(&s)
         }),
-        ("wallpaper-picker", "palettePreset") => value
-            .as_str()
-            .is_some_and(|s| s.len() <= 4096 && !s.contains('\0')),
         (
             "wallpaper-picker",
             "paused"
@@ -458,6 +455,52 @@ mod tests {
         assert!(!value_with_developer(language, &json!("unknown"), true));
         let other = json!({"type":"enum","options":[],"store":{"id":"desktop","key":["other"]}});
         assert!(!value_with_developer(&other, &json!("pseudo"), true));
+    }
+
+    #[test]
+    fn the_palette_source_takes_saved_palettes_and_bundles_but_no_free_text() {
+        let picker = |value: &str| json!({"palettePreset":value,"rotationMinutes":15});
+        for value in [
+            "wallpaper",
+            "ocean",
+            "favorite:0123456789abcdef",
+            "bundle:rose-pine",
+        ] {
+            assert!(document_with_developer(
+                "wallpaper-picker",
+                &picker(value),
+                false
+            ));
+            assert!(provider_field(
+                "wallpaper-picker",
+                "palettePreset",
+                &json!(value)
+            ));
+        }
+        let long = format!("bundle:{}", "a".repeat(65));
+        for value in [
+            "unknown",
+            "favorite:0123456789ABCDEF",
+            "favorite:0123",
+            "favorite:0123456789abcde/",
+            "bundle:",
+            "bundle:../x",
+            "bundle:a\0",
+            long.as_str(),
+        ] {
+            assert!(!document_with_developer(
+                "wallpaper-picker",
+                &picker(value),
+                false
+            ));
+            assert!(!provider_field(
+                "wallpaper-picker",
+                "palettePreset",
+                &json!(value)
+            ));
+        }
+        let other = descriptor("wallpaper-picker", &["kind".into()]);
+        assert!(other.is_none_or(|s| !valid_value(s, &json!("bundle:rose-pine"))));
     }
 
     #[test]

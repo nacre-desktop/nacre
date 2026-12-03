@@ -729,6 +729,7 @@
   "bead.settings.off": "Off",
   "bead.settings.on": "On",
   "bead.settings.paired": "Paired",
+  "bead.settings.palette-saved": "Saved palette or theme",
   "bead.settings.permission-denied": "Authentication was refused, or no authentication agent is running.",
   "bead.settings.preset-docked": "Docked",
   "bead.settings.preset-focused": "Focused",
