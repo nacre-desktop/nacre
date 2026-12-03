@@ -100,3 +100,137 @@ fn brain_results_need_both_source_and_capability_and_open_the_absolute_file() ->
     }
     Ok(())
 }
+
+/// A context with one matching row of the page and louder global matches: emoji, an app, catalogue rows.
+fn page_context(term: &str) -> Result<Context> {
+    let mut c = context()?;
+    c.library["themes"] = json!([
+        {"id":"bundle:rose-pine","name":"Rosé Pine","bundle":true},
+        {"id":"ocean","name":"Ocean"}
+    ]);
+    c.snapshot["packages"] = json!([
+        {"name":"pinentry","version":"1"},
+        {"name":"zlib","version":"2"},
+        {"name":"firefox","version":"3"}
+    ]);
+    c.snapshot["webapps"] = json!([{"id":"1","label":"Pinboard","url":"https://marks.example"}]);
+    c.visible_apps = vec![std::sync::Arc::new(
+        json!({"id":"lone.desktop","name":"Lone Pine"}),
+    )];
+    c.previews["emojiQuery"] = json!(term);
+    c.previews["emojiMatches"] = json!([
+        {"value":"🍍","name":"pineapple","aliases":["pine"],"category":"Food"},
+        {"value":"🎍","name":"pine decoration","aliases":["pine"],"category":"Objects"}
+    ]);
+    Ok(c)
+}
+fn searched(c: &Context, route: &str, query: &str) -> Result<Vec<Value>> {
+    let rows = c.indexed_content(route, query, "all", "all")?;
+    assert_eq!(
+        rows,
+        c.content(route, query, "all", "all")?,
+        "{route} {query}"
+    );
+    let mut seen = std::collections::HashSet::new();
+    for row in &rows {
+        let id = nacre_menu::model::stable(row);
+        assert!(seen.insert(id.clone()), "{route} {query}: {id} twice");
+    }
+    Ok(rows)
+}
+
+#[test]
+fn a_page_puts_its_own_matches_before_everything_else() -> Result<()> {
+    let c = page_context("pine")?;
+    let rows = searched(&c, "software.themes", "pine")?;
+    assert_eq!(rows[0]["name"], "Rosé Pine");
+    // Everything the global search finds follows in its own order, nothing is lost.
+    let global = searched(&c, "home", "pine")?;
+    let rest: Vec<_> = rows.iter().filter(|r| r["id"] != rows[0]["id"]).collect();
+    let others: Vec<_> = global.iter().filter(|r| r["id"] != rows[0]["id"]).collect();
+    assert_eq!(rest, others);
+    Ok(())
+}
+
+#[test]
+fn a_page_finds_rows_the_global_search_does_not_have() -> Result<()> {
+    let c = page_context("pin")?;
+    for (route, query, name) in [
+        ("software.installed", "pin", "pinentry"),
+        ("software.webapps", "pin", "Pinboard"),
+        // An installed program is no install offer.
+        ("software.discover", "firefox", "Firefox"),
+    ] {
+        let rows = searched(&c, route, query)?;
+        assert_eq!(rows[0]["name"], name, "{route}");
+        let found = |rows: &[Value]| rows.iter().any(|row| row["name"] == name);
+        assert!(!found(&searched(&c, "home", query)?), "{route}");
+    }
+    // A web app's address is its description: found, but not ahead of better matches.
+    let rows = searched(&c, "software.webapps", "marks.example")?;
+    assert!(rows.iter().any(|row| row["name"] == "Pinboard"));
+    Ok(())
+}
+
+#[test]
+fn a_page_whose_rows_do_not_match_by_name_keeps_the_global_result() -> Result<()> {
+    let c = page_context("pine")?;
+    let ids =
+        |rows: &[Value]| -> Vec<String> { rows.iter().map(nacre_menu::model::stable).collect() };
+    // No match at all, and a match only on the page's own name in every row's path.
+    for (route, query) in [
+        ("software.installed", "pineapple"),
+        ("software.themes", "pineapple"),
+        ("software.themes", "software"),
+        ("style.fonts", "pine"),
+    ] {
+        assert_eq!(
+            ids(&searched(&c, route, query)?),
+            ids(&searched(&c, "home", query)?),
+            "{route} {query}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn home_and_apps_search_as_before() -> Result<()> {
+    let c = page_context("pine")?;
+    for query in ["pine", "pin", "s", "themes", "ocean"] {
+        assert_eq!(
+            searched(&c, "home", query)?,
+            searched(&c, "apps", query)?,
+            "{query}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_searched_page_never_shows_old_rows() -> Result<()> {
+    let mut c = page_context("pin")?;
+    let first = |c: &Context, route: &str, query: &str| -> Result<String> {
+        Ok(nacre_menu::text::field(
+            &searched(c, route, query)?[0],
+            "name",
+        ))
+    };
+    let window = |title: &str| json!({"windows":[{"windowId":"1","title":title,"wmClass":"w"}]});
+    // Windows change and installed packages follow the query without a reset of the prepared rows.
+    c.compositor = window("Pine window");
+    assert_eq!(first(&c, "actions.windows", "pine")?, "Pine window");
+    c.compositor = window("Pin board");
+    assert_eq!(first(&c, "actions.windows", "pin")?, "Pin board");
+    assert_eq!(first(&c, "software.installed", "pin")?, "pinentry");
+    assert_eq!(first(&c, "software.installed", "zlib")?, "zlib");
+    // Another page, and back after its inputs changed.
+    assert_eq!(first(&c, "software.themes", "ocean")?, "Ocean");
+    assert_eq!(first(&c, "software.webapps", "pin")?, "Pinboard");
+    c.library["themes"] = json!([{"id":"sea","name":"Pin sea"}]);
+    c.inputs_changed();
+    assert_eq!(first(&c, "software.themes", "pin")?, "Pin sea");
+    c.library["themes"] = json!([{"id":"sea","name":"Pink sand"}]);
+    c.inputs_changed();
+    assert_eq!(first(&c, "software.themes", "pin")?, "Pink sand");
+    Ok(())
+}

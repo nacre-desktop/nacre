@@ -301,8 +301,11 @@ pub fn ranked_items<'a, T>(
         ));
     }
     result.sort_by(|a, b| b.2.total_cmp(&a.2).then_with(|| a.1.cmp(&b.1)));
+    // A page's own row can also be in the global set: the better ranked one stays.
+    let mut seen = std::collections::HashSet::new();
     result
         .into_iter()
+        .filter(|(item, ..)| seen.insert(stable(value(item))))
         .take(100)
         .map(|(row, _, _)| row)
         .collect()

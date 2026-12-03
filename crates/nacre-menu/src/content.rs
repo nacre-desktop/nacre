@@ -1,5 +1,6 @@
 use crate::{
     context::{array, hash, yes, Context},
+    index::Candidate,
     model, text, Result,
 };
 use serde_json::{json, Value};
@@ -443,36 +444,15 @@ impl Context {
             _ => {}
         }
         if !term.is_empty() {
-            let mut rows = self.global_rows(term)?;
-            if route == "software.packages" {
-                rows.extend(self.provider(route, term)?);
-            }
-            rows.retain(|r| filter == "all" || category(r) == filter);
-            let mut result = self.rank(&rows, term);
-            if filter == "all" {
-                result.extend(self.web_search_rows(term));
-                let short =
-                    String::from_utf16_lossy(&term.encode_utf16().take(100).collect::<Vec<_>>());
-                result.push(self.value_row(
-                    "actions",
-                    "search-web",
-                    &self.tr(
-                        "ui.menu-context.label.search-the-web-for-value0",
-                        "Search the web for “{value0}”",
-                        json!({"value0":short}),
-                    ),
-                    "search-web",
-                    json!(term),
-                    "public",
-                    &tr(
-                        "ui.menu-context.description.opens-your-browser-only-when-selected",
-                        "Opens your browser only when selected",
-                    ),
-                    json!({}),
-                ));
-            }
-            return Ok(result);
+            let global = self.global_rows(term)?;
+            let mut rows: Vec<_> = global.into_iter().map(Candidate::new).collect();
+            rows.extend(self.page_candidates(route, term, software_category)?);
+            return Ok(self.search(rows.iter().collect(), term, filter));
         }
+        self.page_rows(route, term, software_category)
+    }
+    /// The rows of one page, as it lists them.
+    pub(crate) fn page_rows(&self, route: &str, term: &str, shown: &str) -> Result<Vec<Value>> {
         if route == "home" {
             return self.favorites();
         }
@@ -491,11 +471,11 @@ impl Context {
                 })
                 .collect());
         }
-        if route == "software.discover" && software_category != "all" {
+        if route == "software.discover" && shown != "all" {
             return Ok(self
-                .provider(route, "")?
+                .provider(route, term)?
                 .into_iter()
-                .filter(|r| r["category"] == software_category)
+                .filter(|r| r["category"] == shown)
                 .collect());
         }
         let mut result: Vec<_> = model::children(route, self.rows())
@@ -504,11 +484,11 @@ impl Context {
             .filter(|r| !yes(&r["hidden"]))
             .collect();
         result.extend(if route == "actions.saved" {
-            self.workflow_rows("")
+            self.workflow_rows(term)
         } else if route == "actions.capture" {
             self.capture_rows()
         } else {
-            self.provider(route, "")?
+            self.provider(route, term)?
         });
         Ok(result)
     }

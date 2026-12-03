@@ -5,14 +5,22 @@ use crate::{
 };
 use serde_json::{json, Value};
 use std::{cell::RefCell, collections::VecDeque, sync::Arc};
-struct Candidate {
+pub(crate) struct Candidate {
     row: Value,
     fields: model::Prepared,
+    /// A row of the page being searched.
+    own: bool,
 }
 impl Candidate {
-    fn new(row: Value) -> Self {
+    pub(crate) fn new(row: Value) -> Self {
         let fields = model::Prepared::new(&row);
-        Self { row, fields }
+        let own = false;
+        Self { row, fields, own }
+    }
+    /// A page's own rows that match by name come before every other row; weaker matches rank like any row.
+    fn score(&self, query: &model::ScoringQuery) -> i32 {
+        let score = self.fields.score(query);
+        score + if self.own && score >= 80 { 1000 } else { 0 }
     }
     fn original(&self) -> Value {
         self.row.clone()
@@ -28,12 +36,15 @@ pub(crate) struct QueryCache {
     suffix: Vec<Candidate>,
     // Reuse the same emoji rows while typing; never retain the full CLDR catalog.
     emoji: RefCell<VecDeque<EmojiCandidate>>,
+    // The page searched last.
+    page: RefCell<(String, Vec<Candidate>)>,
 }
 impl Context {
     pub fn prepare_queries(&self) -> Result<()> {
         if self.queries.get().is_none() {
             let cache = QueryCache {
                 emoji: RefCell::new(VecDeque::new()),
+                page: RefCell::default(),
                 prefix: self
                     .global_prefix()?
                     .into_iter()
@@ -53,6 +64,7 @@ impl Context {
     pub fn retire_provider_cache(&self) {
         if let Some(cache) = self.queries.get() {
             *cache.emoji.borrow_mut() = VecDeque::new();
+            *cache.page.borrow_mut() = Default::default();
         }
     }
     /// Same complete rows as content(), with state-derived candidates prepared once.
@@ -114,36 +126,61 @@ impl Context {
                     .map(|row| Arc::new(Candidate::new(row))),
             );
         }
-        let packages: Vec<_> = if route == "software.packages" {
-            self.provider(route, &term)?
-                .into_iter()
-                .map(Candidate::new)
-                .collect()
-        } else {
-            Vec::new()
+        // Rows that follow the query or the open windows are built per key; a page's other rows change
+        // only with the inputs that drop this cache.
+        let live = [
+            "software.packages",
+            "software.installed",
+            "actions.emoji",
+            "actions.saved",
+            "actions.windows",
+        ]
+        .contains(&route);
+        let key = format!("{route} {software_category}");
+        let mut page = cache.page.borrow_mut();
+        if live || page.0 != key {
+            *page = (key, self.page_candidates(route, &term, software_category)?);
+        }
+        let rows = cache.prefix.iter().chain(dynamic.iter().map(Arc::as_ref));
+        let rows = rows.chain(&cache.suffix).chain(&page.1).collect();
+        Ok(self.search(rows, &term, filter))
+    }
+    /// The searched page's own candidates; home and apps are the global search itself.
+    pub(crate) fn page_candidates(
+        &self,
+        route: &str,
+        term: &str,
+        software_category: &str,
+    ) -> Result<Vec<Candidate>> {
+        if matches!(route, "home" | "apps") {
+            return Ok(Vec::new());
+        }
+        let rows = self.page_rows(route, term, software_category)?;
+        let own = |row| Candidate {
+            own: true,
+            ..Candidate::new(row)
         };
-        let rows: Vec<&Candidate> = cache
-            .prefix
-            .iter()
-            .chain(dynamic.iter().map(Arc::as_ref))
-            .chain(cache.suffix.iter())
-            .chain(packages.iter())
+        Ok(rows.into_iter().map(own).collect())
+    }
+    pub(crate) fn search(&self, rows: Vec<&Candidate>, term: &str, filter: &str) -> Vec<Value> {
+        let rows: Vec<_> = rows
+            .into_iter()
             .filter(|c| filter == "all" || crate::content::category(&c.row) == filter)
             .collect();
         let mut result: Vec<Value> = model::ranked_items(
             &rows,
-            &term,
+            term,
             &self.preferences["usage"],
             array(&self.preferences["recent"]),
             self.now,
             |candidate| &candidate.row,
-            |candidate, query| candidate.fields.score(query),
+            |candidate, query| candidate.score(query),
         )
         .into_iter()
         .map(|candidate| candidate.original())
         .collect();
         if filter == "all" {
-            result.extend(self.web_search_rows(&term));
+            result.extend(self.web_search_rows(term));
             let short =
                 String::from_utf16_lossy(&term.encode_utf16().take(100).collect::<Vec<_>>());
             result.push(self.value_row(
@@ -165,7 +202,7 @@ impl Context {
                 json!({}),
             ));
         }
-        Ok(result)
+        result
     }
 }
 

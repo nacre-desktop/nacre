@@ -219,7 +219,13 @@ fn frozen_content_composition_ranking_and_source_gates_match() -> Result<()> {
             if empty_optional_scope {
                 continue;
             }
-            let expected = current_content_reference(&c, &case["result"]);
+            let mut expected = current_content_reference(&c, &case["result"]);
+            // A page's own matches now come first; the reference ranked them among everything.
+            if route == "software.packages" && scope["kind"] == "all" {
+                expected.as_array_mut().unwrap().sort_by_key(|row| {
+                    !nacre_menu::text::field(row, "id").starts_with("software.packages.")
+                });
+            }
             let indexed = c.indexed_content(route, query, filter, category)?;
             if json!(indexed) != expected {
                 errors.push(format!(
