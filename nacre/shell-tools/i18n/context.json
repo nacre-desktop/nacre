@@ -1521,6 +1521,7 @@
   "setup.error.unavailable-backend": "Package setup terminal caption. Preserve placeholders: paths, commands, package/backend names, XKB fields and accepted answer tokens are canonical.",
   "setup.error.unknown-module": "tools/setup.py: rejected optional install module name",
   "setup.error.unsupported-distribution": "Package setup terminal caption. Preserve placeholders: paths, commands, package/backend names, XKB fields and accepted answer tokens are canonical.",
+  "setup.error.writable": "Package setup terminal caption. Preserve placeholders: paths, commands, package/backend names, XKB fields and accepted answer tokens are canonical.",
   "setup.help.plan": "Package setup terminal caption. Preserve placeholders: paths, commands, package/backend names, XKB fields and accepted answer tokens are canonical.",
   "setup.help.yes": "Package setup terminal caption. Preserve placeholders: paths, commands, package/backend names, XKB fields and accepted answer tokens are canonical.",
   "setup.keyboard.detected": "Package setup terminal caption. Preserve placeholders: paths, commands, package/backend names, XKB fields and accepted answer tokens are canonical.",

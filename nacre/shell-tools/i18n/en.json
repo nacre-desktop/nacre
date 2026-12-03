@@ -1494,6 +1494,7 @@
   "setup.error.unavailable-backend": "Compositor setup backend unavailable: {compositor}",
   "setup.error.unknown-module": "Unknown optional module: {module}",
   "setup.error.unsupported-distribution": "Package setup does not yet support this distribution; see the contributor source path",
+  "setup.error.writable": "{path} is writable by your group or others. Run: chmod go-w {path}",
   "setup.help.plan": "print the plan without changing any user files",
   "setup.help.yes": "confirm applying the printed plan",
   "setup.keyboard.detected": "System keyboard: {keyboard}",

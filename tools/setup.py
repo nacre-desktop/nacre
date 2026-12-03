@@ -566,6 +566,19 @@ def main(argv=None, quiesced=False):
     return 0
 
 
+def refusal(error, home):
+    """The error, or what to change when a config directory others can write is refused."""
+    if isinstance(error, _writer.WriterLeaseError):
+        for path in (home, home / ".config", home / ".config/nacre"):
+            if path.is_dir() and path.stat().st_mode & 0o022:
+                return tr(
+                    "setup.error.writable",
+                    "{path} is writable by your group or others. Run: chmod go-w {path}",
+                    {"path": str(path)},
+                )
+    return str(error)
+
+
 if __name__ == "__main__":
     try:
         raise SystemExit(main())
@@ -574,6 +587,6 @@ if __name__ == "__main__":
             tr(
                 "setup.error.prefix",
                 "{command}: {error}",
-                {"command": "nacre setup", "error": str(error)},
+                {"command": "nacre setup", "error": refusal(error, Path.home())},
             )
         ) from error

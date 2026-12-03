@@ -45,6 +45,21 @@ def load(path, name):
 
 
 class PackageSetupTests(unittest.TestCase):
+    def test_a_refused_config_directory_is_named_with_the_fix(self):
+        error = setup._writer.WriterLeaseError("Nacre destination busy or unsafe")
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            config = home / ".config"
+            config.mkdir()
+            self.assertEqual(setup.refusal(error, home), str(error))
+            config.chmod(0o775)
+            self.assertEqual(
+                setup.refusal(error, home),
+                f"{config} is writable by your group or others. Run: chmod go-w {config}",
+            )
+            # Other errors keep their own text.
+            self.assertEqual(setup.refusal(OSError("no"), home), "no")
+
     def test_busy_writer_lease_refuses_before_package_plan_or_capture(self):
         with tempfile.TemporaryDirectory() as folder:
             root, home, profile = self.fixture(folder)
