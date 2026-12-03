@@ -192,10 +192,12 @@ row is **layer met, content open**: a capture arm with content defined in advanc
 next step. The shell-only 0.017 s stays as information.
 
 **Wallpaper.** From e552a998e on, Nacre's arms drew no wallpaper, while Noctalia always
-drew the fixture image; through 040be83f8 both drew it. It was this harness: the daemon
-refuses a wallpaper record without every role of `reference-style.json`, which gained four
-vivid roles on 30 November (693753863, 6d3247268), and the harness replaced the record's
-colours with `shell/palette.json`, which lacks them. Every Nacre bench row from e552a998e
+drew the fixture image; through 040be83f8 both drew it. From 30 November (693753863,
+6d3247268) to eea6630f4 the daemon refused a wallpaper record without every role of
+`reference-style.json`, which had gained four vivid roles: the harness hit that by
+replacing the record's colours with `shell/palette.json`, which lacks them, and a real
+desktop with a record from before 30 November lost its wallpaper after an upgrade (fixed by
+eea6630f4). Fresh installs were not affected. Every Nacre bench row from e552a998e
 and 02ecca71d on is "Nacre drew no wallpaper" (memory, CPU and the panels' pixels) until a
 drawn pair says otherwise; the probe runs are listed next. The harness now merges the
 colours and checks the wallpaper on screen, for both shells, before an arm counts.
