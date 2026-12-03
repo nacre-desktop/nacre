@@ -29,7 +29,8 @@
       "gcc-libs",
       "libxkbcommon",
       "gdk-pixbuf2",
-      "libpipewire"
+      "libpipewire",
+      "noto-fonts-emoji"
     ],
     "core_optional": [
       "fish: interactive command line shell",
