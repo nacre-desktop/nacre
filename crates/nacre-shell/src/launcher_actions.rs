@@ -661,8 +661,11 @@ fn spawn(argv: &[String], dir: Option<PathBuf>, input: Option<String>) -> Result
     if let (Some(line), Some(mut stdin)) = (input, child.stdin.take()) {
         let _ = writeln!(stdin, "{line}");
     }
-    std::thread::spawn(move || {
-        let _ = child.wait();
+    // The launcher has answered by now: a failure is only logged (not its arguments, which may be the user's).
+    let tool = argv.iter().skip(1).take(2).cloned().collect::<Vec<_>>();
+    std::thread::spawn(move || match child.wait() {
+        Ok(status) if status.success() => {}
+        result => eprintln!("UI_MENU_ACTION_FAILED {}: {result:?}", tool.join(" ")),
     });
     Ok(())
 }
