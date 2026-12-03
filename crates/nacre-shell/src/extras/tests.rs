@@ -41,6 +41,41 @@ fn raw_catalogue_palette_extension_survives_typed_entry_projection() {
     }
 }
 #[test]
+fn a_pearl_on_screen_keeps_its_palette_whatever_the_catalogue_order() {
+    let mut entries = (0..257)
+        .map(|index| {
+            json!({
+                "id":format!("/wall/{index}.png"),
+                "active":index == 5,
+                "palette":{"mode":"dark","colours":{
+                    "background":"#123456","onSurface":"#ffffff","primary":"#abcdef"
+                }}
+            })
+        })
+        .collect::<Vec<_>>();
+    // On screen: pearls past the first 64 in catalogue order. Requested: a full listing's worth.
+    let visible = (200..212)
+        .map(|index| format!("thumbnail:/wall/{index}.png"))
+        .collect();
+    let requested = (64..192)
+        .map(|index| format!("/wall/{index}.png"))
+        .collect::<Vec<_>>();
+    let keep = palettes_to_keep(&visible, &requested);
+    trim_catalogue_palette_cache(&mut entries, &keep);
+    for entry in &entries[200..212] {
+        assert!(
+            entry.get("palette").is_some(),
+            "a pearl on screen keeps its palette: {}",
+            entry["id"]
+        );
+    }
+    let retained = entries
+        .iter()
+        .filter(|entry| entry.get("palette").is_some())
+        .count();
+    assert_eq!(retained, CATALOGUE_PALETTE_CACHE_LIMIT, "the cap stays");
+}
+#[test]
 fn targeted_palette_hydration_keeps_the_retained_cache_bounded() {
     let mut entries = (0..80)
         .map(|index| {
@@ -675,6 +710,11 @@ async fn wallpaper_catalogue_projects_and_selection_calls_revision_fenced_activa
     assert!(matches!(&rows,Value::List(entries) if entries.len()==4
             && entries.iter().any(|entry| entry["id"]=="/fixture/animated.gif" && entry["animated"]==true)
             && entries.iter().any(|entry| entry["id"]=="/fixture/next.mp4")));
+    assert!(
+        matches!(&rows, Value::List(entries) if entries.iter().all(|row|
+            row.get("palette").is_none() && row.get("preview").is_none() && row.get("video_predecode").is_none())),
+        "Luau reads none of these; every row carries them otherwise"
+    );
     // An unchanged projection reuses the rows instead of rebuilding them (this runs on every Strand frame).
     let again = wallpaper.project(&stores, Some(wake.clone()));
     assert!(
@@ -1032,6 +1072,88 @@ async fn wallpaper_cached_thumbnails_without_pick_data_fetch_it_once() {
         lab.calls.try_recv().is_err(),
         "an entry with its pick data starts no helper child"
     );
+}
+
+/// Past the cap, the trim after a reply must not drop a pearl on screen: the next frame would ask for it again.
+#[tokio::test(flavor = "current_thread")]
+async fn a_pearl_on_screen_is_never_requested_again_by_the_palette_trim() {
+    use bead::render::{Primitive, Rect, Scene};
+    let count = CATALOGUE_PALETTE_CACHE_LIMIT + 16;
+    let entries: Vec<Json> = (0..count)
+        .map(|index| {
+            json!({"id":format!("/fixture/{index:03}.png"),"kind":"image","animated":false,
+                "title":"Pearl","thumbnail":"","preview":"","active":index == 0})
+        })
+        .collect();
+    let mut lab = lab_with_catalogue(entries.into()).await;
+    let wallpaper = Extras::new(Kind::Wallpaper, lab.client.clone()).unwrap();
+    start_with_empty_wallpaper_catalogue(&wallpaper);
+    let open = Stores::default()
+        .reconcile(&BTreeMap::from([
+            ("panel.open".into(), Value::Bool(true)),
+            ("extras.kind".into(), Value::Text("wallpaper".into())),
+        ]))
+        .unwrap();
+    let wake: CallWake = Arc::new(|| {});
+    wallpaper.project(&open, Some(wake.clone()));
+    assert_eq!(lab.calls.recv().await.unwrap().1, json!({"ids":[]}));
+    let settle = async || {
+        for _ in 0..200 {
+            wallpaper.project(&open, Some(wake.clone()));
+            if wallpaper.state.borrow().catalogue.is_none() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("the catalogue reply never landed");
+    };
+    settle().await;
+    // The cache is full with the first pearls in catalogue order.
+    for entry in &mut wallpaper.state.borrow_mut().catalogue_result[..CATALOGUE_PALETTE_CACHE_LIMIT]
+    {
+        entry["palette"] = json!({"mode":"dark","colours":{"background":"#102030","onSurface":"#f0f0f0","primary":"#22aa88"}});
+    }
+    let show = |shown: &[usize]| {
+        let mut scene = Scene {
+            layers: Vec::new(),
+            font_files: Vec::new(),
+            primitives: shown
+                .iter()
+                .map(|index| {
+                    Primitive::image(
+                        Rect::new(0., 0., 8., 6.),
+                        std::path::PathBuf::from(format!(
+                            "@icon:wallpaper:thumbnail:/fixture/{index:03}.png"
+                        )),
+                    )
+                })
+                .collect(),
+            ..Scene::empty(8., 6.)
+        };
+        wallpaper.attach_images(&mut scene, Some(wake.clone()));
+    };
+    // One step at a time past the cap: each step asks for the pearl that came on screen and for nothing else.
+    let first = CATALOGUE_PALETTE_CACHE_LIMIT + 4;
+    for last in first..first + 4 {
+        show(&(first..=last).collect::<Vec<_>>());
+        assert_eq!(
+            lab.calls.recv().await.unwrap().1,
+            json!({"ids":[format!("/fixture/{last:03}.png")]})
+        );
+        settle().await;
+    }
+    show(&(first..first + 4).collect::<Vec<_>>());
+    assert!(
+        lab.calls.try_recv().is_err(),
+        "every pearl on screen kept its palette"
+    );
+    let state = wallpaper.state.borrow();
+    let kept = state
+        .catalogue_result
+        .iter()
+        .filter(|entry| !entry["palette"].is_null())
+        .count();
+    assert_eq!(kept, CATALOGUE_PALETTE_CACHE_LIMIT, "the cap stays");
 }
 
 #[tokio::test(flavor = "current_thread")]

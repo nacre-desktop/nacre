@@ -10,7 +10,7 @@ publish.workspace = true
 nacre-protocol = { path = "../nacre-protocol" }
 nacre-menu = { path = "../nacre-menu" }
 nacre-i18n = { path = "../nacre-i18n" }
-bead-services = { git = "https://github.com/nacre-desktop/bead", rev = "d95cce4669eda9485f10216f2c2f86d0fa38f9f3" }
+bead-services = { git = "https://github.com/nacre-desktop/bead", rev = "495502a0f6f27417d178dd2a938511b9a893c07a" }
 tokio.workspace = true
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }

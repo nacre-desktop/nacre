@@ -1311,7 +1311,8 @@ impl Extras {
                         }
                         state.catalogue_settled_handles.extend(request_handles);
                     }
-                    trim_catalogue_palette_cache(&mut state.catalogue_result, &request_ids);
+                    let keep = palettes_to_keep(&state.catalogue_visible_handles, &request_ids);
+                    trim_catalogue_palette_cache(&mut state.catalogue_result, &keep);
                     state.catalogue_generation += 1;
                     crate::wallpaper_catalogue_cache::store_in_background(&state.catalogue_result);
                     if resources_changed {
@@ -1394,17 +1395,19 @@ impl Extras {
                             };
                             let mut entry: serde_json::Map<String, Json> = object
                                 .iter()
-                                .filter(|(key, _)| key.as_str() != "palette")
+                                .filter(|(key, _)| {
+                                    // Strand's markup reads neither.
+                                    !["palette", "preview", "video_predecode"]
+                                        .contains(&key.as_str())
+                                })
                                 .map(|(key, value)| (key.clone(), value.clone()))
                                 .collect();
                             if let Some(id) = source["id"].as_str().filter(|id| !id.is_empty()) {
-                                for field in ["thumbnail", "preview"] {
-                                    entry.insert(
-                                        field.into(),
-                                        format!("wallpaper:{field}:{}:{id}", state.image_revision)
-                                            .into(),
-                                    );
-                                }
+                                entry.insert(
+                                    "thumbnail".into(),
+                                    format!("wallpaper:thumbnail:{}:{id}", state.image_revision)
+                                        .into(),
+                                );
                             }
                             if source["swatch"].is_null()
                                 && let Some(swatch) = swatch_of(&source["palette"]["colours"])
@@ -2474,6 +2477,18 @@ fn valid_catalogue_palette(palette: &Json) -> bool {
                     && colour[1..].bytes().all(|byte| byte.is_ascii_hexdigit())
             })
     })
+}
+
+/// The ids whose palettes [`trim_catalogue_palette_cache`] must keep: the pearls on screen before the requested ones.
+fn palettes_to_keep(
+    visible: &std::collections::BTreeSet<String>,
+    requested: &[String],
+) -> Vec<String> {
+    visible
+        .iter()
+        .filter_map(|handle| handle.split_once(':').map(|(_, id)| id.to_owned()))
+        .chain(requested.iter().cloned())
+        .collect()
 }
 
 fn trim_catalogue_palette_cache(entries: &mut [Json], requested_ids: &[String]) {

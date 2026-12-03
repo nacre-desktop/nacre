@@ -11,7 +11,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 LUAU_URL = "https://github.com/luau-lang/luau/releases/download/0.742/luau-ubuntu.zip"
 LUAU_SHA256 = "152058b98c60ff1f5b5ec9bca0b8eb37793cae161dd3a05608cc3d8738ba1a4d"
-BEAD_REVISION = "d95cce4669eda9485f10216f2c2f86d0fa38f9f3"
+BEAD_REVISION = "495502a0f6f27417d178dd2a938511b9a893c07a"
 BEAD_PACKAGES = {
     "bead",
     "bead-test",
