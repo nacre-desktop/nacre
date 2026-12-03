@@ -474,9 +474,11 @@ pub(super) fn private_file(path: &Path, limit: u64) -> Result<File> {
             !regular && metadata.uid() == 0 && metadata.mode() & 0o1000 != 0;
         if (metadata.uid() != uid && (regular || metadata.uid() != 0))
             || (metadata.mode() & 0o022 != 0 && !root_sticky_directory)
-            || (regular && (!metadata.is_file() || metadata.len() > limit))
         {
-            return Err("Unsafe private wallpaper file".into());
+            return Err("Another account owns the file or its folder, or can change them".into());
+        }
+        if regular && (!metadata.is_file() || metadata.len() > limit) {
+            return Err("Not a regular file, or too large".into());
         }
         Ok(())
     };
@@ -598,6 +600,35 @@ fn read_motion(paths: &Paths, poster: &str) -> MotionRead {
     }
 }
 
+/// The checks a still must pass to be drawn. A pick runs them first, so a refused one leaves the previous wallpaper.
+pub(crate) fn publishable_still(path: &Path) -> Result<WallpaperFileIdentity> {
+    let image = private_file(path, IMAGE_BYTES)?;
+    let metadata = image.metadata()?;
+    let identity = WallpaperFileIdentity::from_metadata(&metadata);
+    let reader = image::ImageReader::new(std::io::BufReader::new(image.try_clone()?))
+        .with_guessed_format()?;
+    if !matches!(
+        reader.format(),
+        Some(
+            image::ImageFormat::Png
+                | image::ImageFormat::Jpeg
+                | image::ImageFormat::WebP
+                | image::ImageFormat::Gif
+                | image::ImageFormat::Tiff
+        )
+    ) {
+        return Err("Unsupported static wallpaper".into());
+    }
+    let (width, height) = reader.into_dimensions()?;
+    if width == 0 || height == 0 || u64::from(width) * u64::from(height) > 100_000_000 {
+        return Err("Wallpaper dimensions exceed limit".into());
+    }
+    if identity != WallpaperFileIdentity::from_metadata(&image.metadata()?) {
+        return Err("Wallpaper changed while reading".into());
+    }
+    Ok(identity)
+}
+
 #[cfg(test)]
 fn read_pair(
     paths: &Paths,
@@ -632,30 +663,7 @@ fn read_pair_with_previous(
         return Err("Invalid wallpaper poster".into());
     }
     *watched = Some(path.into());
-    let image = private_file(Path::new(path), IMAGE_BYTES)?;
-    let metadata = image.metadata()?;
-    let identity = WallpaperFileIdentity::from_metadata(&metadata);
-    let reader = image::ImageReader::new(std::io::BufReader::new(image.try_clone()?))
-        .with_guessed_format()?;
-    if !matches!(
-        reader.format(),
-        Some(
-            image::ImageFormat::Png
-                | image::ImageFormat::Jpeg
-                | image::ImageFormat::WebP
-                | image::ImageFormat::Gif
-                | image::ImageFormat::Tiff
-        )
-    ) {
-        return Err("Unsupported static wallpaper".into());
-    }
-    let (width, height) = reader.into_dimensions()?;
-    if width == 0 || height == 0 || u64::from(width) * u64::from(height) > 100_000_000 {
-        return Err("Wallpaper dimensions exceed limit".into());
-    }
-    if identity != WallpaperFileIdentity::from_metadata(&image.metadata()?) {
-        return Err("Wallpaper changed while reading".into());
-    }
+    let identity = publishable_still(Path::new(path))?;
     let colours: BTreeMap<String, String> = record["colours"]
         .as_object()
         .ok_or("Missing palette")?
@@ -1255,35 +1263,27 @@ fn select_media(engine: &Path, id: &str) -> bool {
             .any(|entry| entry["error"].is_null() && entry["path"] == id)
 }
 
-fn valid_catalogue_selection(path: &Path, library: &Path) -> bool {
-    if !path.is_absolute() || path.as_os_str().len() > 4096 {
-        return false;
-    }
-    let Some(suffix) = path.extension().and_then(|suffix| suffix.to_str()) else {
-        return false;
-    };
-    let suffix = suffix.to_ascii_lowercase();
-    let Some(canonical) = std::fs::canonicalize(path).ok() else {
-        return false;
-    };
-    if canonical != path
-        || !canonical.starts_with(library)
-        || (!crate::wallpaper_media::IMAGES.contains(&suffix.as_str())
-            && !crate::wallpaper_media::VIDEOS.contains(&suffix.as_str()))
+fn valid_catalogue_selection(path: &Path, library: &Path) -> Result<()> {
+    let suffix = path.extension().and_then(|suffix| suffix.to_str());
+    let suffix = suffix.unwrap_or_default().to_ascii_lowercase();
+    let video = crate::wallpaper_media::VIDEOS.contains(&suffix.as_str());
+    if !path.is_absolute()
+        || path.as_os_str().len() > 4096
+        || !std::fs::canonicalize(path).is_ok_and(|canonical| canonical == path)
+        || !(video || crate::wallpaper_media::IMAGES.contains(&suffix.as_str()))
     {
-        return false;
+        return Err("Unknown wallpaper catalogue id".into());
     }
-    let limit = if crate::wallpaper_media::VIDEOS.contains(&suffix.as_str()) {
-        MOTION_BYTES
-    } else {
-        IMAGE_BYTES
-    };
-    private_file(&canonical, limit).is_ok_and(|file| {
-        file.metadata().is_ok_and(|metadata| {
-            let identity = WallpaperFileIdentity::from_metadata(&metadata);
-            identity.validate().is_ok() && identity.matches(&metadata)
-        })
-    })
+    if !path.starts_with(library) {
+        return Err("A link to a file outside the wallpaper folder; copy the file there".into());
+    }
+    if !video {
+        return publishable_still(path)?.validate().map_err(Into::into);
+    }
+    let metadata = private_file(path, MOTION_BYTES)?.metadata()?;
+    WallpaperFileIdentity::from_metadata(&metadata)
+        .validate()
+        .map_err(Into::into)
 }
 
 pub fn activate(hub: Shared, params: Value) -> std::result::Result<Value, Failure> {
@@ -1326,14 +1326,8 @@ pub async fn activate_request(hub: Shared, params: Value) -> std::result::Result
                 )
             })?;
         let library = std::fs::canonicalize(&media.library).unwrap_or(media.library.clone());
-        let known = valid_catalogue_selection(Path::new(&id), &library);
-        if !known {
-            return Err(failure(
-                ErrorCode::Validation,
-                "Unknown wallpaper catalogue id",
-                false,
-            ));
-        }
+        valid_catalogue_selection(Path::new(&id), &library)
+            .map_err(|error| failure(ErrorCode::Validation, &error.to_string(), false))?;
         let engine = crate::process::current_exe()
             .map_err(|_| failure(ErrorCode::Unavailable, "Wallpaper is unavailable", true))?;
         let generation = SELECTION_GENERATION
@@ -1387,10 +1381,16 @@ pub async fn activate_request(hub: Shared, params: Value) -> std::result::Result
                     .env("NACRE_WALLPAPER_GENERATION", generation.to_string())
                     .kill_on_drop(true)
                     .stdout(std::process::Stdio::piped())
-                    .stderr(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::inherit())
                     .output()
                     .await;
-                let selected = child.is_ok_and(|output| output.status.success());
+                let selected = child.as_ref().is_ok_and(|output| output.status.success());
+                if !selected && SELECTION_GENERATION.load(Ordering::Acquire) == generation {
+                    // The tool prints its error as JSON on stdout.
+                    let error =
+                        child.map(|output| String::from_utf8_lossy(&output.stdout).into_owned());
+                    eprintln!("Wallpaper selection failed: {id}: {error:?}");
+                }
                 if selected
                     && SELECTION_GENERATION.load(Ordering::Acquire) == generation
                     && Producer::default()
@@ -1635,24 +1635,18 @@ mod tests {
         image::DynamicImage::new_rgb8(4, 4).save(&outside_path)?;
         symlink(&outside_path, library.join("escape.png"))?;
         let canonical_library = library.canonicalize()?;
-        assert!(valid_catalogue_selection(&image_path, &canonical_library));
-        assert!(valid_catalogue_selection(&video_path, &canonical_library));
-        assert!(!valid_catalogue_selection(
-            &outside_path,
-            &canonical_library
-        ));
-        assert!(!valid_catalogue_selection(
-            &library.join("escape.png"),
-            &canonical_library
-        ));
-        assert!(!valid_catalogue_selection(
-            &library.join("missing.png"),
-            &canonical_library
-        ));
-        assert!(!valid_catalogue_selection(
-            Path::new("/../../etc/passwd"),
-            &canonical_library
-        ));
+        assert!(valid_catalogue_selection(&image_path, &canonical_library).is_ok());
+        assert!(valid_catalogue_selection(&video_path, &canonical_library).is_ok());
+        assert!(valid_catalogue_selection(&outside_path, &canonical_library).is_err());
+        assert!(
+            valid_catalogue_selection(&library.join("escape.png"), &canonical_library).is_err()
+        );
+        assert!(
+            valid_catalogue_selection(&library.join("missing.png"), &canonical_library).is_err()
+        );
+        assert!(
+            valid_catalogue_selection(Path::new("/../../etc/passwd"), &canonical_library).is_err()
+        );
         assert!(WallpaperActivate {
             revision: 1,
             id: Some("/../../etc/passwd".into()),
@@ -2096,6 +2090,38 @@ mod tests {
     }
 
     #[test]
+    fn a_pick_that_could_not_be_drawn_is_refused_with_its_reason() -> Result<()> {
+        let home = tempfile::tempdir()?;
+        let library = home.path().canonicalize()?.join("Wallpapers");
+        fs::create_dir_all(&library)?;
+        let still = library.join("still.png");
+        image::DynamicImage::new_rgb8(4, 4).save(&still)?;
+        let refusal = || match valid_catalogue_selection(&still, &library) {
+            Ok(()) => String::new(),
+            Err(error) => error.to_string(),
+        };
+        for (folder, file, drawn) in [
+            (0o755, 0o644, true),
+            (0o775, 0o644, false),
+            (0o755, 0o664, false),
+            (0o777, 0o777, false),
+        ] {
+            fs::set_permissions(&library, fs::Permissions::from_mode(folder))?;
+            fs::set_permissions(&still, fs::Permissions::from_mode(file))?;
+            let reason = refusal();
+            assert_eq!(reason.is_empty(), drawn, "{folder:o} {file:o}: {reason}");
+            assert!(drawn || reason.starts_with("Another account"), "{reason}");
+        }
+        fs::set_permissions(&library, fs::Permissions::from_mode(0o755))?;
+        fs::set_permissions(&still, fs::Permissions::from_mode(0o644))?;
+        fs::write(&still, b"not an image")?;
+        assert_eq!(refusal(), "Unsupported static wallpaper");
+        let outside = valid_catalogue_selection(&still, &library.join("Other")).unwrap_err();
+        assert!(outside.to_string().starts_with("A link to a file outside"));
+        Ok(())
+    }
+
+    #[test]
     fn a_refused_wallpaper_names_its_cause_and_image_once() -> Result<()> {
         let (home, paths, hub) = fixture()?;
         let image = home.path().join("wall.png");
@@ -2103,9 +2129,9 @@ mod tests {
         fs::set_permissions(&image, fs::Permissions::from_mode(0o666))?;
         producer.refresh(&hub, &paths)?;
         let line = producer.refusal.clone().expect("refused");
-        assert!(line.contains("Unsafe private wallpaper file") && line.contains("wall.png"));
+        assert!(line.contains("Another account owns the file") && line.contains("wall.png"));
         assert_eq!(
-            producer.new_refusal("Unsafe private wallpaper file"),
+            producer.new_refusal("Another account owns the file or its folder, or can change them"),
             None,
             "the same refusal is logged once"
         );

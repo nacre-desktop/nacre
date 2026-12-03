@@ -397,7 +397,11 @@ fn unconnected_lab_with(
                     {
                         Reply::Err {
                             err: nacre_protocol::Failure::new(
-                                nacre_protocol::ErrorCode::Unavailable,
+                                if p["id"] == "/fixture/next.jpg" {
+                                    nacre_protocol::ErrorCode::Validation
+                                } else {
+                                    nacre_protocol::ErrorCode::Unavailable
+                                },
                                 "fixture activation failure",
                                 false,
                             ),
@@ -1383,6 +1387,26 @@ async fn wallpaper_activation_error_is_reported_without_retry_and_boot_change_cl
         lab.calls.try_recv().is_err(),
         "failed activation does not retry without a newer user selection"
     );
+    let closing = || {
+        let state = queue.lock().unwrap();
+        state
+            .inflight
+            .as_ref()
+            .map(|inflight| inflight.selection.closing)
+    };
+    for (request, closes) in [("activate", false), ("commit", true)] {
+        extras.act(
+            &format!("wallpaper:{request}:/fixture/next.jpg"),
+            &open,
+            Arc::new(|| {}),
+        );
+        assert_eq!(
+            closing(),
+            Some(closes),
+            "Enter closes the picker: {request}"
+        );
+    }
+    queue.lock().unwrap().inflight = None;
     {
         let mut state = queue.lock().unwrap();
         assert!(state.inflight.is_none());
@@ -5056,6 +5080,7 @@ async fn failed_activation_retires_its_early_preview_outside_the_view() {
             file_bytes: 0,
             source_width: 0,
             source_height: 0,
+            closing: false,
         },
         &wake
     ));
@@ -5080,7 +5105,8 @@ async fn failed_activation_retires_its_early_preview_outside_the_view() {
     );
     assert_eq!(
         queue.lock().unwrap().error(),
-        Some("Wallpaper selection failed".into())
+        Some("Wallpaper not changed: fixture activation failure".into()),
+        "a refused pick shows the daemon's reason"
     );
 }
 /// STRAND_FRAMES: one line per burst of motion, closed by the first frame at rest.

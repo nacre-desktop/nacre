@@ -373,6 +373,8 @@ struct WallpaperSelection {
     file_bytes: u64,
     source_width: u32,
     source_height: u32,
+    /// Picked by Enter, which closes the picker: a refusal shows as a notification.
+    closing: bool,
 }
 struct WallpaperActivationInFlight {
     ticket: CallTicket,
@@ -561,7 +563,15 @@ impl WallpaperActivationQueue {
                         "WALLPAPER_ACTIVATE_ERROR revision={} code={}",
                         selection.revision, error.code
                     );
-                    state.error = Some("Wallpaper selection failed".into());
+                    let text = if error.code == "validation" {
+                        format!("Wallpaper not changed: {}", error.message)
+                    } else {
+                        "Wallpaper selection failed".into()
+                    };
+                    if selection.closing {
+                        let _ = crate::launcher_actions::toast(&text);
+                    }
+                    state.error = Some(text);
                 }
             }
         }
@@ -1912,6 +1922,7 @@ impl Extras {
             file_bytes,
             source_width,
             source_height,
+            closing: self.state.borrow().close,
         };
         wallpaper_switch_phase(&selection, "selection");
         let preview = queue

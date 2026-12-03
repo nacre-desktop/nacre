@@ -796,7 +796,7 @@ pub(crate) async fn execute(act: Act, client: Option<Client>, shell: PathBuf) {
             let launched = blocking(move || launch_app_at(&argv, None)).await;
             // The launcher cannot see whether the target app took focus, so always confirm.
             if launched.is_ok() {
-                let _ = blocking(move || handoff_toast(&label)).await;
+                let _ = blocking(move || toast(&format!("Opened {label}"))).await;
             }
             launched
         }
@@ -898,11 +898,11 @@ fn handoff(row: &MenuUiRow, argv: &[&str]) -> Act {
     }
 }
 
-fn handoff_toast(label: &str) -> Result<(), String> {
+pub(crate) fn toast(text: &str) -> Result<(), String> {
     let mut command = bead::services::process::command("notify-send");
     command
         .arg("--app-name=Nacre")
-        .arg(format!("Opened {label}"))
+        .arg(text)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

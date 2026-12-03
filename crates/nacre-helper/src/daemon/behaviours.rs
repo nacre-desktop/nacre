@@ -200,7 +200,8 @@ fn rotation_pool(entries: &[Value], kind: &str) -> Vec<String> {
         let Some(path) = entry["path"].as_str() else {
             continue;
         };
-        if (kind == "all" || entry["dynamic"].as_bool() == Some(kind == "dynamic"))
+        if entry["refused"].is_null()
+            && (kind == "all" || entry["dynamic"].as_bool() == Some(kind == "dynamic"))
             && !pool.iter().any(|known| known == path)
         {
             pool.push(path.to_owned());

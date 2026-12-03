@@ -82,6 +82,21 @@ fn rotation_choice_matches_the_qml_script() {
     assert_eq!(rotation_pool(&entries, "all"), strings(&["/s", "/d"]));
     assert_eq!(rotation_pool(&entries, "dynamic"), strings(&["/d"]));
     assert_eq!(rotation_pool(&entries, "static"), strings(&["/s"]));
+    // A still the daemon would refuse is passed over, not retried every minute.
+    let entries = vec![
+        json!({"path":"/a"}),
+        json!({"path":"/b","refused":"Another account owns the file"}),
+        json!({"path":"/c"}),
+    ];
+    let pool = rotation_pool(&entries, "all");
+    assert_eq!(
+        rotation_next(&pool, "/a", false, &[], 0.0).0.as_deref(),
+        Some("/c")
+    );
+    assert_eq!(
+        rotation_next(&pool, "/c", false, &[], 0.0).0.as_deref(),
+        Some("/a")
+    );
 }
 
 #[test]

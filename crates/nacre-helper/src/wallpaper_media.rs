@@ -912,6 +912,14 @@ impl Media {
                 }
             }
         }
+        if requested.is_none() {
+            for row in rows.iter_mut().filter(|row| row["dynamic"] == false) {
+                let still = Path::new(row["path"].as_str().unwrap_or_default());
+                if let Err(error) = crate::daemon::active_wallpaper::publishable_still(still) {
+                    row["refused"] = json!(error.to_string());
+                }
+            }
+        }
         // Keep every library entry's thumbnail: a fixed count below the library size made each call
         // regenerate them all (260 files: 85-122 s).
         keep_keys.extend(rows.iter().filter_map(|row| {
@@ -1271,6 +1279,7 @@ impl Media {
     fn select_inner(&self, cli: &mut crate::palette_cli::Cli, path: &Path) -> Result<Value> {
         let mut item = self.describe(path)?;
         let poster = PathBuf::from(item["poster"].as_str().ok_or("Missing wallpaper poster")?);
+        crate::daemon::active_wallpaper::publishable_still(&poster)?;
         let automatic = json::truthy(&self.settings()?["paletteAutoMode"]);
         if automatic {
             if !self.selection_generation_current()? {
@@ -2521,6 +2530,39 @@ mod thumbnail_cache_tests {
             publisher,
             publish: false,
         })
+    }
+
+    #[test]
+    fn a_still_the_daemon_would_refuse_changes_nothing() -> Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        let (_home, mut media) = media_fixture()?;
+        let image = media.library.join("still.png");
+        image::DynamicImage::new_rgb8(16, 16).save(&image)?;
+        media.palette_command = Some(Box::new(|_| Err("published".into())));
+        media.preference(&json!({"paletteAutoMode":true}))?;
+        let preferences = fs::read(&media.prefs_path)?;
+        let mut cli = test_palette_cli(&media)?;
+        let select =
+            |media: &Media, cli: &mut _| media.select(cli, &image).unwrap_err().to_string();
+
+        fs::set_permissions(&image, fs::Permissions::from_mode(0o664))?;
+        assert!(select(&media, &mut cli).starts_with("Another account"));
+        assert_eq!(fs::read(&media.prefs_path)?, preferences);
+        assert!(!media.wallpaper_state().join("media.json").exists());
+        // Also for an entry past the thumbnail budget.
+        let catalog = media.catalog_within(None, Some(Duration::ZERO))?;
+        let refused = catalog["entries"][0]["refused"].clone();
+        assert!(refused
+            .as_str()
+            .is_some_and(|reason| reason.starts_with("Another account")));
+
+        fs::set_permissions(&image, fs::Permissions::from_mode(0o644))?;
+        assert!(media.catalog()?["entries"][0].get("refused").is_none());
+        assert!(
+            !select(&media, &mut cli).starts_with("Another account"),
+            "it goes on to publish"
+        );
+        Ok(())
     }
 
     #[test]

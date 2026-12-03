@@ -347,9 +347,11 @@ children[#children+1]=ui.Box{id="wallpaper-controls",position="absolute",left=(w
 children[#children+1]=ui.Text{id="empty",position="absolute",left=24,top=height/2+40*s,width=width-48,height=W.empty_height,
   text=ui.bind("extras.empty_message"),visible=count==0 and not ui.resolve_for_check(ui.bind("extras.status_visible")),
   font_size=T.panel.empty_font,text_align="center",color=W.ink}
-children[#children+1]=ui.Text{id="status",position="absolute",left=24,top=height/2+72*s,width=width-48,height=W.status_height,
+-- Under the pill while there are pearls: in the middle the selected one covers it.
+children[#children+1]=ui.Text{id="status",position="absolute",left=24,
+  top=count==0 and height/2+72*s or centre.y+(W.pill_top+W.pill_height+12)*s,width=width-48,height=W.status_height,
   text=ui.bind("extras.status_message"),visible=ui.bind("extras.status_visible"),font_size=T.panel.empty_font,
-  text_align="center",color="onSurfaceVariant"}
+  text_align="center",color=count==0 and "onSurfaceVariant" or W.ink}
 
 -- A transparent full-size root that only keeps the surface alive for the storyboard (no reveal, no fade, no
 -- slide: the shared profile would fight it); a click on empty
