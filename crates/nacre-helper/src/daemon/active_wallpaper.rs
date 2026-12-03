@@ -2079,6 +2079,14 @@ mod tests {
             let state: WallpaperActive =
                 serde_json::from_value(hub.borrow().snapshot(TOPIC).unwrap())?;
             assert!(state.available, "{mode}: {:?}", producer.refusal);
+            // What the shell lays over its built-in palette: the favourite's own pill colour.
+            let drawn = &state.current.as_ref().unwrap().palette.colours;
+            let own = if mode == "light" {
+                "surfaceContainerLow"
+            } else {
+                "surfaceContainer"
+            };
+            assert_eq!(drawn.get("raised"), drawn.get(own), "{mode}");
         }
 
         let mut broken = complete;

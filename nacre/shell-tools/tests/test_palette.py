@@ -207,7 +207,9 @@ class PaletteCommitTest(unittest.TestCase):
                 )
                 palette.apply_palette(home, "/tmp/" + primary + ".png", live=False)
                 presentation = json.loads((state / "presentation.json").read_text())
-                self.assertEqual(presentation["colours"], expected)
+                shown = presentation["colours"]
+                self.assertEqual(shown, shown | expected)
+                self.assertEqual(shown["raised"], expected["surfaceContainer"])
                 self.assertEqual(presentation["mode"], "dark")
                 self.assertEqual(presentation["poster"], "/tmp/" + primary + ".png")
             prefs.write_text(json.dumps({"palettePreset": "wallpaper"}))

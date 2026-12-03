@@ -7,6 +7,7 @@ use crate::Result;
 use orient_core::{
     accessibility::{audit, BACKGROUNDS, TEXT_ROLES},
     colour::{clean, color as oklch, contrast, foreground, lch, luminance, readable, vivid},
+    palette::VIVID_ROLES,
 };
 use serde_json::{json, Map, Value};
 
@@ -169,6 +170,52 @@ fn role(colours: &Map<String, Value>, name: &str) -> Option<String> {
     colours.get(name)?.as_str().map(str::to_owned)
 }
 
+/// The roles Nacre adds to Orient's map, from the palette's own roles.
+fn inlay(colours: &Map<String, Value>, light: bool) -> Vec<(&'static str, String)> {
+    let own = |name: &str| role(colours, name).unwrap_or_default();
+    let (surface, ink) = (own("surface"), own("onSurface"));
+    let raised = own(if light {
+        "surfaceContainerLow"
+    } else {
+        "surfaceContainer"
+    });
+    let lift = |name: &str, white: f64, ratio: f64| {
+        let base = role(colours, name).unwrap_or_else(|| ink.clone());
+        let base = if light {
+            base
+        } else {
+            mix(&base, WHITE, white)
+        };
+        reach(&base, &[&surface], light, ratio)
+    };
+    let mut roles = vec![
+        ("ink", ink.clone()),
+        ("ink2", own("onSurfaceVariant")),
+        (
+            "ink3",
+            reach(&own("outline"), &[&surface, &raised], light, TEXT_RATIO),
+        ),
+        ("signal", own("error")),
+        ("raised", raised.clone()),
+        ("icon", lift("secondary", 0.3, ICON_RATIO)),
+        ("clock", lift("tertiary", 0.2, TEXT_RATIO)),
+    ];
+    roles.extend(ORIENT.map(|(name, value)| (name, value.to_owned())));
+    roles
+}
+
+/// Gives a palette that was not made from a wallpaper here (a preset, a bundle, the packaged or an older one) the
+/// vivid and lacquer roles it lacks; a role it has is never touched.
+pub fn fill(colours: &mut Map<String, Value>, light: bool) {
+    let vivid = VIVID_ROLES
+        .iter()
+        .filter_map(|(name, base)| Some((*name, role(colours, base)?)))
+        .collect::<Vec<_>>();
+    for (name, value) in vivid.into_iter().chain(inlay(colours, light)) {
+        colours.entry(name).or_insert_with(|| json!(value));
+    }
+}
+
 /// Rewrites the surface, ink and accent roles of `colours` in place.
 pub fn recolour(colours: &mut Map<String, Value>, light: bool, highlight: &str, neutral: bool) {
     let accent = |name| role(colours, name);
@@ -198,25 +245,6 @@ pub fn recolour(colours: &mut Map<String, Value>, light: bool, highlight: &str, 
             0.15,
         )
     };
-    let lift = |name: &str, white: f64| {
-        let base = role(colours, name).unwrap_or_else(|| ink.into());
-        let base = if light {
-            base
-        } else {
-            mix(&base, WHITE, white)
-        };
-        reach(
-            &base,
-            &[&surface],
-            light,
-            if name == "tertiary" {
-                TEXT_RATIO
-            } else {
-                ICON_RATIO
-            },
-        )
-    };
-    let (icon, clock) = (lift("secondary", 0.3), lift("tertiary", 0.2));
     let ladder: [(&str, String); 9] = if light {
         [
             ("surfaceContainerLowest", mix(&surface, WHITE, 0.7)),
@@ -257,18 +285,11 @@ pub fn recolour(colours: &mut Map<String, Value>, light: bool, highlight: &str, 
             &toward_ink(if light { 0.2 } else { 0.22 }),
         ),
         ("error", &signal),
-        ("ink", &ink.to_owned()),
-        ("ink2", &ink2),
-        ("ink3", &ink3),
-        ("signal", &signal),
-        ("raised", &raise),
-        ("icon", &icon),
-        ("clock", &clock),
     ] {
         put(colours, name, value);
     }
-    for (name, value) in ORIENT {
-        put(colours, name, value);
+    for (name, value) in inlay(colours, light) {
+        put(colours, name, &value);
     }
     for (name, from) in [
         ("base", "surface"),
@@ -607,6 +628,38 @@ mod tests {
             };
             assert_eq!(get(c, "raised"), get(c, raised));
         }
+    }
+
+    /// Presets, bundles and the packaged palette reach the recipe's floors with the roles they lack, and keep theirs.
+    #[test]
+    fn filled_roles_meet_the_floors_on_every_shipped_palette() {
+        let assets =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../nacre/shell-tools");
+        let mut misses = Vec::new();
+        for (name, data) in crate::classic_state::tests::shipped_palettes().unwrap() {
+            let c = crate::classic_state::validated_colors(&data, &assets).unwrap();
+            for (fg, floor) in [
+                ("ink", TEXT_RATIO),
+                ("ink2", TEXT_RATIO),
+                ("ink3", TEXT_RATIO),
+                ("signal", TEXT_RATIO),
+                ("clock", TEXT_RATIO),
+                ("icon", ICON_RATIO),
+            ] {
+                for bg in ["surface", "raised"] {
+                    let got = ratio(&c, fg, bg);
+                    if got < floor {
+                        misses.push(format!("{name}: {fg} on {bg} {got:.2} < {floor}"));
+                    }
+                }
+            }
+        }
+        assert!(
+            misses.is_empty(),
+            "{}:\n{}",
+            misses.len(),
+            misses.join("\n")
+        );
     }
 
     #[test]

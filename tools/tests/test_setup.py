@@ -2060,7 +2060,10 @@ class ArchPackageLayoutTests(unittest.TestCase):
             presentation = state.read_json_file(
                 home / ".local/state/nacre/presentation.json"
             )
-            self.assertEqual(presentation["colours"], colors)
+            # The seed's own palette, plus the roles the shell needs that it lacks.
+            shown = presentation["colours"]
+            self.assertEqual(shown, shown | colors)
+            self.assertEqual(shown["raised"], colors["surfaceContainer"])
             self.assertTrue((home / ".config/hypr/hyprlock.conf").is_file())
             ready = home / ".cache/nacre/lock-ready"
             self.assertTrue(list(ready.glob("dashboard-*-initial.png")))

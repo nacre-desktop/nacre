@@ -38,6 +38,28 @@ fn fixture() -> Result<Value> {
     );
     expanded(&packed["data"], &packed["strings"])
 }
+/// A frozen output as it is written today: the references predate the roles every published palette now carries.
+fn filled(path: &str, text: &str, light: bool) -> Result<String> {
+    if path.ends_with("nacre/presentation.json") {
+        let mut record: Value = serde_json::from_str(text)?;
+        let colours = record["colours"].as_object_mut().ok_or("Missing colours")?;
+        nacre_helper::lacquer::fill(colours, light);
+        return nacre_helper::json::dumps(&record, false);
+    }
+    if path.ends_with("nacre/scheme/current.txt") {
+        let mut colours = text
+            .lines()
+            .filter_map(|line| line.split_once(' '))
+            .map(|(role, value)| (role.to_owned(), value.into()))
+            .collect();
+        nacre_helper::lacquer::fill(&mut colours, light);
+        return Ok(colours
+            .iter()
+            .map(|(role, value)| format!("{role} {}\n", value.as_str().unwrap()))
+            .collect());
+    }
+    Ok(text.to_owned())
+}
 fn assets() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../nacre/shell-tools")
 }
@@ -82,7 +104,7 @@ fn terminal_and_presentation_match_full_publisher_references() -> Result<()> {
         ] {
             assert_eq!(
                 fs::read_to_string(home.path().join(name))?,
-                text(name, "outputs")?,
+                filled(name, &text(name, "outputs")?, data["mode"] == "light")?,
                 "{}: {name}",
                 case["name"]
             );
@@ -654,8 +676,16 @@ fn whole_publication_preserves_every_frozen_file_and_link() -> Result<()> {
                     .filter(|name| !actual.contains_key(*name))
                     .collect::<Vec<_>>()
             );
+            let light = expected
+                .get(".local/state/nacre/scheme/current-mode.txt")
+                .is_some_and(|mode| mode["text"] == "light");
             for (path, value) in expected {
-                if actual.get(path) != Some(value) {
+                let mut today = value.clone();
+                if let Some(text) = value["text"].as_str() {
+                    today["text"] = filled(path, text, light)?.into();
+                }
+                // A refused transaction leaves the frozen files as they were.
+                if actual.get(path) != Some(value) && actual.get(path) != Some(&today) {
                     if path.ends_with("theme-targets.json") {
                         let got: Value =
                             serde_json::from_str(actual[path]["text"].as_str().unwrap())?;
@@ -799,9 +829,12 @@ fn concurrent_main_gradient_preference_matches_its_original_python_outputs() -> 
                 paths.config.join("desktop.json"),
                 serde_json::to_vec(&preferences)?,
             )?;
-            let text = publisher.publish_compositor_palette(
-                reference["colors"].as_object().ok_or("Missing colors")?,
-            )?;
+            let mut colors = reference["colors"]
+                .as_object()
+                .ok_or("Missing colors")?
+                .clone();
+            nacre_helper::lacquer::fill(&mut colors, false);
+            let text = publisher.publish_compositor_palette(&colors)?;
             assert_eq!(text, row["text"].as_str().ok_or("Missing reference text")?);
             assert_eq!(
                 fs::read_to_string(publisher.backend.config_path("palette")?)?,

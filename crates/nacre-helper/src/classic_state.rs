@@ -122,7 +122,7 @@ pub fn validated_colors(data: &Value, assets: &Path) -> Result<Map<String, Value
             .into());
         }
     }
-    Ok(values
+    let mut colors = values
         .iter()
         .map(|(key, value)| {
             (
@@ -130,7 +130,9 @@ pub fn validated_colors(data: &Value, assets: &Path) -> Result<Map<String, Value
                 json!(value.as_str().unwrap().trim_start_matches('#')),
             )
         })
-        .collect())
+        .collect();
+    crate::lacquer::fill(&mut colors, data["mode"] == "light");
+    Ok(colors)
 }
 pub fn atomic_write(path: &Path, text: &str) -> Result<()> {
     if !state::write_text(path, text)? && fs::read(path).ok().as_deref() != Some(text.as_bytes()) {
@@ -474,14 +476,7 @@ pub fn render_template(
     } else {
         assets.join(name)
     };
-    // Presets and bundles predate the vivid roles: a graphic falls back to its text accent.
-    let mut filled = colors.clone();
-    for (vivid, base) in orient_core::palette::VIVID_ROLES {
-        if let Some(value) = colors.get(base) {
-            filled.entry(vivid).or_insert_with(|| value.clone());
-        }
-    }
-    crate::palette_engine::render_values(&fs::read_to_string(source)?, &filled)
+    crate::palette_engine::render_values(&fs::read_to_string(source)?, colors)
 }
 /// Follow preferences are opt-out. Shared application outputs use one switch.
 pub fn theme_target_key(id: &str) -> &str {
@@ -1773,29 +1768,86 @@ pub(crate) fn publish_compositor_palette_with(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    /// A palette from before the vivid roles (a preset, favourite or bundle) still validates against the
-    /// reference, which lists them; templates fill them from the base roles.
-    #[test]
-    fn a_palette_without_vivid_roles_still_validates() -> Result<()> {
+    /// Every palette the product ships, in both modes: (name, document).
+    pub(crate) fn shipped_palettes() -> Result<Vec<(String, Value)>> {
         let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../nacre/shell-tools");
-        let mut data: Value =
-            serde_json::from_slice(&fs::read(assets.join("reference-style.json"))?)?;
-        assert!(
-            data["colours"].get("primaryVivid").is_some(),
-            "the reference lists the vivid roles"
-        );
-        let colours = data["colours"].as_object_mut().unwrap();
-        colours.retain(|role, _| !role.ends_with("Vivid"));
-        let colors = validated_colors(&data, &assets)?;
-        assert!(colors.contains_key("primary") && !colors.contains_key("primaryVivid"));
+        let read = |name: &str| -> Result<Value> {
+            Ok(serde_json::from_slice(&fs::read(assets.join(name))?)?)
+        };
+        let presets = read("palette-presets.json")?;
+        let bundles = read("theme-bundles/catalog.json")?;
+        let mut palettes = vec![("reference-style".into(), read("reference-style.json")?)];
+        for item in presets
+            .as_array()
+            .into_iter()
+            .chain(bundles["bundles"].as_array())
+            .flatten()
+        {
+            for mode in ["dark", "light"] {
+                let name = format!("{} {mode}", item["id"].as_str().ok_or("Missing id")?);
+                palettes.push((name, json!({"mode":mode,"colours":item["modes"][mode]})));
+            }
+        }
+        assert_eq!(palettes.len(), 65, "30 presets and 2 bundles in two modes");
+        Ok(palettes)
+    }
+
+    /// A palette from before the vivid or the lacquer roles (a preset, favourite or bundle) still validates against
+    /// the reference, and gets the missing roles from its own colours.
+    #[test]
+    fn a_palette_without_vivid_or_lacquer_roles_gets_them_from_its_own_colours() -> Result<()> {
+        let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../nacre/shell-tools");
+        for (name, mut data) in shipped_palettes()? {
+            let colours = data["colours"].as_object_mut().unwrap();
+            colours.retain(|role, _| !role.ends_with("Vivid"));
+            let own = colours.clone();
+            let colors = validated_colors(&data, &assets)?;
+            for (role, value) in &own {
+                assert_eq!(colors.get(role), Some(value), "{name}: {role} is kept");
+            }
+            let raised = if data["mode"] == "light" {
+                "surfaceContainerLow"
+            } else {
+                "surfaceContainer"
+            };
+            for (role, from) in [
+                ("primaryVivid", "primary"),
+                ("onPrimaryVivid", "onPrimary"),
+                ("raised", raised),
+                ("ink", "onSurface"),
+                ("ink2", "onSurfaceVariant"),
+                ("signal", "error"),
+            ] {
+                assert_eq!(colors.get(role), own.get(from), "{name}: {role}");
+            }
+            for role in ["ink3", "icon", "clock", "orientMint"] {
+                assert!(colors.contains_key(role), "{name}: {role}");
+            }
+        }
+        let (_, mut data) = shipped_palettes()?.remove(0);
         data["colours"].as_object_mut().unwrap().remove("primary");
         assert!(
             validated_colors(&data, &assets).is_err(),
             "a base role stays required"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_complete_palette_comes_through_byte_identical() -> Result<()> {
+        let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../nacre/shell-tools");
+        for light in [false, true] {
+            let (_, mut data) = shipped_palettes()?.remove(0);
+            data["mode"] = json!(if light { "light" } else { "dark" });
+            let colours = data["colours"].as_object_mut().unwrap();
+            crate::lacquer::recolour(colours, light, "eee8f2", false);
+            assert_eq!(colours.len(), 142);
+            let before = encoded(colours)?;
+            assert_eq!(encoded(&validated_colors(&data, &assets)?)?, before);
+        }
         Ok(())
     }
 
