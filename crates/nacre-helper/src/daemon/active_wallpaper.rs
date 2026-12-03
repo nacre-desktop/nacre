@@ -703,6 +703,16 @@ fn read_pair_with_previous(
             colours,
         },
     };
+    // Only a valid palette may reach the fill, for a record from before the vivid and lacquer roles.
+    pair.validate()?;
+    let colours = &mut pair.palette.colours;
+    let bare = colours.iter().map(|(k, v)| (k.clone(), json!(v[1..])));
+    let mut all = bare.collect();
+    crate::lacquer::fill(&mut all, record["mode"] == "light");
+    colours.extend(
+        all.iter()
+            .filter_map(|(k, v)| Some((k.clone(), format!("#{}", v.as_str()?)))),
+    );
     match read_motion(paths, path) {
         MotionRead::Active(motion) => pair.motion = Some(motion),
         MotionRead::Pending => pair.motion = retain_previous_motion(previous, &pair),
@@ -2041,10 +2051,19 @@ mod tests {
         };
         let roles = |state: &WallpaperActive| state.current.as_ref().unwrap().palette.colours.len();
 
-        let (state, _) = refresh(&complete)?;
-        assert!(state.available);
         let all = complete["colours"].as_object().unwrap().len();
-        assert_eq!(roles(&state), all, "a complete record keeps every role");
+        let mut lacquered = complete.clone();
+        let colours = lacquered["colours"].as_object_mut().unwrap();
+        crate::lacquer::recolour(colours, false, "eee8f2", false);
+        let own: BTreeMap<_, _> = colours
+            .iter()
+            .map(|(role, value)| (role.clone(), format!("#{}", value.as_str().unwrap())))
+            .collect();
+        assert_eq!(own.len(), all + 12);
+        let (state, _) = refresh(&lacquered)?;
+        assert!(state.available);
+        let drawn = &state.current.as_ref().unwrap().palette.colours;
+        assert_eq!(drawn, &own, "a complete record publishes as it is");
 
         let mut october = complete.clone();
         october["colours"]
@@ -2052,9 +2071,20 @@ mod tests {
             .unwrap()
             .retain(|role, _| !role.ends_with("Vivid"));
         assert_eq!(october["colours"].as_object().unwrap().len(), all - 4);
-        let (state, refusal) = refresh(&october)?;
-        assert!(state.available, "refused: {refusal:?}");
-        assert_eq!(roles(&state), all - 4, "nothing is invented");
+        for (mode, own) in [
+            ("dark", "surfaceContainer"),
+            ("light", "surfaceContainerLow"),
+        ] {
+            october["mode"] = json!(mode);
+            let (state, refusal) = refresh(&october)?;
+            assert!(state.available, "refused: {refusal:?}");
+            assert_eq!(roles(&state), all + 12, "its own colours fill the gaps");
+            let drawn = &state.current.as_ref().unwrap().palette.colours;
+            assert_eq!(drawn.get("raised"), drawn.get(own), "{mode}");
+            assert_eq!(drawn.get("primaryVivid"), drawn.get("primary"), "{mode}");
+            let record = serde_json::to_vec(&october)?;
+            assert_eq!(fs::read(&record_path)?, record, "the file is only read");
+        }
 
         // A favourite from before the roles, through the writer that applying it uses, in both modes.
         let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../nacre/shell-tools");
@@ -2089,11 +2119,40 @@ mod tests {
             assert_eq!(drawn.get("raised"), drawn.get(own), "{mode}");
         }
 
-        let mut broken = complete;
-        broken["colours"].as_object_mut().unwrap().remove("primary");
-        let (state, refusal) = refresh(&broken)?;
-        assert!(!state.available);
-        assert!(refusal.is_some_and(|line| line.contains("Incomplete wallpaper palette")));
+        // A damaged record never reaches the fill: the roles it reads, missing or malformed.
+        for role in [
+            "primary",
+            "secondary",
+            "tertiary",
+            "surface",
+            "onSurface",
+            "onSurfaceVariant",
+            "outline",
+            "error",
+            "surfaceContainer",
+            "surfaceContainerLow",
+        ] {
+            for (value, text) in [
+                (None, "Incomplete wallpaper palette"),
+                (Some(""), "Invalid active wallpaper"),
+                (Some("12345"), "Invalid active wallpaper"),
+                (Some("nothex"), "Invalid active wallpaper"),
+                (Some("æøå"), "Invalid active wallpaper"),
+            ] {
+                let mut broken = october.clone();
+                let colours = broken["colours"].as_object_mut().unwrap();
+                match value {
+                    Some(value) => colours.insert(role.into(), json!(value)),
+                    None => colours.remove(role),
+                };
+                let (state, refusal) = refresh(&broken)?;
+                assert!(!state.available, "{role}: {value:?}");
+                assert!(
+                    refusal.as_ref().is_some_and(|line| line.contains(text)),
+                    "{role}: {value:?}: {refusal:?}"
+                );
+            }
+        }
         Ok(())
     }
 
