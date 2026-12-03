@@ -162,7 +162,7 @@ fn theme_bundle_rows_include_the_scope_required_by_the_launcher() -> Result<()> 
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0]["operation"], "software-theme");
     assert_eq!(rows[0]["value"], "bundle:rose-pine");
-    assert_eq!(rows[0]["bundleScope"], "all");
+    assert_eq!(rows[0]["bundleScope"], "both");
     Ok(())
 }
 

@@ -1,7 +1,9 @@
 //! Reviewed offline palette/wallpaper bundles; no import hooks or executable recipes.
 use crate::{
     classic_state::{self, Publisher},
-    files, state, Result,
+    files,
+    paths::Paths,
+    state, Result,
 };
 use orient_core::{accessibility, colour, Colors};
 use serde_json::{json, Value};
@@ -249,6 +251,29 @@ fn restore(path: &Path, value: &Saved) -> Result<()> {
     }
 }
 
+fn copies(paths: &Paths) -> Result<PathBuf> {
+    Ok(crate::paths::weak_canonical(&paths.cache)?.join("theme-bundles"))
+}
+/// The daemon draws only the user's own files, and the package's pictures belong to root.
+fn user_copy(paths: &Paths, picture: &Path) -> Result<PathBuf> {
+    let copy = copies(paths)?.join(picture.file_name().ok_or("Missing bundle asset")?);
+    let bytes = fs::read(picture)?;
+    if fs::read(&copy).ok().as_ref() != Some(&bytes) {
+        files::atomic(&copy, &bytes)?;
+    }
+    Ok(copy)
+}
+/// The cache may be cleared while a bundle's picture is the wallpaper: put it back before it is read.
+pub fn restore_copy(paths: &Paths) -> Result<()> {
+    let last = fs::read_to_string(paths.state.join("wallpaper/last.txt")).unwrap_or_default();
+    let last = Path::new(last.trim());
+    if last.parent() == Some(copies(paths)?.as_path()) && !last.exists() {
+        let name = last.file_name().ok_or("Missing bundle asset")?;
+        user_copy(paths, &paths.assets().join("theme-bundles").join(name))?;
+    }
+    Ok(())
+}
+
 /// The injected publisher is a fault-test boundary; production uses the same native publisher.
 pub fn apply_with(
     publisher: &mut Publisher,
@@ -282,6 +307,11 @@ pub fn apply_with(
         .map(PathBuf::from)
         .ok_or("Missing wallpaper mode")?;
     let paths = publisher.paths.clone();
+    let wallpaper = if scope == "palette" {
+        wallpaper
+    } else {
+        user_copy(&paths, &wallpaper)?
+    };
     let guard = classic_state::publication_lock(&paths)?;
     let _preference_guard = files::lock(&paths.config.join("wallpaper-picker.lock"))?;
     // Strict registry reads refuse future versions instead of overwriting them.
@@ -508,7 +538,6 @@ pub fn apply(id: &str, input: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::paths::Paths;
     fn assets() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../nacre/shell-tools")
     }
@@ -654,6 +683,61 @@ mod tests {
                     poster
                 );
             }
+        }
+        Ok(())
+    }
+    #[test]
+    fn every_launcher_bundle_row_sends_a_scope_this_tool_accepts() -> Result<()> {
+        let mut menu = nacre_menu::context::Context::new(
+            nacre_menu::config::merge(
+                include_str!("../../../nacre/shell-tools/launcher-menu.json"),
+                "",
+            )?,
+            serde_json::from_str(include_str!("../../nacre-menu/data/defaults.json"))?,
+            "en-US",
+            1720000000.0,
+        )?;
+        menu.library["themes"] = catalog(&assets())?;
+        let rows = menu.provider("software.themes", "")?;
+        assert_eq!(rows.len(), 2);
+        for row in rows {
+            let temp = tempfile::tempdir()?;
+            let paths = Paths::new(temp.path());
+            apply_with(
+                &mut publisher(&paths)?,
+                row["value"].as_str().unwrap(),
+                "dark",
+                row["bundleScope"].as_str().unwrap(),
+                false,
+                |_, _, _, _| Ok(()),
+            )?;
+        }
+        Ok(())
+    }
+    #[test]
+    fn a_bundle_wallpaper_is_one_private_copy() -> Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        let temp = tempfile::tempdir()?;
+        let paths = Paths::new(temp.path());
+        let folder = copies(&paths)?;
+        let apply = |scope: &str| -> Result<PathBuf> {
+            apply_with(
+                &mut publisher(&paths)?,
+                "bundle:catppuccin",
+                "light",
+                scope,
+                false,
+                |_, _, _, _| Ok(()),
+            )?;
+            Ok(fs::read_link(paths.state.join("wallpaper/current"))?)
+        };
+        for scope in ["both", "wallpaper", "both"] {
+            let copy = apply(scope)?;
+            assert_eq!(copy, folder.join("catppuccin-light.png"));
+            assert_eq!(fs::metadata(&copy)?.permissions().mode() & 0o777, 0o600);
+            let media = state::read(&paths.state.join("wallpaper/media.json"), json!({}))?;
+            assert_eq!(media["poster"], json!(copy));
+            assert_eq!(fs::read_dir(&folder)?.count(), 1, "nothing accumulates");
         }
         Ok(())
     }

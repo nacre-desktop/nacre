@@ -771,10 +771,12 @@ fn saved_palettes_and_bundles_apply_through_the_settings_daemon() -> Result<()> 
     let notify = home.path().join("notify.sock");
     let notifications = UnixDatagram::bind(&notify)?;
     notifications.set_read_timeout(Some(Duration::from_secs(10)))?;
+    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../nacre/shell-tools");
     let start = || -> Result<Process> {
         let daemon = Process(
             command(home.path(), &source_path, &endpoint)
                 .arg("daemon")
+                .env("NACRE_HELPER_TOOLS", &assets)
                 .env("NOTIFY_SOCKET", &notify)
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
@@ -793,10 +795,7 @@ fn saved_palettes_and_bundles_apply_through_the_settings_daemon() -> Result<()> 
     std::os::unix::fs::symlink(renderer, programs.join("rsvg-convert"))?;
     let tool = |arguments: &[&str], input: Value| -> Result<Value> {
         let mut child = command(home.path(), &source_path, &endpoint)
-            .env(
-                "NACRE_HELPER_TOOLS",
-                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../nacre/shell-tools"),
-            )
+            .env("NACRE_HELPER_TOOLS", &assets)
             .env("PATH", &programs)
             .args(arguments)
             .stdin(Stdio::piped())
@@ -828,6 +827,10 @@ fn saved_palettes_and_bundles_apply_through_the_settings_daemon() -> Result<()> 
         image::Rgb([(x / 2) as u8, 90 + (y / 4) as u8, 170])
     })
     .save(&image)?;
+    // A wallpaper was applied before, so the first start selects none of its own.
+    let wallpaper = home.path().join("state/nacre/wallpaper");
+    fs::create_dir_all(&wallpaper)?;
+    fs::write(wallpaper.join("media.json"), "{}")?;
     let daemon = start()?;
     let preview = tool(&["colors", "preview"], json!({"image":image,"mode":"dark"}))?;
     tool(
@@ -854,7 +857,7 @@ fn saved_palettes_and_bundles_apply_through_the_settings_daemon() -> Result<()> 
     }
     apply("light")?;
     drop(daemon);
-    let _daemon = start()?;
+    let mut daemon = start()?;
     expect_preset(&preset)?;
     tool(
         &["wallpaper-media", "preferences"],
@@ -870,6 +873,55 @@ fn saved_palettes_and_bundles_apply_through_the_settings_daemon() -> Result<()> 
         &["wallpaper-media", "preferences"],
         json!({"rotationMinutes":25}),
     )?;
+    // A bundle's wallpaper is still drawn after a restart, with its copy in the cache or without it.
+    for (mode, scope) in [("dark", "both"), ("light", "both"), ("dark", "wallpaper")] {
+        let copy = home
+            .path()
+            .join(format!("cache/nacre/theme-bundles/rose-pine-{mode}.png"));
+        tool(
+            &["software-library", "bundle-apply", "bundle:rose-pine"],
+            json!({"mode":mode,"scope":scope}),
+        )?;
+        for deleted in [false, true] {
+            // A clean stop, as at logout: repeated kills would start the daemon in safe mode.
+            nix::sys::signal::kill(
+                nix::unistd::Pid::from_raw(daemon.0.id() as i32),
+                nix::sys::signal::Signal::SIGTERM,
+            )?;
+            daemon.0.wait()?;
+            if deleted {
+                fs::remove_file(&copy)?;
+            }
+            daemon = start()?;
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while status(home.path(), &source_path, &endpoint)?["services"]["wallpaper-watch"]
+                ["status"]
+                != "running"
+            {
+                if Instant::now() >= deadline {
+                    return Err("Wallpaper source did not become ready".into());
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+            let mut watch = Process(
+                command(home.path(), &source_path, &endpoint)
+                    .args(["ctl", "watch", "wallpaper.active"])
+                    .stdout(Stdio::piped())
+                    .spawn()?,
+            );
+            let mut lines = BufReader::new(watch.0.stdout.take().ok_or("Missing watch output")?);
+            let mut mirror = nacre_protocol::Mirror::default();
+            while mirror
+                .topics
+                .get("wallpaper.active")
+                .is_none_or(|(_, active)| active["available"] != true)
+            {
+                mirror.receive(&next_message(&mut lines)?);
+            }
+            let (_, active) = &mirror.topics["wallpaper.active"];
+            assert_eq!(active["current"]["path"], json!(copy), "{mode} {scope}");
+        }
+    }
     Ok(())
 }
 

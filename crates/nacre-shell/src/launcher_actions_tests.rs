@@ -113,7 +113,7 @@ fn theme_bundle_rows_dispatch_to_bundle_apply() {
             "operation": "software-theme",
             "value": "bundle:rose-pine",
             "bundle": true,
-            "bundleScope": "all",
+            "bundleScope": "both",
             "disabled": false
         }
     }));
@@ -125,7 +125,7 @@ fn theme_bundle_rows_dispatch_to_bundle_apply() {
                 ["software-library", "bundle-apply", "bundle:rose-pine"]
             );
             let payload: Value = serde_json::from_str(input.as_deref().unwrap()).unwrap();
-            assert_eq!(payload["scope"], "all");
+            assert_eq!(payload["scope"], "both");
         }
         other => panic!("theme bundle should run bundle-apply, got {other:?}"),
     }

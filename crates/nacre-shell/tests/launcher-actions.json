@@ -1158,7 +1158,7 @@
    "disabled": false,
    "value": "bundle-1",
    "bundle": true,
-   "bundleScope": "all",
+   "bundleScope": "both",
    "icon": "palette"
   },
   {

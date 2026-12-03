@@ -84,6 +84,9 @@ async fn first_wallpaper(paths: &Paths, assets: &Path, engine: &Path) {
 }
 
 pub async fn run(hub: Shared, paths: Paths, generations: Generations) -> Result<()> {
+    if let Err(error) = crate::theme_bundles::restore_copy(&paths) {
+        tracing::warn!("Cannot restore the theme's wallpaper: {error}");
+    }
     if let Ok(engine) = crate::process::current_exe() {
         let (paths, assets) = (paths.clone(), paths.assets());
         tokio::task::spawn_local(async move { first_wallpaper(&paths, &assets, &engine).await });

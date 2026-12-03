@@ -191,7 +191,7 @@ impl Context {
                     "aliases": [tr("software.theme.alias", "theme colors palette")]
                 });
                 if is_bundle {
-                    extra["bundleScope"] = json!("all");
+                    extra["bundleScope"] = json!("both");
                 }
                 self.value_row(
                     "software.themes",
