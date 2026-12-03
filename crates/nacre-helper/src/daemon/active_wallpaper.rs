@@ -679,7 +679,7 @@ fn read_pair_with_previous(
         .as_object()
         .ok_or("Missing reference palette")?
         .keys()
-        .any(|key| !colours.contains_key(key))
+        .any(|key| crate::classic_state::required_role(key) && !colours.contains_key(key))
     {
         return Err("Incomplete wallpaper palette".into());
     }
@@ -885,6 +885,8 @@ pub(super) fn mark_source_unstable(hub: &Shared) -> Result<()> {
 pub struct Producer {
     fingerprint: Option<String>,
     pub watched: Option<std::path::PathBuf>,
+    /// The last refusal written to the log: the topic carries only a generic error.
+    refusal: Option<String>,
 }
 fn output_wallpapers_changed(
     next: &BTreeMap<String, ActiveWallpaper>,
@@ -907,6 +909,19 @@ fn output_wallpapers_changed(
     })
 }
 impl Producer {
+    /// The log line for a refused presentation, once per distinct text.
+    fn new_refusal(&mut self, cause: &str) -> Option<String> {
+        let image = self.watched.as_deref().map(Path::display);
+        let line = match image {
+            Some(image) => format!("Wallpaper refused: {cause}: {image}"),
+            None => format!("Wallpaper refused: {cause}"),
+        };
+        if self.refusal.as_ref() == Some(&line) {
+            return None;
+        }
+        self.refusal = Some(line.clone());
+        Some(line)
+    }
     pub fn refresh(&mut self, hub: &Shared, paths: &Paths) -> Result<()> {
         let previous = hub
             .borrow()
@@ -975,8 +990,12 @@ impl Producer {
                 state.available = true;
                 state.stale = false;
                 state.error = None;
+                self.refusal = None;
             }
-            Err(_) => {
+            Err(error) => {
+                if let Some(line) = self.new_refusal(&error.to_string()) {
+                    eprintln!("{line}");
+                }
                 state.available = false;
                 state.stale = state.current.is_some();
                 state.previous_available = false;
@@ -2009,6 +2028,91 @@ mod tests {
         assert!(private_file(&fifo, IMAGE_BYTES).is_err());
         fs::write(&image, "not an image")?;
         assert!(read_pair(&paths, &mut None).is_err());
+        Ok(())
+    }
+
+    /// Records written before the vivid roles (30 Nov) and favourites saved before them draw with the base roles;
+    /// a missing base role is still refused, and a complete record publishes as it is.
+    #[test]
+    fn a_presentation_from_before_the_vivid_roles_is_available() -> Result<()> {
+        let (_home, paths, hub) = fixture()?;
+        let record_path = paths.state.join("presentation.json");
+        let complete: Value = serde_json::from_slice(&fs::read(&record_path)?)?;
+        let refresh = |record: &Value| -> Result<(WallpaperActive, Option<String>)> {
+            fs::write(&record_path, serde_json::to_vec(record)?)?;
+            let mut producer = Producer::default();
+            producer.refresh(&hub, &paths)?;
+            let state = serde_json::from_value(hub.borrow().snapshot(TOPIC).unwrap())?;
+            Ok((state, producer.refusal))
+        };
+        let roles = |state: &WallpaperActive| state.current.as_ref().unwrap().palette.colours.len();
+
+        let (state, _) = refresh(&complete)?;
+        assert!(state.available);
+        let all = complete["colours"].as_object().unwrap().len();
+        assert_eq!(roles(&state), all, "a complete record keeps every role");
+
+        let mut october = complete.clone();
+        october["colours"]
+            .as_object_mut()
+            .unwrap()
+            .retain(|role, _| !role.ends_with("Vivid"));
+        assert_eq!(october["colours"].as_object().unwrap().len(), all - 4);
+        let (state, refusal) = refresh(&october)?;
+        assert!(state.available, "refused: {refusal:?}");
+        assert_eq!(roles(&state), all - 4, "nothing is invented");
+
+        // A favourite from before the roles, through the writer that applying it uses, in both modes.
+        let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../nacre/shell-tools");
+        let poster = october["poster"].as_str().unwrap().to_owned();
+        for mode in ["dark", "light"] {
+            let mut favourite = october.clone();
+            favourite["mode"] = json!(mode);
+            let colors = crate::classic_state::validated_colors(&favourite, &assets)?;
+            let options = json!({});
+            crate::classic_state::publish_presentation(
+                &paths,
+                &favourite,
+                &colors,
+                &poster,
+                true,
+                "favorite:old",
+                &options,
+                1,
+            )?;
+            let mut producer = Producer::default();
+            producer.refresh(&hub, &paths)?;
+            let state: WallpaperActive =
+                serde_json::from_value(hub.borrow().snapshot(TOPIC).unwrap())?;
+            assert!(state.available, "{mode}: {:?}", producer.refusal);
+        }
+
+        let mut broken = complete;
+        broken["colours"].as_object_mut().unwrap().remove("primary");
+        let (state, refusal) = refresh(&broken)?;
+        assert!(!state.available);
+        assert!(refusal.is_some_and(|line| line.contains("Incomplete wallpaper palette")));
+        Ok(())
+    }
+
+    #[test]
+    fn a_refused_wallpaper_names_its_cause_and_image_once() -> Result<()> {
+        let (home, paths, hub) = fixture()?;
+        let image = home.path().join("wall.png");
+        let mut producer = Producer::default();
+        fs::set_permissions(&image, fs::Permissions::from_mode(0o666))?;
+        producer.refresh(&hub, &paths)?;
+        let line = producer.refusal.clone().expect("refused");
+        assert!(line.contains("Unsafe private wallpaper file") && line.contains("wall.png"));
+        assert_eq!(
+            producer.new_refusal("Unsafe private wallpaper file"),
+            None,
+            "the same refusal is logged once"
+        );
+        assert!(producer.new_refusal("Missing palette").is_some());
+        fs::set_permissions(&image, fs::Permissions::from_mode(0o600))?;
+        producer.refresh(&hub, &paths)?;
+        assert_eq!(producer.refusal, None, "a drawn wallpaper forgets it");
         Ok(())
     }
 

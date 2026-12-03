@@ -65,6 +65,13 @@ fn encoded<T: serde::Serialize>(value: &T) -> Result<String> {
     json::dumps(value, false)
 }
 
+/// Whether a palette must carry `role` of the reference: the vivid roles are optional (presets, favourites, bundles
+/// and presentations from before them fall back to the base role).
+pub(crate) fn required_role(role: &str) -> bool {
+    !orient_core::palette::VIVID_ROLES
+        .iter()
+        .any(|(vivid, _)| *vivid == role)
+}
 pub fn validated_colors(data: &Value, assets: &Path) -> Result<Map<String, Value>> {
     if !data.is_object() || !matches!(data["mode"].as_str(), Some("light" | "dark")) {
         return Err(tr(
@@ -74,17 +81,11 @@ pub fn validated_colors(data: &Value, assets: &Path) -> Result<Map<String, Value
         .into());
     }
     let reference: Value = serde_json::from_slice(&fs::read(assets.join("reference-style.json"))?)?;
-    // The vivid roles are optional: presets, favourites and bundles from before them fall back to the base role.
-    let required = |role: &&String| {
-        !orient_core::palette::VIVID_ROLES
-            .iter()
-            .any(|(vivid, _)| vivid == role)
-    };
     let Some(values) = data["colours"].as_object().filter(|values| {
         reference["colours"].as_object().is_some_and(|roles| {
             roles
                 .keys()
-                .filter(required)
+                .filter(|role| required_role(role))
                 .all(|role| values.contains_key(role))
         })
     }) else {
