@@ -39,6 +39,53 @@ USER_EDIT = {
     "hyprland": ".config/nacre/hypridle.local.conf",
 }
 
+# The smallest mean difference (0-255) between the screen and the default wallpaper's blurred login
+# picture, on a coarse grid that skips the bar, over 45 s.
+RESEMBLANCE = r"""
+import struct, subprocess, time, zlib
+from pathlib import Path
+data, at, chunks = Path("/usr/share/nacre/deployment/core/.local/state/nacre/shell/login-preview/background.png").read_bytes(), 8, []
+while at < len(data):
+    size = struct.unpack(">I", data[at:at + 4])[0]
+    if data[at + 4:at + 8] == b"IDAT":
+        chunks.append(data[at + 8:at + 8 + size])
+    at += size + 12
+(w, h), kind = struct.unpack(">II", data[16:24]), data[25]
+assert kind == 2 and data[24] == 8, "The login picture is not an 8-bit RGB PNG"
+raw, rows, above, span = zlib.decompress(b"".join(chunks)), [], bytes(w * 3), w * 3 + 1
+for y in range(h * 9 // 10):  # undo the PNG row filters
+    line, how = bytearray(raw[y * span + 1:(y + 1) * span]), raw[y * span]
+    for i in range(len(line)):
+        a, b, c = (line[i - 3] if i >= 3 else 0), above[i], (above[i - 3] if i >= 3 else 0)
+        if how == 4:
+            pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+            how_value = a if pa <= pb and pa <= pc else b if pb <= pc else c
+        else:
+            how_value = (0, a, b, (a + b) // 2)[how]
+        line[i] = line[i] + how_value & 255
+    rows.append(line)
+    above = line
+best = 255.0
+for attempt in range(15):
+    shot = subprocess.run(["grim", "-t", "ppm", "-"], capture_output=True, check=True).stdout.split(b"\n", 3)
+    (W, H), pixels = map(int, shot[1].split()), shot[3]
+    scale, total, count = max(W / w, H / h), 0, 0
+    for fy in range(25, 81, 11):
+        for fx in range(10, 91, 10):
+            x, y = W * fx // 100, H * fy // 100
+            px = min(w - 1, max(0, int((x - W / 2) / scale + w / 2)))
+            py = min(len(rows) - 1, max(0, int((y - H / 2) / scale + h / 2)))
+            for c in range(3):
+                box = [pixels[((y + dy) * W + x + dx) * 3 + c] for dy in range(-5, 6) for dx in range(-5, 6)]
+                total += abs(sum(box) / len(box) - rows[py][px * 3 + c]) / 3
+            count += 1
+    best = min(best, total / count)
+    if best < 20:
+        break
+    time.sleep(3)
+print(round(best, 1))
+"""
+
 # Runs `nacre update` on a pty like a user in a session terminal taking every default.
 UPDATE = r"""
 import os, pty, re, select
@@ -242,6 +289,48 @@ def main():
  repo-add --sign nacre-dev.db.tar.gz *.pkg.tar.zst
 """)
 
+    def wallpaper(screenshot, since):
+        """Every output committed a wallpaper, and the bare desktop shows the default picture."""
+        windows = (
+            "hyprctl -j clients"
+            if args.tier == "hyprland"
+            else args.tier + " msg --json windows"
+        )
+        log = guest(
+            ENVIRONMENT
+            + "shell=$(systemctl --user show -p MainPID --value nacre-shell.service); "
+            # Welcome and Hyprland's news cover the desktop.
+            f"for p in $({windows} | jq -r '.[].pid' | sort -u); do [ $p = $shell ] || kill $p || :; done; sleep 3; "
+            f"journalctl --user -b -u nacre-shell.service -u nacre-daemon.service --no-pager {since} | {{ grep -E 'WALLPAPER_|Wallpaper refused|decod' || :; }} | tail -200; "
+            "timeout 3 nacrectl watch wallpaper.active || :; "
+            "namei -l $(cat ~/.local/state/nacre/wallpaper/last.txt) || :"
+        )
+        (
+            out / screenshot.replace("screenshot", "wallpaper").replace(".png", ".log")
+        ).write_text(log)
+        created, committed = (
+            set(re.findall(rf"WALLPAPER_SURFACE_{what} output=(\S+)", log))
+            for what in ("CREATED", "COMMITTED")
+        )
+        difference = float(
+            guest(ENVIRONMENT + "python - <<'PY'\n" + RESEMBLANCE + "PY")
+        )
+        guest(ENVIRONMENT + "grim /tmp/screenshot.png")
+        copy(
+            "/tmp/screenshot.png",
+            out / screenshot.replace("screenshot", "wallpaper"),
+            download=True,
+        )
+        print(f"wallpaper {screenshot}: difference {difference}")
+        if not created or created - committed:
+            raise RuntimeError(
+                f"No wallpaper committed on {sorted(created - committed) or 'any output'}"
+            )
+        if difference >= 20:  # The picture measures about 6, a grey desktop 48.
+            raise RuntimeError(
+                f"The desktop does not show the wallpaper (difference {difference})"
+            )
+
     def session(screenshot, restart="", strict=True):
         """Start the tty1 session, then require outputs, the shell and a real image.
 
@@ -302,6 +391,7 @@ systemctl --user is-active nacre-shell.service
             "assert len(pixels) > height and len(set(pixels)) > 10\n"
             "PY"
         )
+        wallpaper(screenshot, since)
         guest("systemctl --user is-active nacre-shell.service")
         now = guest("systemctl --user show -p MainPID --value nacre-shell.service")
         if pid.strip() in ("", "0") or now != pid:
@@ -621,6 +711,7 @@ printf '%s\\n' 'Server = https://mirror.osbeck.com/archlinux/$repo/os/$arch' 'Se
                     if "Update complete" not in transcript:
                         raise RuntimeError("nacre update did not run the updater")
                     reviewed(transcript)
+                    session("screenshot-updated.png", "uwsm stop;")
                 else:
                     publish(args.packages)
                     transcript = update()
@@ -676,6 +767,22 @@ printf '%s\\n' 'Server = https://mirror.osbeck.com/archlinux/$repo/os/$arch' 'Se
                 raise RuntimeError(
                     "The shell did not start from the rolled-back Bead copy"
                 )
+            finish("old-record")
+            # A wallpaper record from before the vivid palette roles (30 November) must still be drawn.
+            guest(
+                "python - <<'PY'\n"
+                "import json\n"
+                "from pathlib import Path\n"
+                "record = Path.home() / '.local/state/nacre/presentation.json'\n"
+                "data = json.loads(record.read_text())\n"
+                "roles = ('primaryVivid', 'secondaryVivid', 'tertiaryVivid', 'onPrimaryVivid')\n"
+                "assert all(role in data['colours'] for role in roles), 'the record has no vivid roles'\n"
+                "for role in roles: del data['colours'][role]\n"
+                "record.write_text(json.dumps(data))\n"
+                "PY\n"
+                "systemctl --user restart nacre-daemon.service"
+            )
+            session("screenshot-old-record.png", "uwsm stop;")
             finish("update")
             update = guest(
                 "nacre --help 2>&1 | grep -qw update || echo 'SKIP: update absent in candidate'"
