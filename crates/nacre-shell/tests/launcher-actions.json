@@ -1147,7 +1147,6 @@
    "operation": "software-theme",
    "disabled": false,
    "value": "catppuccin",
-   "themeMode": "dark",
    "icon": "palette"
   },
   {

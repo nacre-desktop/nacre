@@ -1517,7 +1517,7 @@ fn theme_bundle_snapshot_restores_spicetify_script_when_present_or_absent() -> R
         let failure = nacre_helper::theme_bundles::apply_with(
             &mut publisher,
             "bundle:catppuccin",
-            "light",
+            Some("light"),
             "palette",
             false,
             |publisher, _, _, _| {
@@ -1619,7 +1619,7 @@ fn failed_live_bundle_does_not_start_spicetify_refresh() -> Result<()> {
     let failed = nacre_helper::theme_bundles::apply_with(
         &mut publisher,
         "bundle:catppuccin",
-        "light",
+        Some("light"),
         "palette",
         true,
         |publisher, _, _, _| {

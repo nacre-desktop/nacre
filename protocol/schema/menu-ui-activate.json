@@ -160,13 +160,6 @@
           ],
           "maxLength": 128
         },
-        "themeMode": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "maxLength": 128
-        },
         "extensionAction": {
           "type": [
             "string",

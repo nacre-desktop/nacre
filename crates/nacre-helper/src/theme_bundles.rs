@@ -275,10 +275,11 @@ pub fn restore_copy(paths: &Paths) -> Result<()> {
 }
 
 /// The injected publisher is a fault-test boundary; production uses the same native publisher.
+/// Without a mode the desktop keeps its own, and auto mode stays on.
 pub fn apply_with(
     publisher: &mut Publisher,
     id: &str,
-    mode: &str,
+    chosen: Option<&str>,
     scope: &str,
     live: bool,
     mut publish: impl FnMut(
@@ -288,6 +289,8 @@ pub fn apply_with(
         &classic_state::PublicationGuard,
     ) -> Result<()>,
 ) -> Result<Value> {
+    let scheme = state::read(&publisher.paths.state.join("scheme.json"), json!({}))?;
+    let mode = chosen.or(scheme["mode"].as_str()).unwrap_or("dark");
     if !["dark", "light"].contains(&mode) || !["palette", "wallpaper", "both"].contains(&scope) {
         return Err("Choose a mode and palette, wallpaper or both".into());
     }
@@ -450,7 +453,9 @@ pub fn apply_with(
         if scope != "wallpaper" {
             prefs["palettePreset"] = json!(id);
             prefs["paletteMode"] = json!(mode);
-            prefs["paletteAutoMode"] = json!(false);
+            if chosen.is_some() {
+                prefs["paletteAutoMode"] = json!(false);
+            }
         }
         if scope != "wallpaper" && !preference_document.save(&prefs)? {
             state::write(&paths.config.join("wallpaper-picker.json"), &prefs)?;
@@ -528,7 +533,7 @@ pub fn apply(id: &str, input: &Value) -> Result<Value> {
     apply_with(
         &mut Publisher::environment()?,
         id,
-        input["mode"].as_str().unwrap_or("dark"),
+        input["mode"].as_str(),
         input["scope"].as_str().unwrap_or("both"),
         true,
         |p, w, live, guard| p.apply_palette_held(w, live, guard),
@@ -635,7 +640,7 @@ mod tests {
             let failure = apply_with(
                 &mut publisher(&paths)?,
                 "bundle:catppuccin",
-                "light",
+                Some("light"),
                 scope,
                 false,
                 |p, _, _, _| {
@@ -653,7 +658,7 @@ mod tests {
             apply_with(
                 &mut publisher(&paths)?,
                 "bundle:catppuccin",
-                "light",
+                Some("light"),
                 scope,
                 false,
                 |_, _, _, _| Ok(()),
@@ -706,7 +711,7 @@ mod tests {
             apply_with(
                 &mut publisher(&paths)?,
                 row["value"].as_str().unwrap(),
-                "dark",
+                None,
                 row["bundleScope"].as_str().unwrap(),
                 false,
                 |_, _, _, _| Ok(()),
@@ -724,7 +729,7 @@ mod tests {
             apply_with(
                 &mut publisher(&paths)?,
                 "bundle:catppuccin",
-                "light",
+                Some("light"),
                 scope,
                 false,
                 |_, _, _, _| Ok(()),
@@ -754,7 +759,7 @@ mod tests {
         assert!(apply_with(
             &mut publisher(&paths)?,
             "bundle:rose-pine",
-            "dark",
+            Some("dark"),
             "both",
             false,
             |_, _, _, _| panic!("must not publish")

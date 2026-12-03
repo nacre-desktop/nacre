@@ -251,9 +251,6 @@ pub struct MenuUiRow {
     pub bundle_scope: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(max = 128))]
-    pub theme_mode: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(length(max = 128))]
     pub extension_action: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(max = 128))]
@@ -423,7 +420,6 @@ impl MenuUiActivate {
             (&row.web_url, 65536),
             (&row.search_query, 65536),
             (&row.bundle_scope, 128),
-            (&row.theme_mode, 128),
             (&row.extension_action, 128),
             (&row.source_extension, 128),
             (&row.theme_preset, 128),

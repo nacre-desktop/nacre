@@ -922,6 +922,46 @@ fn saved_palettes_and_bundles_apply_through_the_settings_daemon() -> Result<()> 
             assert_eq!(active["current"]["path"], json!(copy), "{mode} {scope}");
         }
     }
+    // A theme picked in the launcher keeps the mode on screen, and auto mode stays on.
+    let shown = || -> Result<(Value, Value)> {
+        let presentation = fs::read(home.path().join("state/nacre/presentation.json"))?;
+        let presentation: Value = serde_json::from_slice(&presentation)?;
+        let picker = store("wallpaper-picker")?;
+        Ok((
+            presentation["mode"].clone(),
+            picker["data"]["paletteAutoMode"].clone(),
+        ))
+    };
+    let presets: Value = serde_json::from_slice(&fs::read(assets.join("palette-presets.json"))?)?;
+    let theme: &[&str] = &["wallpaper-media", "theme"];
+    let preset = json!({"palettePreset":presets[0]["id"]});
+    let bundle: &[&str] = &["software-library", "bundle-apply", "bundle:rose-pine"];
+    for before in [
+        json!({"paletteMode":"light"}),
+        json!({"paletteMode":"dark"}),
+        json!({"paletteAutoMode":true}),
+    ] {
+        for (pick, input) in [(theme, &preset), (bundle, &json!({"scope":"palette"}))] {
+            tool(theme, before.clone())?;
+            let kept = shown()?;
+            assert_eq!(kept.1, json!(before.get("paletteAutoMode").is_some()));
+            tool(pick, input.clone())?;
+            assert_eq!(shown()?, kept, "{before} {pick:?}");
+        }
+    }
+    // The mode on screen counts: a desktop light by its wallpaper alone has the default "dark" stored.
+    tool(theme, json!({"paletteMode":"dark"}))?;
+    let scheme = home.path().join("state/nacre/scheme.json");
+    let mut light: Value = serde_json::from_slice(&fs::read(&scheme)?)?;
+    light["mode"] = json!("light");
+    fs::write(&scheme, light.to_string())?;
+    tool(theme, preset.clone())?;
+    assert_eq!(shown()?.0, "light");
+    let mut chosen = preset;
+    chosen["paletteMode"] = json!("dark");
+    chosen["paletteAutoMode"] = json!(false);
+    tool(theme, chosen)?;
+    assert_eq!(shown()?.0, "dark", "a mode the caller names wins");
     Ok(())
 }
 

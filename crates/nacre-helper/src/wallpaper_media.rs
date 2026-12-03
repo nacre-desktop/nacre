@@ -1163,6 +1163,11 @@ impl Media {
         changes.shift_remove("paletteAccent");
         if values.contains_key("paletteMode") && !values.contains_key("paletteAutoMode") {
             changes.insert("paletteAutoMode".into(), json!(false));
+        } else if values.contains_key("palettePreset") && !values.contains_key("paletteMode") {
+            // A picked theme keeps the mode on screen.
+            let scheme = state::read(&self.paths.state.join("scheme.json"), json!({}))?;
+            let mode = scheme.get("mode").unwrap_or(&previous["paletteMode"]);
+            changes.insert("paletteMode".into(), mode.clone());
         }
         if let Some(value) = values.get("paletteHarmony") {
             changes.insert(

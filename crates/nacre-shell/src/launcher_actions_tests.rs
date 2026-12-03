@@ -99,7 +99,7 @@ fn a_saved_theme_row_applies_its_palette() {
     let (act, _, _) = planned(json!({"row":{"id":"saved","kind":"action","name":"Saved",
         "operation":"software-theme","value":"favorite:0123456789abcdef","disabled":false},"catalog_rev":1}));
     assert!(matches!(act, Act::Run { ref input, .. }
-        if input.as_deref().is_some_and(|input| input.contains("favorite:0123456789abcdef"))));
+        if input.as_deref() == Some(r#"{"palettePreset":"favorite:0123456789abcdef"}"#)));
 }
 
 #[test]
@@ -125,7 +125,11 @@ fn theme_bundle_rows_dispatch_to_bundle_apply() {
                 ["software-library", "bundle-apply", "bundle:rose-pine"]
             );
             let payload: Value = serde_json::from_str(input.as_deref().unwrap()).unwrap();
-            assert_eq!(payload["scope"], "both");
+            assert_eq!(
+                payload,
+                json!({"scope": "both"}),
+                "the desktop keeps its mode"
+            );
         }
         other => panic!("theme bundle should run bundle-apply, got {other:?}"),
     }

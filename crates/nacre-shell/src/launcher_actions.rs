@@ -401,9 +401,7 @@ fn act(row: &MenuUiRow) -> Result<(Act, bool, Option<MenuView>), Option<&'static
         "software-theme"
             if row.bundle != Some(true) && word(text.strip_prefix("favorite:").unwrap_or(text)) =>
         {
-            stay(theme(
-                json!({"palettePreset": text, "paletteMode": row.theme_mode.as_deref().unwrap_or("dark")}),
-            ))
+            stay(theme(json!({"palettePreset": text})))
         }
         "software-theme"
             if row.bundle == Some(true) && word(text.strip_prefix("bundle:").unwrap_or(text)) =>
@@ -413,7 +411,7 @@ fn act(row: &MenuUiRow) -> Result<(Act, bool, Option<MenuView>), Option<&'static
                     "software-library",
                     "bundle-apply",
                     text,
-                    json!({"mode": row.theme_mode.as_deref().unwrap_or("dark"), "scope": scope}),
+                    json!({"scope": scope}),
                 )),
                 _ => bad,
             }
