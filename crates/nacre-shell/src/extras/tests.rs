@@ -393,7 +393,8 @@ fn unconnected_lab_with(
                                     && ids.iter().any(|id| id.as_str() == entry["id"].as_str())
                                 {
                                     entry["thumbnail"] = thumbnail;
-                                    entry["palette"] = json!({"mode":"dark","colours":{"background":"#102030","onSurface":"#f0f0f0","primary":"#22aa88"}});
+                                    entry["palette"] = json!({"mode":"dark","colours":{"background":"#102030","onSurface":"#f0f0f0","primary":"#22aa88",
+                                        "secondary":"#2288aa","tertiary":"#aa8822","primaryContainer":"#114433"}});
                                     if entry["id"] != "/fixture/next.jpg" && entry["id"] != "/fixture/next.mp4" {
                                         entry["preview"] = fixture_image.clone().into();
                                     }
@@ -1154,6 +1155,95 @@ async fn a_pearl_on_screen_is_never_requested_again_by_the_palette_trim() {
         .filter(|entry| !entry["palette"].is_null())
         .count();
     assert_eq!(kept, CATALOGUE_PALETTE_CACHE_LIMIT, "the cap stays");
+}
+
+/// Pick data on its way while the strand moves leaves the rows alone (a rebuild converts every row for Luau): they
+/// follow with the pick. The pearl in the caption gets its dots in the stage that brings it there.
+#[tokio::test(flavor = "current_thread")]
+async fn pick_data_mid_move_waits_for_the_pick_unless_the_caption_needs_its_dots() {
+    use bead::render::{Primitive, Rect, Scene};
+    let mut lab = lab_with_topics(vec!["wallpaper.active".into()]).await;
+    let (extras, open, wake) = open_picker(&mut lab).await;
+    let hydrate = async |lab: &mut Lab, ids: &[&str]| {
+        let mut scene = Scene {
+            layers: Vec::new(),
+            font_files: Vec::new(),
+            primitives: ids
+                .iter()
+                .map(|id| {
+                    Primitive::image(
+                        Rect::new(0., 0., 8., 6.),
+                        std::path::PathBuf::from(format!("@icon:wallpaper:thumbnail:{id}")),
+                    )
+                })
+                .collect(),
+            ..Scene::empty(8., 6.)
+        };
+        extras.state.borrow_mut().catalogue_settled_handles.clear();
+        extras.attach_images(&mut scene, Some(wake.clone()));
+        assert_eq!(lab.calls.recv().await.unwrap().0, "wallpaper.catalogue");
+        for _ in 0..200 {
+            extras.project(&open, Some(wake.clone()));
+            if extras.state.borrow().catalogue.is_none() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("the pick data never landed");
+    };
+    let forget = |id: &str| {
+        let mut state = extras.state.borrow_mut();
+        let entry = state
+            .catalogue_result
+            .iter_mut()
+            .find(|entry| entry["id"] == id);
+        entry.unwrap().as_object_mut().unwrap().remove("palette");
+        state.catalogue_generation += 1;
+    };
+    let dots = |id: &str| {
+        let values = extras.project(&open, Some(wake.clone()));
+        let Value::List(rows) = &values["extras.rows"] else {
+            panic!("no rows");
+        };
+        let row = rows.iter().find(|row| row["id"] == id).unwrap();
+        !row["swatch"].is_null()
+    };
+    let (next, video, gif) = (
+        "/fixture/next.jpg",
+        "/fixture/next.mp4",
+        "/fixture/animated.gif",
+    );
+    hydrate(&mut lab, &[next, video, gif]).await;
+    assert!(
+        dots(next) && dots(video) && dots(gif),
+        "at rest they show at once"
+    );
+    for id in [video, gif] {
+        forget(id);
+        assert!(!dots(id));
+    }
+    extras.act(&format!("wallpaper:move:{next}"), &open, wake.clone());
+    let generation = || extras.state.borrow().catalogue_generation;
+    let before = generation();
+    hydrate(&mut lab, &[video, gif]).await;
+    assert!(!dots(video), "the rows wait for the pick");
+    assert_eq!(generation(), before, "no rebuild while the strand moves");
+    // On to a pearl whose dots the rows lack: its caption has them in this stage, and only this one rebuilds.
+    extras.act(&format!("wallpaper:move:{video}"), &open, wake.clone());
+    assert!(dots(video), "the caption never misses dots that are known");
+    assert_eq!(generation(), before + 1);
+    // The pearl in the caption is the one whose data arrives.
+    forget(video);
+    assert!(!dots(video));
+    hydrate(&mut lab, &[video]).await;
+    assert!(dots(video), "the caption's own pick data shows as it lands");
+    // Waiting rows follow once the pick has landed and its fade is over.
+    forget(gif);
+    assert!(!dots(gif));
+    hydrate(&mut lab, &[gif]).await;
+    assert!(!dots(gif));
+    extras.state.borrow_mut().wallpaper_pending = None;
+    assert!(dots(gif), "the landed pick brings them");
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -2548,9 +2638,8 @@ fn strand_rows(count: usize, kind: &str) -> Value {
                     "thumbnail":format!("wallpaper:thumbnail:0:/fixture/wallpaper-{index:02}"),
                     "preview":"",
                     "active":index == 5,
-                    "palette":{"mode":"dark","colours":{
-                        "background":"#0b0c10","onSurface":"#f0f0f0","primary":hex(1.),
-                        "secondary":hex(0.7),"tertiary":hex(1.2),"primaryContainer":hex(0.5)}}
+                    "swatch":{"background":"#0b0c10","onSurface":"#f0f0f0","primary":hex(1.),
+                        "secondary":hex(0.7),"tertiary":hex(1.2),"primaryContainer":hex(0.5)}
                 })
             })
             .collect(),

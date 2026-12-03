@@ -173,6 +173,8 @@ struct State {
     /// project() runs on every Strand frame. `catalogue_generation` counts entry edits the key cannot see.
     rows_cache: Option<(RowsKey, Value)>,
     catalogue_generation: u64,
+    /// A pick-data reply changed entries the rows do not show yet, see [`State::rows_due`].
+    rows_stale: bool,
     catalogue_preloaded: bool,
     catalogue_request_ids: Vec<String>,
     catalogue_request_handles: Vec<String>,
@@ -224,6 +226,17 @@ struct State {
     viewport: (u32, u32),
 }
 impl State {
+    /// Pick data brings the rows only caption dots: while the strand moves it waits for the pick's own rebuild, unless
+    /// the pearl in the caption has none. A rebuild converts every row for Luau.
+    fn rows_due(&self) -> bool {
+        let moving = self.wallpaper_pending.is_some()
+            || self
+                .wallpaper_fired_at
+                .is_some_and(|at| at.elapsed() < self.wallpaper_fade);
+        !moving
+            || matches!(&self.rows_cache, Some((_, Value::List(rows))) if rows.iter().any(|row|
+                row["id"].as_str() == self.wallpaper_focus.as_deref() && row.get("swatch").is_none()))
+    }
     /// When the thumbnail retries a stage can act on are due: `attach_images` only advances a slot whose handle the
     /// scene shows and the catalogue has settled. Bumping the rows for any other due slot re-evaluated the whole
     /// Strand view on every frame of a move (~22 times a move) for nothing.
@@ -1313,7 +1326,11 @@ impl Extras {
                     }
                     let keep = palettes_to_keep(&state.catalogue_visible_handles, &request_ids);
                     trim_catalogue_palette_cache(&mut state.catalogue_result, &keep);
-                    state.catalogue_generation += 1;
+                    if request_ids.is_empty() || resources_changed {
+                        state.catalogue_generation += 1;
+                    } else {
+                        state.rows_stale = true;
+                    }
                     crate::wallpaper_catalogue_cache::store_in_background(&state.catalogue_result);
                     if resources_changed {
                         state.image_revision = state.image_revision.wrapping_add(1);
@@ -1368,6 +1385,9 @@ impl Extras {
                 state.frames.landed(started);
             }
             if boot.is_some() && state.catalogue_boot == boot {
+                if state.rows_stale && state.rows_due() {
+                    state.catalogue_generation += 1;
+                }
                 let key: RowsKey = (
                     boot.clone(),
                     state.image_revision,
@@ -1384,6 +1404,7 @@ impl Extras {
                     _ => None,
                 };
                 if wallpaper_rows.is_none() {
+                    state.rows_stale = false;
                     let built: Vec<Json> = state
                         .catalogue_result
                         .iter()
