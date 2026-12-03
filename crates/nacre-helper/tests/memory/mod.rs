@@ -233,6 +233,12 @@ fn catalogue_and_lock_raster_bursts_settle_below_sixty_mib() -> Result<()> {
         state.join("presentation.json"),
         serde_json::to_vec(&record)?,
     )?;
+    // An applied wallpaper: without it the first start selects the bundled demo over this picture.
+    fs::create_dir_all(state.join("wallpaper"))?;
+    fs::write(
+        state.join("wallpaper/last.txt"),
+        image.as_os_str().as_encoded_bytes(),
+    )?;
     let source_path = root.join("niri.sock");
     let _source = Source::new(source_path.clone())?;
     let folder = root.join("private");
