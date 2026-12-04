@@ -226,7 +226,11 @@ return {id="workspaces",title="Workspaces",icon="view_carousel",category="bar",d
                     -- QML NacreWorkspacePearl: 22 px current / 20 occupied / 18 empty; the enamel is the accent warmed toward cream
                     -- under the themed shading (gradients off: the flat warmed colour; QML numberSurface).
                     local shaded=lit and kit.tokens.gradients
-                    for _,node in enamel("pearl",16-size/2,t.workspace_height/2-size/2,size,lit and (shaded and accent or ui.tint(accent,t.pearl_cream,on and .4 or .1)) or c.base,on) do
+                    local fill=lit and (shaded and accent or ui.tint(accent,t.pearl_cream,on and .4 or .1)) or c.base
+                    -- The numeral takes the ink that reads best on its pearl (one dark ink fell to 1:1 on light themes'
+                    -- darker accents); the gloss lays about 14 % cream under the glyph.
+                    local ink=ui.ink_on(shaded and ui.tint(accent,t.pearl_cream,.14) or fill,t.pearl_dark,t.pearl_light)
+                    for _,node in enamel("pearl",16-size/2,t.workspace_height/2-size/2,size,fill,on) do
                         if lit or node.id=="pearl" then add(node) end
                     end
                     local stroke=on and t.pearl_current_border or not lit and t.pearl_empty_border or 0
@@ -235,7 +239,7 @@ return {id="workspaces",title="Workspaces",icon="view_carousel",category="bar",d
                         add(ui.Box{id="ring",position="absolute",left=16-size/2+stroke/2,top=t.workspace_height/2-size/2+stroke/2,width=size-stroke,height=size-stroke,radius=(size-stroke)/2,
                             fill="transparent",border_width=stroke,border_color=on and ui.alpha("onSurface",.5) or ui.alpha(accent,.9)})
                     end
-                    add(centered_text{id="number",position="absolute",left=16-size/2,top=t.workspace_height/2-(#label<2 and t.workspace_number_font or 9)*t.line_height/2,text=label,width=size,font_size=#label<2 and t.workspace_number_font or 9,font_weight=on and 600 or 500,family="IBM Plex Sans",text_align="center",color=lit and t.pearl_dark or "onSurfaceVariant"})
+                    add(centered_text{id="number",position="absolute",left=16-size/2,top=t.workspace_height/2-(#label<2 and t.workspace_number_font or 9)*t.line_height/2,text=label,width=size,font_size=#label<2 and t.workspace_number_font or 9,font_weight=on and 600 or 500,family="IBM Plex Sans",text_align="center",color=lit and ink or "onSurfaceVariant"})
                     add(ui.Row{id="apps",position="absolute",left=33,top=0,width=math.max(0,width-33),height=t.workspace_height,gap=3,align="center",visible=#apps>0,table.unpack(apps)})
                     button=kit.Button{id="workspace",position="absolute",left=gs,top=0,width=animated_width,height=t.workspace_height,radius=t.workspace_radius,padding=0,fill="transparent",hover_fill=ui.alpha(accent,.1),shrink=0,
                         on_activate=activate,

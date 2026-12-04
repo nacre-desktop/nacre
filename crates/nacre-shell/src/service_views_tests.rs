@@ -1707,6 +1707,111 @@ fn workspace_app_icons_style_shows_every_window() -> Result<()> {
     Ok(())
 }
 
+/// SH-1204-1: a pearl's numeral takes the ink, dark or light, that reads best on its enamel. A light theme's accents
+/// are mid to dark (they hold 3:1 on its light grounds), and one dark ink fell to about 1:1 on them (2026-12-04,
+/// accent option D). Every numeral now holds 3:1 on its pearl with the gloss's cream under the glyph.
+#[test]
+fn workspace_numerals_read_on_their_pearls_in_a_light_theme() -> Result<()> {
+    fn luminance(c: [u8; 4]) -> f64 {
+        let lin = |v: u8| {
+            let v = f64::from(v) / 255.;
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
+    }
+    let contrast = |a: [u8; 4], b: [u8; 4]| {
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    };
+    let mut doc: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
+        root().join("tests/fixtures/palette-light.json"),
+    )?)?;
+    for (role, hex) in [
+        ("primaryVivid", "3a46b8"),
+        ("secondaryVivid", "7a2f90"),
+        ("tertiaryVivid", "1f5a75"),
+    ] {
+        doc["colours"][role] = hex.into();
+    }
+    let dir = std::env::temp_dir().join(format!("pearl-numerals-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    let palette = dir.join("palette-light-dark-accents.json");
+    std::fs::write(&palette, doc.to_string())?;
+    let mut values = super::initial_models()?;
+    values.extend(parity_models());
+    values.insert(
+        "bead.workspaces".into(),
+        Value::list(
+            (1..=6)
+                .map(|i| serde_json::json!({"id":format!("ws{i}"),"index":i,"label":i.to_string(),"active":i==1,"occupied":true}))
+                .collect(),
+        ),
+    );
+    let config = Config {
+        width: 1920,
+        height: 50,
+        scale: 1.,
+    };
+    let mut h = Harness::load(
+        &root(),
+        Path::new("bar/main.luau"),
+        &palette,
+        values,
+        config,
+    )?;
+    settle_harness_animations(&mut h)?;
+    let _ = std::fs::remove_dir_all(&dir);
+    let cream = [0xff, 0xf9, 0xf1, 0xff];
+    let glossed = |fill: [u8; 4]| -> [u8; 4] {
+        std::array::from_fn(|i| {
+            (f64::from(fill[i]) * 0.86 + f64::from(cream[i]) * 0.14).round() as u8
+        })
+    };
+    let scene = h.scene();
+    let mut pearls = Vec::new();
+    let mut numerals = Vec::new();
+    // The workspace row sits in the bar's left island.
+    for layer in &scene.layers {
+        for primitive in &scene.primitives[layer.own.clone()] {
+            match primitive {
+                bead::render::Primitive::Rounded { rect, fill, .. }
+                    if (18. ..=22.).contains(&rect.w) && fill[3] == 255 && rect.x < 600. =>
+                {
+                    pearls.push((*rect, *fill))
+                }
+                bead::render::Primitive::Text {
+                    rect, text, color, ..
+                } if text.len() == 1 && ("1"..="6").contains(&text.as_str()) && rect.x < 600. => {
+                    numerals.push((text.clone(), *rect, *color))
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut checked = 0;
+    for (text, rect, ink) in &numerals {
+        let (x, y) = (rect.x + rect.w / 2., rect.y + rect.h / 2.);
+        let Some((_, fill)) = pearls
+            .iter()
+            .find(|(p, _)| x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h)
+        else {
+            continue;
+        };
+        let ratio = contrast(*ink, glossed(*fill));
+        assert!(
+            ratio >= 3.,
+            "numeral {text} {ink:?} on {fill:?}: {ratio:.2}"
+        );
+        checked += 1;
+    }
+    assert_eq!(checked, 6, "every pearl's numeral: {numerals:?}");
+    Ok(())
+}
+
 /// Owner bug 2026-11-24: a measured wallpaper with a fully dark or bright cell (0.0, 1.0) in
 /// bead.desktop.wallpaper.luma made every bar action fail ("Rust-owned and read-only to actions":
 /// Luau hands 0.0 back as 0), so a press-drag on any bar item blanked the bar. Bead B0393 compares
