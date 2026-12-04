@@ -570,31 +570,37 @@ pub(crate) struct Preview {
     predecode: Mutex<BTreeMap<String, Arc<Predecoder>>>,
     prefetch: crate::wallpaper_prefetch::Prefetch,
     changed: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
-    /// The fade the strand asked for its latest change, and when.
-    fade: Mutex<Option<(bead::wayland::WallpaperFade, Instant)>>,
+    /// When Bead last started a fade (its latest output or retarget) while this selection generation was current.
+    faded: Mutex<Option<(u64, Instant)>>,
 }
-/// A pick's fade only applies to the changes it caused (the change itself and its retargets).
-const FADE_LIFETIME: Duration = Duration::from_secs(3);
+/// Every wallpaper change, a Strand pick or settings', the CLI's or a slideshow's (owner 2026-12-04, "LtL Long hold"):
+/// Bead's Line to light over 1.5 s, linear as it was made. A frame without maps fades plainly.
+pub(crate) const TRANSITION: bead::wayland::WallpaperFade = bead::wayland::WallpaperFade {
+    kind: bead::wayland::WallpaperFadeKind::LineToLight,
+    duration_ms: 1500,
+    curve: bead::core::animation::Curve::Linear,
+};
 impl Preview {
-    /// The strand's fade: `Fade` over `duration_ms`, out-quint like the pearls move. `None` clears
-    /// it, so later changes use Bead's default.
-    pub(crate) fn fade_next(&self, duration_ms: Option<u32>) {
-        *self.fade.lock().unwrap_or_else(|p| p.into_inner()) = duration_ms.map(|duration_ms| {
-            (
-                bead::wayland::WallpaperFade {
-                    duration_ms,
-                    curve: bead::core::animation::Curve::OutQuint,
-                    ..Default::default()
-                },
-                Instant::now(),
-            )
-        });
+    /// Bead asks for the fade as it starts one (each output, each retarget): the current selection's starts now.
+    pub(crate) fn fade_started(&self) {
+        if let Some(selection) = self.selected() {
+            *self.faded.lock().unwrap_or_else(|p| p.into_inner()) =
+                Some((selection.generation, Instant::now()));
+        }
     }
-
-    /// Bead asks at every fade start and every retarget; `None` is its default fade.
-    pub(crate) fn take_fade(&self) -> Option<bead::wayland::WallpaperFade> {
-        let (fade, asked) = (*self.fade.lock().unwrap_or_else(|p| p.into_inner()))?;
-        (asked.elapsed() <= FADE_LIFETIME).then_some(fade)
+    /// When the latest fade of selection `generation` started, if one has.
+    pub(crate) fn faded_at(&self, generation: u64) -> Option<Instant> {
+        self.faded
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .filter(|(faded, _)| *faded == generation)
+            .map(|(_, at)| at)
+    }
+    /// Whether selection `generation` is still the current one: the daemon refusing it cancels it, as a newer
+    /// pick replaces it.
+    pub(crate) fn selects(&self, generation: u64) -> bool {
+        self.selected()
+            .is_some_and(|selection| selection.generation == generation)
     }
 
     /// B0171: decode the catalogue's still images to every output's display size in the
@@ -1342,6 +1348,23 @@ impl Consumer {
         if let Ok(mut prepared) = self.prepared.lock() {
             prepared.insert(output.clone(), decoded_pair.clone());
         }
+        let palette = palette(&decoded.pair);
+        // The Line to light fade reads maps of the new picture, in this output's own frame (the fader samples them
+        // with its UVs), built here off the main thread. Only frames that `fade` gives the transition need them.
+        let shown = self
+            .displayed
+            .lock()
+            .ok()
+            .and_then(|shown| shown.get(&output).cloned());
+        let maps = shown
+            .is_some_and(|shown| !same_pixels(&decoded_pair, &shown))
+            .then(|| {
+                let role = |name| palette.get(name).map_or([128; 3], |c| [c[0], c[1], c[2]]);
+                let roles = [role("primary"), role("secondary"), role("tertiary")];
+                bead::render::fade_maps::build(&decoded.rgba, decoded.width, decoded.height, roles)
+            })
+            .and_then(Result::ok)
+            .map(Arc::new);
         let frame = bead::wayland::WallpaperFrame {
             output: output.clone(),
             revision: decoded.pair.revision,
@@ -1349,8 +1372,9 @@ impl Consumer {
             height: decoded.height,
             rgba: decoded.rgba,
             previous_rgba: None,
-            palette: palette(&decoded.pair),
+            palette,
             commit_token,
+            maps,
         };
         let frame = if let Some(staged) = staged {
             staged(frame);
@@ -1466,8 +1490,28 @@ impl bead::wayland::WallpaperProvider for Consumer {
                 .unwrap_or_else(|p| p.into_inner())
                 .fade_started(epoch_ms(), revision);
         }
-        let fade = self.preview.take_fade();
-        // Row 83 (3a): the video holds its frame for the fade (the shell's default fade is Bead's default).
+        // Only new pixels on a shown wallpaper play the transition. A palette or mode re-stage (Bead asks for its
+        // palette ease) and the session's first wallpaper take Bead's default, as before: Line to light without maps
+        // would only log a fallback.
+        let next = self
+            .prepared
+            .lock()
+            .ok()
+            .and_then(|prepared| prepared.get(output).cloned());
+        let shown = self
+            .displayed
+            .lock()
+            .ok()
+            .and_then(|shown| shown.get(output).cloned());
+        let fade = next
+            .zip(shown)
+            .is_some_and(|(next, shown)| !same_pixels(&next, &shown))
+            .then_some(TRANSITION);
+        if fade.is_some() {
+            // A Strand pick's peek holds the windows until this fade has played out.
+            self.preview.fade_started();
+        }
+        // Row 83 (3a): the video holds its frame for the fade.
         crate::wallpaper_motion::hold_for(Duration::from_millis(
             fade.unwrap_or_default().duration_ms.into(),
         ));
@@ -2598,29 +2642,20 @@ mod tests {
     }
 
     #[test]
-    fn the_strand_fade_applies_to_its_change_and_retargets_until_cleared() {
-        use bead::wayland::{WallpaperFade, WallpaperFadeKind};
+    fn a_fade_start_is_kept_for_the_selection_current_when_bead_asked() {
         let preview = Preview::default();
-        assert_eq!(preview.take_fade(), None, "no pick, default fade");
-        preview.fade_next(Some(500));
-        let fade = WallpaperFade {
-            kind: WallpaperFadeKind::Fade,
-            duration_ms: 500,
-            curve: bead::core::animation::Curve::OutQuint,
-        };
-        assert_eq!(preview.take_fade(), Some(fade));
-        assert_eq!(
-            preview.take_fade(),
-            Some(fade),
-            "Bead's retargets ask again"
-        );
-        preview.fade_next(Some(400));
-        assert_eq!(preview.take_fade().map(|fade| fade.duration_ms), Some(400));
-        preview.fade_next(None);
-        assert_eq!(preview.take_fade(), None);
-        preview.fade_next(Some(500));
-        *preview.fade.lock().unwrap() = Some((fade, Instant::now() - FADE_LIFETIME * 2));
-        assert_eq!(preview.take_fade(), None, "a stale pick does not leak");
+        preview.fade_started();
+        let first = preview.select("boot".into(), "/fixture/a.jpg".into(), "image".into(), None);
+        assert!(preview.selects(first));
+        assert_eq!(preview.faded_at(first), None, "no fade has started for it");
+        let before = Instant::now();
+        preview.fade_started();
+        assert!(preview.faded_at(first).is_some_and(|at| at >= before));
+        let second = preview.select("boot".into(), "/fixture/b.jpg".into(), "image".into(), None);
+        assert!(!preview.selects(first), "a newer pick replaces it");
+        assert_eq!(preview.faded_at(second), None);
+        assert!(preview.cancel(second));
+        assert!(!preview.selects(second), "a refused pick is cancelled");
     }
 
     #[test]
@@ -3101,6 +3136,51 @@ mod tests {
         let mut other = pair(2);
         other.path = "/other.png".into();
         assert!(!same_pixels(&other, &shown));
+    }
+    /// Only new pixels on a shown wallpaper ask for Line to light. A palette or mode re-stage (Bead asks for its
+    /// palette ease) and the session's first wallpaper get Bead's default and record no fade start for the peek.
+    #[tokio::test]
+    async fn only_new_pixels_on_a_shown_wallpaper_ask_for_line_to_light() {
+        let socket = std::env::temp_dir().join(format!("ltl-fade-{}.sock", std::process::id()));
+        let preview = Arc::new(Preview::default());
+        let for_consumer = preview.clone();
+        let consumer = tokio::task::spawn_blocking(move || {
+            Consumer::start_with_preview(socket, for_consumer).unwrap()
+        })
+        .await
+        .unwrap();
+        let generation = preview.select("boot".into(), "/other.png".into(), "image".into(), None);
+        let prepare = |next: ActiveWallpaper| {
+            consumer
+                .prepared
+                .lock()
+                .unwrap()
+                .insert("DP-1".into(), next);
+        };
+        prepare(pair(1));
+        assert_eq!(consumer.fade("DP-1"), None, "the session's first wallpaper");
+        consumer
+            .displayed
+            .lock()
+            .unwrap()
+            .insert("DP-1".into(), pair(1));
+        let mut restaged = pair(2);
+        restaged
+            .palette
+            .colours
+            .insert("primary".into(), "#445566".into());
+        prepare(restaged);
+        assert_eq!(consumer.fade("DP-1"), None, "a palette or mode re-stage");
+        assert_eq!(
+            preview.faded_at(generation),
+            None,
+            "neither starts the peek's fade"
+        );
+        let mut other = pair(3);
+        other.path = "/other.png".into();
+        prepare(other);
+        assert_eq!(consumer.fade("DP-1"), Some(TRANSITION), "new pixels");
+        assert!(preview.faded_at(generation).is_some());
     }
     fn pair(revision: u64) -> ActiveWallpaper {
         serde_json::from_value(serde_json::json!({"revision":revision,"palette_revision":revision,"path":"/wall.png","file_identity":{"device":"1","inode":"2","size":4,"mtime_sec":0,"mtime_nsec":0,"ctime_sec":0,"ctime_nsec":0},"presentation":"crop","palette":{"mode":"dark","colours":{"background":"#000000","onSurface":"#ffffff","primary":"#112233"}}})).unwrap()

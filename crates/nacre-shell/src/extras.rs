@@ -206,9 +206,11 @@ struct State {
     peek_pending: Option<Arc<std::sync::Mutex<Option<Vec<crate::backends::niri::PeekHold>>>>>,
     /// Keeps the fallback's workspace call alive until it has been sent.
     peek_call: Option<CallTicket>,
-    /// A closed visit's compositor hold ends here, once the close has slid away (or with the view, if Bead
-    /// retires it first); a reopen before it keeps the hold.
+    /// A closed visit's compositor hold ends here, once the close has slid away and the visit's pick has faded in
+    /// (or with the view, if Bead retires it first); a reopen before it keeps the hold.
     peek_release_at: Option<Instant>,
+    /// This visit's latest pick: its preview selection generation and when it was made.
+    wallpaper_pick: Option<(u64, Instant)>,
     /// The nacre-niri command socket, when the session runs on niri.
     niri_socket: Option<std::path::PathBuf>,
     wallpaper_prefetched: bool,
@@ -616,10 +618,13 @@ impl WallpaperActivationQueue {
 const THUMB_RETRY_FIRST: Duration = Duration::from_millis(if cfg!(test) { 40 } else { 500 });
 const THUMB_RETRY_NEXT: Duration = Duration::from_millis(if cfg!(test) { 20 } else { 1500 });
 const THUMB_RETRIES: u8 = 6;
-/// Strand moves, and a pick's wallpaper change, run for this long (out-quint, like the pearls; shell/extras/tokens.luau
-/// move_duration). Moving along the strand changes only the strand; the desktop follows a pick (Enter or a click),
-/// never a step (owner 2026-12-04, option B).
+/// Strand moves run for this long (out-quint, like the pearls; shell/extras/tokens.luau move_duration). Moving along
+/// the strand changes only the strand; the desktop follows a pick (Enter or a click), never a step (owner 2026-12-04,
+/// option B), with `wallpaper::TRANSITION`.
 const WALLPAPER_MOVE_MS: u32 = 500;
+/// A pick's peek keeps the windows away until its transition has played out (owner 2026-12-04), never longer than this
+/// after the pick: a fade that never starts or a lost reply cannot leave them hidden.
+const PICK_HOLD_CAP: Duration = Duration::from_secs(4);
 /// Moves closer together than twice this are a glide (a held key, a flick): the strand draws them as one sweep.
 const WALLPAPER_RETARGET_CAP: Duration = Duration::from_millis(180);
 /// A held arrow's moves are never queued: one that arrives less than this after the last accepted move is dropped, so
@@ -1740,6 +1745,7 @@ impl Extras {
             state.wallpaper_shown = None;
             state.wallpaper_focus = None;
             state.peek_release_at = None;
+            state.wallpaper_pick = None;
         }
         // Warm while open: taken once the open storyboard has settled (the fade run is not primed under it),
         // dropped on every close (the same single site as the peek).
@@ -1762,17 +1768,24 @@ impl Extras {
             self.peek_engage(wake);
         } else if closing {
             // Owner 2026-11-25: the windows fade back in after the close has slid away, not under it (niri's
-            // per-tile fade and an X11 reconfigure cost the close's commits 2-5 16-27 ms). The workspace fallback
-            // still returns at once: a retired view could not send its switch back.
+            // per-tile fade and an X11 reconfigure cost the close's commits 2-5 16-27 ms); after a pick, once its
+            // transition has played out (owner 2026-12-04). The workspace fallback still returns at once: a retired
+            // view could not send its switch back.
             if matches!(self.state.borrow().peek, Some(Peek::Held { .. })) {
-                self.state.borrow_mut().peek_release_at = Some(Instant::now() + STRAND_CLOSE);
+                let slide = Instant::now() + STRAND_CLOSE;
+                let release = self.transition_end().map_or(slide, |end| end.max(slide));
+                self.state.borrow_mut().peek_release_at = Some(release);
             } else {
                 self.peek_release(wake);
             }
         } else if open {
             self.peek_resolve(wake);
         } else if settled {
-            self.peek_release(wake);
+            // The pick's fade may have started after the hold was set: it holds to that fade's end too.
+            match self.transition_end().filter(|end| Instant::now() < *end) {
+                Some(end) => self.state.borrow_mut().peek_release_at = Some(end),
+                None => self.peek_release(wake),
+            }
         }
     }
     /// Clear the windows away so the real wallpaper preview is what the owner sees.
@@ -1878,7 +1891,7 @@ impl Extras {
             self.state.borrow_mut().peek_call = call;
         }
     }
-    fn activate_wallpaper(&self, id: &str, fade_ms: u32, wake: CallWake) {
+    fn activate_wallpaper(&self, id: &str, wake: CallWake) {
         let boot = self.client.status().boot.clone();
         let state = self.state.borrow();
         if state.catalogue_boot != boot {
@@ -1945,9 +1958,6 @@ impl Extras {
             .unwrap_or_else(|p| p.into_inner())
             .preview
             .clone();
-        if let Some(preview) = &preview {
-            preview.fade_next(Some(fade_ms));
-        }
         let generation = preview.as_ref().map(|preview| {
             preview.select_at_with_palette(crate::wallpaper::SelectionRequest {
                 boot: boot.clone(),
@@ -1964,6 +1974,20 @@ impl Extras {
         if !admitted && let (Some(preview), Some(generation)) = (preview, generation) {
             preview.cancel(generation);
         }
+        self.state.borrow_mut().wallpaper_pick =
+            generation.map(|generation| (generation, selected_at));
+    }
+    /// When this visit's pick has played out: its fade's start (Bead asks for it then; until it has, the pick) plus
+    /// the transition and 100 ms, at most PICK_HOLD_CAP after the pick; now when the daemon refused it.
+    fn transition_end(&self) -> Option<Instant> {
+        let (generation, picked) = self.state.borrow().wallpaper_pick?;
+        let preview = self.wallpaper_preview()?;
+        if !preview.selects(generation) {
+            return Some(Instant::now());
+        }
+        let start = preview.faded_at(generation).unwrap_or(picked);
+        let length = u64::from(crate::wallpaper::TRANSITION.duration_ms) + 100;
+        Some((start + Duration::from_millis(length)).min(picked + PICK_HOLD_CAP))
     }
     /// Apply a pick: the wallpaper (and the pre-decoded window around its pearl) follow it.
     fn fire_move(&self, id: &str, wake: CallWake) {
@@ -1982,7 +2006,7 @@ impl Extras {
         }
         drop(state);
         if !unchanged {
-            self.activate_wallpaper(id, WALLPAPER_MOVE_MS, wake);
+            self.activate_wallpaper(id, wake);
         }
         self.state.borrow_mut().frames.landed(started);
     }
@@ -2021,7 +2045,7 @@ impl Extras {
                 return;
             }
             if let Some(id) = request.strip_prefix("wallpaper:activate:") {
-                self.activate_wallpaper(id, WALLPAPER_MOVE_MS, wake);
+                self.activate_wallpaper(id, wake);
                 return;
             }
         }

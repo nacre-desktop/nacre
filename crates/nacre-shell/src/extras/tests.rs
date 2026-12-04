@@ -4123,30 +4123,100 @@ async fn steps_move_only_the_strand_and_never_the_desktop() {
         "the strand moved"
     );
 }
-/// Enter applies the pearl the strand rests on, once, with the 500 ms out-quint fade, and closes.
+/// Enter applies the pearl the strand rests on, once, and closes (the change itself is `wallpaper::TRANSITION`).
 #[tokio::test(flavor = "current_thread")]
-async fn enter_applies_the_pick_once_with_a_500_ms_out_quint_fade() {
+async fn enter_applies_the_pick_once_and_closes() {
     let mut lab = lab_with_topics(vec!["wallpaper.active".into()]).await;
     let (extras, open, wake) = open_picker(&mut lab).await;
     extras.act("wallpaper:move:/fixture/next.jpg", &open, wake.clone());
     extras.act("wallpaper:commit:/fixture/next.jpg", &open, wake.clone());
     assert_eq!(activated(&mut lab).await, "/fixture/next.jpg");
-    if let Some(preview) = extras.wallpaper_preview() {
-        let fade = preview.take_fade().expect("the strand asked for a fade");
-        assert_eq!(fade.kind, bead::wayland::WallpaperFadeKind::Fade);
-        assert_eq!(fade.duration_ms, 500);
-        assert_eq!(fade.curve, bead::core::animation::Curve::OutQuint);
-        assert_eq!(
-            preview.take_fade(),
-            Some(fade),
-            "a retarget gets the same fade"
-        );
-    }
     let values = extras.project(&open, Some(wake.clone()));
     assert_eq!(values["panel.open"], Value::Bool(false), "Enter closes");
     extras.project(&closed(&open), Some(wake));
     tokio::time::sleep(Duration::from_millis(u64::from(WALLPAPER_MOVE_MS) + 100)).await;
     assert!(lab.calls.try_recv().is_err(), "once");
+}
+/// A held peek, with the Strand's wallpaper preview, for the peek tests.
+fn hold_the_windows(extras: &Extras) -> Arc<crate::wallpaper::Preview> {
+    let preview = Arc::new(crate::wallpaper::Preview::default());
+    extras
+        .wallpaper_actions
+        .as_ref()
+        .unwrap()
+        .lock()
+        .unwrap()
+        .preview = Some(preview.clone());
+    extras.state.borrow_mut().peek = Some(Peek::Held { _holds: Vec::new() });
+    preview
+}
+/// Owner 2026-12-04: after a pick the windows stay away until its transition has played out, timed from its fade's
+/// start once Bead has asked for it (from the pick before that), never past PICK_HOLD_CAP; then they come back.
+#[tokio::test(flavor = "current_thread")]
+async fn a_pick_holds_the_windows_until_its_transition_has_played_out() {
+    let mut lab = lab_with_topics(vec!["wallpaper.active".into()]).await;
+    let (extras, open, wake) = open_picker(&mut lab).await;
+    let preview = hold_the_windows(&extras);
+    extras.act("wallpaper:land:/fixture/next.jpg", &open, wake.clone());
+    assert_eq!(activated(&mut lab).await, "/fixture/next.jpg");
+    let (generation, picked) = extras.state.borrow().wallpaper_pick.expect("the pick");
+    let transition =
+        Duration::from_millis(u64::from(crate::wallpaper::TRANSITION.duration_ms) + 100);
+    let release = || extras.state.borrow().peek_release_at.expect("held");
+    extras.project(&closed(&open), Some(wake.clone()));
+    assert_eq!(release(), picked + transition, "no fade yet: from the pick");
+    // Bead starts the fade after the hold was set: at its end the hold moves to the fade's.
+    preview.fade_started();
+    let started = preview.faded_at(generation).expect("the fade started");
+    extras.state.borrow_mut().peek_release_at = Some(Instant::now());
+    extras.project(&closed(&open), Some(wake.clone()));
+    assert_eq!(release(), started + transition);
+    assert!(
+        extras.state.borrow().peek.is_some(),
+        "the windows are still away"
+    );
+    // A fade that keeps starting late never holds them past the cap.
+    extras.state.borrow_mut().wallpaper_pick = Some((generation, Instant::now() - PICK_HOLD_CAP));
+    extras.state.borrow_mut().peek_release_at = Some(Instant::now());
+    extras.project(&closed(&open), Some(wake));
+    assert!(extras.state.borrow().peek.is_none(), "back at the cap");
+}
+/// Esc without a pick brings the windows back once the close has slid away, as before.
+#[tokio::test(flavor = "current_thread")]
+async fn esc_without_a_pick_releases_the_windows_after_the_close_slide() {
+    let mut lab = lab_with_topics(vec!["wallpaper.active".into()]).await;
+    let (extras, open, wake) = open_picker(&mut lab).await;
+    hold_the_windows(&extras);
+    extras.act("wallpaper:move:/fixture/next.jpg", &open, wake.clone());
+    let before = Instant::now();
+    extras.project(&closed(&open), Some(wake));
+    let release = extras.state.borrow().peek_release_at.expect("held");
+    assert!(release >= before + STRAND_CLOSE && release <= Instant::now() + STRAND_CLOSE);
+}
+/// A pick the daemon refuses changes nothing: the windows come back with the close as after no pick.
+#[tokio::test(flavor = "current_thread")]
+async fn a_refused_pick_releases_the_windows_after_the_close_slide() {
+    let mut lab =
+        lab_with_activation_behavior(vec!["wallpaper.active".into()], false, true, 0).await;
+    let (extras, open, wake) = open_picker(&mut lab).await;
+    let preview = hold_the_windows(&extras);
+    extras.act("wallpaper:land:/fixture/next.jpg", &open, wake.clone());
+    let (generation, _) = extras.state.borrow().wallpaper_pick.expect("the pick");
+    for _ in 0..200 {
+        extras.project(&open, Some(wake.clone()));
+        if !preview.selects(generation) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(
+        !preview.selects(generation),
+        "the refusal cancelled the pick"
+    );
+    let before = Instant::now();
+    extras.project(&closed(&open), Some(wake));
+    let release = extras.state.borrow().peek_release_at.expect("held");
+    assert!(release <= Instant::now() + STRAND_CLOSE && release >= before + STRAND_CLOSE);
 }
 /// Two clicked landings, the first still in flight: the later one is the selection sent and kept. Each logs the file
 /// metadata its move read instead of probing the file again on the stage, and is timed for STRAND_FRAMES.
