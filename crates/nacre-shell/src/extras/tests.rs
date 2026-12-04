@@ -5337,6 +5337,7 @@ fn strand_frames_reports_one_line_per_burst() {
     assert_eq!(log.frame(at(10), true), None);
     log.stages.extend([4., 6.]);
     log.stage_cpu.extend([1., 5.]);
+    log.stage_events.extend(["key", "palette"]);
     log.landing = (3., 1.5);
     for (ms, moving) in [(18, true), (26, true), (60, true)] {
         assert_eq!(log.frame(at(ms), moving), None);
@@ -5346,7 +5347,7 @@ fn strand_frames_reports_one_line_per_burst() {
         .expect("the settle frame closes the burst");
     assert_eq!(
         line,
-        "STRAND_FRAMES phase=open frames=4 duration_ms=58 interval_mean=14.5 p95=34.0 max=34.0 gap_at=3 stages=2 stage_mean_ms=5.0 stage_max_ms=6.0 stage_cpu_mean_ms=3.0 stage_cpu_max_ms=5.0 landing_wall_ms=3.0 landing_cpu_ms=1.5"
+        "STRAND_FRAMES phase=open frames=4 duration_ms=58 interval_mean=14.5 p95=34.0 max=34.0 gap_at=3 stages=2 stage_mean_ms=5.0 stage_max_ms=6.0 stage_cpu_mean_ms=3.0 stage_cpu_max_ms=5.0 stage_cpu_max_at=1 stage_cpu_max_event=palette landing_wall_ms=3.0 landing_cpu_ms=1.5"
     );
     // Only a visit's first burst is its open storyboard.
     assert!(!log.opening);
@@ -5355,12 +5356,38 @@ fn strand_frames_reports_one_line_per_burst() {
             && log.intervals.is_empty()
             && log.stages.is_empty()
             && log.stage_cpu.is_empty()
+            && log.stage_events.is_empty()
     );
     assert_eq!(log.landing, (0., 0.));
     assert_eq!(
         log.frame(at(90), false),
         None,
         "and the next rest frame is silent again"
+    );
+}
+/// Each Strand stage records the event it handled, for STRAND_FRAMES' `stage_cpu_max_event`.
+#[tokio::test(flavor = "current_thread")]
+async fn strand_stages_record_their_event() {
+    use bead::wayland::UiEvent;
+    let lab = lab().await;
+    let extras = Rc::new(Extras::new(Kind::Wallpaper, lab.client.clone()).unwrap());
+    for event in [
+        UiEvent::Command {
+            command: "right".into(),
+            shift: false,
+        },
+        UiEvent::WallpaperPalette(BTreeMap::new()),
+        UiEvent::Timer { token: 1 },
+        UiEvent::Model(BTreeMap::new()),
+        UiEvent::Relayout,
+    ] {
+        // Each stage built a moving scene, so the burst keeps it.
+        extras.frame_built(true);
+        drop(Extras::stage_timer(&extras, &event));
+    }
+    assert_eq!(
+        extras.state.borrow().frames.stage_events,
+        ["key", "palette", "timer", "model", "other"]
     );
 }
 

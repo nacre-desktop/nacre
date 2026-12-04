@@ -296,6 +296,8 @@ struct FrameLog {
     stages: Vec<f32>,
     /// The same stages' thread CPU ms: wall well above CPU means the stage waited (GPU upload, a fence or a lock).
     stage_cpu: Vec<f32>,
+    /// The event each stage handled (`StageTimer`), for the line's `stage_cpu_max_event`.
+    stage_events: Vec<&'static str>,
     /// Set by a stage that built a scene: whether an animation still runs after it.
     built: Option<bool>,
     /// The next burst is the open storyboard (`phase=open`); later ones are moves and glides.
@@ -325,6 +327,10 @@ impl FrameLog {
         let mut gaps = std::mem::take(&mut self.intervals);
         let stages = std::mem::take(&mut self.stages);
         let stage_cpu = std::mem::take(&mut self.stage_cpu);
+        let events = std::mem::take(&mut self.stage_events);
+        // The stage with the most CPU, the burst's first stage (usually the key's) being 0, and its event.
+        let top =
+            (0..stage_cpu.len()).fold(0, |at, i| if stage_cpu[i] > stage_cpu[at] { i } else { at });
         let landing = std::mem::take(&mut self.landing);
         // The frame that ended the worst gap, the burst's first frame being 0 (PANEL_SLIDE's `gap_at`).
         let gap_at = (0..gaps.len()).fold(0, |at, i| if gaps[i] > gaps[at] { i } else { at }) + 1;
@@ -336,7 +342,7 @@ impl FrameLog {
             "move"
         };
         Some(format!(
-            "STRAND_FRAMES phase={} frames={} duration_ms={:.0} interval_mean={:.1} p95={:.1} max={:.1} gap_at={} stages={} stage_mean_ms={:.1} stage_max_ms={:.1} stage_cpu_mean_ms={:.1} stage_cpu_max_ms={:.1} landing_wall_ms={:.1} landing_cpu_ms={:.1}",
+            "STRAND_FRAMES phase={} frames={} duration_ms={:.0} interval_mean={:.1} p95={:.1} max={:.1} gap_at={} stages={} stage_mean_ms={:.1} stage_max_ms={:.1} stage_cpu_mean_ms={:.1} stage_cpu_max_ms={:.1} stage_cpu_max_at={} stage_cpu_max_event={} landing_wall_ms={:.1} landing_cpu_ms={:.1}",
             phase,
             gaps.len(),
             gaps.iter().sum::<f32>(),
@@ -349,13 +355,15 @@ impl FrameLog {
             stages.iter().copied().fold(0., f32::max),
             mean(&stage_cpu),
             stage_cpu.iter().copied().fold(0., f32::max),
+            top,
+            events.get(top).unwrap_or(&"none"),
             landing.0,
             landing.1,
         ))
     }
 }
 /// Times one Strand stage for STRAND_FRAMES and records it, with the frame it built, when dropped.
-pub struct StageTimer(Rc<Extras>, Instant, u64);
+pub struct StageTimer(Rc<Extras>, Instant, u64, &'static str);
 impl Drop for StageTimer {
     fn drop(&mut self) {
         let now = Instant::now();
@@ -369,6 +377,7 @@ impl Drop for StageTimer {
             frames
                 .stage_cpu
                 .push(bead::core::profile::thread_cpu_ns().saturating_sub(self.2) as f32 / 1e6);
+            frames.stage_events.push(self.3);
         }
         let line = built.and_then(|moving| frames.frame(now, moving));
         drop(state);
@@ -2350,12 +2359,21 @@ impl Extras {
         }
     }
     /// The Strand's stage timer (STRAND_FRAMES); other extras keep none.
-    pub fn stage_timer(extras: &Rc<Self>) -> Option<StageTimer> {
+    pub fn stage_timer(extras: &Rc<Self>, event: &bead::wayland::UiEvent) -> Option<StageTimer> {
+        use bead::wayland::UiEvent as E;
+        let event = match event {
+            E::Command { .. } | E::Key { .. } => "key",
+            E::WallpaperPalette(_) | E::LivePalette(_) => "palette",
+            E::Timer { .. } => "timer",
+            E::Model(_) => "model",
+            _ => "other",
+        };
         (extras.kind == Kind::Wallpaper).then(|| {
             StageTimer(
                 extras.clone(),
                 Instant::now(),
                 bead::core::profile::thread_cpu_ns(),
+                event,
             )
         })
     }

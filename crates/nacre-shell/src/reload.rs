@@ -6490,7 +6490,7 @@ impl SceneSource for Runtime {
         let _strand_stage = self
             .extras
             .as_ref()
-            .and_then(crate::extras::Extras::stage_timer);
+            .and_then(|extras| crate::extras::Extras::stage_timer(extras, &event));
         if self.launcher.is_some()
             && matches!(self.session.stores.get("launcher.chooser"), Some(bead::core::Value::Text(id)) if !id.is_empty())
             && matches!(&event, UiEvent::Command { command, .. } if matches!(command.as_str(), "escape" | "up" | "down" | "tab" | "backtab"))
