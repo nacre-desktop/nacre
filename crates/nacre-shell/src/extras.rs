@@ -115,8 +115,6 @@ struct Query {
 }
 /// (boot, image revision, active id, entry count, catalogue generation)
 type RowsKey = (Option<String>, u64, Option<String>, usize, u64);
-/// The pick waiting for the strand's rest, and when the strand moved to it.
-type QueuedPick = (Option<(String, CallWake)>, Option<Instant>);
 #[cfg(test)]
 thread_local! {
     /// Tests: the next Strand projection fails, as an update the Luau watchdog refuses does.
@@ -130,12 +128,7 @@ struct State {
     wallpaper_origin: Option<String>,
     /// The last id this visit set; `None` while the desktop still shows the origin. Closing keeps it.
     wallpaper_shown: Option<String>,
-    /// Strand moves arrive in bursts (a held arrow, a trackpad, the wheel): when the last switch fired, the newest
-    /// pick that has not been applied yet, and when the last move arrived (the strand glides meanwhile).
-    wallpaper_fired_at: Option<Instant>,
-    /// How long the transition that switch started runs: the next one waits for it (one fade in flight).
-    wallpaper_fade: Duration,
-    wallpaper_pending: Option<(String, CallWake)>,
+    /// When the last strand move arrived (a held arrow, a trackpad, the wheel): the strand glides meanwhile.
     wallpaper_moved_at: Option<Instant>,
     wallpaper_gliding: bool,
     /// Counts the picker's opens: the strand's animation state is per visit, so a reopen never glides in from where the last visit left off.
@@ -226,16 +219,20 @@ struct State {
     viewport: (u32, u32),
 }
 impl State {
-    /// Pick data brings the rows only caption dots: while the strand moves it waits for the pick's own rebuild, unless
+    /// Pick data brings the rows only caption dots: while the strand moves it waits until the strand rests, unless
     /// the pearl in the caption has none. A rebuild converts every row for Luau.
     fn rows_due(&self) -> bool {
-        let moving = self.wallpaper_pending.is_some()
-            || self
-                .wallpaper_fired_at
-                .is_some_and(|at| at.elapsed() < self.wallpaper_fade);
-        !moving
+        !self.moving()
             || matches!(&self.rows_cache, Some((_, Value::List(rows))) if rows.iter().any(|row|
                 row["id"].as_str() == self.wallpaper_focus.as_deref() && row.get("swatch").is_none()))
+    }
+    /// When the strand comes to rest after its last move (the pearls' move runs WALLPAPER_MOVE_MS).
+    fn rests_at(&self) -> Option<Instant> {
+        self.wallpaper_moved_at
+            .map(|at| at + Duration::from_millis(WALLPAPER_MOVE_MS.into()))
+    }
+    fn moving(&self) -> bool {
+        self.rests_at().is_some_and(|at| Instant::now() < at)
     }
     /// When the thumbnail retries a stage can act on are due: `attach_images` only advances a slot whose handle the
     /// scene shows and the catalogue has settled. Bumping the rows for any other due slot re-evaluated the whole
@@ -619,19 +616,12 @@ impl WallpaperActivationQueue {
 const THUMB_RETRY_FIRST: Duration = Duration::from_millis(if cfg!(test) { 40 } else { 500 });
 const THUMB_RETRY_NEXT: Duration = Duration::from_millis(if cfg!(test) { 20 } else { 1500 });
 const THUMB_RETRIES: u8 = 6;
-/// Strand moves, and the wallpaper change they cause, run for this long (out-quint, like the pearls).
+/// Strand moves, and a pick's wallpaper change, run for this long (out-quint, like the pearls; shell/extras/tokens.luau
+/// move_duration). Moving along the strand changes only the strand; the desktop follows a pick (Enter or a click),
+/// never a step (owner 2026-12-04, option B).
 const WALLPAPER_MOVE_MS: u32 = 500;
 /// Moves closer together than twice this are a glide (a held key, a flick): the strand draws them as one sweep.
 const WALLPAPER_RETARGET_CAP: Duration = Duration::from_millis(180);
-/// The desktop and its palette follow a pick once the strand has come to rest on it (the pearls' move runs
-/// WALLPAPER_MOVE_MS, shell/extras/tokens.luau move_duration), and never sooner than 300 ms after the last input (owner
-/// 2026-12-02: "once you stop on one"). A fade started while the strand still eased in cost ~10 % extra Strand frames
-/// and 2.5x its stage CPU there. One wallpaper transition runs at a time, so a pick that settles while one fades waits.
-const WALLPAPER_SETTLE: Duration = Duration::from_millis(if WALLPAPER_MOVE_MS > 300 {
-    WALLPAPER_MOVE_MS as u64
-} else {
-    300
-});
 /// A held arrow's moves are never queued: one that arrives less than this after the last accepted move is dropped, so
 /// a backlog (slow frames) drained after the key is released collapses to one step instead of a runaway glide. It sits
 /// below the schedule's 62 ms minimum repeat interval, so a real repeat always passes.
@@ -1039,9 +1029,6 @@ impl Extras {
         if self.kind == Kind::Wallpaper {
             let open = matches!(stores.get("panel.open"), Some(Value::Bool(true)));
             self.wallpaper_visit(open, &wake);
-            if open {
-                self.fire_pending_move(); // the deadline wake of a burst's trailing edge
-            }
         }
         let mut state = self.state.borrow_mut();
         let boot = self
@@ -1716,11 +1703,10 @@ impl Extras {
         }
         values
     }
-    /// The picker's visit: remember the wallpaper it opened over. Every pick is already the real wallpaper, so
-    /// closing keeps it, and a pick still held back by a burst lands now.
+    /// The picker's visit: remember the wallpaper it opened over. A pick (Enter, a click) is already the real
+    /// wallpaper and closing keeps it; a visit with none leaves the desktop as it was.
     fn wallpaper_visit(&self, open: bool, wake: &Option<CallWake>) {
         let mut state = self.state.borrow_mut();
-        let mut landing = None;
         let opening = open && !state.wallpaper_open;
         let closing = !open && state.wallpaper_open;
         if opening || (open && state.wallpaper_origin.is_none() && state.wallpaper_shown.is_none())
@@ -1741,8 +1727,7 @@ impl Extras {
             state.wallpaper_origin = origin;
         }
         if opening || closing {
-            landing = state.wallpaper_pending.take().filter(|_| closing);
-            (state.wallpaper_fired_at, state.wallpaper_gliding) = (None, false);
+            state.wallpaper_gliding = false;
         }
         if opening {
             // A visit starts its own STRAND_FRAMES burst: a close cut short by this open left its last frame time,
@@ -1783,9 +1768,6 @@ impl Extras {
                 self.state.borrow_mut().peek_release_at = Some(Instant::now() + STRAND_CLOSE);
             } else {
                 self.peek_release(wake);
-            }
-            if let Some((id, wake)) = landing {
-                self.fire_move(&id, wake);
             }
         } else if open {
             self.peek_resolve(wake);
@@ -1987,8 +1969,6 @@ impl Extras {
     fn fire_move(&self, id: &str, wake: CallWake) {
         let started = (Instant::now(), bead::core::profile::thread_cpu_ns());
         let mut state = self.state.borrow_mut();
-        state.wallpaper_fired_at = Some(Instant::now());
-        state.wallpaper_fade = Duration::from_millis(WALLPAPER_MOVE_MS.into());
         // The pre-decoded window follows the pearl a pick lands on, not every pearl the strand passes: each
         // re-plan cost the panel worker 3-5 ms and set off 4K decodes for windows already left behind.
         state.wallpaper_prefetched = false;
@@ -2006,52 +1986,14 @@ impl Extras {
         }
         self.state.borrow_mut().frames.landed(started);
     }
-    pub fn queued_pick(&self) -> QueuedPick {
-        let state = self.state.borrow();
-        (state.wallpaper_pending.clone(), state.wallpaper_moved_at)
-    }
-    /// A refused update (the Luau watchdog) never showed the pick its step queued: the one queued before waits again.
-    /// Enter has applied its own pick and leaves none queued: nothing to take back.
-    pub fn restore_pick(&self, before: QueuedPick) {
-        let mut state = self.state.borrow_mut();
-        if state.wallpaper_pending.is_some() {
-            (state.wallpaper_pending, state.wallpaper_moved_at) = before;
-        }
-    }
-    /// Runs on the runtime's deadline wake: once the pick has been still for WALLPAPER_SETTLE and the running
-    /// transition has ended, the latest pick applies.
-    fn fire_pending_move(&self) {
-        let (id, wake) = {
-            let mut state = self.state.borrow_mut();
-            if state
-                .wallpaper_fired_at
-                .is_some_and(|at| at.elapsed() < state.wallpaper_fade)
-            {
-                return;
-            }
-            // No switch mid-burst: the pick applies once it has been still for WALLPAPER_SETTLE.
-            if state
-                .wallpaper_moved_at
-                .is_some_and(|at| at.elapsed() < WALLPAPER_SETTLE)
-            {
-                return;
-            }
-            let Some(pending) = state.wallpaper_pending.take() else {
-                return;
-            };
-            pending
-        };
-        self.fire_move(&id, wake);
-    }
     pub fn act(&self, request: &str, stores: &Stores, wake: CallWake) {
         if self.kind == Kind::Wallpaper {
             if let Some(id) = request
                 .strip_prefix("wallpaper:move:")
                 .or_else(|| request.strip_prefix("wallpaper:wheel:"))
             {
-                // Owner 2026-12-02: the strand moves at once; the desktop and its palette follow once the pick has
-                // been still for WALLPAPER_SETTLE (`fire_pending_move`, on the runtime's deadline wake), so their
-                // fade never runs under the strand's motion and a burst applies once. Enter and a click apply at once.
+                // Owner 2026-12-04 (option B): a step moves only the strand; the desktop and its palette follow a
+                // pick (Enter or a click), never a step.
                 let now = Instant::now();
                 let mut state = self.state.borrow_mut();
                 state.wallpaper_focus = Some(id.into());
@@ -2064,22 +2006,17 @@ impl Extras {
                     .wallpaper_moved_at
                     .is_some_and(|at| now.duration_since(at) < 2 * WALLPAPER_RETARGET_CAP);
                 state.wallpaper_moved_at = Some(now);
-                state.wallpaper_pending = Some((id.into(), wake));
                 return;
             }
             if let Some(id) = request.strip_prefix("wallpaper:land:") {
                 // A click on a pearl moves the strand there and applies it at once.
                 self.act(&format!("wallpaper:move:{id}"), stores, wake.clone());
-                self.state.borrow_mut().wallpaper_pending = None;
                 self.fire_move(id, wake);
                 return;
             }
             if let Some(id) = request.strip_prefix("wallpaper:commit:") {
-                // Enter only closes: a landed pick stays, an id not set yet lands now.
-                let mut state = self.state.borrow_mut();
-                state.wallpaper_pending = None;
-                state.close = true;
-                drop(state);
+                // Enter applies the pick (unless the desktop shows it already) and closes.
+                self.state.borrow_mut().close = true;
                 self.fire_move(id, wake);
                 return;
             }
@@ -2183,7 +2120,6 @@ impl Extras {
     /// Resolve advertised cache paths; keep encoded leases only for this scene's images.
     pub fn attach_images(&self, scene: &mut bead::render::Scene, wake: Option<CallWake>) {
         const LIMIT: usize = 16 * bead::core::cache::MIB;
-        self.fire_pending_move();
         let mut state = self.state.borrow_mut();
         let mut visible_handles = std::collections::BTreeSet::new();
         let mut attached_bytes = 0usize;
@@ -2403,14 +2339,13 @@ impl Extras {
     /// When the next thumbnail retry is due, so the runtime wakes without polling.
     pub fn thumb_retry_at(&self) -> Option<Instant> {
         let state = self.state.borrow();
-        let trailing = state.wallpaper_pending.as_ref().and_then(|_| {
-            let quiet = state.wallpaper_moved_at? + WALLPAPER_SETTLE;
-            let ends = state.wallpaper_fired_at.map(|at| at + state.wallpaper_fade);
-            Some(ends.map_or(quiet, |ends| ends.max(quiet)))
-        });
+        // Rows that pick data left stale while the strand moved rebuild once it rests.
+        let rest = state
+            .rests_at()
+            .filter(|_| state.rows_stale && state.moving());
         state
             .actionable_retries()
-            .chain(trailing)
+            .chain(rest)
             .chain(state.warm_due)
             .chain(state.entrance_held.map(|held| held + ENTRANCE_HOLD))
             .chain(state.peek_release_at)

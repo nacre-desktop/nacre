@@ -6854,8 +6854,8 @@ impl SceneSource for Runtime {
                     "enter" if self.session.focused_action().is_none() => Some("extras.choose"),
                     _ => None,
                 },
-                // The wheel is its own action, which raises "wallpaper:wheel:" (a burst switches once, on its last
-                // pick); Bead has already cut it into whole steps by the Box's scroll_steps.
+                // The wheel is its own action, which raises "wallpaper:wheel:" (a step, like an arrow's: it switches
+                // nothing); Bead has already cut it into whole steps by the Box's scroll_steps.
                 UiEvent::Scroll { delta, .. }
                     if self
                         .extras
@@ -6911,15 +6911,12 @@ impl SceneSource for Runtime {
                     Some(bead::core::Value::Text(s)) => s.clone(),
                     _ => String::new(),
                 };
-                let mut queued = None;
                 if !request.is_empty() {
                     let wakeup = self
                         .wakeup
                         .clone()
                         .ok_or("extras event channel unavailable")?;
-                    let extras = self.extras.as_ref().unwrap();
-                    queued = Some(extras.queued_pick());
-                    extras.act(
+                    self.extras.as_ref().unwrap().act(
                         &request,
                         &self.session.stores,
                         std::sync::Arc::new(move || wakeup(UiEvent::Model(BTreeMap::new()))),
@@ -6934,11 +6931,6 @@ impl SceneSource for Runtime {
                     );
                 }
                 let scene = self.session.update(values);
-                if scene.is_err()
-                    && let (Some(extras), Some(queued)) = (&self.extras, queued)
-                {
-                    extras.restore_pick(queued);
-                }
                 return self.finish_scene(scene?);
             }
         }
