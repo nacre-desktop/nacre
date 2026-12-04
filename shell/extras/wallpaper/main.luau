@@ -11,9 +11,16 @@ local height=ui.resolve_for_check(ui.bind("extras.viewport.height")) or W.viewpo
 local search_focused=ui.resolve_for_check(ui.bind("bead.focused"))=="extras.search"
 local rows=ui.resolve_for_check(ui.bind("extras.filtered")) or {}
 local count=#rows
-local selected
-for _,item in ipairs(rows) do if item.selected then selected=item; break end end
-local selection_index=selected and selected.selection_index or 1
+-- The selected pearl, by behavior.luau's normalized_selection: the selection id, else the active row, else the stored
+-- index. The rows carry no `selected`, so a step does not re-run extras.filtered.
+local selection_id=ui.resolve_for_check(ui.bind("extras.wallpaper.selection_id")) or ""
+local selection_index
+for index,item in ipairs(rows) do
+  if selection_id~="" and item.id==selection_id then selection_index=index; break end
+  if not selection_index and item.active==true then selection_index=index end
+end
+selection_index=selection_index or math.max(1,math.min(ui.resolve_for_check(ui.bind("extras.selection")) or 1,count))
+local selected=rows[selection_index]
 local resolution=ui.resolve_for_check(ui.bind("extras.wallpaper.resolution")) or ""
 local resolution_id=ui.resolve_for_check(ui.bind("extras.wallpaper.resolution_id")) or ""
 local position=ui.resolve_for_check(ui.bind("extras.wallpaper.position")) or 1

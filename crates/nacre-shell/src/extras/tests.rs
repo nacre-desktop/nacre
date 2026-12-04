@@ -4678,10 +4678,18 @@ pub(crate) async fn retirement() {
 /// Strand's filter, selection and step paths, over stills, videos and animated images, with no query, a blank one,
 /// words that match title, path and media type, none, and selections in, out of and missing from the filter. The
 /// transcript is what the behaviour produced before its O(N) constant was cut (e54a8372b): it must not change.
+/// Its star is the pearl the view selects (the title it shows): the rows no longer say which one is selected.
 #[test]
 fn strand_filter_selection_and_steps_keep_their_results() -> bead_test::Result<()> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell");
     let palette = bead::render::Palette::read(&root.join("palette.json"))?;
+    let colors = palette.clone();
+    let (view, _) = bead::ui::Generation::load(
+        &root,
+        std::path::Path::new("extras/main.luau"),
+        &Stores::default(),
+        1,
+    )?;
     let fallback = crate::sound::fallback(palette.get("surface")?);
     let mut session = bead::ui::Session::new(
         root.clone(),
@@ -4737,6 +4745,15 @@ fn strand_filter_selection_and_steps_keep_their_results() -> bead_test::Result<(
             let Value::List(found) = behavior.resolve("extras.filtered", &stores).unwrap() else {
                 panic!("rows")
             };
+            let (scene, _) = view.materialize(&stores, &colors, (1440., 900.))?;
+            let shown: Vec<&str> = scene
+                .primitives
+                .iter()
+                .filter_map(|primitive| match primitive {
+                    bead::render::Primitive::Text { text, .. } => Some(text.as_str()),
+                    _ => None,
+                })
+                .collect();
             let found: Vec<String> = found
                 .iter()
                 .map(|row| {
@@ -4746,7 +4763,8 @@ fn strand_filter_selection_and_steps_keep_their_results() -> bead_test::Result<(
                         .rsplit('/')
                         .next()
                         .unwrap_or_default();
-                    format!("{id}{}", if row["selected"] == true { "*" } else { "" })
+                    let selected = shown.contains(&row["title"].as_str().unwrap_or_default());
+                    format!("{id}{}", if selected { "*" } else { "" })
                 })
                 .collect();
             let mut line = format!("{query:?} {selected:?} [{}]", found.join(" "));

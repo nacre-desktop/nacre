@@ -69,17 +69,19 @@ local function source_rows(s)
 end
 
 -- `selection`: normalized_selection(s), when the caller has it already.
+-- Strand rows carry no `selected`: its view finds the selected pearl, so a step does not re-run this copy of every row.
 local function filtered(s, selection)
   local kind, query, source = source_rows(s)
   local out = {}
-  selection = selection or normalized_selection(s)
+  local strand = kind == "wallpaper"
+  if not strand then selection = selection or normalized_selection(s) end
   for _, source_item in ipairs(source) do
     -- Palette rows arrive already filtered and ordered by menu.query. Luau must not
     -- change the engine's query semantics, ranking, or result order.
     if includes(kind, query, source_item, s) then
       local item = {}; for k, v in pairs(source_item) do item[k] = v end
       item.selection_index = #out+1
-      item.selected = kind ~= "keybindings" and item.selection_index == selection
+      if not strand then item.selected = kind ~= "keybindings" and item.selection_index == selection end
       out[#out+1] = item
     end
   end
