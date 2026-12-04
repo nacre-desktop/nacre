@@ -1361,26 +1361,13 @@ fn run_inner(args: &[String]) -> Result<i32> {
             let already_in_target =
                 is_tmux_child && current_tmux_session().as_deref() == Some(session.as_str());
             if !already_in_target {
-                let error = Command::new("tmux")
-                    .args([
-                        "attach-session",
-                        "-t",
-                        &format!("={session}"),
-                        ";",
-                        "set-option",
-                        "-t",
-                        &session,
-                        "status",
-                        "off",
-                        ";",
-                        "set-option",
-                        "-t",
-                        &session,
-                        "mouse",
-                        "on",
-                    ])
-                    .envs(&envs)
-                    .exec();
+                let mut args = vec![
+                    "attach-session".to_owned(),
+                    "-t".to_owned(),
+                    format!("={session}"),
+                ];
+                args.extend(ai_core::claude_tmux_options(&session, "Load chat"));
+                let error = Command::new("tmux").args(args).envs(&envs).exec();
                 return Err(error.into());
             }
         }
@@ -1399,28 +1386,16 @@ fn run_inner(args: &[String]) -> Result<i32> {
             Some(&suffix),
             chat_directory,
         );
-        let error = Command::new("tmux")
-            .args([
-                "new-session",
-                "-A",
-                "-s",
-                &name,
-                &child,
-                ";",
-                "set-option",
-                "-t",
-                &name,
-                "status",
-                "off",
-                ";",
-                "set-option",
-                "-t",
-                &name,
-                "mouse",
-                "on",
-            ])
-            .envs(&envs)
-            .exec();
+        let mut args = ["new-session", "-A", "-s", &name, &child]
+            .map(String::from)
+            .to_vec();
+        let fallback = if command == "new" {
+            "New chat"
+        } else {
+            "Load chat"
+        };
+        args.extend(ai_core::claude_tmux_options(&name, fallback));
+        let error = Command::new("tmux").args(args).envs(&envs).exec();
         return Err(error.into());
     }
     let directory = if command == "resume" {

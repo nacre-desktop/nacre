@@ -685,6 +685,14 @@ pub(crate) fn launch_task(command: &str, args: &[String], title: &str) -> Result
     Ok(())
 }
 
+/// A chat window gets no kitty `--title`: that would fix the title for good. `nacre-ai window` and `resume-record` set
+/// it themselves, and a Claude chat's tmux then follows the session title.
+fn launch_chat(args: &[String], class: &str) -> Result<()> {
+    let mut child = Command::new("kitty");
+    child.args(kitty_chat_args(args, class));
+    launch_background(child)
+}
+
 pub(crate) fn launcher_open_record(item: &serde_json::Value, key: &str) -> Result<()> {
     // The side panel owns only local general chats. Keep this boundary here as
     // well as in collection so stale or forged launcher records cannot SSH.
@@ -693,11 +701,7 @@ pub(crate) fn launcher_open_record(item: &serde_json::Value, key: &str) -> Resul
     }
     let encoded = BASE64.encode(serde_json::to_vec(item)?);
     let args = vec!["resume-record".into(), encoded];
-    let title = clean(item["title"].as_str().unwrap_or("Nacre AI chat"));
-    let class = format!("nacre-ai-chat-{key}");
-    let mut child = Command::new("kitty");
-    child.args(kitty_task_args_for_class("nacre-ai", &args, &title, &class));
-    launch_background(child)
+    launch_chat(&args, &format!("nacre-ai-chat-{key}"))
 }
 
 pub(crate) fn launcher_new(provider: &str, _project_id: &str) -> Result<()> {
@@ -731,7 +735,7 @@ pub(crate) fn start_chat(
             args.extend([flag.into(), value.into()]);
         }
     }
-    launch_task("nacre-ai", &args, "New chat")
+    launch_chat(&args, "nacre-ai-task")
 }
 
 pub(crate) fn launcher_action(action: &str) -> Result<()> {
@@ -872,24 +876,20 @@ fn codex_general_args(path: &str, brain: &str, full_access: bool) -> Vec<String>
 }
 
 fn kitty_task_args(command: &str, args: &[String], title: &str) -> Vec<String> {
-    kitty_task_args_for_class(command, args, title, "nacre-ai-task")
+    [
+        ["--class", "nacre-ai-task", "--title", title, "--", command]
+            .map(String::from)
+            .to_vec(),
+        args.to_vec(),
+    ]
+    .concat()
 }
 
-fn kitty_task_args_for_class(
-    command: &str,
-    args: &[String],
-    title: &str,
-    class: &str,
-) -> Vec<String> {
+fn kitty_chat_args(args: &[String], class: &str) -> Vec<String> {
     [
-        vec![
-            "--class".into(),
-            class.into(),
-            "--title".into(),
-            title.into(),
-            "--".into(),
-            command.into(),
-        ],
+        ["--class", class, "--", "nacre-ai"]
+            .map(String::from)
+            .to_vec(),
         args.to_vec(),
     ]
     .concat()
@@ -1323,20 +1323,7 @@ fn launch_niri_worker(args: &[String]) -> Result<Option<std::process::ExitStatus
 fn tmux_attach_args(session: &str, claude: bool) -> Vec<String> {
     let mut args = vec!["attach-session".into(), "-t".into(), format!("={session}")];
     if claude {
-        args.extend([
-            ";".into(),
-            "set-option".into(),
-            "-t".into(),
-            session.into(),
-            "status".into(),
-            "off".into(),
-            ";".into(),
-            "set-option".into(),
-            "-t".into(),
-            session.into(),
-            "mouse".into(),
-            "on".into(),
-        ]);
+        args.extend(ai_core::claude_tmux_options(session, "Load chat"));
     }
     args
 }
@@ -1546,6 +1533,7 @@ fn resume_record_request(
     }
     let item: serde_json::Value = serde_json::from_slice(&bytes)?;
     validate_resume_record(&item, configured)?;
+    set_terminal_title(item["title"].as_str().unwrap_or("Load chat"));
     resume_record_with_tmux(&item, tmux)
 }
 
@@ -1927,14 +1915,14 @@ fn dashboard(account_override: Option<&str>) -> Result<()> {
                 if let Some(account) = account_override {
                     args.extend(["--account".into(), account.into()]);
                 }
-                launch_task("nacre-ai", &args, "New chat")?;
+                launch_chat(&args, "nacre-ai-task")?;
             }
             Some(1) => {
                 let mut args = vec!["window".into(), "--worker-command".into(), "latest".into()];
                 if let Some(account) = account_override {
                     args.extend(["--account".into(), account.into()]);
                 }
-                launch_task("nacre-ai", &args, "Load chat")?;
+                launch_chat(&args, "nacre-ai-task")?;
             }
             Some(2) => {
                 let mut args = vec![
@@ -1945,7 +1933,7 @@ fn dashboard(account_override: Option<&str>) -> Result<()> {
                 if let Some(account) = account_override {
                     args.extend(["--account".into(), account.into()]);
                 }
-                launch_task("nacre-ai", &args, "Load chat")?;
+                launch_chat(&args, "nacre-ai-task")?;
             }
             Some(3) => {
                 let program = PathBuf::from(env::var_os("HOME").unwrap_or_default())
@@ -2819,23 +2807,15 @@ mod tests {
     fn running_claude_attach_sets_tmux_options_without_changing_codex() {
         assert_eq!(
             tmux_attach_args("ai-project-claude-default-session", true),
-            vec![
-                "attach-session".to_owned(),
-                "-t".to_owned(),
-                "=ai-project-claude-default-session".to_owned(),
-                ";".to_owned(),
-                "set-option".to_owned(),
-                "-t".to_owned(),
-                "ai-project-claude-default-session".to_owned(),
-                "status".to_owned(),
-                "off".to_owned(),
-                ";".to_owned(),
-                "set-option".to_owned(),
-                "-t".to_owned(),
-                "ai-project-claude-default-session".to_owned(),
-                "mouse".to_owned(),
-                "on".to_owned(),
+            [
+                vec![
+                    "attach-session".to_owned(),
+                    "-t".to_owned(),
+                    "=ai-project-claude-default-session".to_owned(),
+                ],
+                ai_core::claude_tmux_options("ai-project-claude-default-session", "Load chat"),
             ]
+            .concat()
         );
         assert_eq!(
             tmux_attach_args("ai-project-codex-default-session", false),
@@ -2984,6 +2964,27 @@ mod tests {
         let listing = fs::read_to_string(&capture)?;
         assert!(!listing.lines().any(|argument| argument == "-t"));
         Ok(())
+    }
+
+    #[test]
+    fn chat_window_leaves_its_title_to_the_program() {
+        let args = kitty_chat_args(
+            &["window".into(), "--worker-command".into(), "new".into()],
+            "nacre-ai-task",
+        );
+        assert_eq!(
+            args,
+            [
+                "--class",
+                "nacre-ai-task",
+                "--",
+                "nacre-ai",
+                "window",
+                "--worker-command",
+                "new"
+            ]
+        );
+        assert!(!args.iter().any(|arg| arg == "--title"));
     }
 
     #[test]

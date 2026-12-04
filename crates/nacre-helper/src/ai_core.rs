@@ -298,6 +298,24 @@ pub(crate) fn hold_failed_tmux_command(command: &str) -> String {
     format!("/bin/sh -c {}", quote(&script))
 }
 
+/// A Claude chat's tmux options: no status line, mouse on, and the terminal's title follows the pane title Claude sets
+/// ("✳ <session title>", a spinner glyph while it works) without that glyph, so it changes only with the session title.
+/// `fallback` stands in for the pane's default title (the host name) until Claude sets one.
+pub(crate) fn claude_tmux_options(session: &str, fallback: &str) -> Vec<String> {
+    let title = format!(
+        "#{{?#{{==:#{{pane_title}},#{{host}}}},{fallback},#{{s/^[^0-9A-Za-z]+ +//:pane_title}}}}"
+    );
+    [
+        ("status", "off"),
+        ("mouse", "on"),
+        ("set-titles", "on"),
+        ("set-titles-string", title.as_str()),
+    ]
+    .into_iter()
+    .flat_map(|(name, value)| [";", "set-option", "-t", session, name, value].map(String::from))
+    .collect()
+}
+
 /// Resolve Codex's configured shared SQLite history directory without reading databases.
 pub fn shared_history_home() -> Result<PathBuf> {
     let home = home()?;
@@ -1025,5 +1043,67 @@ pub fn run(args: &[String]) -> Result<i32> {
         "nacre-ai-memory" => memory(&args[1..]),
         "nacre-ai-usage" => usage(&args[1..]),
         _ => Err(error("Unknown AI command")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::{Command, Output};
+
+    #[test]
+    fn claude_title_drops_the_status_glyph_and_falls_back_until_claude_sets_one() {
+        let options = claude_tmux_options("s", "New chat");
+        assert!(options.windows(2).any(|pair| pair == ["set-titles", "on"]));
+        assert!(options.windows(2).any(|pair| pair == ["status", "off"]));
+        let format = options.last().unwrap().clone();
+        // The format itself, in a private tmux server (skipped where tmux is missing; the option test above still runs).
+        if !Command::new("tmux")
+            .arg("-V")
+            .output()
+            .is_ok_and(|out| out.status.success())
+        {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let tmux = |args: &[&str]| -> Output {
+            Command::new("tmux")
+                .env("TMUX_TMPDIR", dir.path())
+                .env_remove("TMUX")
+                .args(["-L", "nacre-title-test", "-f", "/dev/null"])
+                .args(args)
+                .output()
+                .unwrap()
+        };
+        struct Server<'a>(&'a dyn Fn(&[&str]) -> Output);
+        impl Drop for Server<'_> {
+            fn drop(&mut self) {
+                (self.0)(&["kill-server"]);
+            }
+        }
+        assert!(tmux(&["new-session", "-d", "-s", "t", "sleep 60"])
+            .status
+            .success());
+        let _server = Server(&tmux);
+        let title = |pane: Option<&str>| {
+            if let Some(pane) = pane {
+                assert!(tmux(&["select-pane", "-t", "t", "-T", pane])
+                    .status
+                    .success());
+            }
+            let out = tmux(&["display-message", "-p", "-t", "t", &format]);
+            String::from_utf8(out.stdout).unwrap().trim_end().to_owned()
+        };
+        assert_eq!(title(None), "New chat");
+        for (pane, shown) in [
+            ("✳ Bead lead", "Bead lead"),
+            ("⠂ Bead lead", "Bead lead"),
+            ("⠐  Bead lead", "Bead lead"),
+            ("Bead lead", "Bead lead"),
+            ("(draft) plan", "(draft) plan"),
+            ("Øving ✳ plan", "Øving ✳ plan"),
+        ] {
+            assert_eq!(title(Some(pane)), shown, "{pane}");
+        }
     }
 }
