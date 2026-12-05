@@ -70,6 +70,17 @@ pub(crate) fn held_until(now: Instant) -> Option<Instant> {
         .filter(|until| *until > now)
 }
 /// A hold freezes every output like a user pause.
+/// The source the renderer gets now. A new video waits until a hold (a Line to light fade, a slide) is over:
+/// spawning its renderer and bringing up EGL/VAAPI in a fade's first frames made it miss vblanks (Bead's trace,
+/// 4 of 10 still-to-video fades). Its poster is its first frame, so the later start is unseen. An old video
+/// hides at once, as before, so the fade shows.
+fn source_now<T: PartialEq>(wanted: Option<T>, current: &Option<T>, held: bool) -> Option<T> {
+    if held && wanted.is_some() && wanted != *current {
+        None
+    } else {
+        wanted
+    }
+}
 fn with_hold(mut map: BTreeMap<String, Inputs>, held: bool) -> BTreeMap<String, Inputs> {
     if held {
         for inputs in map.values_mut() {
@@ -368,11 +379,14 @@ fn run(deps: Deps, supervisor: supervisor::Supervisor, receiver: mpsc::Receiver<
             .as_ref()
             .is_some_and(|power| battery_saver_enabled(&power.snapshot().data));
         let wanted = deps.wallpaper.motion();
-        if wanted != source {
+        let held = held_until(Instant::now());
+        let target = source_now(wanted.clone(), &source, held.is_some());
+        let deferred = held.filter(|_| target != wanted);
+        if target != source {
             supervisor.send(Command::Source {
-                source: wanted.clone(),
+                source: target.clone(),
             });
-            source = wanted;
+            source = target;
             sent = None;
             group = Group::default();
         }
@@ -463,6 +477,10 @@ fn run(deps: Deps, supervisor: supervisor::Supervisor, receiver: mpsc::Receiver<
         // This loop also times the scheduled rotation's warm hold (it wakes on every wallpaper topic change).
         if let Some(rotation) = deps.wallpaper.warm_rotation() {
             wait = wait.min(rotation);
+        }
+        if let Some(until) = deferred {
+            wait = wait
+                .min(until.saturating_duration_since(Instant::now()) + Duration::from_millis(1));
         }
         match receiver.recv_timeout(event_wait(wait, source.is_some())) {
             Ok(Msg::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -985,6 +1003,17 @@ mod tests {
         drop(controller);
         server.abort();
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A new video starts when the hold (a fade, a slide) is over; an old one hides at once so the fade shows.
+    #[test]
+    fn a_new_video_waits_for_the_hold_and_an_old_one_hides_at_once() {
+        let (still, a, b) = (None, Some("a.mp4"), Some("b.mp4"));
+        assert_eq!(source_now(a, &still, true), None, "still to video, held");
+        assert_eq!(source_now(a, &still, false), a, "still to video, free");
+        assert_eq!(source_now(b, &a, true), None, "video to video, held");
+        assert_eq!(source_now(still, &a, true), None, "video to still, at once");
+        assert_eq!(source_now(a, &a, true), a, "the playing video stays");
     }
 
     #[test]

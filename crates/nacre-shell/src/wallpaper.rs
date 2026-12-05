@@ -1522,9 +1522,11 @@ impl bead::wayland::WallpaperProvider for Consumer {
             // A Strand pick's peek holds the windows until this fade has played out.
             self.preview.fade_started();
         }
-        // Row 83 (3a): the video holds its frame for the fade.
+        // Row 83 (3a): the video holds its frame for the fade, and a new video starts after it. The hold runs from
+        // Bead's request, before the fade's first frame, so it gets a margin: without it a new video's first frame
+        // landed one frame before the fade's end.
         crate::wallpaper_motion::hold_for(Duration::from_millis(
-            fade.unwrap_or_default().duration_ms.into(),
+            u64::from(fade.unwrap_or_default().duration_ms) + 150,
         ));
         fade
     }
