@@ -90,13 +90,26 @@ impl std::error::Error for ToolFailure {}
 pub type PaletteCommand = Box<dyn Fn(&[String]) -> Result<Option<String>> + Send + Sync>;
 
 fn cached_thumbnail(path: &Path) -> bool {
-    fs::symlink_metadata(path)
-        .is_ok_and(|meta| meta.file_type().is_file() && meta.len() <= THUMBNAIL_LIMIT_BYTES)
+    cached_jpeg(path, THUMBNAIL_LIMIT_BYTES)
 }
 
 fn cached_preview(path: &Path) -> bool {
-    fs::symlink_metadata(path)
-        .is_ok_and(|meta| meta.file_type().is_file() && meta.len() <= PREVIEW_LIMIT_BYTES)
+    cached_jpeg(path, PREVIEW_LIMIT_BYTES)
+}
+
+/// These are written without fsync, so a crash can leave one empty or cut short (compressed
+/// btrfs extents are 128 KiB): only a file that ends in the JPEG end-of-image marker counts.
+fn cached_jpeg(path: &Path, limit: u64) -> bool {
+    use std::os::unix::fs::FileExt;
+    let mut end = [0_u8; 2];
+    fs::symlink_metadata(path).is_ok_and(|meta| {
+        meta.file_type().is_file()
+            && (2..=limit).contains(&meta.len())
+            && fs::File::open(path)
+                .and_then(|file| file.read_exact_at(&mut end, meta.len() - 2))
+                .is_ok()
+            && end == [0xFF, 0xD9]
+    })
 }
 
 fn animated_gif(path: &Path, suffix: &str) -> Result<bool> {
@@ -651,7 +664,7 @@ impl Media {
                     }
                 }
                 let bytes = encoded.ok_or("Wallpaper thumbnail exceeds the cache entry limit")?;
-                crate::files::atomic(&thumb, &bytes)?;
+                crate::files::replace(&thumb, &bytes)?;
             }
             if !cached_preview(&preview) {
                 let resized = orient_decoder::thumbnail_rgb(
@@ -668,7 +681,7 @@ impl Media {
                     }
                 }
                 let bytes = encoded.ok_or("Wallpaper preview exceeds the cache entry limit")?;
-                crate::files::atomic(&preview, &bytes)?;
+                crate::files::replace(&preview, &bytes)?;
             }
         }
         if let Some(keep_keys) = keep_keys.as_mut() {
@@ -2389,17 +2402,34 @@ mod thumbnail_cache_tests {
     }
 
     #[test]
+    fn a_cut_short_or_empty_cache_jpeg_is_rebuilt_not_served() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let whole = crate::image_paint::encode_jpeg(&image::RgbImage::new(16, 16), 80)?;
+        let path = directory.path().join("cached.jpg");
+        fs::write(&path, &whole)?;
+        assert!(cached_thumbnail(&path) && cached_preview(&path));
+        // What a crash can leave behind now that these are written without fsync.
+        for cut in [0, 1, whole.len() / 2] {
+            fs::write(&path, &whole[..cut])?;
+            assert!(!cached_thumbnail(&path), "{cut} bytes");
+            assert!(!cached_preview(&path), "{cut} bytes");
+        }
+        Ok(())
+    }
+
+    #[test]
     fn thumbnail_cache_keeps_current_and_caps_entries_and_bytes() -> Result<()> {
         let directory = tempfile::tempdir()?;
+        let jpeg = |len: usize| [vec![0_u8; len - 2], vec![0xFF, 0xD9]].concat();
         for index in 0..(THUMBNAIL_CACHE_COUNT + 8) {
             let key = format!("{index:064x}");
             fs::write(
                 directory.path().join(format!("{key}-thumbnail.jpg")),
-                vec![0_u8; 256],
+                jpeg(256),
             )?;
             fs::write(
                 directory.path().join(format!("{key}-preview.jpg")),
-                vec![0_u8; 512],
+                jpeg(512),
             )?;
         }
         let current = format!("{:064x}", THUMBNAIL_CACHE_COUNT + 7);
