@@ -833,7 +833,14 @@ mod tests {
                     proto: 1,
                     min: 1,
                     boot: "00000000-0000-4000-8000-000000000046".into(),
-                    topics: BTreeMap::from([("wallpaper.active".into(), 1)]),
+                    // Every topic the consumer asks for, as the daemon advertises them: with one missing, its
+                    // client asks daemon.status 50 ms in, this fake never answers, and after 1 s the client drops
+                    // the connection (a test that ran past it under suite load lost its source and never played).
+                    topics: BTreeMap::from([
+                        ("daemon".into(), 1),
+                        ("wallpaper.active".into(), 1),
+                        (crate::prefs::WALLPAPER_PICKER.into(), 1),
+                    ]),
                     methods,
                     frame_ms: Some(16),
                 },
