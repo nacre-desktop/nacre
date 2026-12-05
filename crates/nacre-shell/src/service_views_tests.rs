@@ -5081,21 +5081,37 @@ fn a_notification_count_change_reruns_no_bar_luau() -> Result<()> {
         h.update(BTreeMap::from([(key.to_owned(), value)]))?;
         Ok(bead::core::profile::take_phases()[1])
     };
-    let counted = luau(&mut h, "bar.notifications.count", Value::Number(12.))?;
+    let mut counted = vec![luau(&mut h, "bar.notifications.count", Value::Number(12.))?];
     let texts: Vec<String> = bar_texts(&h).into_iter().map(|(text, _)| text).collect();
     assert!(
         texts.iter().any(|t| t == "12"),
         "the badge shows the new count: {texts:?}"
     );
-    let rerun = luau(
-        &mut h,
-        "bead.focused_title",
-        Value::Text("Another window".into()),
-    )?;
+    // A same-width count change takes Bead's cached-view path (build_stamped returns the cached view, the text is
+    // patched): its Luau phase is only the computed badge and the text measure, ~0.2-0.5 ms against a re-run's
+    // 3.4-9.8 ms on dev-1, and any one sample can carry an incremental GC step (0.7-1.4 ms). Medians of several.
+    let mut rerun = Vec::new();
+    for i in 0..11 {
+        if i > 0 {
+            let count = if i % 2 == 1 { 11. } else { 12. };
+            counted.push(luau(
+                &mut h,
+                "bar.notifications.count",
+                Value::Number(count),
+            )?);
+        }
+        let title = Value::Text(format!("Window {i}"));
+        rerun.push(luau(&mut h, "bead.focused_title", title)?);
+    }
+    let median = |mut samples: Vec<u64>| {
+        samples.sort_unstable();
+        samples[samples.len() / 2]
+    };
+    let (counted, rerun) = (median(counted), median(rerun));
     assert!(rerun > 0, "a title change re-runs the bar's Luau");
     assert!(
-        counted * 10 < rerun,
-        "a count change re-ran the bar's Luau: {counted} ns against a re-run's {rerun} ns"
+        counted * 4 < rerun,
+        "a count change re-ran the bar's Luau: median {counted} ns against a re-run's {rerun} ns"
     );
     Ok(())
 }
