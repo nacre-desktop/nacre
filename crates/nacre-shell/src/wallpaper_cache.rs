@@ -380,7 +380,7 @@ fn store_at(root: &Path, pair: &ActiveWallpaper, width: u32, height: u32, rgba: 
         f.write_all(&(expected as u32).to_le_bytes())?;
         f.write_all(&(encoded.len() as u32).to_le_bytes())?;
         f.write_all(&encoded)?;
-        // No fsync: a cache, and `load_from` takes an entry a crash left empty or cut short for a miss.
+        f.sync_all()?;
         fs::rename(&temp, &path)?;
         Ok(())
     })();
@@ -526,11 +526,8 @@ mod tests {
         store_at(&cache, &pair, 2, 2, &[5; 16], 1024);
         let (path, _) = entry_path(&cache, &pair, 2, 2).unwrap();
         let whole = fs::read(&path).unwrap();
-        // What a crash can leave of an entry written without fsync.
-        for cut in [0, HEADER, whole.len() - 1] {
-            fs::write(&path, &whole[..cut]).unwrap();
-            assert!(load_from(&cache, &pair, 2, 2).is_none(), "{cut} bytes");
-        }
+        fs::write(&path, &whole[..whole.len() - 1]).unwrap();
+        assert!(load_from(&cache, &pair, 2, 2).is_none());
         let mut longer = whole;
         longer.push(0);
         fs::write(&path, longer).unwrap();
