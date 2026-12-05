@@ -949,11 +949,35 @@ pub fn publication_lock(paths: &Paths) -> Result<PublicationGuard> {
         .open(&path)?;
     let file = nix::fcntl::Flock::lock(file, nix::fcntl::FlockArg::LockExclusive)
         .map_err(|(_, error)| error)?;
+    sweep_stale_temps(path.parent().ok_or("Missing publication lock directory")?);
     Ok(PublicationGuard {
         _gate: gate,
         _file: Some(file),
         path,
     })
+}
+
+/// A superseded `wallpaper-media select` is SIGKILLed, often mid-fsync, and leaves its tempfile (`.tmp` plus six
+/// characters from `tempfile`, 68-148 KB) in the state directory. Drop those over an hour old: no write lasts that long.
+fn sweep_stale_temps(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let temp = name
+            .to_str()
+            .is_some_and(|name| name.len() == 10 && name.starts_with(".tmp"));
+        let old = entry.metadata().is_ok_and(|meta| {
+            meta.is_file()
+                && meta
+                    .modified()
+                    .is_ok_and(|at| at.elapsed().is_ok_and(|age| age.as_secs() > 3600))
+        });
+        if temp && old {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
 }
 
 fn wallpaper_selection_is_current(paths: &Paths) -> Result<bool> {
@@ -1862,6 +1886,30 @@ pub(crate) mod tests {
         assert_eq!(fs::metadata(&path)?.modified()?, old);
         atomic_write(&path, "b")?;
         assert_eq!(fs::read_to_string(&path)?, "b");
+        Ok(())
+    }
+
+    /// A SIGKILLed writer leaves its tempfile behind; only an old one goes, never a write in progress or a record.
+    #[test]
+    fn stale_tempfiles_of_killed_writers_are_swept() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let aged = |name: &str, seconds: u64| -> Result<std::path::PathBuf> {
+            let path = dir.path().join(name);
+            fs::write(&path, b"x")?;
+            let at = std::time::SystemTime::now() - std::time::Duration::from_secs(seconds);
+            fs::File::options()
+                .write(true)
+                .open(&path)?
+                .set_modified(at)?;
+            Ok(path)
+        };
+        let stale = aged(".tmpA1b2C3", 7200)?;
+        let live = aged(".tmpD4e5F6", 5)?;
+        let record = aged("scheme.json", 7200)?;
+        let lookalike = aged(".tmpnotours.json", 7200)?;
+        sweep_stale_temps(dir.path());
+        assert!(!stale.exists(), "an hour-old tempfile is swept");
+        assert!(live.exists() && record.exists() && lookalike.exists());
         Ok(())
     }
 }
