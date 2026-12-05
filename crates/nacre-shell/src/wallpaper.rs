@@ -802,6 +802,16 @@ impl Preview {
         }
         true
     }
+    /// This boot's pick that the daemon has neither refused nor caught up with yet.
+    pub(crate) fn pending(&self, boot: &str) -> Option<String> {
+        self.state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .selected
+            .as_ref()
+            .filter(|selected| selected.boot == boot)
+            .map(|selected| selected.id.clone())
+    }
     pub(crate) fn generation_for(&self, boot: &str, id: &str) -> Option<u64> {
         self.state
             .lock()

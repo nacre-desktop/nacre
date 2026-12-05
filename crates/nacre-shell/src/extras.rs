@@ -875,6 +875,18 @@ impl Extras {
             parked: Default::default(),
         })
     }
+    /// The wallpaper the desktop shows: this shell's pick until the daemon's record has caught up with it (the
+    /// desktop draws the pick's optimistic frame meanwhile; a refusal drops it), else the record's `current`.
+    fn wallpaper_on_screen(&self, current: &Json) -> Option<String> {
+        let boot = self.client.status().boot.clone();
+        boot.and_then(|boot| self.wallpaper_preview()?.pending(&boot))
+            .or_else(|| {
+                current["motion"]["path"]
+                    .as_str()
+                    .or_else(|| current["path"].as_str())
+                    .map(str::to_owned)
+            })
+    }
     fn wallpaper_preview(&self) -> Option<Arc<crate::wallpaper::Preview>> {
         self.wallpaper_actions
             .as_ref()?
@@ -1347,10 +1359,11 @@ impl Extras {
             if let Some(topic) = self.topic() {
                 let snapshot = topic.snapshot();
                 let current = &snapshot.data["current"];
-                if let Some(id) = current["motion"]["path"]
+                let record = current["motion"]["path"]
                     .as_str()
-                    .or_else(|| current["path"].as_str())
-                {
+                    .or_else(|| current["path"].as_str());
+                if let Some(id) = self.wallpaper_on_screen(current) {
+                    let id = id.as_str();
                     let mut swatched = 0;
                     for entry in &mut state.catalogue_result {
                         let active = entry["id"].as_str() == Some(id);
@@ -1358,6 +1371,7 @@ impl Extras {
                         // The caption's five dots come from the palette the daemon applied, so they exist for any
                         // entry the strand has shown even when the helper's catalogue cache holds no palette.
                         if active
+                            && record == Some(id)
                             && entry["swatch"].is_null()
                             && let Some(swatch) = swatch_of(&current["palette"]["colours"])
                         {
@@ -1717,14 +1731,10 @@ impl Extras {
         if opening || (open && state.wallpaper_origin.is_none() && state.wallpaper_shown.is_none())
         {
             // Opening may beat the first topic snapshot: keep looking until nothing was previewed.
-            let origin = self.topic().and_then(|topic| {
-                let current = &topic.snapshot().data["current"];
-                current["motion"]["path"]
-                    .as_str()
-                    .or_else(|| current["path"].as_str())
-                    .filter(|id| !id.is_empty())
-                    .map(str::to_owned)
-            });
+            let origin = self
+                .topic()
+                .and_then(|topic| self.wallpaper_on_screen(&topic.snapshot().data["current"]))
+                .filter(|id| !id.is_empty());
             state.wallpaper_resolution = origin.as_deref().map(|id| {
                 let (_, width, height) = wallpaper_source_metadata(id);
                 (id.to_owned(), width, height)

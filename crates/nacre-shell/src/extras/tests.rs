@@ -4363,6 +4363,50 @@ async fn a_landed_pick_stays_on_esc_and_enter_adds_no_second_activation() {
         "the pick had landed: no second activation"
     );
 }
+/// A reopen before the daemon's record has caught up with the picks centres on the last one, which the desktop already
+/// shows (the preview's optimistic frame); centred on the record's old wallpaper, a step re-picked the shown one.
+#[tokio::test(flavor = "current_thread")]
+async fn a_reopen_before_the_record_catches_up_centres_on_the_last_pick() {
+    let mut lab = lab_with_topics(vec!["wallpaper.active".into()]).await;
+    let (extras, open, wake) = open_picker(&mut lab).await;
+    hold_the_windows(&extras);
+    // Two quick picks; the record stays on /fixture/current.jpg throughout.
+    extras.act("wallpaper:land:/fixture/next.jpg", &open, wake.clone());
+    assert_eq!(activated(&mut lab).await, "/fixture/next.jpg");
+    extras.act("wallpaper:land:/fixture/animated.gif", &open, wake.clone());
+    assert_eq!(activated(&mut lab).await, "/fixture/animated.gif");
+    extras.project(&closed(&open), Some(wake.clone()));
+    extras.project(&open, Some(wake.clone()));
+    {
+        let state = extras.state.borrow();
+        assert_eq!(
+            state.wallpaper_origin.as_deref(),
+            Some("/fixture/animated.gif")
+        );
+        let active: Vec<_> = state
+            .catalogue_result
+            .iter()
+            .filter(|entry| entry["active"] == true)
+            .map(|entry| entry["id"].clone())
+            .collect();
+        assert_eq!(active, [json!("/fixture/animated.gif")], "the centre");
+    }
+    extras.act(
+        "wallpaper:commit:/fixture/animated.gif",
+        &open,
+        wake.clone(),
+    );
+    extras.project(&open, Some(wake.clone()));
+    extras.project(&closed(&open), Some(wake));
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    let calls: Vec<_> = std::iter::from_fn(|| lab.calls.try_recv().ok()).collect();
+    assert!(
+        calls
+            .iter()
+            .all(|(method, _)| method == "wallpaper.catalogue"),
+        "Enter on the shown pick re-picked it: {calls:?}"
+    );
+}
 /// A due thumbnail retry rebuilds the rows (a full Strand view evaluation) only when the stage can act on it: its
 /// pearl is in the scene and the catalogue has settled it. Otherwise every frame of a move re-evaluated the view.
 #[tokio::test(flavor = "current_thread")]
