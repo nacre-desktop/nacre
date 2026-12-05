@@ -10,11 +10,21 @@ use std::{
 };
 
 pub fn atomic(path: &Path, content: &[u8]) -> Result<()> {
+    publish(path, content, true)
+}
+/// `atomic` without the fsync, for files only running processes read: on btrfs an fsync
+/// can wait seconds for the log commit, and the daemon's event loop must not.
+pub fn replace(path: &Path, content: &[u8]) -> Result<()> {
+    publish(path, content, false)
+}
+fn publish(path: &Path, content: &[u8], durable: bool) -> Result<()> {
     let parent = path.parent().ok_or("Invalid state path")?;
     fs::create_dir_all(parent)?;
     let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
     temporary.write_all(content)?;
-    temporary.as_file().sync_all()?;
+    if durable {
+        temporary.as_file().sync_all()?;
+    }
     temporary.persist(path)?;
     Ok(())
 }

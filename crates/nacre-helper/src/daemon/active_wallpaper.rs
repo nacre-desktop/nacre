@@ -1296,6 +1296,19 @@ fn valid_catalogue_selection(path: &Path, library: &Path) -> Result<()> {
         .map_err(Into::into)
 }
 
+/// N0089: no publication flock here (a select child holds it); the children re-check the
+/// generation under it before they publish. No fsync: only this daemon's children read the
+/// file, and the counter restarts with the daemon. The lock and the load of the newest
+/// generation keep a superseded pick's late write from overwriting a newer one.
+fn write_generation(path: &Path) -> Result<()> {
+    static ORDER: Mutex<()> = Mutex::new(());
+    let _order = ORDER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let newest = SELECTION_GENERATION.load(Ordering::Acquire);
+    crate::files::replace(path, newest.to_string().as_bytes())
+}
+
 pub fn activate(hub: Shared, params: Value) -> std::result::Result<Value, Failure> {
     let (request, state) = activation_state(&hub, params)?;
     if request.id.is_some() {
@@ -1344,20 +1357,6 @@ pub async fn activate_request(hub: Shared, params: Value) -> std::result::Result
             .fetch_add(1, Ordering::AcqRel)
             .wrapping_add(1);
         let generation_file = paths.state.join("wallpaper/current-selection-generation");
-        // N0089: never take the publication flock here. This runs on the daemon's single event
-        // loop, and a running `wallpaper-media select` child holds that lock while it waits
-        // for this same loop (B0171 nested repro: every selection after the first stalled for
-        // seconds with the daemon parked in flock). The rename in `atomic` is already atomic,
-        // and the children re-check the generation under the lock before they publish.
-        crate::files::atomic(&generation_file, generation.to_string().as_bytes()).map_err(
-            |_| {
-                failure(
-                    ErrorCode::Unavailable,
-                    "Wallpaper selection could not be queued",
-                    true,
-                )
-            },
-        )?;
         ASYNC_SELECTION_BUSY.with(|busy| busy.set(Some(generation)));
         if let Err(error) = refresh_previous_availability(&hub) {
             eprintln!("Wallpaper selection availability refresh failed: {error}");
@@ -1378,6 +1377,15 @@ pub async fn activate_request(hub: Shared, params: Value) -> std::result::Result
                     let _ = previous.await;
                 }
                 if SELECTION_GENERATION.load(Ordering::Acquire) != generation {
+                    return;
+                }
+                // The child checks this file against its generation, so write it first, and
+                // off the loop: on btrfs both creating the temp file and its fsync waited
+                // seconds there after a pick, holding every other request (the reopen).
+                let written =
+                    tokio::task::spawn_blocking(move || write_generation(&generation_file)).await;
+                if !matches!(written, Ok(Ok(()))) {
+                    eprintln!("Wallpaper selection could not be queued: {id}");
                     return;
                 }
                 use tokio::process::Command;
@@ -1619,6 +1627,17 @@ mod tests {
             "#!/bin/sh\nprintf '{\"error\":null,\"path\":\"/pictures/other.png\"}\\n'\n",
         )?;
         assert!(!select_media(&engine, "/pictures/lake.png"));
+        Ok(())
+    }
+    #[test]
+    fn a_superseded_picks_late_generation_write_keeps_the_newest_pick() -> Result<()> {
+        let state = tempfile::tempdir()?;
+        let file = state.path().join("wallpaper/current-selection-generation");
+        let newest = SELECTION_GENERATION.fetch_add(2, Ordering::AcqRel) + 2;
+        // The older pick's blocking write, finishing after the newer pick was issued. At least
+        // `newest`: the counter is process-wide, so a parallel test may have moved it on.
+        write_generation(&file)?;
+        assert!(fs::read_to_string(&file)?.parse::<u64>()? >= newest);
         Ok(())
     }
     #[test]
