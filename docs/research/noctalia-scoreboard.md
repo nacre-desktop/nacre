@@ -364,6 +364,32 @@ at the full rate (189 to 190 frames), still to still and video to still keep the
 at 8.4 to 8.6 ms (max 10.4), and still to video keeps a 13.6 to 16.9 ms gap in 4 of 10 fades,
 at the video's first frames or the fade's end.
 
+**Confirmation on main da4966bf9** (the 60146a0a6 revert and the B0483 pin; 2 sessions of the
+pick sequence, 4 closed changes per kind): 24 of 24 reopens within 300 ms (max 19 ms); the
+record and palette land 294 ms after a warm pick (p90 322, max 456) and 842 ms after a cold
+one (max 1319); the first frame shows 91 ms (cold) and 100 ms (warm) after the pick; Line to
+light runs at 190 frames per fade with a worst gap of 8.4 to 8.6 ms (max 9.4), 0 of 12 fades
+over 12 ms.
+
+**A new video starts after the fade** (828e7e9b6; 2 sessions, 12 closed changes per kind,
+against 6 on da4966bf9): still to video and video to video have 0 of 12 fades with a gap over
+12 ms (before: 1 of 6 and 2 of 6), still to still and video to still are unchanged, and the
+video's first frame lands 134 to 137 ms after the fade's end in 24 of 24 (before: about 30 ms
+before it, during the fade). Every video starts. The 0.12 s pause in the compositor's commits
+before a video to still fade is unchanged (124 against 123 ms) and lies before the fade, not
+in it.
+
+**Strand steps** (da4966bf9, 257 real photos, frame trace; 20 single steps and one 2 s held
+key). Each step presents about 63 frames that hold the 8.3 ms budget (p95 8.3 to 8.5 ms)
+except its first interval (median 15.3 ms, one missed frame); the held key presents 213
+frames with one 23.6 ms interval (frame 199). The panel draw costs about 0.4 ms of main
+thread per frame, uploads 0.4 ms and prepare 0.3 ms per step, and the GPU 2.3 ms per frame.
+The step's main-thread peak is a `model` stage of 7 to 10.5 ms (median 8.8). In the worker,
+the build right after the key (15 to 16.6 ms) is mostly the bake (7.3 to 8.6 ms) with markup
+2 to 3 ms; the build around frame 6 (8 to 10.6 ms) is markup 5.2 to 5.8 ms, computed 2.6 to
+3.0 ms and view_ir about 1 ms, with the bake about 0.2 ms. Bead closed action-VM option A
+(the coordinator, 2026-12-05); the step work is queued after v0.1 (SH-1205-7).
+
 ## Where Nacre still loses
 
 Ranked by size, from the rows above and a `perf` profile of the interaction
