@@ -184,7 +184,7 @@ fn actual_cli_runs_without_python_and_uses_absolute_xdg_cache() -> Result<()> {
     );
     assert!(output.stderr.is_empty());
     let rows: Value = serde_json::from_slice(&output.stdout)?;
-    assert_eq!(rows.as_array().ok_or("Missing rows")?.len(), 4);
+    assert_eq!(rows.as_array().ok_or("Missing rows")?.len(), 5);
     for item in rows.as_array().ok_or("Missing rows")? {
         assert!(Path::new(item["path"].as_str().ok_or("Missing path")?)
             .starts_with(cache.join("nacre/demo-wallpapers")));

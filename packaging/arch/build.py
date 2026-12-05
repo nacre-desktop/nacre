@@ -40,7 +40,7 @@ def seed_defaults(root, home, helper):
     shutil.copy2(tools / "reference-style.json", state / "scheme.json")
     wallpaper = state / "wallpaper/last.txt"
     wallpaper.parent.mkdir(parents=True, exist_ok=True)
-    wallpaper.write_text(str(tools / "demo-wallpapers/forest.jpg") + "\n")
+    wallpaper.write_text(str(tools / "demo-wallpapers/jellyfish.jpg") + "\n")
     for version in ("3.0", "4.0"):
         settings = home / f".config/gtk-{version}/settings.ini"
         settings.parent.mkdir(parents=True, exist_ok=True)

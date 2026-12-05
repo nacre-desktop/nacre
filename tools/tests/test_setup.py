@@ -2007,7 +2007,7 @@ class ArchPackageLayoutTests(unittest.TestCase):
         self.assertIn(
             "'hypridle'", rendered.split("package_nacre-session-niri()", 1)[1]
         )
-        for license_id in ("MIT", "MIT-CMU", "BSD-3-Clause", "IJG", "Zlib"):
+        for license_id in ("MIT", "MIT-CMU", "BSD-3-Clause", "IJG", "Zlib", "CC0-1.0"):
             self.assertIn(
                 "'" + license_id + "'", core.split("license=", 1)[1].splitlines()[0]
             )

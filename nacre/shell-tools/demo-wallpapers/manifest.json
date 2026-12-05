@@ -2,6 +2,23 @@
   "version": 1,
   "wallpapers": [
     {
+      "file": "jellyfish.jpg",
+      "name": "Celestial Jellyfish",
+      "title": "Celestial Jellyfish - photomotage.jpg",
+      "artist": "W.carter",
+      "artistUrl": "https://commons.wikimedia.org/wiki/User:W.carter",
+      "license": "CC0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "source": "https://commons.wikimedia.org/wiki/File:Celestial_Jellyfish_-_photomotage.jpg",
+      "download": "https://upload.wikimedia.org/wikipedia/commons/6/6e/Celestial_Jellyfish_-_photomotage.jpg",
+      "size": [
+        3840,
+        2160
+      ],
+      "sha256": "f73fc9c9d64c9695c46f2a7ed965576aa35693e3eeff3640850cd2e107d83390",
+      "changes": "Auto-oriented, converted to sRGB and JPEG-recompressed for 4K displays; metadata removed. Public domain. Long edge limited to 3840 pixels with Lanczos resampling; JPEG quality 92 with standard chroma subsampling and optimized progressive encoding."
+    },
+    {
       "file": "forest.jpg",
       "name": "Forest Edge",
       "title": "At the edge of a conifer forest (Unsplash).jpg",

@@ -38,6 +38,7 @@ def render(root, revision, sequence=None):
                 sources.append(row["name"] + "::" + row["url"])
                 checksums.append(row["sha256"])
     core_licenses.append("Unicode-3.0")  # nacre/shell-tools/emoji-LICENSE.txt
+    core_licenses.append("CC0-1.0")  # nacre/shell-tools/demo-wallpapers/manifest.json
     core = [
         "orient=" + lock["version"].replace("-dev.", "dev") if v == "orient" else v
         for v in mapping["core"]

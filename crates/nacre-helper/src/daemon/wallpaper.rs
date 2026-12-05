@@ -329,7 +329,7 @@ mod tests {
                 .block_on(first_wallpaper(&paths, &assets, &engine))
         };
         // Setup seeds presentation.json and wallpaper/last.txt, both naming the bundled demo (deployment/core).
-        let demo = "/usr/share/nacre/nacre/shell-tools/demo-wallpapers/forest.jpg";
+        let demo = "/usr/share/nacre/nacre/shell-tools/demo-wallpapers/jellyfish.jpg";
         std::fs::create_dir_all(paths.state.join("wallpaper"))?;
         std::fs::write(
             paths.state.join("presentation.json"),
@@ -341,7 +341,7 @@ mod tests {
         assert!(first
             .trim()
             .starts_with(paths.cache.join("demo-wallpapers").to_str().unwrap()));
-        assert!(first.trim().ends_with("forest.jpg"));
+        assert!(first.trim().ends_with("jellyfish.jpg"));
         // An applied wallpaper (media.json) or an older install's own last.txt: no first-start apply over it.
         let seeded = std::fs::read_to_string(paths.state.join("wallpaper/last.txt"))?;
         for (file, content) in [

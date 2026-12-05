@@ -106,7 +106,7 @@ class WelcomeDemoTests(unittest.TestCase):
             ):
                 self.assertEqual(entries, art.ensure(home, fast=True))
             self.assertFalse((home / "Pictures").exists())
-            self.assertEqual(len(entries), 4)
+            self.assertEqual(len(entries), 5)
             for item in entries:
                 self.assertEqual(
                     Path(item["path"]).read_bytes(),

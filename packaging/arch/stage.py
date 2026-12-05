@@ -219,7 +219,7 @@ def stage(root, destination, component, build):
         # First-login defaults are private seeds, never re-applied over choices.
         text(
             ".local/state/nacre/wallpaper/last.txt",
-            "/usr/share/nacre/nacre/shell-tools/demo-wallpapers/forest.jpg\n",
+            "/usr/share/nacre/nacre/shell-tools/demo-wallpapers/jellyfish.jpg\n",
         )
         text(
             ".config/nacre/launcher.json",

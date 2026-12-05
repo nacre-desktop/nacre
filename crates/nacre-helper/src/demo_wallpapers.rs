@@ -24,7 +24,7 @@ fn digest(path: &Path) -> Result<String> {
 }
 pub fn collection(assets: &Path) -> Result<Value> {
     let manifest: Value = serde_json::from_slice(&fs::read(assets.join("manifest.json"))?)?;
-    if manifest["version"] != 1 || entries(&manifest).map_or(true, |rows| rows.len() != 4) {
+    if manifest["version"] != 1 || entries(&manifest).map_or(true, |rows| rows.len() != 5) {
         return Err(tr("helper.demo-wallpapers.the-bundled-wallpaper-manifest-is-incomplete-reinstall-the-shell", "The bundled wallpaper manifest is incomplete. Reinstall the shell.").into());
     }
     for item in entries(&manifest)? {
