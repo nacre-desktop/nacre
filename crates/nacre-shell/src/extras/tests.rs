@@ -3868,6 +3868,39 @@ async fn hold_peek(extras: &Extras, open: &Stores, wake: &CallWake) {
     }
     panic!("no hold");
 }
+/// Owner 2026-12-05, "all my windows disappeared": once the close has slid away Bead no longer stages the closed
+/// picker at its wakeup_at (no surface), so the peek's release time needs a host wake of its own. Nothing else projects
+/// the closed picker here, as live once the daemon's record has landed before the release time.
+#[tokio::test(flavor = "current_thread")]
+async fn a_closed_picker_wakes_itself_to_release_the_peek() {
+    let mut lab = lab_with_topics(vec!["wallpaper.active".into()]).await;
+    let (socket, request, eof) = fake_niri("selfwake", r#"{"Ok":"Handled"}"#);
+    let (extras, open, _) = open_picker_on(&mut lab, Some(socket.clone())).await;
+    request.recv_timeout(Duration::from_secs(2)).unwrap();
+    let woken = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = woken.clone();
+    let wake: CallWake = Arc::new(move || log.lock().unwrap().push(Instant::now()));
+    hold_peek(&extras, &open, &wake).await;
+    extras.project(&closed(&open), Some(wake.clone()));
+    let release = extras
+        .state
+        .borrow()
+        .peek_release_at
+        .expect("held until the slide ends");
+    woken.lock().unwrap().clear();
+    tokio::time::sleep(
+        release.saturating_duration_since(Instant::now()) + Duration::from_millis(100),
+    )
+    .await;
+    assert!(
+        woken.lock().unwrap().iter().any(|at| *at >= release),
+        "the release time wakes the runtime"
+    );
+    // What that wake stages: the closed picker's projection lets the windows back.
+    extras.project(&closed(&open), Some(wake));
+    assert_eq!(eof.recv_timeout(Duration::from_secs(2)), Ok(true));
+    let _ = std::fs::remove_file(socket);
+}
 #[tokio::test(flavor = "current_thread")]
 async fn a_reopen_before_the_close_has_slid_away_keeps_the_peek() {
     let mut lab = lab_with_topics(vec!["wallpaper.active".into()]).await;

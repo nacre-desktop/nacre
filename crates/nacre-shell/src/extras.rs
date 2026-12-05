@@ -59,6 +59,18 @@ fn palette_activation(result: &MenuQueryResult, id: &str) -> Option<Json> {
         .any(|row| row == id)
         .then(|| json!({"id":id,"activation":token,"catalog_rev":result.catalog_rev}))
 }
+/// Stage the runtime at `at`. Once a closed picker's surface is gone Bead no longer honours its wakeup_at, only a host
+/// wake: without one the peek's release waited for an unrelated event, and the windows stayed hidden (owner 2026-12-05).
+fn wake_at(at: Instant, wake: &Option<CallWake>) {
+    if let Some(wake) = wake.clone() {
+        let _ = std::thread::Builder::new()
+            .name("strand-peek-release".into())
+            .spawn(move || {
+                std::thread::sleep(at.saturating_duration_since(Instant::now()));
+                wake();
+            });
+    }
+}
 /// What keeps the windows out of the way while the strand is open.
 enum Peek {
     /// nacre-niri holds the peek for as long as these connections (one per output) live.
@@ -1784,7 +1796,14 @@ impl Extras {
             if matches!(self.state.borrow().peek, Some(Peek::Held { .. })) {
                 let slide = Instant::now() + STRAND_CLOSE;
                 let release = self.transition_end().map_or(slide, |end| end.max(slide));
+                eprintln!(
+                    "STRAND_PEEK release_in ms={}",
+                    release
+                        .saturating_duration_since(Instant::now())
+                        .as_millis()
+                );
                 self.state.borrow_mut().peek_release_at = Some(release);
+                wake_at(release, wake);
             } else {
                 self.peek_release(wake);
             }
@@ -1793,7 +1812,14 @@ impl Extras {
         } else if settled {
             // The pick's fade may have started after the hold was set: it holds to that fade's end too.
             match self.transition_end().filter(|end| Instant::now() < *end) {
-                Some(end) => self.state.borrow_mut().peek_release_at = Some(end),
+                Some(end) => {
+                    eprintln!(
+                        "STRAND_PEEK release_in ms={} after=fade",
+                        end.saturating_duration_since(Instant::now()).as_millis()
+                    );
+                    self.state.borrow_mut().peek_release_at = Some(end);
+                    wake_at(end, wake);
+                }
                 None => self.peek_release(wake),
             }
         }
@@ -1825,7 +1851,15 @@ impl Extras {
                         .map(|output| {
                             let socket = socket.clone();
                             std::thread::spawn(move || {
-                                crate::backends::niri::peek_desktop(&socket, output.as_deref())
+                                let asked = Instant::now();
+                                let hold =
+                                    crate::backends::niri::peek_desktop(&socket, output.as_deref());
+                                eprintln!(
+                                    "STRAND_PEEK ask output={output:?} held={} ms={}",
+                                    hold.is_some(),
+                                    asked.elapsed().as_millis()
+                                );
+                                hold
                             })
                         })
                         .collect();
@@ -1857,6 +1891,7 @@ impl Extras {
         let Some(answer) = answer else { return };
         let mut state = self.state.borrow_mut();
         state.peek_pending = None;
+        eprintln!("STRAND_PEEK resolved holds={}", answer.len());
         match answer {
             holds if !holds.is_empty() => state.peek = Some(Peek::Held { _holds: holds }),
             _ => {
@@ -1870,6 +1905,7 @@ impl Extras {
             .compositor()
             .and_then(|topic| peek_workspace_plan(&topic.snapshot().data))
         else {
+            eprintln!("STRAND_PEEK fallback none");
             return;
         };
         let (output, previous, empty, current) = plan;
@@ -1880,25 +1916,40 @@ impl Extras {
             json!({"output":output,"workspace":empty}),
             wake.clone(),
         );
+        eprintln!(
+            "STRAND_PEEK fallback workspace={empty} previous={previous} call={}",
+            call.is_some()
+        );
         let mut state = self.state.borrow_mut();
         state.peek_call = call;
         state.peek = Some(Peek::Workspace { output, previous });
     }
     fn peek_release(&self, wake: &Option<CallWake>) {
-        let peek = {
+        let (peek, pending) = {
             let mut state = self.state.borrow_mut();
-            state.peek_pending = None; // a late answer is dropped with its hold
             state.peek_release_at = None;
-            state.peek.take()
+            // A late answer is dropped with its hold.
+            (state.peek.take(), state.peek_pending.take().is_some())
         };
         crate::workspace_rows::freeze_active(None);
+        let kind = match &peek {
+            Some(Peek::Held { .. }) => "held",
+            Some(Peek::Workspace { .. }) => "workspace",
+            None => "none",
+        };
         if let Some(Peek::Workspace { output, previous }) = peek {
             let call = self.begin(
                 "workspace.activate",
                 json!({"output":output,"workspace":previous}),
                 wake.clone(),
             );
+            eprintln!(
+                "STRAND_PEEK released kind={kind} pending={pending} switch_back={previous} call={}",
+                call.is_some()
+            );
             self.state.borrow_mut().peek_call = call;
+        } else {
+            eprintln!("STRAND_PEEK released kind={kind} pending={pending}");
         }
     }
     fn activate_wallpaper(&self, id: &str, wake: CallWake) {
