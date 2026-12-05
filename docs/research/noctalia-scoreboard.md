@@ -239,6 +239,131 @@ and schedstat agree within 0.01 of a point in all six runs re-read). The Strand 
 CPU (LIVE against PREVIEW, B0459) reads the shell process and the video helper, without
 reaped helpers or the daemon's palette work, so it is a lower bound and was not re-run.
 
+## Rerun with the wallpaper drawn (2026-12-03 to 12-05)
+
+Desktop rig, the fixture wallpaper checked on screen before an arm counts. Bench rows:
+adc974716, 1920×1080 at 60 Hz, 3 arms per shell, medians [range], **Noctalia / Nacre**.
+Strand rows: nested 2880×1800 at scale 1.5, 120 Hz, revision per row.
+
+| Row | Noctalia | Nacre | Verdict |
+| --- | --- | --- | --- |
+| Idle CPU %, 270 s window, cold (ticks) | 0.122 | 0.256 | **not met** (recorded) |
+| Idle CPU %, one 30 min cycle (30 to 1830 s, one update check) | 0.118 [0.118, 0.119] | 0.0505 [0.0489, 0.0561] | Nacre ahead |
+| Idle wakeups/s, same cycle (20 ms sampler) | 6.8 | 5.83 [5.23, 5.84] | Nacre ahead |
+| PSS+GPU MiB before use | 232.1 | 143.5 | Nacre lower |
+| PSS+GPU MiB after use | 210.5 | 170.8 | Nacre lower |
+| Cold launch: bar layer listed (clock before the daemon) | 0.121 s | 0.039 s | met |
+| Cold launch: first pixel on screen | 161 ms | 62 ms | met |
+| Cold launch: the bar's predefined content on screen | 182 [177, 193] ms | 237 [230, 250] ms | **not met** (recorded) |
+| Cold launch: settled (no further change) | 250 [244, 254] ms | 237 [230, 250] ms | met |
+
+Two of Noctalia's three cycle arms were pixel-checked (the third ran before the check).
+Nacre's daemon answers 0.154 s after the clock starts. The rows marked "recorded" are kept
+as measurements, not gates: v0.1 does not wait on beating Noctalia (the owner, relayed by the
+coordinator 2026-12-05).
+
+**Visible opens**, from a 60 Hz screen capture: the first captured frame with at least 10
+changed sampled rows (120 px), in ms from the open call, 15 opens per panel per shell.
+Frames are 16.7 ms apart, so a difference under one frame is a tie.
+
+| Panel | Noctalia | Nacre |
+| --- | --- | --- |
+| control | 117.3 [116.4, 117.9] | 23.1 [22.4, 33.1] |
+| dashboard | 117.2 [116.9, 117.9] | 45.8 [45.5, 46.3] |
+| session | 165.5 [164.9, 181.2] | 77.6 [61.4, 78.2] |
+| wallpaper (Strand) | 117.2 [116.7, 117.6] | 14.9 [14.3, 44.6] |
+| launcher | 68.7 [21.2, 69.4] | 61.8 [45.4, 78.2] (tie) |
+| clipboard | 69.0 [68.4, 69.1] | 77.5 [45.1, 78.1] (tie) |
+
+**Strand opens** (e5cfc4605, entrance hold; uncaptured, from niri's commits):
+
+| Case | n | first visible ms | held ms | max gap ms | opens with a gap > 12 ms |
+| --- | --- | --- | --- | --- | --- |
+| first ever, GL set up by an earlier pick | 7 | 36.0 [35.7, 40.7] | 115 [115, 145] | 18.9 [10.9, 44.9] | 6/7 |
+| first ever, GL cold | 7 | 49.5 [48.7, 51.4] | 251.4 [251.2, 251.5] | 16.3 [14.8, 19.2] | 7/7 |
+| warm, 3 s apart | 56 | 15.2 [14.7, 16.0] | 4.8 | 8.2 [8.1, 8.3] | 0/56 |
+| after 130 s idle | 8 | 35.8 [35.4, 36.2] | 119 [35, 123] | 8.2 [8.1, 10.5] | 0/8 |
+
+**Wallpaper changes with every panel closed** (e5cfc4605, the plain fade before Line to light; video decode is VAAPI):
+still to still 12 changes, worst presented gap 9.8 [max 85.3] ms, 4/12 over 12 ms (the
+shell's own fade 8.2 to 9.5 ms); still to video 8, 27.9 [145.8] ms, 8/8; video to still 8,
+53.6 [54.9] ms, 8/8. Picks inside an open Strand (257 items, 10 picks): fade max gap 12.8
+to 18.1 ms in 9 of 10, 30.7 ms once (still to video, 25.7 ms of main-thread wall time).
+
+**Strand moves at 257 items**, 140 moves per revision, unprofiled: within 12 ms 2 / 5 / 3
+for e5cfc4605 / e086fb5a6 / 441587caf; per-move stage CPU max median 13.2 / 11.9 / 11.8 ms;
+worst frame interval 3481 / 57 / 827 ms. At 20 items nothing changed; a held key costs
+about 19 ms stage CPU on all three.
+
+**Waits over 100 ms with real photos** (257 items, 240 ordinary 1080p to 4K JPEG/PNG,
+5 sessions per revision; cold = first open, warm = reopened after browsing everything):
+
+| Revision | Phase | Moves | Frame gaps > 100 ms | Stage waits > 100 ms | Longest gap / stage |
+| --- | --- | --- | --- | --- | --- |
+| 2149657a5 (picks apply, moves don't) | cold | 180 | 2 | 0 | 1179 / 27 ms |
+| 2149657a5 | warm | 120 (two sessions cut short, see below) | 1 | 1 (a pick) | 104 / 972 ms |
+| e5cfc4605 (moves apply) | cold | 150 | 0 | 0 | 56 / 51 ms |
+| e5cfc4605 | warm | 150 | 7 | 2 | 4768 / 4755 ms |
+
+The shell's main thread sat in `do_epoll_wait` through these waits (sampled every 20 ms
+from /proc); wallpaper-cache and wallpaper-prefetch were the busy threads. No user stack
+was taken (it needs ptrace). The cold 1179 ms gap reads like a late wake-up from the
+prefetch; not chased.
+
+**Reopening Strand after a pick** (2149657a5): in the warm phase 10 of 12 reopens took
+1.0 to 5.0 s (cold: 10 to 16 ms). The daemon's event loop was blocked writing
+`current-selection-generation` in `activate_request`: fsync, or btrfs creating the
+temporary file (both test hosts and the owner's laptop use btrfs). Fixed by 0682f1a1e (the
+write leaves the loop, without fsync) and d981dae99 (catalogue thumbnails without fsync).
+Acceptance, same sequence, 5 sessions: 59 of 60 reopens within 300 ms on 0682f1a1e
+(warm median 3017 → 11 ms), 60 of 60 on d981dae99 (median 12, max 298 ms); 83 of 84 over
+all runs of that code. The one miss (1011 ms) was the shell's main thread blocked writing
+its own log line to a file on the same busy disk: a rig artefact, since live the shell's
+stdout is a pipe to journald. The rig now pipes it the same way.
+
+**Palette and record after a warm pick.** The new wallpaper is on screen about 0.2 s after
+Return (median 185 cold, 228 warm), but the daemon's record and palette landed 9 to 24 s
+later in the warm phase (cold: 0.85 s). Each selection helper waits seconds in fsync while
+holding `palette-commit.lock`, and the next pick's helper queues on that lock. The fsyncs
+are slow because the shell's display-raster disk cache writes about 5 GiB per 80 s warm
+window while Strand is open: about 600 entries of 10 to 15 MB, each synced, the directory
+swinging between 0 and 1.28 GiB over its 512 MiB cap. Fixed by a60c988b0 (the warm pass
+stops at the cache budget) with 60146a0a6 (cache entries without fsync) and f1fbcd4a3 (a
+reopen centres on the last pick). Same sequence, 5 sessions on 60146a0a6: the record and
+palette land 286 ms after a warm pick (median; p90 363, max 592), the first frame 101 ms
+after it (cold 92), the shell writes under 0.1 MiB per warm window (was 4.6 to 5.1 GiB), no
+fsync takes over 500 ms, no pick re-picks the shown wallpaper, and 59 of 60 reopens come
+back within 300 ms (one 737 ms with both main threads idle, unexplained). The cap alone
+(a60c988b0, 2 sessions) gives the same. In the first Strand session (cold phase only, 5
+sessions each) the first frame shows after 93 to 94 ms on both (max 104); the record and
+palette land after 888 ms (p90 1170, max 1521) with the cap alone and 882 ms (p90 1393, max
+3932) without the cache fsync, whose worst pick waited behind a 244 MiB writeback of the
+about 300 MiB of cache data it leaves dirty. So 60146a0a6 is reverted and the cap stays
+(coordinator, 2026-12-05); Bead pins B0483.
+
+**Wallpaper changes on main** (d981dae99, Line to light 1.5 s; n = 16 per row; the shell's
+own transition line):
+
+| Setting | Kind | fps | max gap ms median [max] | fades with a gap > 12 ms | start ms | main thread before it |
+| --- | --- | --- | --- | --- | --- | --- |
+| every panel closed | still to still | 85.6 | 16.3 [16.4] | 16/16 | 41.9 | 43.9 ms (renderer setup) |
+| every panel closed | still to video | 84.6 | 16.3 [17.4] | 16/16 | 41.7 | 44.1 ms |
+| every panel closed | video to still | 85.6 | 16.3 [16.4] | 16/16 | 42.5 | 44.5 ms |
+| pick in Strand | still to still | 83.1 | 16.2 [21.4] | 16/16 | 0.7 | none |
+| pick in Strand | still to video | 82.8 | 24.2 [25.4] | 16/16 | 0.9 | none |
+| pick in Strand | video to still | 83.1 | 21.2 [22.3] | 16/16 | 0.8 | none |
+
+Frames render in 0.6 to 1.8 ms on the CPU side, yet the fade runs at about 85 fps on a
+120 Hz output. The GPU is the limit: in an A/B on the same rig and build (Bead 780b0dcc,
+frame trace on, 6 still-to-still fades each), Line to light's pass reads 8.35 ms per frame
+on the GPU timer (the whole 120 Hz budget; about 128 frames per fade), while the plain fade
+reads 1.53 ms and runs at the full rate (190 frames, gaps about 8.4 ms). The steady gap at
+frame 4 lines up with the bar's first redraw from the palette tween. Bead's B0483 (Bead
+c7051b5f, same look) halves the pass to 4.18 ms (p90 4.55, max 4.75): every fade then runs
+at the full rate (189 to 190 frames), still to still and video to still keep their worst gap
+at 8.4 to 8.6 ms (max 10.4), and still to video keeps a 13.6 to 16.9 ms gap in 4 of 10 fades,
+at the video's first frames or the fade's end.
+
 ## Where Nacre still loses
 
 Ranked by size, from the rows above and a `perf` profile of the interaction
