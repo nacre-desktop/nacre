@@ -234,7 +234,18 @@ fn flights() -> &'static Mutex<HashMap<PathBuf, Arc<Flight>>> {
 
 /// True when a display-sized entry for `pair` is already on disk (no decompression).
 pub(crate) fn is_cached(pair: &ActiveWallpaper, width: u32, height: u32) -> bool {
-    entry_path(&cache_root(), pair, width, height).is_ok_and(|(path, _)| path.is_file())
+    planned_at(&cache_root(), pair, width, height)
+}
+/// Whether the prefetch plan's entry is on disk; if so it counts as just used, so the plan's own new entries evict
+/// older ones first (LRU by mtime), never it.
+fn planned_at(root: &Path, pair: &ActiveWallpaper, width: u32, height: u32) -> bool {
+    entry_path(root, pair, width, height).is_ok_and(|(path, _)| {
+        let cached = path.is_file();
+        if cached {
+            let _ = fs::File::open(&path).and_then(|file| file.set_modified(SystemTime::now()));
+        }
+        cached
+    })
 }
 
 fn load_or_decode_async_at(
@@ -522,6 +533,30 @@ mod tests {
         fs::write(&path, longer).unwrap();
         assert!(load_from(&cache, &pair, 2, 2).is_none());
         assert!(!path.exists());
+        let _ = fs::remove_dir_all(root);
+    }
+    #[test]
+    fn a_planned_entry_on_disk_counts_as_just_used() {
+        let (root, pair) = fixture();
+        let cache = root.join("cache");
+        let path = |width, height| entry_path(&cache, &pair, width, height).unwrap().0;
+        let age = |path: PathBuf, seconds| {
+            let at = SystemTime::now() - std::time::Duration::from_secs(seconds);
+            fs::File::open(path).unwrap().set_modified(at).unwrap();
+        };
+        store_at(&cache, &pair, 2, 2, &[5; 16], u64::MAX);
+        store_at(&cache, &pair, 2, 3, &[5; 24], u64::MAX);
+        age(path(2, 2), 60);
+        age(path(2, 3), 30);
+        // The older entry is in the new plan; the next store evicts past the budget.
+        assert!(planned_at(&cache, &pair, 2, 2));
+        let total: u64 = [path(2, 2), path(2, 3)]
+            .iter()
+            .map(|path| fs::metadata(path).unwrap().len())
+            .sum();
+        evict(&cache, total - 1, Path::new("")).unwrap();
+        assert!(path(2, 2).exists(), "the planned entry stays");
+        assert!(!path(2, 3).exists());
         let _ = fs::remove_dir_all(root);
     }
     #[test]

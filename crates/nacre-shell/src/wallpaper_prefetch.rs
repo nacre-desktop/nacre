@@ -137,6 +137,24 @@ pub(crate) fn nearest_first(ids: &[String], active: Option<usize>) -> Vec<String
         .collect()
 }
 
+/// A plan (job, width, height, hold) up to what the disk cache holds, counting raw RGBA as an upper bound of an
+/// entry: warming past it evicted the plan's own entries again on every re-plan (226 wallpapers against 512 MiB
+/// rewrote and fsynced ~8 MB entries without end). The held window is always kept.
+pub(crate) fn within_budget<T>(
+    jobs: Vec<(T, u32, u32, bool)>,
+    limit: u64,
+) -> Vec<(T, u32, u32, bool)> {
+    let mut left = limit;
+    jobs.into_iter()
+        .take_while(|(_, width, height, hold)| {
+            let bytes = u64::from(*width) * u64::from(*height) * 4;
+            let fits = bytes <= left;
+            left = left.saturating_sub(bytes);
+            *hold || fits
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,6 +175,32 @@ mod tests {
         let ids: Vec<String> = ["a", "b", "c", "d", "e"].map(String::from).to_vec();
         assert_eq!(nearest_first(&ids, Some(2)), ["c", "b", "d", "a", "e"]);
         assert_eq!(nearest_first(&ids, None), ["a", "b", "c", "d", "e"]);
+    }
+
+    /// The plan stops where the disk cache would start evicting its own entries; the held window always stays.
+    #[test]
+    fn the_disk_warm_pass_stops_at_the_cache_budget() {
+        let job = |id: &'static str, hold: bool| (id, 10, 10, hold); // 400 raw bytes each
+        let plan = vec![
+            job("d", true),
+            job("e", true),
+            job("c", false),
+            job("f", false),
+            job("b", false),
+        ];
+        let ids = |jobs: Vec<(&'static str, u32, u32, bool)>| {
+            jobs.into_iter().map(|job| job.0).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            ids(within_budget(plan.clone(), 1_600)),
+            ["d", "e", "c", "f"]
+        );
+        assert_eq!(ids(within_budget(plan.clone(), 1_000)), ["d", "e"]);
+        assert_eq!(
+            ids(within_budget(plan, 100)),
+            ["d", "e"],
+            "the window is held whatever the budget"
+        );
     }
 
     /// A landing's re-plan is made on the prefetch thread: its caller, Strand's stage, never waits for it.

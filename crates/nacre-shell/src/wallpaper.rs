@@ -619,7 +619,7 @@ impl Preview {
             // The strand's window (+-2 around the chosen pearl, wrapping like the strand) is held in
             // memory; the rest of the catalogue only warms the disk cache behind it.
             let window = crate::wallpaper_prefetch::window(&ids, active);
-            window
+            let jobs: Vec<_> = window
                 .iter()
                 .map(|id| (id, true))
                 .chain(
@@ -635,7 +635,8 @@ impl Preview {
                             .map(|pair| (pair, target.width, target.height, hold))
                     })
                 })
-                .collect()
+                .collect();
+            crate::wallpaper_prefetch::within_budget(jobs, crate::wallpaper_cache::CACHE_LIMIT)
         });
         true
     }
