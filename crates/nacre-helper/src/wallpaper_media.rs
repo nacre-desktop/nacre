@@ -2806,18 +2806,20 @@ mod thumbnail_cache_tests {
     }
 
     #[test]
-    fn the_first_presentation_keeps_the_packaged_palette() -> Result<()> {
+    fn the_first_presentation_takes_the_pictures_palette() -> Result<()> {
         for mode in ["dark", "light"] {
             let (_home, media) = media_fixture()?;
             let seeded = packaged_scheme(&media, mode)?;
             let mut cli = test_palette_cli(&media)?;
             let image = plain_image(&media, "first.png", [200, 40, 40])?;
             let scheme = scheme_after(&media, &mut cli, &image)?;
-            assert_eq!(scheme["name"], "default", "{mode}");
-            assert_eq!(scheme["colours"], seeded["colours"], "{mode}");
-            if mode == "dark" {
-                assert_eq!(scheme["colours"]["primary"], "47a99a");
-            }
+            assert_eq!(scheme["name"], "dynamic", "{mode}");
+            assert_eq!(scheme["mode"], mode);
+            assert_ne!(
+                scheme["colours"]["primary"], seeded["colours"]["primary"],
+                "{mode}"
+            );
+            assert!(scheme["colours"]["raised"].is_string());
             assert!(media.wallpaper_state().join("media.json").exists());
         }
         Ok(())
