@@ -413,11 +413,16 @@ Visible opens (60 Hz capture, ms from the open call, 15 opens per panel per shel
 
 Strand (nested 2880×1800 at 1.5, 120 Hz, 257 real photos):
 
-| Case | n | first visible ms | held ms | max gap ms | with a gap > 12 ms |
-| --- | --- | --- | --- | --- | --- |
-| first open of a session | 4 | 35.7 [35.5, 35.8] | 303 [300, 310] (deadline) | 17.1 [16.6, 19.2] | 4/4 |
-| warm, 3 s apart | 32 | 15.2 [14.0, 16.6] | 6.1 | 8.2 [8.1, 36.5] | 4/32 |
-| after 130 s idle | 8 | 41.4 [38.3, 44.6] | 43 | 14.7 [12.9, 17.4] | 8/8 |
+| Case | n | first visible ms | held ms | Strand's worst interval ms | opens with an interval > 12 ms | at frame |
+| --- | --- | --- | --- | --- | --- | --- |
+| first open of a session | 4 | 35.7 [35.5, 35.8] | 303 [300, 310] (deadline) | 18.7 [16.1, 21.5] | 4/4 | 2 to 6 |
+| warm, 3 s apart | 32 | 15.2 [14.0, 16.6] | 6.1 | 12.6 [8.2, 37.1] | 20/32 | mostly 6 to 7 |
+| after 130 s idle | 8 | 41.4 [38.3, 44.6] | 43 | 16.4 [14.5, 18.6] | 8/8 | 12 |
+
+The intervals are the Strand surface's own (its STRAND_FRAMES open line). niri's commit gaps
+over every surface read lower (warm 8.2 ms median, 4/32 over 12 ms; idle 14.7 ms), because
+another surface's commit can fill a frame that Strand repeats; they were the figures in this
+row first (corrected 2026-12-06).
 
 Moves (warm library, 1.2 s apart, 70 moves): 8 of 70 within 12 ms; worst interval median 14.4,
 p95 17.5, worst 25.4 ms; per-move stage CPU max median 5.9 ms (worst 16.8). The rows above for
