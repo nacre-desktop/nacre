@@ -316,6 +316,24 @@ class InstallModuleTests(unittest.TestCase):
         purged = dict(nacre_modules.uninstall(self.home, purge=True)["actions"])
         self.assertEqual(purged[lock], "remove")
 
+    def test_purge_removes_branding_icons_the_palette_redrew(self):
+        configure.apply(self.home, configure.ROOT)
+        icon = ".local/share/icons/hicolor/scalable/apps/nacre-colors.svg"
+        target = self.home / icon
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("<svg>first palette</svg>\n")
+        state = nacre_modules.read(self.home)
+        state.setdefault("files", {})[icon] = {
+            "module": "shell",
+            "sha256": configure.digest(target),
+        }
+        nacre_modules.write(self.home, state)
+        target.write_text("<svg>redrawn with the picked palette</svg>\n")
+        kept = dict(nacre_modules.uninstall(self.home)["actions"])
+        self.assertEqual(kept[icon], "keep-edited")
+        purged = dict(nacre_modules.uninstall(self.home, purge=True)["actions"])
+        self.assertEqual(purged[icon], "remove")
+
     def test_purge_unlinks_a_symlinked_own_directory_without_emptying_it(self):
         target = self.home / "dotfiles/nacre"
         target.mkdir(parents=True)

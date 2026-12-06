@@ -11,7 +11,7 @@ import datetime as dt
 from functools import partial
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePath
 import shutil
 import sys
 
@@ -320,6 +320,10 @@ def _legacy_shell_state_files(home):
     return sorted(found)
 
 
+# The palette publisher redraws these with every palette (branding.rs), like the theme outputs.
+BRANDING_ICONS = ".local/share/icons/hicolor/*/apps/nacre*.svg"
+
+
 def _unrecorded_seeds(home, recorded):
     """Nacre-named defaults an older setup seeded without recording them (r406)."""
     icons = home / ".local/share/icons"
@@ -371,11 +375,12 @@ def uninstall(home, *, purge=False, purge_data=False, apply=False):
         purged += [
             p for p in _unrecorded_seeds(home, owned(home)) if not _under(p, purged)
         ]
+    redrawn = {p for p in owned(home) if PurePath(p).match(BRANDING_ICONS)}
     actions = removal_plan(
         home,
         [path for path in owned(home) if not _under(path, purged)],
-        # Purge also takes theme outputs the palette rewrote after install.
-        theme_outputs() if purge else (),
+        # Purge also takes theme outputs and icons the palette rewrote after install.
+        theme_outputs() | redrawn if purge else (),
     )
     link_file = home / ".local/state/nacre/package-links.json"
     links = _state().read_json_file(link_file) if link_file.is_file() else {}
