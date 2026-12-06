@@ -390,6 +390,45 @@ the build right after the key (15 to 16.6 ms) is mostly the bake (7.3 to 8.6 ms)
 3.0 ms and view_ir about 1 ms, with the bake about 0.2 ms. Bead closed action-VM option A
 (the coordinator, 2026-12-05); the step work is queued after v0.1 (SH-1205-7).
 
+## Refresh on main 7d25e34b6 (2026-12-06)
+
+Everything from 12-05 included (the cache cap, the peek wake, Both softer). The wallpaper is
+checked on screen in every arm, and the shells' stdout now goes through a pipe as it does live
+(journald), so Noctalia was measured again. Bench rows: 1920×1080 at 60 Hz, stock niri, medians
+[range], **Noctalia / Nacre**, 3 arms per shell unless noted.
+
+| Row | Noctalia | Nacre | Verdict |
+| --- | --- | --- | --- |
+| Idle CPU %, 270 s window, cold (ticks) | 0.118 [0.115, 0.122] | 0.259 [0.248, 0.274] | **not met** (recorded) |
+| Idle CPU %, 270 s window, warm | (as cold) | 0.148 [0.144, 0.152] | **not met** (recorded) |
+| Idle CPU %, one 30 min cycle | 0.120 (1 arm) | 0.0555 [0.0500, 0.0583] | Nacre ahead |
+| Idle wakeups/s, same cycle | 6.82 (1 arm) | 4.93 [4.55, 5.79] | Nacre ahead |
+| Interaction CPU % (ticks) | 1.30 | 3.07 | Noctalia lower |
+| PSS+GPU MiB before use | 231.7 | 142.1 | Nacre lower |
+| PSS+GPU MiB after use | 209.5 | 171.1 | Nacre lower |
+
+Visible opens (60 Hz capture, ms from the open call, 15 opens per panel per shell): control
+116.9 / 23.2, dashboard 116.9 / 45.6, session 165.5 / 77.5, wallpaper 117.3 / 15.0; launcher
+68.6 / 61.5 and clipboard 68.8 / 77.4 are within one frame (ties). Unchanged from 12-03.
+
+Strand (nested 2880×1800 at 1.5, 120 Hz, 257 real photos):
+
+| Case | n | first visible ms | held ms | max gap ms | with a gap > 12 ms |
+| --- | --- | --- | --- | --- | --- |
+| first open of a session | 4 | 35.7 [35.5, 35.8] | 303 [300, 310] (deadline) | 17.1 [16.6, 19.2] | 4/4 |
+| warm, 3 s apart | 32 | 15.2 [14.0, 16.6] | 6.1 | 8.2 [8.1, 36.5] | 4/32 |
+| after 130 s idle | 8 | 41.4 [38.3, 44.6] | 43 | 14.7 [12.9, 17.4] | 8/8 |
+
+Moves (warm library, 1.2 s apart, 70 moves): 8 of 70 within 12 ms; worst interval median 14.4,
+p95 17.5, worst 25.4 ms; per-move stage CPU max median 5.9 ms (worst 16.8). The rows above for
+e5cfc4605 used 20 items or a noise library, so they compare only in kind.
+
+Line to light (8 per kind): with every panel closed, still to still, still to video, video to
+video and video to still all run at 190 frames with a worst gap of 8.4 to 8.5 ms (max 10.5),
+0 of 32 over 12 ms, and a new video starts 132 to 134 ms after the fade. Picks inside an open
+Strand still miss: still to still 4/8 (max 15.8 ms, mostly frame 17), still to video 4/8 (max
+19.3), video to still 8/8 (max 18.8, all at frame 2); about 188 frames per fade.
+
 ## Where Nacre still loses
 
 Ranked by size, from the rows above and a `perf` profile of the interaction
