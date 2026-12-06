@@ -56,9 +56,19 @@ async fn first_wallpaper(paths: &Paths, assets: &Path, engine: &Path) {
     // Setup seeds presentation.json and a last.txt naming the bundled demo; an applied wallpaper (the user's or
     // this one) leaves media.json, and an older install's last.txt names its own image.
     let state = paths.state.join("wallpaper");
-    let applied = state.join("media.json").exists()
-        || std::fs::read_to_string(state.join("last.txt"))
-            .is_ok_and(|text| !text.trim().is_empty() && !text.contains("/demo-wallpapers/"));
+    // A record naming a bundled demo that is gone (Forest left the packages) is no choice either: the first row is
+    // applied instead of a grey desktop. A missing file of the user's own stays their choice.
+    let gone_demo = |path: &str| path.contains("/demo-wallpapers/") && !Path::new(path).exists();
+    let media = state.join("media.json");
+    let applied = if media.exists() {
+        !std::fs::read(&media)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+            .is_some_and(|record| record["path"].as_str().is_some_and(gone_demo))
+    } else {
+        std::fs::read_to_string(state.join("last.txt"))
+            .is_ok_and(|text| !text.trim().is_empty() && !text.contains("/demo-wallpapers/"))
+    };
     if applied {
         return;
     }
@@ -357,6 +367,22 @@ mod tests {
             }
             std::fs::write(&calls, "")?;
         }
+        // A record naming a bundled demo that is gone is applied over; one that is still there is kept.
+        let gone = home.path().join("old/demo-wallpapers/forest.jpg");
+        let kept = home.path().join("old/demo-wallpapers/aurora.jpg");
+        std::fs::create_dir_all(kept.parent().ok_or("Missing folder")?)?;
+        std::fs::write(&kept, b"still shipped")?;
+        for (path, applies) in [(&gone, true), (&kept, false)] {
+            std::fs::remove_file(&calls)?;
+            std::fs::write(
+                paths.state.join("wallpaper/media.json"),
+                json!({ "path": path }).to_string(),
+            )?;
+            run();
+            assert_eq!(calls.exists(), applies, "{}", path.display());
+            std::fs::write(&calls, "")?;
+        }
+        std::fs::remove_file(paths.state.join("wallpaper/media.json"))?;
         std::fs::write(paths.state.join("wallpaper/last.txt"), seeded)?;
         Ok(())
     }

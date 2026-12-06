@@ -29,7 +29,7 @@ Super is usually the Windows key. The complete table is in [Keybindings](keybind
 
 ## Pick a wallpaper
 
-1. A new install puts five demo wallpapers in `~/Pictures/Wallpapers`. Copy your
+1. A new install puts four demo wallpapers in `~/Pictures/Wallpapers`. Copy your
    own images there too; Nacre watches that folder, subfolders included.
 2. Press Super+W, choose one, and look at the preview. **Natural** keeps the
    image's balance; **Pop** brings out contrasting details. Dark and light are

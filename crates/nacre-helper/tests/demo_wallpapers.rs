@@ -141,7 +141,7 @@ fn valid_fast_receipt_skips_checksum_and_repeated_copy_preserves_mtime() -> Resu
     assert_eq!(demo::ensure(&paths, &private_assets, false)?, output);
     assert_eq!(fs::metadata(first)?.modified()?, mtime);
     fs::write(
-        private_assets.join("forest.jpg"),
+        private_assets.join("aurora.jpg"),
         b"changed source with matching stat receipt",
     )?;
     let folder = first.parent().ok_or("Missing folder")?;
@@ -184,7 +184,7 @@ fn actual_cli_runs_without_python_and_uses_absolute_xdg_cache() -> Result<()> {
     );
     assert!(output.stderr.is_empty());
     let rows: Value = serde_json::from_slice(&output.stdout)?;
-    assert_eq!(rows.as_array().ok_or("Missing rows")?.len(), 5);
+    assert_eq!(rows.as_array().ok_or("Missing rows")?.len(), 4);
     for item in rows.as_array().ok_or("Missing rows")? {
         assert!(Path::new(item["path"].as_str().ok_or("Missing path")?)
             .starts_with(cache.join("nacre/demo-wallpapers")));

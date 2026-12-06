@@ -60,7 +60,7 @@ class ConfigurationTests(unittest.TestCase):
                     for path, source in files.items()
                     if path.parts[:2] == ("Pictures", "Wallpapers")
                 }
-                self.assertEqual(len(scenes), 5)
+                self.assertEqual(len(scenes), 4)
                 manifest = json.loads(
                     (
                         module.ROOT / "nacre/shell-tools/demo-wallpapers/manifest.json"
@@ -82,7 +82,7 @@ class ConfigurationTests(unittest.TestCase):
                     home, module.ROOT, only=tuple(str(path) for path in scenes)
                 )
                 self.assertEqual(personal.read_bytes(), b"personal wallpaper")
-                self.assertEqual(len(list(folder.glob("nacre-*.jpg"))), 5)
+                self.assertEqual(len(list(folder.glob("nacre-*.jpg"))), 4)
                 self.assertFalse(any(path.is_dir() for path in folder.iterdir()))
 
     def test_nacre_ai_desktop_entry_installs_the_public_menu_route(self):

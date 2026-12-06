@@ -153,7 +153,7 @@ for name in (
     assert notice.is_file() and notice.stat().st_uid == 0, notice
     assert run("pacman", "-Qoq", str(notice)).stdout.strip() == "nacre"
 # The public native CLI must work before setup creates private runtime links.
-wallpaper = Path("/usr/share/nacre/nacre/shell-tools/demo-wallpapers/forest.jpg")
+wallpaper = Path("/usr/share/nacre/nacre/shell-tools/demo-wallpapers/jellyfish.jpg")
 query = json.loads(run("nacre_shell", "wallpaper", "--print", str(wallpaper)).stdout)
 assert query["engine"] == engine and query["colours"]
 assert not (home / ".local/state/nacre").exists(), "Read-only native query wrote state"

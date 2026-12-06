@@ -19,23 +19,6 @@
       "changes": "Auto-oriented, converted to sRGB and JPEG-recompressed for 4K displays; metadata removed. Public domain. Long edge limited to 3840 pixels with Lanczos resampling; JPEG quality 92 with standard chroma subsampling and optimized progressive encoding."
     },
     {
-      "file": "forest.jpg",
-      "name": "Forest Edge",
-      "title": "At the edge of a conifer forest (Unsplash).jpg",
-      "artist": "Ales Krivec aleskrivec",
-      "artistUrl": "https://commons.wikimedia.org/wiki/File:At_the_edge_of_a_conifer_forest_(Unsplash).jpg",
-      "license": "CC0",
-      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
-      "source": "https://commons.wikimedia.org/wiki/File:At_the_edge_of_a_conifer_forest_(Unsplash).jpg",
-      "download": "https://upload.wikimedia.org/wikipedia/commons/8/87/At_the_edge_of_a_conifer_forest_%28Unsplash%29.jpg",
-      "size": [
-        3840,
-        2563
-      ],
-      "sha256": "c0a71ce95d06dc77184d09dcb47c755c6ac49d1e6022c2ba1b492abb63ca2ab9",
-      "changes": "Auto-oriented, converted to sRGB and JPEG-recompressed for 4K displays; metadata removed. Public domain."
-    },
-    {
       "file": "aurora.jpg",
       "name": "Northern Lights",
       "title": "Aurora in Fairbanks.jpg",
