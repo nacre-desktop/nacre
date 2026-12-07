@@ -1556,4 +1556,15 @@ fn escape_in_settings_closes_a_drop_down_then_does_nothing() {
         runtime.session.stores.get("settings.select"),
         Some(&Value::Text(String::new()))
     );
+    // Ctrl+K arrives as "find": the search field takes the focus.
+    let find = UiEvent::Command {
+        command: "find".into(),
+        shift: false,
+    };
+    runtime.stage(find).expect("Ctrl+K is handled");
+    runtime.commit();
+    assert!(matches!(
+        runtime.session.stores.get("bead.focused"),
+        Some(Value::Text(id)) if id.ends_with(".sidebar.search")
+    ));
 }

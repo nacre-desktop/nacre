@@ -7092,6 +7092,10 @@ impl SceneSource for Runtime {
             UiEvent::Command { command, .. } if command == "left" || command == "right" => {
                 self.session.range_action(command == "left")
             }
+            // Escape in a Settings text field is that field's cancel (it restores the value).
+            UiEvent::Command { command, .. } if command == "escape" && self.settings.is_some() => {
+                self.session.cancel_action()
+            }
             UiEvent::Drag { x, y } => self
                 .session
                 .transfer_action(*x, *y, "move")
@@ -8441,12 +8445,10 @@ impl SceneSource for Runtime {
         if let (Some(settings), Some((id, name, bead::core::Value::Text(arg)))) =
             (&self.settings, &host_action)
             && name == "settings.do"
-            // A click in a text field (the Wi-Fi password) places the caret; only Enter runs its action.
-            && ((matches!(
+            && (matches!(
                 &event,
                 UiEvent::Click { .. } | UiEvent::Drag { .. } | UiEvent::Release
-            ) && !id.ends_with(".field"))
-                || matches!(&event, UiEvent::Command { command, .. } if command == "enter" || command == "left" || command == "right"))
+            ) || matches!(&event, UiEvent::Command { command, .. } if matches!(command.as_str(), "enter" | "escape" | "left" | "right")))
         {
             self.actions.authorize(name)?;
             let wakeup = self
@@ -10513,6 +10515,18 @@ impl SceneSource for Runtime {
                             crate::settings::tab_next(&ids, focused, shift)
                         };
                         match next {
+                            Some(id) => self.session.focus_id(&id)?,
+                            None => None,
+                        }
+                    }
+                    // Ctrl+K: Settings focuses its search field; every other surface ignores it.
+                    "find" => {
+                        let search = self.settings.as_ref().and_then(|_| {
+                            let mut ids = self.session.view_nodes().iter().map(|n| n.id.as_str());
+                            ids.find(|id| id.contains(".sidebar.") && id.ends_with(".search"))
+                                .map(String::from)
+                        });
+                        match search {
                             Some(id) => self.session.focus_id(&id)?,
                             None => None,
                         }

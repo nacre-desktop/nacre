@@ -2566,6 +2566,10 @@
       "unavailableId": "settings.registry.ui.unavailable",
       "visibleWhen": {
         "capability": "niriWorkspaces"
+      },
+      "table": {
+        "short": "windows-workspaces.workspaces.workspaceIcons",
+        "count": "windows-workspaces.workspaces.workspaceCount"
       }
     },
     {
@@ -2589,7 +2593,8 @@
       "unavailableId": "settings.registry.ui.unavailable",
       "visibleWhen": {
         "capability": "niriWorkspaces"
-      }
+      },
+      "partOf": "windows-workspaces.workspaces.workspaceNames"
     },
     {
       "id": "wallpaper.collection.collectionWallpapers",

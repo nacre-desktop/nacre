@@ -1088,5 +1088,6 @@
   "bead.dashboard.wallpaper-meta-video": "Strand caption for a video wallpaper: the position text followed by what the video does. {meta} is the position text.",
   "bead.settings.needs-on": "Settings window: shown in a dimmed row that depends on a switch that is off; {setting} is that switch's label.",
   "bead.settings.needs-choice": "Settings window: shown in a dimmed row that depends on another choice; {setting} is its label and {choice} the option it needs.",
-  "bead.settings.add-app": "Settings window, Apps page: the button that opens the list of installed apps to add to the startup apps."
+  "bead.settings.add-app": "Settings window, Apps page: the button that opens the list of installed apps to add to the startup apps.",
+  "bead.settings.table-name": "Settings window, Windows & workspaces page: placeholder of an empty name cell in the workspace table."
 }

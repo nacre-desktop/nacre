@@ -216,6 +216,14 @@ function control(item,inside)
                 on_activate=on and act("edit:"..id) or nil}
         end
         return ui.Column(list)
+    elseif k=="table" then
+        -- A4: two lists (symbols, names) as one table; a clicked cell is edited in place.
+        return ui.Column{id="table",width="fill",shrink=0,gap=sp.xs,padding=sp.sm,
+            ui.Text{id="label",text=item.label,height=20,font_size=tx.body*4/3,color=on and "onSurface" or "onSurfaceVariant"},
+            kit.HelpText{id="description",text=item.description},
+            kit.TableEditor{id="rows",label=item.label,enabled=on,rows=item.rows,editing=item.cell,field=ui.bind("settings.edit.text"),
+                short_family="Material Symbols Rounded",long_placeholder=ui.tr("bead.settings.table-name"),
+                on_edit="settings.do",on_save=act("set:"..id),on_cancel=act("cancel")}}
     elseif k=="list" then
         node=kit.ListEditor{id="list",label=item.label,enabled=on,items=item.items,editing=item.editing,field=ui.bind("settings.edit.text"),
             on_edit=act("edit:"..id),on_save=act("set:"..id.."|add"),on_cancel=act("cancel"),on_remove="settings.do",remove_prefix="set:",reorder=item.reorder,up_label=ui.tr("bead.settings.move-up"),down_label=ui.tr("bead.settings.move-down"),

@@ -1109,5 +1109,6 @@
   "bead.dashboard.wallpaper-meta-video": "{meta}, video, 24 s loop, plays muted",
   "bead.settings.needs-on": "Turn on {setting} to change this.",
   "bead.settings.needs-choice": "Available when {setting} is {choice}.",
-  "bead.settings.add-app": "Add app"
+  "bead.settings.add-app": "Add app",
+  "bead.settings.table-name": "Name"
 }

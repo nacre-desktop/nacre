@@ -1120,6 +1120,30 @@ async fn network_password_field_takes_the_click_and_the_typed_password() {
         panic!("no node ends with {suffix}: {ids:?}");
     }
     click(&mut runtime, "buttons.button-1").await;
+    // The field has the focus as it appears; Escape there cancels the prompt and forgets the text.
+    let key = |text: &str| UiEvent::Key {
+        text: text.into(),
+        backspace: false,
+    };
+    runtime.stage(key("x")).unwrap();
+    runtime.commit();
+    assert_eq!(
+        runtime.session.stores.get("settings.secret"),
+        Some(&Value::Text("x".into()))
+    );
+    let escape = UiEvent::Command {
+        command: "escape".into(),
+        shift: false,
+    };
+    runtime.stage(escape).unwrap();
+    runtime.commit();
+    assert_eq!(
+        runtime.session.stores.get("settings.secret"),
+        Some(&Value::Text(String::new()))
+    );
+    let nodes = runtime.session.view_nodes();
+    assert!(!nodes.iter().any(|n| n.id.ends_with("password.field")));
+    click(&mut runtime, "buttons.button-1").await;
     click(&mut runtime, "password.field").await;
     assert!(l.quiet(), "the click in the field must not send a join");
     for ch in "hunter2-Passw0rd".chars() {
@@ -1151,6 +1175,70 @@ async fn network_password_field_takes_the_click_and_the_typed_password() {
             json!({"device": "wlan0", "target": {"kind": "access_point", "id": "home"}, "secret": "hunter2-Passw0rd"})
         )
     );
+}
+
+/// A4: the workspace symbols and names are one table; a cell writes its own list, padded to its row.
+#[tokio::test(flavor = "current_thread")]
+async fn workspace_table_edits_a_cell_of_either_list() {
+    let mut l = lab(
+        vec![
+            ("capabilities", caps(json!({"niriWorkspaces": true}))),
+            ("settings.store.desktop", desktop()),
+            (
+                "settings.store.profile",
+                store(
+                    "profile",
+                    4,
+                    json!({"workspaceCount": 3, "workspaceNames": ["Web"]}),
+                ),
+            ),
+        ],
+        &["settings.set"],
+    )
+    .await;
+    let settings = Settings::new(Some(l.client.clone()), &root()).unwrap();
+    let at = stores("windows-workspaces");
+    let names = "windows-workspaces.workspaces.workspaceNames";
+    let model = until(&settings, &at, |m| {
+        has(names)(m) && m["settings.writable"] == Value::Bool(true)
+    })
+    .await;
+    let rows = items(&model);
+    assert_eq!(
+        row(&rows, names)["rows"],
+        json!([{"index": "1", "short": "", "long": "Web"},
+            {"index": "2", "short": "", "long": ""}, {"index": "3", "short": "", "long": ""}])
+    );
+    assert!(
+        rows.iter()
+            .all(|r| r["id"] != "windows-workspaces.workspaces.workspaceIcons")
+    );
+    // The kit names the cell; the name cell opens with its text, the symbol cell empty.
+    let changes = settings.act("1:long", "", wake());
+    assert_eq!(changes["settings.edit.text"], Value::Text("Web".into()));
+    settings.act("2:short", "", wake());
+    let rows = items(&settings.project(&at));
+    assert_eq!(
+        row(&rows, names)["cell"],
+        json!({"row": 2, "column": "short"})
+    );
+    settings.act(&format!("set:{names}"), "terminal", wake());
+    assert_eq!(
+        l.call().await,
+        (
+            "settings.set".into(),
+            json!({"store": "profile", "key": ["workspaceIcons"], "value": ["", "terminal"], "rev": 4})
+        )
+    );
+    // Escape (the field's cancel) leaves the cell; a row past the count is not a cell.
+    settle_calls(&settings, &at).await;
+    settings.act("3:long", "", wake());
+    settings.act("cancel", "", wake());
+    settings.act(&format!("set:{names}"), "Mail", wake());
+    settings.act("4:long", "", wake());
+    settings.act(&format!("set:{names}"), "Mail", wake());
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(l.quiet());
 }
 
 #[tokio::test(flavor = "current_thread")]

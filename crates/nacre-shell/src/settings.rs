@@ -11,7 +11,8 @@
 //! outputs), `choices` or `list` on an array (a row and a switch per choice; `list.items` names
 //! them, `list.toggles` keeps on/off in a second list, `list.then` appends another list),
 //! `chips` (several switches as one chip row), `levels` (two switches as one three-way choice),
-//! `partOf` (drawn inside that row, no row of its own) and `dependsValue` beside `dependsOn`.
+//! `table` (this list and the `table.short` list as the two columns of one table, `table.count`
+//! rows), `partOf` (drawn inside that row, no row of its own) and `dependsValue` beside `dependsOn`.
 mod displays;
 mod pages;
 use crate::i18n::tr;
@@ -1129,6 +1130,24 @@ impl Settings {
             _ => Vec::new(),
         }
     }
+    fn table_part(&self, setting: &Json, part: &str) -> Option<&Json> {
+        setting["table"][part]
+            .as_str()
+            .and_then(|id| self.registry.setting(id))
+    }
+    /// A table cell "<row>:<column>" (rows from 1, as the kit names them): the list it lives in
+    /// and its index there.
+    fn cell<'a>(&'a self, setting: &'a Json, how: &str) -> Option<(&'a Json, usize)> {
+        let (row, column) = how.split_once(':')?;
+        let at = row.parse::<usize>().ok()?.checked_sub(1)?;
+        let count = self.current(self.table_part(setting, "count")?).as_u64()?;
+        let target = match column {
+            "short" => self.table_part(setting, "short")?,
+            "long" => setting,
+            _ => return None,
+        };
+        (at < (count as usize).min(MAX_ITEMS)).then_some((target, at))
+    }
     /// A list with known choices: one row per choice and the list as it would be written. An
     /// empty stored list shows its default (or every choice) as on. `list.toggles` names a second
     /// list that holds on/off while this one holds the order.
@@ -1571,6 +1590,29 @@ impl Settings {
                     row["swatch"] = json!(color);
                 }
             }
+            // A4: one table over two lists: this one is the long column.
+            Some("array") if setting.get("table").is_some() => {
+                let list = |part: &str| {
+                    self.table_part(setting, part)
+                        .map(|s| self.current(s))
+                        .unwrap_or_default()
+                };
+                let (short, count) = (list("short"), list("count").as_u64().unwrap_or(0));
+                let text = |list: &Json, i: usize| list[i].as_str().unwrap_or("").to_owned();
+                row["kind"] = "table".into();
+                row["rows"] = (0..(count as usize).min(MAX_ITEMS))
+                    .map(|i| json!({"index": (i + 1).to_string(), "short": text(&short, i), "long": text(&shown, i)}))
+                    .collect::<Vec<_>>()
+                    .into();
+                if let Some((at, column)) = state
+                    .editing
+                    .strip_prefix(id)
+                    .and_then(|cell| cell.strip_prefix('#')?.split_once(':'))
+                {
+                    row["cell"] =
+                        json!({"row": at.parse::<usize>().unwrap_or(0), "column": column});
+                }
+            }
             Some("array") if Self::switched(setting) => {
                 row["kind"] = "switches".into();
                 row["reorder"] = self.registry.ordered.iter().any(|o| o == id).into();
@@ -1989,8 +2031,20 @@ impl Settings {
     /// the window (page, text field). Ids are re-resolved against the registry; the
     /// argument text never names a store, key or method.
     pub fn act(&self, arg: &str, edit_text: &str, wake: CallWake) -> BTreeMap<String, Value> {
-        let (op, payload) = arg.split_once(':').unwrap_or((arg, ""));
         let none = BTreeMap::new();
+        // kit.TableEditor names only its cell ("<row>:<column>"): the page's table is the setting.
+        let cell = arg
+            .split_once(':')
+            .filter(|(row, _)| row.parse::<usize>().is_ok());
+        let cell = cell.and_then(|_| {
+            let page = self.state.borrow().page.clone();
+            self.registry
+                .array(&self.registry.settings, "settings")
+                .find(|s| s["page"] == *page && s.get("table").is_some())
+                .map(|table| format!("edit:{}|{arg}", table["id"].as_str().unwrap_or("")))
+        });
+        let arg = cell.as_deref().unwrap_or(arg);
+        let (op, payload) = arg.split_once(':').unwrap_or((arg, ""));
         self.state.borrow_mut().found.clear();
         match op {
             "do" => return self.do_op(payload, wake),
@@ -2082,12 +2136,31 @@ impl Settings {
         }
         let current = self.current(setting);
         if op == "edit" {
-            self.state.borrow_mut().editing = id.into();
-            let prefill = match current.as_str() {
-                Some(text) => text.to_owned(),
-                None => String::new(),
+            let (editing, prefill) = match self.cell(setting, how) {
+                Some((list, at)) => (format!("{id}#{how}"), self.current(list)[at].clone()),
+                None => (id.to_owned(), current.clone()),
             };
+            self.state.borrow_mut().editing = editing;
+            let prefill = prefill.as_str().unwrap_or("").to_owned();
             return BTreeMap::from([("settings.edit.text".into(), Value::Text(prefill))]);
+        }
+        if op == "set" && setting.get("table").is_some() {
+            let editing = std::mem::take(&mut self.state.borrow_mut().editing);
+            let cell = editing
+                .strip_prefix(id)
+                .and_then(|cell| self.cell(setting, cell.strip_prefix('#')?));
+            let (Some((list, at)), Some(text)) = (cell, clean_text(edit_text)) else {
+                return none;
+            };
+            let mut values = self.current(list).as_array().cloned().unwrap_or_default();
+            values.resize(values.len().max(at + 1), json!(""));
+            values[at] = json!(text);
+            // A list is as long as its last named row.
+            while values.last().is_some_and(|v| v.as_str() == Some("")) {
+                values.pop();
+            }
+            self.submit(list, Json::Array(values), wake);
+            return BTreeMap::from([("settings.edit.text".into(), Value::Text(String::new()))]);
         }
         if op == "set" && Self::switched(setting) {
             if let Some((target, value)) = self.switch_op(setting, how) {
