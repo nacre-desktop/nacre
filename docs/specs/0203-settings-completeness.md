@@ -38,6 +38,15 @@ These settings stay hidden with `backend: planned` until their assigned readers 
 - Settings: 138 unique rows after copy merge; 117 active reader-backed rows, 16 planned rows (including `apps.startup.startup`), and 5 removed rows (4 dead visible and 1 dashboard preference without a reader). The other five dashboard controls are restored or wired. No known partial/mislabeled findings remain unresolved.
 - Actions: 32 audited; 25 live, 3 intentionally hidden unavailable actions, 1 planned hidden action, and 3 broken rows removed.
 
+### Counts after the settings overhaul (2026-12-07)
+
+The counts above describe the registry as audited in N0200. After the layout change (settings overhaul, unit N2):
+
+- Pages: 4 groups, 20 sidebar pages and 3 sub-pages (Dashboard, App theming, Workflows); every removed page id is an alias.
+- Settings: 145 rows; 141 live and 4 hidden with `backend: planned` because nothing applies them yet (`colors.readability.contrast`, `nacre-ai.assistant.defaultAssistant`, `panels/dashboard/home-time.editor.homeZone` and `.homeCity`). The rows listed under "Planned, being built" are live. `panels/bottom.panel.enabled` is deleted.
+- Three live rows have no page until their editor exists: `panels/control-center.editor.tiles` (edited in the control center) and `launcher/entries.list.entries` and `.roots`.
+- Actions: 13, each with a row. The four that never drew one (`system.updates`, `lock-login.preview`, `lock-login.idle-policy`, `appearance.fonts.installed`) are removed.
+
 ## Checks
 
 - In one fresh `n0200-build:latest` container: `cargo fmt --check`, `ruff check bin/nacre-settings nacre/shell-tools/tests/test_settings_launcher.py`, and `python3 tools/i18n/check.py` passed (1,763 messages). The temporary-HOME active-source snapshot test passed.

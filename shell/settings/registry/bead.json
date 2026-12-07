@@ -4,6 +4,7 @@
  "editable": [
   "appearance",
   "notifications",
+  "top-bar",
   "panels",
   "windows-workspaces",
   "date-time-language",
@@ -16,8 +17,6 @@
   "keyboard-mouse",
   "power",
   "system",
-  "nacre-ai",
-  "brain",
   "addons",
   "sound",
   "network",

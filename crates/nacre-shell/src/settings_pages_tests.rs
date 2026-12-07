@@ -461,15 +461,15 @@ async fn capability_flags_hide_and_disable_registry_entries() {
     // Pages follow it too: no battery (power), AI present, Brain missing, Bluetooth present.
     let nav = nav_ids(&model);
     assert!(!nav.contains(&"power".to_string()));
-    assert!(nav.contains(&"nacre-ai".to_string()) && !nav.contains(&"brain".to_string()));
     assert!(nav.contains(&"bluetooth".to_string()));
-    // `addons` shows while either add-on is missing.
+    // Add-ons is one page: the old `brain` and `nacre-ai` ids open it, with a section per
+    // installed add-on and an install row for a missing one.
     assert!(nav.contains(&"addons".to_string()));
-    // N0234: a hidden page asked for by id (`nacre settings brain`) opens Add-ons instead.
     let addons = until(&settings, &stores("brain"), has("addon.brain")).await;
+    assert!(has("section:nacre-ai.assistant")(&addons));
     assert!(!has("section:brain.knowledge")(&addons));
     assert_eq!(settings.page_for("brain"), "addons");
-    assert_eq!(settings.page_for("nacre-ai"), "nacre-ai");
+    assert_eq!(settings.page_for("nacre-ai"), "addons");
     let windows = items(
         &until(&settings, &stores("windows-workspaces"), |m| {
             has("windows-workspaces.windows.gapsIn")(m)
@@ -519,7 +519,10 @@ async fn without_flags_everything_is_shown_and_missing_flags_are_false() {
         has("windows-workspaces.windows.blur"),
     )
     .await;
-    assert!(nav_ids(&model).contains(&"brain".to_string()));
+    assert!(nav_ids(&model).contains(&"bluetooth".to_string()));
+    assert!(has("section:brain.knowledge")(
+        &settings.project(&stores("addons"))
+    ));
     drop(settings);
     // A published flag map that does not name a flag means false (QML); `bluetooth` and `battery`
     // are flags of the topic (N0051 C1), never derived from the other topics.
@@ -534,17 +537,14 @@ async fn without_flags_everything_is_shown_and_missing_flags_are_false() {
     )
     .await;
     let settings = Settings::new(Some(l.client.clone()), &root()).unwrap();
-    let at = stores("appearance");
-    let mut nav = nav_ids(&settings.project(&at));
-    for _ in 0..500 {
-        if nav.contains(&"power".to_string()) && !nav.contains(&"brain".to_string()) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-        nav = nav_ids(&settings.project(&at));
-    }
+    // Until the flags arrive everything is shown; then Brain (not named) is gone from Add-ons.
+    let model = until(&settings, &stores("addons"), |m| {
+        !has("section:brain.knowledge")(m)
+    })
+    .await;
+    let nav = nav_ids(&model);
     assert!(nav.contains(&"power".to_string()) && nav.contains(&"bluetooth".to_string()));
-    assert!(!nav.contains(&"brain".to_string()));
+    assert!(has("section:nacre-ai.assistant")(&model));
 }
 
 // ---- store pages: lock and login, privacy, power -------------------------------------------------
@@ -1497,7 +1497,7 @@ async fn displays_page_draws_the_qml_cards_from_the_topic() {
             .any(|r| r["id"] == "section:displays.out.DP-1")
     })
     .await;
-    // One registry card ("Connected devices", as QML) holds the parts QML drew.
+    // One registry card holds the parts QML drew.
     assert_eq!(nested_items(&model).len(), 1);
     let rows = items(&model);
     let parts: Vec<&str> = rows
@@ -2024,9 +2024,9 @@ fn custom_page_goldens() {
         ),
         ("settings-privacy-1", "privacy", "", false),
         ("settings-system-1", "system", "", false),
+        // Both add-ons installed (the old page id), then with Nacre AI missing.
         ("settings-nacre-ai-1", "nacre-ai", "", false),
         ("settings-addons-1", "addons", "", false),
-        ("settings-brain-1", "brain", "", false),
     ] {
         let mut fixed: BTreeMap<String, Arc<dyn Source>> = BTreeMap::from([(
             "settings.store.desktop".to_string(),

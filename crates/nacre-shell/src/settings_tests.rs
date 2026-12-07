@@ -76,7 +76,7 @@ fn registry_loads_and_every_navigation_page_has_a_label_and_a_group() {
     };
     let pages = nav.iter().filter(|n| n["kind"] == "page").count();
     let groups = nav.iter().filter(|n| n["kind"] == "group").count();
-    assert_eq!((groups, pages), (5, 21), "five groups, 21 top-level pages");
+    assert_eq!((groups, pages), (4, 20), "four groups, 20 top-level pages");
     assert!(nav.iter().all(|n| {
         !n["label"]
             .as_str()
@@ -674,13 +674,17 @@ fn panels_windows_date_and_lock_pages_follow_the_registry() {
         "toggle"
     );
     assert_eq!(row(&panels, "panels.lips.hoverDelay")["kind"], "number");
-    // `backend: planned` settings are hidden, like QML outside development.
+    // The overview links its one sub-page and carries the panel switches.
     assert!(
         panels
             .iter()
-            .any(|r| r["id"] == "link:panels/top-bar" && r["kind"] == "link")
+            .any(|r| r["id"] == "link:panels/dashboard" && r["kind"] == "link")
     );
-    let top = items(&settings.project(&stores("panels/top-bar", "")));
+    assert_eq!(
+        row(&panels, "panels/dashboard.panel.enabled")["kind"],
+        "toggle"
+    );
+    let top = items(&settings.project(&stores("top-bar", "")));
     assert_eq!(row(&top, "panels/top-bar.panel.modules")["kind"], "list");
     // D2 (spec 0237): the stack style is a two-option segment, Pearls by default.
     let stack = row(&top, "panels/top-bar.panel.stackStyle");
@@ -693,10 +697,11 @@ fn panels_windows_date_and_lock_pages_follow_the_registry() {
     );
     assert_eq!(row(&top, "panels/top-bar.panel.enabled")["checked"], false);
     assert_eq!(row(&top, "panels/top-bar.panel.enabled")["enabled"], true);
-    assert!(
-        top.iter()
-            .any(|r| r["id"] == "panels/top-bar.panel.clockFormat")
-    );
+    // The clock format is the two choices Date & time offers, never free text.
+    let clock = row(&top, "panels/top-bar.panel.clockFormat");
+    assert_eq!(clock["kind"], "choice");
+    assert_eq!(clock["options"][0]["label"], "24-hour");
+    assert_eq!(clock["options"][0]["selected"], true);
     assert!(top.iter().any(|r| r["id"] == "panels/top-bar.panel.tray"));
     assert_eq!(row(&top, "panels/top-bar.status.badges")["checked"], true);
     assert_eq!(
@@ -764,21 +769,16 @@ fn launcher_apps_and_dashboard_pages_follow_the_registry() {
     let launcher = items(&settings.project(&stores("launcher", "")));
     assert_eq!(row(&launcher, "launcher.sidebar.order")["reorder"], true);
     assert_eq!(row(&launcher, "launcher.sidebar.hidden")["reorder"], false);
+    assert_eq!(
+        row(&launcher, "launcher/favorites.list.favorites")["kind"],
+        "list"
+    );
+    // Custom entries need an editor that does not exist yet: no row and no page.
     assert!(
         launcher
             .iter()
-            .any(|r| r["id"] == "link:launcher/favorites")
-    );
-    let favorites = items(&settings.project(&stores("launcher/favorites", "")));
-    assert_eq!(
-        row(&favorites, "launcher/favorites.list.favorites")["kind"],
-        "list"
-    );
-    // Object lists need a launcher entry editor Bead does not have: text, never a control.
-    let entries = items(&settings.project(&stores("launcher/entries", "")));
-    assert_eq!(
-        row(&entries, "launcher/entries.list.entries")["kind"],
-        "help"
+            .all(|r| r["id"] != "launcher/entries.list.entries"
+                && r["id"] != "link:launcher/entries")
     );
     let apps = items(&settings.project(&stores("apps", "")));
     let browser = row(&apps, "apps.defaults.browser");
@@ -793,22 +793,81 @@ fn launcher_apps_and_dashboard_pages_follow_the_registry() {
         row(&wallpaper, "wallpaper.motion.lockWallpaper")["kind"],
         "picker"
     );
-    let pages = items(&settings.project(&stores("panels/dashboard/pages", "")));
+    // The dashboard is one sub-page; dead rows (home clock) are hidden, not dimmed.
+    let dashboard = items(&settings.project(&stores("panels/dashboard", "")));
     assert_eq!(
-        row(&pages, "panels/dashboard/pages.editor.pages")["reorder"],
+        row(&dashboard, "panels/dashboard/pages.editor.pages")["reorder"],
         true
     );
-    let weather = items(&settings.project(&stores("panels/dashboard/weather", "")));
+    assert!(dashboard.iter().all(|r| {
+        r["id"] != "panels/dashboard/home-time.editor.homeZone"
+            && r["id"] != "section:panels/dashboard/home-time.editor"
+    }));
+    // The two online lookups are switches on Privacy.
+    let privacy = items(&settings.project(&stores("privacy", "")));
     assert_eq!(
-        row(&weather, "panels/dashboard/weather.editor.weatherPhotos")["kind"],
+        row(&privacy, "panels/dashboard/weather.editor.weatherPhotos")["kind"],
         "toggle"
     );
-    // The control-center tile list stays with its own editor (B0049).
-    let cc = items(&settings.project(&stores("panels/control-center", "")));
-    assert!(
-        cc.iter()
-            .all(|r| r["id"] != "panels/control-center.editor.tiles" || r["kind"] == "help")
+    assert_eq!(
+        row(&privacy, "panels/dashboard/media.editor.lyrics")["kind"],
+        "toggle"
     );
+    // The control-center tile list stays with its own editor (B0049): no row on the overview.
+    let panels = items(&settings.project(&stores("panels/control-center", "")));
+    assert!(
+        panels
+            .iter()
+            .all(|r| r["id"] != "panels/control-center.editor.tiles")
+    );
+}
+
+/// Every page id that existed before the 2026-12 layout still opens a page: `nacre settings
+/// <old-id>`, Welcome tiles and launcher actions keep working. Rows without a page (hidden until
+/// their editor exists) resolve the same way.
+#[test]
+fn old_page_ids_and_every_registry_row_resolve_to_a_page() {
+    let (settings, _) = fixture(json!({}));
+    for (old, new) in [
+        ("panels/top-bar", "top-bar"),
+        ("panels/dashboard/pages", "panels/dashboard"),
+        ("panels/dashboard/extras", "panels/dashboard"),
+        ("panels/dashboard/weather", "panels/dashboard"),
+        ("panels/dashboard/media", "panels/dashboard"),
+        ("panels/dashboard/home-time", "panels/dashboard"),
+        ("panels/dashboard/calendar-focus", "panels/dashboard"),
+        ("panels/dashboard#pages", "panels/dashboard"),
+        ("panels/dashboard#weatherPhotos", "privacy"),
+        ("panels/dashboard#lyrics", "privacy"),
+        ("panels/control-center", "panels"),
+        ("panels/ai-sidebar", "panels"),
+        ("panels/bottom", "panels"),
+        ("launcher/favorites", "launcher"),
+        ("launcher/entries", "launcher"),
+        ("nacre-ai", "addons"),
+        ("brain", "addons"),
+        ("ai", "addons"),
+        ("colors/app-theming", "colors/app-theming"),
+        ("system", "system"),
+    ] {
+        assert_eq!(settings.page_for(old), new, "{old}");
+    }
+    let read = |name: &str| -> Json {
+        serde_json::from_slice(&std::fs::read(root().join("settings/registry").join(name)).unwrap())
+            .unwrap()
+    };
+    let registry = read("settings.json");
+    let aliases = read("navigation.json")["aliases"].clone();
+    for kind in ["sections", "settings", "actions"] {
+        for entry in registry[kind].as_array().unwrap() {
+            let page = entry["page"].as_str().unwrap();
+            assert!(
+                settings.page_for(page) == page || aliases[page].is_string(),
+                "{}: page {page}",
+                entry["id"]
+            );
+        }
+    }
 }
 
 #[test]
@@ -935,7 +994,7 @@ fn settings_window_goldens() {
         ("settings-notifications-1", "notifications", "", 1.),
         ("settings-search-1", "appearance", "font", 1.),
         ("settings-panels-1", "panels", "", 1.),
-        ("settings-panels-top-bar-1", "panels/top-bar", "", 1.),
+        ("settings-panels-top-bar-1", "top-bar", "", 1.),
         (
             "settings-windows-workspaces-1",
             "windows-workspaces",
@@ -950,43 +1009,8 @@ fn settings_window_goldens() {
         ),
         ("settings-lock-login-1", "lock-login", "", 1.),
         ("settings-launcher-1", "launcher", "", 1.),
-        (
-            "settings-launcher-favorites-1",
-            "launcher/favorites",
-            "",
-            1.,
-        ),
         ("settings-apps-1", "apps", "", 1.),
-        (
-            "settings-dashboard-pages-1",
-            "panels/dashboard/pages",
-            "",
-            1.,
-        ),
-        (
-            "settings-dashboard-weather-1",
-            "panels/dashboard/weather",
-            "",
-            1.,
-        ),
-        (
-            "settings-dashboard-media-1",
-            "panels/dashboard/media",
-            "",
-            1.,
-        ),
-        (
-            "settings-dashboard-home-time-1",
-            "panels/dashboard/home-time",
-            "",
-            1.,
-        ),
-        (
-            "settings-dashboard-calendar-focus-1",
-            "panels/dashboard/calendar-focus",
-            "",
-            1.,
-        ),
+        ("settings-dashboard-1", "panels/dashboard", "", 1.),
     ] {
         let (settings, _) = fixture(desktop.clone());
         let mut model = settings.project(&stores(page, search));
