@@ -623,17 +623,34 @@ impl Service {
         }
         let mut result =
             result.map_err(|_| failure(ErrorCode::Io, "Desktop settings action failed", false))?;
-        result["available"] = Value::Bool(true);
+        let hub = self.hub.upgrade().ok_or_else(unavailable)?;
+        // The controller answers a refusal with `{data, error, pending}`. That is a failure for
+        // the caller and no state: the topic keeps its last good answer (the monitors) and
+        // takes only what the refusal reports.
+        let refusal = result["error"]
+            .as_str()
+            .map(|text| failure(ErrorCode::Validation, text, false));
+        if refusal.is_some() {
+            let mut last = hub
+                .borrow()
+                .snapshot("settings.desktop")
+                .unwrap_or_default();
+            last["data"] = result["data"].take();
+            last["pending"] = result["pending"].take();
+            if let Some(last) = last.as_object_mut() {
+                last.remove("error");
+            }
+            result = last;
+        } else {
+            result["available"] = Value::Bool(true);
+        }
         result["rev"] = serde_json::json!(store.snapshot.rev);
         if let Some(error) = &store.snapshot.error {
             result["error"] = Value::String(error.message.clone());
         }
-        self.hub
-            .upgrade()
-            .ok_or_else(unavailable)?
-            .borrow_mut()
+        hub.borrow_mut()
             .publish("settings.desktop", result.clone())?;
-        Ok(result)
+        refusal.map_or(Ok(result), Err)
     }
 
     pub async fn launcher_preferences(

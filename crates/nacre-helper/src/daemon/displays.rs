@@ -364,12 +364,13 @@ pub async fn dispatch(
     if method != "display.apply" && before.is_none() {
         return Ok(json!({"changed":false}));
     }
-    let result = controller(&hub, arguments).await?;
-    if let Some(message) = result["error"].as_str() {
-        publish(&hub).ok();
-        return Err(map_error(message));
-    }
+    let result = controller(&hub, arguments).await;
     publish(&hub).ok();
+    // The controller's own refusal arrives as a validation failure carrying its sentence.
+    result.map_err(|error| match error.code {
+        ErrorCode::Validation => map_error(&error.message),
+        _ => error,
+    })?;
     if method != "display.apply" {
         return Ok(json!({"changed":true}));
     }

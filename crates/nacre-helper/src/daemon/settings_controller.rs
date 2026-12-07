@@ -200,13 +200,24 @@ pub fn client(action: &str, arguments: &[String], recovery: bool) -> Result<Opti
             .await?;
         let mut argv = vec![action.to_owned()];
         argv.extend_from_slice(arguments);
-        let result = connection
+        let result = match connection
             .call(
                 "settings.desktop",
                 serde_json::json!({"arguments":argv,"rev":store["rev"]}),
                 Some(30000),
             )
-            .await?;
+            .await
+        {
+            // The command keeps the controller's answer to a refusal: a document, exit 0.
+            Err(error)
+                if error
+                    .downcast_ref::<nacre_protocol::Failure>()
+                    .is_some_and(|f| f.code == nacre_protocol::ErrorCode::Validation) =>
+            {
+                return Ok(Some(serde_json::json!({"error":error.to_string()})));
+            }
+            result => result?,
+        };
         if action != "state" {
             let accepted = connection
                 .call(

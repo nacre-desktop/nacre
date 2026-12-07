@@ -1090,31 +1090,37 @@ printf '%s\n' "$*" >> "$FAKE_DIR/niri-validate.log"
         )?,
         "permission_denied"
     );
-    let invalid = client.ok(
-        "settings.desktop",
-        json!({"arguments":["set","scrollSpeed","0.2"],"rev":state["rev"]}),
-    )?;
-    assert!(invalid["error"].is_string());
+    assert_eq!(
+        client.err(
+            "settings.desktop",
+            json!({"arguments":["set","scrollSpeed","0.2"],"rev":state["rev"]})
+        )?,
+        "validation"
+    );
     assert_eq!(fs::read(&desktop_path)?, before_desktop);
     assert_eq!(fs::read(&host_path)?, before_host);
     assert_eq!(client.state(topic)["rev"], before_state["rev"]);
 
     fs::write(daemon.root().join("fake/niri-validation-failure"), b"")?;
-    let invalid = client.ok(
-        "settings.desktop",
-        json!({"arguments":["set","mouseScrollSpeed","2.75"],"rev":state["rev"]}),
-    )?;
-    assert!(invalid["error"].is_string());
+    assert_eq!(
+        client.err(
+            "settings.desktop",
+            json!({"arguments":["set","mouseScrollSpeed","2.75"],"rev":state["rev"]})
+        )?,
+        "validation"
+    );
     fs::remove_file(daemon.root().join("fake/niri-validation-failure"))?;
     assert_eq!(fs::read(&desktop_path)?, before_desktop);
     assert_eq!(fs::read(&host_path)?, before_host);
 
     fs::write(daemon.root().join("niri-reload-failure"), b"")?;
-    let rejected = client.ok(
-        "settings.desktop",
-        json!({"arguments":["set","mouseScrollSpeed","2.75"],"rev":state["rev"]}),
-    )?;
-    assert!(rejected["error"].is_string());
+    assert_eq!(
+        client.err(
+            "settings.desktop",
+            json!({"arguments":["set","mouseScrollSpeed","2.75"],"rev":state["rev"]})
+        )?,
+        "validation"
+    );
     fs::remove_file(daemon.root().join("niri-reload-failure"))?;
     assert_eq!(fs::read(&desktop_path)?, before_desktop);
     assert_eq!(fs::read(&host_path)?, before_host);

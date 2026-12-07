@@ -651,3 +651,35 @@ fn a_refused_rollback_arming_changes_no_output() -> Result {
     client.ok("display.revert", json!({}))?;
     Ok(())
 }
+
+/// F2: the controller's refusal is an error for the caller, and never becomes the displays list.
+#[test]
+fn a_refused_desktop_setting_is_an_error_and_keeps_the_outputs() -> Result {
+    let lab = Lab::start()?;
+    let mut client = Client::connect(&lab.endpoint, &["displays"])?;
+    client.until("two outputs", idle)?;
+    let store = client.ok("settings.get", json!({"store":"desktop"}))?;
+    // niri has no outer gap option, so the controller refuses the write.
+    let (code, message) = client.err(
+        "settings.set",
+        json!({"store":"desktop","key":["gapsOut"],"value":13,"rev":store["rev"]}),
+    )?;
+    assert_eq!(code, "validation");
+    assert!(
+        message.contains("compositor setting is unavailable"),
+        "{message}"
+    );
+    let after = client.ok("settings.get", json!({"store":"desktop"}))?;
+    assert_eq!(after["rev"], store["rev"]);
+    assert_ne!(after["data"]["gapsOut"], 13);
+    assert_eq!(
+        client
+            .err("display.apply", json!({"output":"nope","scale":2}))?
+            .0,
+        "validation"
+    );
+    // A new subscriber gets the topic as it stands after both refusals.
+    let mut fresh = Client::connect(&lab.endpoint, &["displays"])?;
+    assert!(idle(&fresh.until("first snapshot", |_| true)?));
+    Ok(())
+}
