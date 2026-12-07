@@ -24,7 +24,10 @@ pub fn valid_value(setting: &Value, value: &Value) -> bool {
     let kind = setting["type"].as_str().unwrap_or("");
     let valid = match kind {
         "boolean" => value.is_boolean(),
-        "string" => value.is_string(),
+        // Free text (a path, a font, a place name) is one bounded line.
+        "string" => value.as_str().is_some_and(|text| {
+            text.encode_utf16().count() <= 4096 && !text.chars().any(char::is_control)
+        }),
         "array" => value.is_array(),
         "integer" => value
             .as_f64()
@@ -136,12 +139,13 @@ pub fn configured_value(setting: &Value, value: &Value) -> bool {
     value_with_developer(setting, value, developer_mode())
 }
 
-/// Dashboard page lists beyond the frozen registry check (which accepts any
-/// array): at most 32 lowercase page identifiers. Other stores always pass.
+/// Lists checked beyond the frozen registry contract (which accepts any array). Dashboard page
+/// lists: at most 32 lowercase page identifiers. Launcher workflow lists: what the workflow
+/// tool itself writes. Other keys always pass.
 pub fn extras_list(store: &str, key: &str, value: &Value) -> bool {
-    store != "dashboard-extras"
-        || !["enabled", "order"].contains(&key)
-        || value.as_array().is_some_and(|items| {
+    let items = value.as_array();
+    match (store, key) {
+        ("dashboard-extras", "enabled" | "order") => items.is_some_and(|items| {
             items.len() <= 32
                 && items.iter().all(|item| {
                     item.as_str().is_some_and(|id| {
@@ -152,7 +156,26 @@ pub fn extras_list(store: &str, key: &str, value: &Value) -> bool {
                                 .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
                     })
                 })
-        })
+        }),
+        ("launcher-workflows", "entries") => items.is_some_and(|items| {
+            items.len() <= 300
+                && items
+                    .iter()
+                    .all(|v| crate::launcher_workflows::validate(v).is_ok())
+        }),
+        ("launcher-workflows", "roots") => items.is_some_and(|items| {
+            items.len() <= 32
+                && items.iter().all(|v| {
+                    v.as_str().is_some_and(|s| {
+                        std::path::Path::new(s).is_absolute()
+                            && s != "/"
+                            && s.len() <= 4096
+                            && !s.contains('\0')
+                    })
+                })
+        }),
+        _ => true,
+    }
 }
 
 pub fn descriptor(store: &str, key: &[String]) -> Option<&'static Value> {
@@ -236,7 +259,7 @@ pub fn history_reset(key: &[String], value: &Value) -> bool {
 /// path permission is granted; unrelated fields may only survive unchanged.
 pub fn provider_field(store: &str, key: &str, value: &Value) -> bool {
     if let Some(setting) = descriptor(store, &[key.into()]) {
-        return valid_value(setting, value);
+        return valid_value(setting, value) && extras_list(store, key, value);
     }
     match (store, key) {
         ("colors", "favorites") => value.as_array().is_some_and(|v| v.len() <= 64),
@@ -261,23 +284,7 @@ pub fn provider_field(store: &str, key: &str, value: &Value) -> bool {
                         .is_some_and(|s| !s.contains('\0') && s.len() <= 4096)
                 })
         }),
-        ("launcher-workflows", "entries") => value.as_array().is_some_and(|items| {
-            items.len() <= 300
-                && items
-                    .iter()
-                    .all(|v| crate::launcher_workflows::validate(v).is_ok())
-        }),
-        ("launcher-workflows", "roots") => value.as_array().is_some_and(|items| {
-            items.len() <= 32
-                && items.iter().all(|v| {
-                    v.as_str().is_some_and(|s| {
-                        std::path::Path::new(s).is_absolute()
-                            && s != "/"
-                            && s.len() <= 4096
-                            && !s.contains('\0')
-                    })
-                })
-        }),
+        ("launcher-workflows", "entries" | "roots") => extras_list(store, key, value),
         ("wallpaper-picker", "rotationAnchorMs") => value.as_i64().is_some_and(|v| v >= 0),
         ("wallpaper-picker", "kind") => value
             .as_str()
@@ -559,6 +566,83 @@ mod tests {
         assert!(valid_value(modules, &json!([])));
         assert!(!valid_value(modules, &json!(["unknown"])));
         assert!(!valid_value(modules, &json!(["clock", "clock"])));
+    }
+
+    /// F10: free text is bounded and single-line where it enters, whatever its reader does.
+    #[test]
+    fn strings_are_capped_and_take_no_control_characters() {
+        for key in ["calendarFile", "homeCity"] {
+            let setting = descriptor("dashboard", &[key.into()]).unwrap();
+            assert!(valid_value(setting, &json!("")));
+            assert!(valid_value(setting, &json!("/home/user/Kalender ø.ics")));
+            assert!(valid_value(setting, &json!("x".repeat(4096))));
+            for bad in [
+                "a\nb".to_owned(),
+                "a\0b".into(),
+                "a\u{1b}b".into(),
+                "x".repeat(4097),
+            ] {
+                assert!(!valid_value(setting, &json!(bad)), "{bad:?}");
+            }
+        }
+        let folder = descriptor("cli", &["wallpaper".into(), "directory".into()]).unwrap();
+        assert!(!valid_value(folder, &json!("~/Pictures\n")));
+        assert!(!document_with_developer(
+            "dashboard",
+            &json!({"homeCity":"Oslo\n"}),
+            false
+        ));
+    }
+
+    /// F10: launcher workflow lists take what their own tool writes, and nothing else.
+    #[test]
+    fn workflow_lists_are_checked_like_the_workflow_tool_checks_them() {
+        let entry = json!({"id":"a","type":"bookmark","label":"Docs","icon":"","url":"https://example.org"});
+        assert!(extras_list(
+            "launcher-workflows",
+            "entries",
+            &json!([entry])
+        ));
+        assert!(extras_list(
+            "launcher-workflows",
+            "roots",
+            &json!(["/srv/projects"])
+        ));
+        for (key, bad) in [
+            ("entries", json!([42])),
+            ("entries", json!([""])),
+            ("entries", json!([{"id":"a","type":"unknown","label":"x"}])),
+            ("roots", json!([""])),
+            ("roots", json!(["relative"])),
+            ("roots", json!(["/"])),
+            ("roots", json!([42])),
+        ] {
+            assert!(!extras_list("launcher-workflows", key, &bad), "{key} {bad}");
+            assert!(
+                !provider_field("launcher-workflows", key, &bad),
+                "{key} {bad}"
+            );
+        }
+        assert!(provider_field(
+            "launcher-workflows",
+            "entries",
+            &json!([entry])
+        ));
+    }
+
+    /// F10: once the registry lists `choices` for a plain list, only those values pass.
+    #[test]
+    fn a_plain_list_with_choices_is_closed() {
+        let pages = json!({"type":"array","choices":[{"value":"today"},{"value":"media"}]});
+        assert!(valid_value(&pages, &json!(["media", "today"])));
+        for bad in [
+            json!(["bogus"]),
+            json!([42]),
+            json!([{}]),
+            json!(["today", "today"]),
+        ] {
+            assert!(!valid_value(&pages, &bad), "{bad}");
+        }
     }
 
     #[test]
