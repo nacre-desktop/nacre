@@ -572,7 +572,10 @@ mod tests {
     #[test]
     fn strings_are_capped_and_take_no_control_characters() {
         // Home city is hidden (backend: planned), so it has no descriptor; weather location is live free text.
-        for (store, key) in [("dashboard", "calendarFile"), ("desktop", "weatherLocation")] {
+        for (store, key) in [
+            ("dashboard", "calendarFile"),
+            ("desktop", "weatherLocation"),
+        ] {
             let setting = descriptor(store, &[key.into()]).unwrap();
             assert!(valid_value(setting, &json!("")));
             assert!(valid_value(setting, &json!("/home/user/Kalender ø.ics")));
