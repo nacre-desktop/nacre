@@ -135,7 +135,10 @@ struct LinkOp {
     old_failure: bool,
 }
 const LINK_READBACK: Duration = Duration::from_secs(30);
+/// Rows the popout shows without scrolling (its height).
 const MAX_LINK_ROWS: usize = 5;
+/// Rows the list carries; the popout scrolls past `MAX_LINK_ROWS` and the docked page grows.
+const MAX_LIST_ROWS: usize = 24;
 /// Empty-list body height. Populated lists use 56 px cards and 8 px gaps; the
 /// frontend adds its form footer only when those controls are available.
 pub(crate) const NETWORK_BASE_HEIGHT: f64 = 246.;
@@ -1080,9 +1083,11 @@ impl Status {
             ("network.wifi_message".into(), Value::Text(message)),
             (
                 "network.health_message".into(),
+                // The refused password already has its own line (`network.wifi_message`).
                 Value::Text(line(
                     snapshot.data["health"]["error"]["message"]
                         .as_str()
+                        .filter(|_| !authentication_error)
                         .unwrap_or(""),
                     160,
                 )),
@@ -1746,9 +1751,11 @@ fn link_rows(state: &NetworkState) -> Vec<LinkRow> {
             format!("ap:{}", id.0)
         };
         // One row per network: NetworkManager lists every radio of it (2.4 and 5 GHz, mesh
-        // nodes); the connected or else the strongest one stands for it.
+        // nodes); the connected or else the strongest one stands for it. A network that hides
+        // its name cannot be joined from its access point; the hidden-network form joins it.
         if rows.iter().any(|row| row.key == key)
-            || (!ap.name.is_empty() && !listed.insert((ap.name.as_str(), ap.secured)))
+            || ap.name.is_empty()
+            || !listed.insert((ap.name.as_str(), ap.secured))
         {
             continue;
         }
@@ -1822,7 +1829,7 @@ fn link_rows(state: &NetworkState) -> Vec<LinkRow> {
             strength: 0,
         });
     }
-    rows.truncate(MAX_LINK_ROWS);
+    rows.truncate(MAX_LIST_ROWS);
     rows
 }
 

@@ -111,17 +111,12 @@ pub(super) fn join_error_id(code: &str, message: &str) -> &'static str {
 /// Whether an admitted operation still waits for its readback.
 pub(super) fn still_pending(state: &NetworkState, op: &LinkOp) -> bool {
     if let Some(ssid) = op.key.strip_prefix("hidden:") {
-        let named = |name: &str| name == ssid;
-        return !(state
+        // Connected, the hidden network's access point carries its name.
+        return !state
             .access_points
             .items
             .values()
-            .any(|ap| ap.active && named(&ap.name))
-            || state
-                .connections
-                .items
-                .values()
-                .any(|c| c.active && c.ssid.as_deref().is_some_and(named)));
+            .any(|ap| ap.active && ap.name == ssid);
     }
     resolve_link(state, &op.key).is_some_and(|target| target.method == op.method)
 }

@@ -983,13 +983,12 @@ fn power_discovery_connect_and_disconnect_reach_bluez_and_the_topic() -> Result<
             PAIRED_ID,
             "connected devices first"
         );
-        assert_eq!(
-            f.call("bluetooth.connect", target(PAIRED_ID))
-                .await
-                .unwrap(),
-            json!({"changed":false})
-        );
-        assert_eq!(f.backend.state().connects, 1);
+        // VM rig 2026-12-07: right after pairing BlueZ reports the device connected (the pairing
+        // link, no profile); it drops within seconds unless Connect is still sent.
+        f.call("bluetooth.connect", target(PAIRED_ID))
+            .await
+            .unwrap();
+        assert_eq!(f.backend.state().connects, 2);
         assert_eq!(
             f.call("bluetooth.disconnect", target(PAIRED_ID))
                 .await

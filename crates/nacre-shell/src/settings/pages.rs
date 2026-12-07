@@ -891,8 +891,11 @@ impl Settings {
             let active = ap["active"] == true;
             let name = ap["name"].as_str().unwrap_or("");
             // One row per network: NetworkManager lists every radio of it (2.4 and 5 GHz, mesh
-            // nodes); the connected one, else the first, stands for it.
-            if !active && (connected.contains(&network(ap)) || listed.contains(&network(ap))) {
+            // nodes); the connected one, else the first, stands for it. A network that hides its
+            // name cannot be joined from its access point.
+            if name.is_empty()
+                || (!active && (connected.contains(&network(ap)) || listed.contains(&network(ap))))
+            {
                 continue;
             }
             listed.push(network(ap));

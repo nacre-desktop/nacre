@@ -3884,6 +3884,23 @@ impl Runtime {
                 {
                     values.insert("bead.focused".into(), bead::core::Value::Text(back.clone()));
                 }
+                // A Wi-Fi prompt or form that just opened (a tap, or a refused password) takes
+                // the keys: its first field is focused, so typing and Enter work at once.
+                if let Some(bead::core::Value::Text(view)) = values.get("network.view")
+                    && stores.get("network.view") != values.get("network.view")
+                    && let Some(field) = match view.as_str() {
+                        "prompt" => Some("secret.field"),
+                        "hidden" => Some("ssid"),
+                        _ => None,
+                    }
+                    && let Some(bead::core::Value::Text(prefix)) =
+                        stores.get("cc.detail_focus_prefix")
+                {
+                    values.insert(
+                        "bead.focused".into(),
+                        bead::core::Value::Text(format!("{prefix}status-popout.{field}")),
+                    );
+                }
 
                 values.insert(
                     "cc.audio_devices".into(),

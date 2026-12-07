@@ -691,7 +691,9 @@ impl Service {
 
     async fn link(&self, device: EntityId, connect: bool) -> std::result::Result<Value, Failure> {
         let (path, properties) = self.find(&device, "org.bluez.Device1").await?;
-        if flag(&properties, "Connected") == connect {
+        // Only a disconnect can be skipped: `Connected` is also true for the bare link pairing
+        // leaves, which BlueZ drops again unless a profile connects.
+        if !connect && !flag(&properties, "Connected") {
             return Ok(json!({"changed":false}));
         }
         let (method, limit) = if connect {

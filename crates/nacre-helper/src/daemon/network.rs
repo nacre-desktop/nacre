@@ -599,7 +599,9 @@ fn project(
         );
         points.push((
             device.path,
-            device.active_access_point,
+            // An access point is the active one from association on, before the password is
+            // checked; clients read `active` as connected.
+            device.active_access_point.filter(|_| device.state == 100),
             device.access_points,
         ));
     }

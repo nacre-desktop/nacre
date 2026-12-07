@@ -2014,6 +2014,97 @@ async fn audio_picker_rechecks_device_kind_and_uses_the_published_node_id() {
     );
 }
 
+/// VM rig 2026-12-07: the docked Wi-Fi page's password prompt takes the keys as soon as it opens.
+#[tokio::test(flavor = "current_thread")]
+async fn docked_wifi_prompt_takes_the_keys_at_once() -> bead_test::Result<()> {
+    use bead::wayland::{SceneSource, UiEvent};
+    let network = json!({"health": {"available": true, "stale": false}, "wireless_enabled": true,
+        "devices": {"order": ["wifi0"], "items": {"wifi0": {"name": "Wi-Fi", "kind": "wifi", "connected": false}}},
+        "access_points": {"order": ["lab"], "items": {
+            "lab": {"device": "wifi0", "name": "Lab", "strength": 50, "secured": true, "active": false}}},
+        "connections": {"order": [], "items": {}}});
+    let mut methods = ALL.to_vec();
+    methods.push("network.connect");
+    let lab = lab_topics(&methods, &[("network", network)]).await;
+    let control = control_for(&lab).await;
+    let palette_path = root().join("palette.json");
+    let colors = bead::render::Palette::read(&palette_path)?;
+    let cold = crate::sound::fallback(colors.get("surface")?);
+    let session = bead::ui::Session::new(
+        root(),
+        "control/main.luau".into(),
+        palette_path,
+        colors,
+        cold,
+    );
+    let mut runtime = crate::reload::Runtime::new(session)
+        .with_control_center(control)?
+        .with_docked_details(lab.client.clone())?;
+    runtime.isolate_state(&lab.dir.join("dock-prompt"));
+    runtime.services(Box::new(|_| {}));
+    runtime.stage(UiEvent::Reload)?;
+    runtime.commit();
+    runtime.stage(UiEvent::Model(BTreeMap::from([
+        ("cc.page".into(), Value::Text("detail".into())),
+        ("cc.detail".into(), Value::Text("network".into())),
+        (
+            "bead.focused".into(),
+            Value::Text("control-center.detail.header.back".into()),
+        ),
+    ])))?;
+    runtime.commit();
+    for _ in 0..500 {
+        let nodes = runtime.session.view_nodes();
+        if nodes.iter().any(|n| n.id.ends_with("available-action")) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        runtime.stage(UiEvent::Model(BTreeMap::new()))?;
+        runtime.commit();
+    }
+    let nodes = runtime.session.view_nodes();
+    let row = nodes
+        .iter()
+        .find(|node| node.id.ends_with("available-action"))
+        .unwrap_or_else(|| {
+            panic!(
+                "no row to join: {:?}",
+                nodes.iter().map(|n| (&n.id, &n.action)).collect::<Vec<_>>()
+            )
+        });
+    let rect = bead::ui::rect(&row.draw);
+    runtime.stage(UiEvent::Click {
+        x: rect.x + rect.w / 2.,
+        y: rect.y + rect.h / 2.,
+    })?;
+    runtime.commit();
+    assert_eq!(
+        runtime.session.stores.get("network.view"),
+        Some(&Value::Text("prompt".into()))
+    );
+    for ch in "abc".chars() {
+        runtime.stage(UiEvent::Key {
+            text: ch.to_string(),
+            backspace: false,
+        })?;
+        runtime.commit();
+    }
+    assert_eq!(
+        runtime.session.stores.get("network.secret"),
+        Some(&Value::Text("abc".into())),
+        "focus is {:?}, fields {:?}",
+        runtime.session.stores.get("bead.focused"),
+        runtime
+            .session
+            .view_nodes()
+            .iter()
+            .filter(|n| n.id.ends_with("field"))
+            .map(|n| &n.id)
+            .collect::<Vec<_>>()
+    );
+    Ok(())
+}
+
 // B0076: the real dock composes the same controlled adapters as bar popouts.
 #[tokio::test(flavor = "current_thread")]
 async fn docked_pages_keep_the_surface_route_actions() -> bead_test::Result<()> {
