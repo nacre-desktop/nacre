@@ -145,7 +145,7 @@ heading[#heading+1] = kit.Button{id="close",aria_label="Close",width=T.panel.clo
   radius=T.panel.close_radius,fill="surfaceContainerHigh",hover_fill="surfaceContainerHigh",activate_on_release=true,on_activate=ui.action("extras.close"),
   ui.Row{width=T.panel.close_width,height=T.panel.close_height,gap=T.panel.close_gap,align="center",justify="center",
     ui.Text{text="close",family="Material Symbols Rounded",width=T.panel.close_icon,height=T.panel.close_content_height,font_size=T.panel.close_icon,color="onSurface"},
-    ui.Text{text="Close",width=T.panel.close_label_width,height=T.panel.close_content_height,font_size=T.panel.close_font,color="onSurface"}}}
+    ui.Text{text="Close",width=math.ceil(ui.text_width("Close",ui.default_font_family,T.panel.close_font)),height=T.panel.close_content_height,font_size=T.panel.close_font,color="onSurface"}}}
 
 
 return kit.Panel{id="extras",edge=T.panel.edge,open=ui.bind("panel.open"),width=width,height=panel_height,
