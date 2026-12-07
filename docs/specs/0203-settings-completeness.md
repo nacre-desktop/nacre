@@ -42,10 +42,10 @@ These settings stay hidden with `backend: planned` until their assigned readers 
 
 The counts above describe the registry as audited in N0200. After the layout change (settings overhaul, unit N2):
 
-- Pages: 4 groups, 20 sidebar pages and 3 sub-pages (Dashboard, App theming, Workflows); every removed page id is an alias.
+- Pages: 4 groups, 20 sidebar pages and 2 sub-pages (Dashboard, Workflows; App theming is a section of Colors); every removed page id is an alias.
 - Settings: 145 rows; 141 live and 4 hidden with `backend: planned` because nothing applies them yet (`colors.readability.contrast`, `nacre-ai.assistant.defaultAssistant`, `panels/dashboard/home-time.editor.homeZone` and `.homeCity`). The rows listed under "Planned, being built" are live. `panels/bottom.panel.enabled` is deleted.
 - Three live rows have no page until their editor exists: `panels/control-center.editor.tiles` (edited in the control center) and `launcher/entries.list.entries` and `.roots`.
-- Actions: 13, each with a row. The four that never drew one (`system.updates`, `lock-login.preview`, `lock-login.idle-policy`, `appearance.fonts.installed`) are removed.
+- Actions: 14, each with a row (the newest opens the control center's tile editor from Panels & edges). The four that never drew one (`system.updates`, `lock-login.preview`, `lock-login.idle-policy`, `appearance.fonts.installed`) are removed.
 
 ## Checks
 

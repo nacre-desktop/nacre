@@ -10471,6 +10471,27 @@ impl SceneSource for Runtime {
                     }
                     // A window with nothing left to cancel (Settings, an app) ignores Esc.
                     "escape" => None,
+                    // Settings: search, then the page, then the sidebar (not view order).
+                    "tab" if self.settings.is_some() => {
+                        let next = {
+                            let ids: Vec<&str> = self
+                                .session
+                                .view_nodes()
+                                .iter()
+                                .filter(|n| n.focusable || n.input.is_some())
+                                .map(|n| n.id.as_str())
+                                .collect();
+                            let focused = match self.session.stores.get("bead.focused") {
+                                Some(bead::core::Value::Text(id)) => Some(id.as_str()),
+                                _ => None,
+                            };
+                            crate::settings::tab_next(&ids, focused, shift)
+                        };
+                        match next {
+                            Some(id) => self.session.focus_id(&id)?,
+                            None => None,
+                        }
+                    }
                     "tab" => self.session.focus_next(shift)?,
                     "enter"
                         if self.chat.as_ref().is_some_and(|chat| {

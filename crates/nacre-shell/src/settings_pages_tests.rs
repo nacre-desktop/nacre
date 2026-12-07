@@ -559,6 +559,11 @@ async fn lock_login_privacy_and_power_pages_write_the_stores_and_call_the_lock()
             ),
             ("settings.store.desktop", desktop()),
             ("settings.store.power", store("power", 2, json!({}))),
+            // The lock and login wallpaper row lives on this page.
+            (
+                "settings.store.wallpaper-picker",
+                store("wallpaper-picker", 2, json!({})),
+            ),
         ],
         &["settings.set", "session.request", "login.install_theme"],
     )
@@ -787,6 +792,43 @@ async fn theme_targets_show_their_status_and_retheme_through_set_target() {
         .insert("colors.set_target".into(), ErrorCode::Busy);
     settings.act("do:app-theme|gtk3|off", "", wake());
     assert_eq!(l.call().await.0, "colors.set_target");
+}
+
+/// F11: a refused save says the daemon's own reason under the row that changed.
+#[tokio::test(flavor = "current_thread")]
+async fn a_refused_save_shows_the_daemons_reason_on_its_row() {
+    let mut l = lab(
+        vec![(
+            "settings.store.desktop",
+            store("desktop", 3, json!({"dnd": false})),
+        )],
+        &["settings.set"],
+    )
+    .await;
+    let settings = Settings::new(Some(l.client.clone()), &root()).unwrap();
+    let at = stores("notifications");
+    until(&settings, &at, |m| {
+        m["settings.writable"] == Value::Bool(true)
+    })
+    .await;
+    l.fail
+        .lock()
+        .unwrap()
+        .insert("settings.set".into(), ErrorCode::Validation);
+    settings.act("set:notifications.delivery.dnd", "", wake());
+    assert_eq!(l.call().await.0, "settings.set");
+    let model = until(&settings, &at, |m| {
+        items(m).iter().any(|r| r["error"] == "refused")
+    })
+    .await;
+    assert_eq!(
+        row(&items(&model), "notifications.delivery.dnd")["error"],
+        "refused"
+    );
+    assert_eq!(model["settings.message"], Value::Text(String::new()));
+    // Another page has no such row: the reason is the page message, and leaving clears it.
+    let elsewhere = settings.project(&stores("appearance"));
+    assert_eq!(elsewhere["settings.message"], Value::Text("refused".into()));
 }
 
 // ---- notifications history and workflows --------------------------------------------------------

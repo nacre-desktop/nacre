@@ -335,6 +335,14 @@ struct State {
     /// The pending call is a `settings.set` write (decides the failure wording).
     pending_write: bool,
     message: String,
+    /// The row the call in flight changes, and the row `message` belongs to (empty: the page).
+    target: String,
+    failed: String,
+    /// The page of the last projection (empty while searching), the page a sub-page was opened
+    /// from, and the search result that was opened (its row is highlighted until the next action).
+    page: String,
+    origin: String,
+    found: String,
     editing: String,
     /// A value for a setting that needs an explicit apply.
     staged: Option<(String, Json)>,
@@ -829,7 +837,7 @@ impl Settings {
         }
     }
     fn fetch_lock_wallpapers(&self, page: &str, searching: bool) {
-        if page != "wallpaper" || searching {
+        if page != "lock-login" || searching {
             return;
         }
         let mut state = self.state.borrow_mut();
@@ -912,6 +920,29 @@ impl Settings {
             && doc.get("store").and_then(Json::as_str) == Some(store)
             && doc.get("error").is_none_or(Json::is_null);
         (doc["rev"].as_u64().unwrap_or(0), doc["data"].clone(), ok)
+    }
+    /// F8: what is wrong with a store's file, as "<file>, line <n>: <message>".
+    fn store_error(&self, store: &str) -> Option<String> {
+        let source = self
+            .open
+            .borrow()
+            .get(&format!("settings.store.{store}"))
+            .map(|(s, _)| s.clone())?;
+        let snapshot = source.snapshot();
+        let error = snapshot.data.get("error").filter(|e| !e.is_null())?;
+        let message = error["message"].as_str().or(error.as_str()).unwrap_or("");
+        let file = error["file"].as_str().unwrap_or(store);
+        Some(match error["line"].as_u64() {
+            Some(line) => tr(
+                "bead.settings.store-error",
+                &[
+                    ("file", file),
+                    ("line", &line.to_string()),
+                    ("message", message),
+                ],
+            ),
+            None => format!("{file}: {message}"),
+        })
     }
     fn current(&self, setting: &Json) -> Json {
         let (_, data, _) = self.document(setting["store"]["id"].as_str().unwrap_or(""));
@@ -1239,6 +1270,15 @@ impl Settings {
             if body.is_empty() {
                 continue;
             }
+            // A failed change says why on its own row; an opened search result is highlighted.
+            for row in &mut body {
+                if !state.failed.is_empty() && row["id"] == *state.failed {
+                    row["error"] = tr(&state.message, &[]).into();
+                }
+                if !state.found.is_empty() && row["id"] == *state.found {
+                    row["found"] = true.into();
+                }
+            }
             // B0067: the rows travel inside their section, which the view draws as one raised card.
             items.push(json!({"id": format!("section:{sid}"), "kind": "section",
                 "label": registry.text(section, "labelId"), "description": registry.text(section, "descriptionId"),
@@ -1248,10 +1288,24 @@ impl Settings {
     }
 
     fn search(&self, query: &str) -> Vec<Json> {
-        let tokens: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+        // Case and punctuation do not count: "wifi" and "wi-fi" both find Wi-Fi.
+        let plain = |text: &str| -> String {
+            text.to_lowercase()
+                .chars()
+                .filter(|c| c.is_alphanumeric() || c.is_whitespace())
+                .collect()
+        };
+        let tokens: Vec<String> = query
+            .split_whitespace()
+            .map(plain)
+            .filter(|t| !t.is_empty())
+            .collect();
+        if tokens.is_empty() {
+            return Vec::new();
+        }
         let registry = &self.registry;
         let matches = |hay: &str| {
-            let hay = hay.to_lowercase();
+            let hay = plain(hay);
             tokens.iter().all(|t| hay.contains(t))
         };
         let page_title = |id: &str| {
@@ -1266,9 +1320,14 @@ impl Settings {
             .filter(|p| self.allowed(p.get("visibleWhen")))
         {
             let hay = format!(
-                "{} {}",
+                "{} {} {}",
                 registry.text(page, "labelId"),
-                registry.text(page, "descriptionId")
+                registry.text(page, "descriptionId"),
+                registry
+                    .array(page, "keywords")
+                    .filter_map(Json::as_str)
+                    .collect::<Vec<_>>()
+                    .join(" ")
             );
             if matches(&hay) {
                 let id = page["id"].as_str().unwrap_or("");
@@ -1279,7 +1338,7 @@ impl Settings {
         let shown = |page: &str| {
             registry
                 .page(page)
-                .is_none_or(|p| self.allowed(p.get("visibleWhen")))
+                .is_some_and(|p| self.allowed(p.get("visibleWhen")))
         };
         for setting in registry.array(&registry.settings, "settings").filter(|s| {
             !Self::planned(s)
@@ -1301,6 +1360,7 @@ impl Settings {
                 let id = setting["id"].as_str().unwrap_or("");
                 out.push(json!({"id": format!("setting:{id}"), "kind": "link",
                     "page": setting["page"], "label": label,
+                    "action": format!("page:{}#{id}", setting["page"].as_str().unwrap_or("")),
                     "description": page_title(setting["page"].as_str().unwrap_or(""))}));
             }
         }
@@ -1315,6 +1375,7 @@ impl Settings {
                 let id = action["id"].as_str().unwrap_or("");
                 out.push(json!({"id": format!("action:{id}"), "kind": "link",
                     "page": action["page"], "label": label,
+                    "action": format!("page:{}#{id}", action["page"].as_str().unwrap_or("")),
                     "description": page_title(action["page"].as_str().unwrap_or(""))}));
             }
         }
@@ -1387,13 +1448,39 @@ impl Settings {
             .filter_map(|t| t.strip_prefix("settings.store."))
             .all(|store| self.document(store).2);
         let writable = ready && editable && readable;
-        let mut message = String::new();
-        {
-            let state = self.state.borrow();
-            if !state.message.is_empty() {
-                message = tr(&state.message, &[]);
-            }
-        }
+        // F8: a store whose file has an error says so; else the last failure, unless its row shows it.
+        let on_row = items.iter().any(|section| {
+            section["rows"]
+                .as_array()
+                .is_some_and(|rows| rows.iter().any(|row| row.get("error").is_some()))
+        });
+        let message = wanted
+            .iter()
+            .filter_map(|t| t.strip_prefix("settings.store."))
+            .find_map(|store| self.store_error(store))
+            .unwrap_or_else(|| {
+                let state = self.state.borrow();
+                if state.message.is_empty() || on_row {
+                    String::new()
+                } else {
+                    tr(&state.message, &[])
+                }
+            });
+        // Back (A1) only on a sub-page: to the page that opened it, else to its parent.
+        let back = (!searching)
+            .then(|| self.back_from(&page))
+            .flatten()
+            .and_then(|to| {
+                self.registry
+                    .page(&to)
+                    .map(|p| self.registry.text(p, "labelId"))
+            })
+            .unwrap_or_default();
+        self.state.borrow_mut().page = if searching {
+            String::new()
+        } else {
+            page.clone()
+        };
         let busy = self.state.borrow().pending.is_some();
         let mut nav = Vec::new();
         for (group, pages) in self.registry.groups() {
@@ -1433,6 +1520,7 @@ impl Settings {
             ("settings.title".into(), Value::Text(title)),
             ("settings.description".into(), Value::Text(description)),
             ("settings.message".into(), Value::Text(message)),
+            ("settings.back".into(), Value::Text(back)),
             ("settings.noticed".into(), Value::Bool(!notice.is_empty())),
             ("settings.notice".into(), Value::Text(notice)),
             ("settings.writable".into(), Value::Bool(writable && !busy)),
@@ -1445,8 +1533,21 @@ impl Settings {
         ])
     }
 
+    /// Where Back goes from `page`: the page that opened it, else its parent. `None` on a top-level page.
+    fn back_from(&self, page: &str) -> Option<String> {
+        let parent = self.registry.page(page)?["parent"].as_str()?;
+        let origin = &self.state.borrow().origin;
+        Some(if origin.is_empty() {
+            parent.into()
+        } else {
+            origin.clone()
+        })
+    }
+
     fn say(&self, id: &str) {
-        self.state.borrow_mut().message = id.into();
+        let mut state = self.state.borrow_mut();
+        state.message = id.into();
+        state.failed.clear();
     }
 
     /// One host action `settings.do`, argument `op:payload`. Returns store changes for
@@ -1455,11 +1556,36 @@ impl Settings {
     pub fn act(&self, arg: &str, edit_text: &str, wake: CallWake) -> BTreeMap<String, Value> {
         let (op, payload) = arg.split_once(':').unwrap_or((arg, ""));
         let none = BTreeMap::new();
+        self.state.borrow_mut().found.clear();
         match op {
             "do" => return self.do_op(payload, wake),
+            "back" => {
+                let page = self.state.borrow().page.clone();
+                return match self.back_from(&page) {
+                    Some(to) => self.act(&format!("page:{to}"), edit_text, wake),
+                    None => none,
+                };
+            }
             "page" => {
                 {
                     let mut state = self.state.borrow_mut();
+                    // A sub-page remembers the top-level page that opened it; the sidebar and
+                    // search never do (no visit history).
+                    let target = self.page_for(payload);
+                    let top = |id: &str| {
+                        self.registry
+                            .page(id)
+                            .is_some_and(|p| p.get("parent").is_none())
+                    };
+                    state.origin = if self.registry.page(&target).is_some()
+                        && !top(&target)
+                        && top(&state.page)
+                    {
+                        state.page.clone()
+                    } else {
+                        String::new()
+                    };
+                    state.found = payload.split_once('#').map_or("", |(_, row)| row).into();
                     state.editing.clear();
                     state.confirm.clear();
                     state.picked.clear();
@@ -1468,6 +1594,7 @@ impl Settings {
                     state.scan_asked = false;
                     state.secret.clear();
                     state.message.clear();
+                    state.failed.clear();
                     state.notice.clear();
                     state.status_asked = false;
                     state.shortcuts_asked = false;
@@ -1475,7 +1602,7 @@ impl Settings {
                         "apps" => {
                             state.retry_startup_catalogue();
                         }
-                        "wallpaper" => {
+                        "lock-login" => {
                             state.retry_wallpaper_catalogue();
                         }
                         _ => {}
@@ -1609,7 +1736,11 @@ impl Settings {
         // The revision fence: a stale revision is refused and nothing is replayed.
         let params = json!({"store": setting["store"]["id"], "key": setting["store"]["key"],
             "value": value, "rev": rev});
+        let free = self.state.borrow().pending.is_none();
         self.call(METHOD, params, wake, "");
+        if free {
+            self.state.borrow_mut().target = setting["id"].as_str().unwrap_or("").into();
+        }
     }
 
     /// One daemon call at a time: the published method, its advertised deadline, the boot it was
@@ -1620,6 +1751,7 @@ impl Settings {
             return;
         }
         state.message.clear();
+        state.failed.clear();
         state.notice.clear();
         let (Some((boot, timeout)), Some(client)) = (self.ready_for(method), &self.client) else {
             state.message = "bead.settings.unavailable-now".into();
@@ -1640,6 +1772,29 @@ impl Settings {
             Err(_) => state.message = "bead.settings.save-failed".into(),
         }
     }
+}
+
+/// Tab in the Settings window (A12): the search field, then the page, then the sidebar. `ids` are
+/// the focusable nodes in view order; the result is the one to focus.
+pub fn tab_next(ids: &[&str], focused: Option<&str>, backward: bool) -> Option<String> {
+    let zone = |id: &str| match (id.contains(".sidebar."), id.ends_with(".search")) {
+        (true, true) => 0,
+        (true, false) => 2,
+        _ => 1,
+    };
+    let mut order = ids.to_vec();
+    order.sort_by_key(|id| zone(id));
+    let last = order.len().checked_sub(1)?;
+    let next = match (
+        focused.and_then(|f| order.iter().position(|id| *id == f)),
+        backward,
+    ) {
+        (None, false) => 0,
+        (None, true) => last,
+        (Some(at), false) => (at + 1) % order.len(),
+        (Some(at), true) => (at + last) % order.len(),
+    };
+    Some(order[next].into())
 }
 
 /// The Settings window as a framework `WindowSpec`: one factory, one deep-link mapping.

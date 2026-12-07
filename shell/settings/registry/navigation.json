@@ -255,15 +255,6 @@
       "parent": "panels"
     },
     {
-      "id": "colors/app-theming",
-      "group": "look",
-      "icon": "apps",
-      "labelId": "settings.registry.colors.app-theming.label",
-      "descriptionId": "settings.registry.colors.app-theming.description",
-      "order": 35,
-      "parent": "colors"
-    },
-    {
       "id": "windows-workspaces/workflows",
       "group": "desktop",
       "icon": "workspaces",
@@ -300,6 +291,7 @@
     "panels/dashboard#weatherPhotos": "privacy",
     "panels/dashboard#lyrics": "privacy",
     "panels/dashboard#panels/dashboard.editor.weatherPhotos": "privacy",
-    "panels/dashboard#panels/dashboard.editor.lyrics": "privacy"
+    "panels/dashboard#panels/dashboard.editor.lyrics": "privacy",
+    "colors/app-theming": "colors"
   }
 }

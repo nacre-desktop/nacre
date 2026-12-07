@@ -305,6 +305,118 @@ fn notifications_page_and_search_use_the_same_registry_data() {
     assert_eq!(displays["settings.writable"], Value::Bool(false));
 }
 
+/// N1: Back shows only on a sub-page and goes to its parent, or to the top-level page whose link
+/// opened it. Search and the sidebar leave no history.
+#[test]
+fn back_goes_to_the_parent_or_to_the_page_that_opened_the_sub_page() {
+    let (settings, _) = fixture(json!({}));
+    let text = |t: &str| Value::Text(t.into());
+    let back = |page: &str| settings.project(&stores(page, ""))["settings.back"].clone();
+    let workflows = "windows-workspaces/workflows";
+    assert_eq!(back("appearance"), text(""));
+    assert!(settings.act("back", "", wake()).is_empty());
+    assert_eq!(back("panels/dashboard"), text("Panels & edges"));
+    assert_eq!(
+        settings.act("back", "", wake())["settings.page"],
+        text("panels")
+    );
+    settings.project(&stores("launcher", ""));
+    settings.act(&format!("page:{workflows}"), "", wake());
+    assert_eq!(back(workflows), text("Launcher"));
+    assert_eq!(
+        settings.act("back", "", wake())["settings.page"],
+        text("launcher")
+    );
+    settings.project(&stores("launcher", "workflow"));
+    settings.act(&format!("page:{workflows}"), "", wake());
+    assert_eq!(back(workflows), text("Windows & workspaces"));
+    // While a search is shown there is no Back row.
+    assert_eq!(
+        settings.project(&stores(workflows, "font"))["settings.back"],
+        text("")
+    );
+}
+
+/// A12: Tab goes search, page, sidebar, whatever the view order; Shift+Tab goes back.
+#[test]
+fn tab_goes_from_search_to_the_page_and_then_to_the_sidebar() {
+    let ids = [
+        "settings.body.sidebar.search",
+        "settings.body.sidebar.nav.a",
+        "settings.body.sidebar.nav.b",
+        "settings.body.content.crumb.back",
+        "settings.body.content.items.search",
+    ];
+    let walk = |from: Option<&str>, backward| tab_next(&ids, from, backward).unwrap();
+    assert_eq!(walk(None, false), ids[0]);
+    assert_eq!(walk(Some(ids[0]), false), ids[3]);
+    assert_eq!(walk(Some(ids[3]), false), ids[4]);
+    assert_eq!(walk(Some(ids[4]), false), ids[1]);
+    assert_eq!(walk(Some(ids[2]), false), ids[0]);
+    assert_eq!(walk(Some(ids[0]), true), ids[2]);
+    assert_eq!(walk(Some(ids[1]), true), ids[4]);
+    assert_eq!(tab_next(&[], None, false), None);
+}
+
+/// N8: page keywords count, case and punctuation do not, a result names its row, and a row
+/// without a page is not offered.
+#[test]
+fn search_reads_keywords_ignores_punctuation_and_marks_the_opened_row() {
+    let (settings, _) = fixture(json!({}));
+    let find = |query: &str| items(&settings.project(&stores("appearance", query)));
+    for query in ["wifi", "wi-fi", "Wi-Fi", "WIFI"] {
+        assert!(
+            find(query).iter().any(|r| r["id"] == "page:network"),
+            "{query}"
+        );
+    }
+    assert!(find("-").is_empty());
+    assert!(
+        find("tiles")
+            .iter()
+            .all(|r| r["id"] != "setting:panels/control-center.editor.tiles")
+    );
+    let hit = find("do not disturb")
+        .into_iter()
+        .find(|r| r["id"] == "setting:notifications.delivery.dnd")
+        .expect("the row is found");
+    let open = hit["action"].as_str().unwrap();
+    assert_eq!(open, "page:notifications#notifications.delivery.dnd");
+    let changes = settings.act(open, "", wake());
+    assert_eq!(
+        changes["settings.page"],
+        Value::Text("notifications".into())
+    );
+    let found = |model: &BTreeMap<String, Value>| {
+        row(&items(model), "notifications.delivery.dnd")["found"] == true
+    };
+    assert!(found(&settings.project(&stores("notifications", ""))));
+    // The next action ends the highlight.
+    settings.act("cancel", "", wake());
+    assert!(!found(&settings.project(&stores("notifications", ""))));
+}
+
+/// F8: a store whose file has an error says which file and line, instead of only dimming the page.
+#[test]
+fn a_store_file_error_is_the_page_message() {
+    let mut broken = doc("desktop", 2, json!({"textSize": 14}));
+    broken["error"] =
+        json!({"file": "nacre/desktop.json", "line": 3, "message": "expected `,` or `}`"});
+    let source = Arc::new(FakeSource::new(broken).unwrap());
+    let settings = Settings::new(None, &root())
+        .unwrap()
+        .with_sources(BTreeMap::from([(
+            DESKTOP.to_string(),
+            source as Arc<dyn Source>,
+        )]));
+    let model = settings.project(&stores("appearance", ""));
+    assert_eq!(
+        model["settings.message"],
+        Value::Text("nacre/desktop.json, line 3: expected `,` or `}`".into())
+    );
+    assert_eq!(model["settings.writable"], Value::Bool(false));
+}
+
 const DESKTOP: &str = "settings.store.desktop";
 const APPS: &str = "settings.store.apps";
 const PROFILE: &str = "settings.store.profile";
@@ -529,7 +641,7 @@ async fn store_read_write_round_trip_over_the_wire_and_live_updates() {
     );
     // The lock picker writes only a catalogue ID to wallpaper-picker and can restore the
     // empty value that means “follow the current desktop wallpaper”.
-    let wallpaper_page = stores("wallpaper", "");
+    let wallpaper_page = stores("lock-login", "");
     for _ in 0..500 {
         let model = settings.project(&wallpaper_page);
         if model["settings.writable"] == Value::Bool(true) {
@@ -788,7 +900,7 @@ fn launcher_apps_and_dashboard_pages_follow_the_registry() {
     // Startup apps use the same ordered list editor; choices are fetched from the installed app catalog.
     assert_eq!(row(&apps, "apps.startup.startup")["kind"], "list");
     assert_eq!(row(&apps, "apps.startup.startup")["reorder"], true);
-    let wallpaper = items(&settings.project(&stores("wallpaper", "")));
+    let wallpaper = items(&settings.project(&stores("lock-login", "")));
     assert_eq!(
         row(&wallpaper, "wallpaper.motion.lockWallpaper")["kind"],
         "picker"
@@ -847,7 +959,7 @@ fn old_page_ids_and_every_registry_row_resolve_to_a_page() {
         ("nacre-ai", "addons"),
         ("brain", "addons"),
         ("ai", "addons"),
-        ("colors/app-theming", "colors/app-theming"),
+        ("colors/app-theming", "colors"),
         ("system", "system"),
     ] {
         assert_eq!(settings.page_for(old), new, "{old}");
@@ -1058,7 +1170,7 @@ fn settings_window_goldens() {
         ("/wallpapers/night.jpg", "Night sky"),
         ("/wallpapers/forest.mp4", "Forest motion"),
     ]);
-    let mut model = settings.project(&stores("wallpaper", ""));
+    let mut model = settings.project(&stores("lock-login", ""));
     focus_setting(&mut model, "wallpaper.motion.lockWallpaper");
     model.insert("settings.writable".into(), Value::Bool(true));
     let mut h = harness(model, 960, 640, 1.);

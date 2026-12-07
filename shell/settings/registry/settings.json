@@ -60,9 +60,9 @@
     },
     {
       "id": "colors/app-theming.targets",
-      "page": "colors/app-theming",
+      "page": "colors",
       "labelId": "settings.registry.colors.app-theming.targets.label",
-      "order": 0,
+      "order": 4,
       "customType": "publisher-targets",
       "descriptionId": "settings.registry.colors.target.description"
     },
@@ -1805,24 +1805,6 @@
       "synonyms": []
     },
     {
-      "id": "wallpaper.motion.lockWallpaper",
-      "page": "wallpaper",
-      "section": "wallpaper.motion",
-      "key": "lockWallpaper",
-      "labelId": "settings.registry.wallpaper.motion.lockWallpaper.label",
-      "descriptionId": "settings.registry.wallpaper.motion.lockWallpaper.description",
-      "type": "string",
-      "store": {
-        "id": "wallpaper-picker",
-        "key": [
-          "lockWallpaper"
-        ]
-      },
-      "default": "",
-      "apply": "instant",
-      "synonyms": []
-    },
-    {
       "id": "appearance.fonts.interfaceFont",
       "page": "appearance",
       "section": "appearance.fonts",
@@ -2675,6 +2657,24 @@
       "dependsOn": "lock-login.widgets.lockNotifications"
     },
     {
+      "id": "wallpaper.motion.lockWallpaper",
+      "page": "lock-login",
+      "section": "lock-login.widgets",
+      "key": "lockWallpaper",
+      "labelId": "settings.registry.wallpaper.motion.lockWallpaper.label",
+      "descriptionId": "settings.registry.wallpaper.motion.lockWallpaper.description",
+      "type": "string",
+      "store": {
+        "id": "wallpaper-picker",
+        "key": [
+          "lockWallpaper"
+        ]
+      },
+      "default": "",
+      "apply": "instant",
+      "synonyms": []
+    },
+    {
       "id": "apps.defaults.browser",
       "page": "apps",
       "section": "apps.defaults",
@@ -3254,7 +3254,7 @@
     },
     {
       "id": "colors/app-theming.targets.gtk3",
-      "page": "colors/app-theming",
+      "page": "colors",
       "section": "colors/app-theming.targets",
       "key": "gtk3",
       "labelId": "settings.publisher.gtk3",
@@ -3277,7 +3277,7 @@
     },
     {
       "id": "colors/app-theming.targets.gtk4",
-      "page": "colors/app-theming",
+      "page": "colors",
       "section": "colors/app-theming.targets",
       "key": "gtk4",
       "labelId": "settings.publisher.gtk4",
@@ -3300,7 +3300,7 @@
     },
     {
       "id": "colors/app-theming.targets.qt",
-      "page": "colors/app-theming",
+      "page": "colors",
       "section": "colors/app-theming.targets",
       "key": "qt",
       "labelId": "settings.publisher.qt",
@@ -3323,7 +3323,7 @@
     },
     {
       "id": "colors/app-theming.targets.kde",
-      "page": "colors/app-theming",
+      "page": "colors",
       "section": "colors/app-theming.targets",
       "key": "kde",
       "labelId": "settings.publisher.kde",
@@ -3346,7 +3346,7 @@
     },
     {
       "id": "colors/app-theming.targets.dolphin",
-      "page": "colors/app-theming",
+      "page": "colors",
       "section": "colors/app-theming.targets",
       "key": "dolphin",
       "labelId": "settings.publisher.dolphin",
@@ -3369,7 +3369,7 @@
     },
     {
       "id": "colors/app-theming.targets.thunar",
-      "page": "colors/app-theming",
+      "page": "colors",
       "section": "colors/app-theming.targets",
       "key": "thunar",
       "labelId": "settings.publisher.thunar",
@@ -3392,7 +3392,7 @@
     },
     {
       "id": "colors/app-theming.targets.kitty",
-      "page": "colors/app-theming",
+      "page": "colors",
       "section": "colors/app-theming.targets",
       "key": "kitty",
       "labelId": "settings.publisher.kitty",
@@ -3415,7 +3415,7 @@
     },
     {
       "id": "colors/app-theming.targets.rofi",
-      "page": "colors/app-theming",
+      "page": "colors",
       "section": "colors/app-theming.targets",
       "key": "rofi",
       "labelId": "settings.publisher.rofi",
@@ -3438,7 +3438,7 @@
     },
     {
       "id": "colors/app-theming.targets.lock",
-      "page": "colors/app-theming",
+      "page": "colors",
       "section": "colors/app-theming.targets",
       "key": "lock",
       "labelId": "settings.publisher.lock",
@@ -3461,7 +3461,7 @@
     },
     {
       "id": "colors/app-theming.targets.login",
-      "page": "colors/app-theming",
+      "page": "colors",
       "section": "colors/app-theming.targets",
       "key": "login",
       "labelId": "settings.publisher.login",
@@ -3484,7 +3484,7 @@
     },
     {
       "id": "colors/app-theming.targets.chromium",
-      "page": "colors/app-theming",
+      "page": "colors",
       "section": "colors/app-theming.targets",
       "key": "chromium",
       "labelId": "settings.publisher.chromium",
@@ -3508,7 +3508,7 @@
     },
     {
       "id": "colors/app-theming.targets.discord",
-      "page": "colors/app-theming",
+      "page": "colors",
       "section": "colors/app-theming.targets",
       "key": "discord",
       "labelId": "settings.publisher.discord",
@@ -3532,7 +3532,7 @@
     },
     {
       "id": "colors/app-theming.targets.spotify",
-      "page": "colors/app-theming",
+      "page": "colors",
       "section": "colors/app-theming.targets",
       "key": "spotify",
       "labelId": "settings.publisher.spotify",
@@ -4247,6 +4247,14 @@
           "capability": "powerProfiles"
         }
       }
+    },
+    {
+      "id": "panels.control-tiles",
+      "page": "panels",
+      "section": "panels.shown",
+      "labelId": "settings.registry.panels.control-tiles.label",
+      "descriptionId": "settings.registry.panels.control-center.editor.tiles.description",
+      "adapter": "control-tiles"
     },
     {
       "id": "system.packages.aurProvenance",

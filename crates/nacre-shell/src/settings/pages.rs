@@ -88,6 +88,11 @@ fn launch(key: &str) -> Option<Launch> {
             dispatch("nacre", "mode", json!(["wallpaper"])),
             None,
         ),
+        "control-tiles" => (
+            "ui.dispatch",
+            dispatch("nacre", "controls", json!(["edit"])),
+            None,
+        ),
         "brain" => ("brain.open", json!({}), None),
         "power-service" => (
             "tools.launch",
@@ -405,6 +410,7 @@ impl Settings {
             "setup" => self.launch_row(id, &label, &description, "setup"),
             "brain" => self.launch_row(id, &label, &description, "brain"),
             "welcome" => self.launch_row(id, &label, &description, "welcome"),
+            "control-tiles" => self.launch_row(id, &label, &description, "control-tiles"),
             "colors-studio" => self.launch_row(id, &label, &description, "colors"),
             "aur-review-policy" => self.aur_row(id, &label),
             // Bead has no updates view (B0068): the route is refused, so there is no button.
@@ -1345,7 +1351,7 @@ impl Settings {
         if joined.len() <= MAX_LAYOUT_TEXT {
             self.set_layouts(&joined, wake);
         } else {
-            self.state.borrow_mut().message = "bead.settings.layout-too-long".into();
+            self.say("bead.settings.layout-too-long");
         }
     }
     fn set_layouts(&self, value: &str, wake: CallWake) {
@@ -1422,6 +1428,7 @@ impl Settings {
                 match reply {
                     Ok(_) => {
                         state.message.clear();
+                        state.target.clear();
                         state.notice = std::mem::take(&mut state.on_ok);
                     }
                     Err(e) if e.code == "unavailable" && fallback.is_some() => {
@@ -1430,14 +1437,17 @@ impl Settings {
                     }
                     Err(e) => {
                         state.on_ok.clear();
+                        state.failed = std::mem::take(&mut state.target);
+                        // F11: the daemon's own reason; the generic lines only when it gave none.
+                        let reason = short(&e.message, 160);
                         state.message = match e.code.as_str() {
-                            "stale_revision" => "bead.settings.changed-elsewhere",
-                            "permission_denied" => "bead.settings.permission-denied",
-                            "busy" => "bead.settings.displays-busy",
-                            _ if state.pending_write => "bead.settings.save-failed",
-                            _ => "bead.settings.action-failed",
-                        }
-                        .into();
+                            "stale_revision" => "bead.settings.changed-elsewhere".into(),
+                            "permission_denied" => "bead.settings.permission-denied".into(),
+                            "busy" => "bead.settings.displays-busy".into(),
+                            _ if !reason.is_empty() => reason,
+                            _ if state.pending_write => "bead.settings.save-failed".into(),
+                            _ => "bead.settings.action-failed".into(),
+                        };
                     }
                 }
                 queued = state.queued.take();
@@ -1513,7 +1523,7 @@ impl Settings {
     /// status, the shortcuts refresh and the keyboard layout list.
     pub(super) fn fetch(&self, page: &str) {
         match page {
-            "colors/app-theming" => self.fetch_targets(),
+            "colors" => self.fetch_targets(),
             "date-time-language" => {
                 let mut state = self.state.borrow_mut();
                 if !state.zones_asked && state.zones_fetch.is_none() {
@@ -1654,7 +1664,7 @@ impl Settings {
                         .iter()
                         .any(|choice| choice["value"].as_str() == Some(&value));
                 if available
-                    && self.registry.editable("wallpaper")
+                    && self.registry.editable("lock-login")
                     && self.document("wallpaper-picker").2
                 {
                     self.submit(setting, json!(value), wake);

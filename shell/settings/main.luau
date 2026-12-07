@@ -9,6 +9,8 @@ local tx=kit.tokens.text
 local writable=ui.resolve_for_check(ui.bind("settings.writable"))
 local searching=ui.resolve_for_check(ui.bind("settings.searching"))
 local opened=ui.resolve_for_check(ui.bind("settings.select"))
+local back=ui.resolve_for_check(ui.bind("settings.back")) or ""
+local title=ui.resolve_for_check(ui.bind("settings.title")) or ""
 local function act(arg) return ui.action("settings.do",arg) end
 local function preview_clip(w,h)
     local radius=math.min(kit.tokens.radii.medium,w/2,h/2)
@@ -39,6 +41,19 @@ local function nav(item)
             ui.Text{id="label",text=item.label,font_size=tx.caption*4/3,grow=1,height=18}}}
 end
 local row
+-- Sub-pages only (A1): "<- Parent / This page". Back goes to the parent or to the page that opened this one.
+local function crumb()
+    local size=tx.caption*4/3
+    local glyph=kit.tokens.icons.medium*4/3
+    local label_w=math.ceil(ui.text_width(back,"IBM Plex Sans",size))+sp.hairline
+    return ui.Row{id="crumb",visible=back~="",width="fill",height=24,shrink=0,align="center",gap=sp.xs,
+        ui.Button{id="back",width=glyph+sp.xs+label_w+sp.sm,height=24,shrink=0,padding=0,radius=kit.tokens.radii.small,fill="transparent",
+            hover_fill=ui.alpha("onSurface",.06),aria_label=ui.tr("bead.settings.back",{page=back}),on_activate=act("back"),
+            ui.Row{height="fill",align="center",gap=sp.xs,
+                ui.Text{id="arrow",text="arrow_back",family="Material Symbols Rounded",width=glyph,height=glyph,shrink=0,font_size=glyph,color="primary"},
+                ui.Text{id="parent",text=back,width=label_w,shrink=0,height=18,font_size=size,color="primary"}}},
+        ui.Text{id="here",text="/ "..title,grow=1,height=18,font_size=size,color="onSurfaceVariant"}}
+end
 local function section(item)
     local padding=item.id=="section:wallpaper.scene" and sp.md or sp.xl
     local children={id="section",width="fill",shrink=0,padding=padding,gap=sp.xs,radius=kit.tokens.radii.medium,fill="surfaceContainer"}
@@ -57,7 +72,20 @@ local function unavailable(item)
         ui.Text{id="description",text=item.description or "",visible=(item.description or "")~="",height=16,font_size=tx.caption*4/3,color="onSurfaceVariant"},
         ui.Text{id="note",text=item.note,height=16,font_size=tx.caption*4/3,color="onSurfaceVariant"}}
 end
+local control
+-- A row whose change failed says why under it (A10); an opened search result is washed until the next action.
 function row(item,inside)
+    local node=control(item,inside)
+    if item.error then
+        node=ui.Column{id="failed",width="fill",shrink=0,gap=sp.hairline,node,
+            ui.Text{id="error",text=item.error,width="fill",height=16,padding_left=sp.sm,font_size=tx.caption*4/3,color="error"}}
+    end
+    if item.found then
+        node=ui.Column{id="found",width="fill",shrink=0,radius=kit.tokens.radii.small,fill=ui.alpha("primaryVivid",.14),node}
+    end
+    return node
+end
+function control(item,inside)
     local on=item.enabled and (writable or item.own)
     local id=item.id
     local k=item.kind
@@ -206,6 +234,7 @@ return ui.Column{id="settings",width="100%",height="100%",fill="surface",
             row_height=function(item) return item.kind=="group" and sp.huge+sp.hairline or sp.huge+sp.compact end,render=nav},
         },
     ui.Column{id="content",grow=1,height="100%",gap=sp.sm,
+        crumb(),
         ui.Text{id="title",text=ui.bind("settings.title"),height=32,font_size=tx.headline*4/3,color="onSurface"},
         ui.Text{id="description",text=ui.bind("settings.description"),visible=not searching,height=20,font_size=tx.body*4/3,color="onSurfaceVariant"},
         ui.Text{id="readonly",text=ui.tr("bead.settings.read-only"),visible=ui.bind("settings.readonly"),height=20,font_size=tx.caption*4/3,color="onSurfaceVariant"},
