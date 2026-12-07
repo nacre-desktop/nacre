@@ -34,6 +34,8 @@ struct Store {
     snapshot: SettingsStore,
     fingerprint: Option<[u8; 32]>,
     deadline: Option<Instant>,
+    /// The wait before the next try of a save that failed; zero while saves succeed.
+    retry: Duration,
 }
 
 enum InputChange {
@@ -154,6 +156,7 @@ impl Service {
                         snapshot,
                         fingerprint,
                         deadline: None,
+                        retry: Duration::ZERO,
                     },
                 );
             }
@@ -835,7 +838,10 @@ impl Service {
             .await?;
             match read {
                 Ok((data, fingerprint)) if validation::document(&schema.id, &data) => {
-                    if fingerprint == store.fingerprint && store.snapshot.error.is_none() {
+                    // An unchanged file is no news, also while a failed save waits for its retry.
+                    if fingerprint == store.fingerprint
+                        && (store.snapshot.error.is_none() || store.snapshot.dirty)
+                    {
                         continue;
                     }
                     store.snapshot.rev = store
@@ -910,21 +916,33 @@ impl Service {
                         store.snapshot.error = None;
                     }
                     store.snapshot.dirty = false;
+                    store.retry = Duration::ZERO;
                 }
                 Err(error) => {
+                    // An edit on disk wins over the queued change. Any other failure (a folder
+                    // that cannot be written, a full disk) keeps the change queued and tries
+                    // again, 1 s later doubling to 60 s; the next good save clears the error.
+                    let conflict = error.downcast_ref::<state::WriteConflict>().is_some();
+                    if !conflict {
+                        store.retry = (store.retry * 2)
+                            .clamp(Duration::from_secs(1), Duration::from_secs(60));
+                        store.deadline = Some(Instant::now() + store.retry);
+                    }
+                    #[cfg(test)]
+                    tracing::debug!(store = %schema.id, error = ?error, "Settings test publication failure");
+                    if store.snapshot.error.is_none() {
+                        tracing::error!(store = %schema.id, "Settings publication failed; original file preserved");
+                    }
                     store.snapshot.error = Some(read_error(
                         schema,
                         0,
-                        if error.downcast_ref::<state::WriteConflict>().is_some() {
+                        if conflict {
                             "Settings changed on disk; refresh before writing"
                         } else {
                             "Cannot safely save settings"
                         },
                     ));
-                    store.snapshot.dirty = false;
-                    #[cfg(test)]
-                    tracing::debug!(store = %schema.id, error = ?error, "Settings test publication failure");
-                    tracing::error!(store = %schema.id, "Settings publication failed; original file preserved");
+                    store.snapshot.dirty = !conflict;
                 }
             }
             self.publish(store)?;
@@ -1469,12 +1487,45 @@ mod tests {
                 })
                 .await
                 .unwrap();
-            assert_eq!(failed["dirty"], false);
+            assert_eq!(failed["dirty"], !external_conflict);
             assert!(!failed["error"].is_null());
             assert!(!crate::state::durable_snapshot_matches(
                 &failed, target, &expected
             ));
         }
+    }
+
+    /// F9: a save that could not reach the disk stays queued and lands once the folder allows it.
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_failed_save_is_retried_until_it_reaches_the_disk() {
+        let (_home, paths, _hub, service) = fixture().await;
+        let path = state::settings_path_in(&paths, "power").unwrap();
+        // A directory in the file's place refuses the save for any user (the tests may run as root).
+        std::fs::create_dir_all(&path).unwrap();
+        service.set(change(0, true)).await.unwrap();
+        tokio::time::sleep(QUIET + Duration::from_millis(10)).await;
+        service.flush().await.unwrap();
+        let read = || async {
+            service
+                .get(SettingsGet {
+                    store: "power".into(),
+                })
+                .await
+                .unwrap()
+        };
+        let failed = read().await;
+        assert_eq!(failed["error"]["message"], "Cannot safely save settings");
+        assert_eq!(failed["dirty"], true, "the change is still queued");
+        std::fs::remove_dir(&path).unwrap();
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        service.flush().await.unwrap();
+        let saved = read().await;
+        assert!(saved.get("error").is_none(), "{saved}");
+        assert_eq!(saved["dirty"], false);
+        let disk: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(disk["enabled"], true);
+        let rev = saved["rev"].as_u64().unwrap();
+        assert!(service.set(change(rev, false)).await.is_ok());
     }
 
     #[tokio::test(flavor = "current_thread")]

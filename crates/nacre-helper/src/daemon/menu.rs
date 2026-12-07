@@ -1800,7 +1800,8 @@ mod activation_tests {
                         })
                         .await
                         .unwrap();
-                    assert_eq!(saved["dirty"], false);
+                    // A save the disk refused stays queued for the settings owner's retry.
+                    assert_eq!(saved["dirty"], !supersede);
                     if supersede {
                         assert!(saved["error"].is_null());
                         assert!(saved["data"]["favorites"]
