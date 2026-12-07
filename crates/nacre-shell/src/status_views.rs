@@ -119,6 +119,9 @@ struct WifiControl {
     /// while connected, so other networks would be missing or long gone.
     rescan: bool,
     notify: Option<Wake>,
+    /// Revision of the newest topic snapshot without an authentication error. The subscription
+    /// sees every snapshot; the view only projects the latest one of a burst.
+    cleared: Arc<std::sync::atomic::AtomicU64>,
 }
 /// One in-flight connect/disconnect. `ticket` is the admission call; after an
 /// admitted change the row stays pending until topic readback or `deadline`.
@@ -133,6 +136,8 @@ struct LinkOp {
     /// The topic still shows the authentication failure of an earlier attempt; it counts
     /// for this one only after the daemon has cleared it.
     old_failure: bool,
+    /// `WifiControl::cleared` when the operation was sent.
+    cleared: u64,
 }
 const LINK_READBACK: Duration = Duration::from_secs(30);
 /// Rows the popout shows without scrolling (its height).
@@ -253,6 +258,7 @@ impl Status {
                 confirm_timeout: join::CONFIRM_TIMEOUT,
                 rescan: false,
                 notify: None,
+                cleared: Arc::default(),
             })),
             bluetooth_control: None,
             peak: None,
@@ -414,10 +420,17 @@ impl Status {
         if let Some(peak) = &self.peak {
             *peak.notify.borrow_mut() = Some(notify.clone());
         }
-        if let Some(control) = &self.wifi_control {
-            control.borrow_mut().notify = Some(notify.clone());
-        }
-        self.source.subscribe(Arc::new(move |_| {
+        let cleared = self.wifi_control.as_ref().map(|control| {
+            let mut control = control.borrow_mut();
+            control.notify = Some(notify.clone());
+            control.cleared.clone()
+        });
+        self.source.subscribe(Arc::new(move |snapshot| {
+            if let Some(cleared) = &cleared
+                && snapshot.data["health"]["error"]["message"] != AUTHENTICATION_ERROR
+            {
+                cleared.store(snapshot.revision, std::sync::atomic::Ordering::Relaxed);
+            }
             notify(bead::wayland::UiEvent::Model(BTreeMap::new()))
         }))
     }
@@ -982,8 +995,11 @@ impl Status {
         }
         // After admission the topic readback decides: clear once the row no longer
         // resolves to the same operation, on authentication failure, or at deadline.
+        let cleared = control.cleared.load(std::sync::atomic::Ordering::Relaxed);
         if let Some(op) = control.link.as_mut() {
-            op.old_failure &= authentication_error;
+            // Cleared in a snapshot this view projected, or in one it skipped.
+            op.old_failure &=
+                authentication_error && error_predates(cleared, op.cleared, snapshot.revision);
         }
         if let Some(op) = control.link.as_ref()
             && op.ticket.is_none()
@@ -1611,6 +1627,13 @@ fn bluetooth_candidate(
     }
 }
 
+/// Whether the authentication error in the projected snapshot (`revision`) is still the one from
+/// before the operation was sent: no error-free snapshot arrived since (`cleared == sent`), or
+/// the only one is newer than the snapshot being projected (it landed during this projection).
+fn error_predates(cleared: u64, sent: u64, revision: u64) -> bool {
+    cleared == sent || cleared >= revision
+}
+const AUTHENTICATION_ERROR: &str = "Network authentication required or cancelled";
 /// The daemon's retryable topic error for a failed Wi-Fi authentication (N0016).
 fn authentication_error(state: &NetworkState) -> bool {
     state.health.available
@@ -1618,7 +1641,7 @@ fn authentication_error(state: &NetworkState) -> bool {
         && state.health.error.as_ref().is_some_and(|error| {
             error.code == nacre_protocol::ErrorCode::Unavailable
                 && error.retry
-                && error.message == "Network authentication required or cancelled"
+                && error.message == AUTHENTICATION_ERROR
         })
 }
 fn link_error_message(code: &str) -> String {
@@ -2347,6 +2370,26 @@ pub(crate) fn line(text: &str, max: usize) -> String {
     out
 }
 
+/// Found on dev-1 2026-12-07 (7 of 40 runs): the cleared snapshot landed after the projection had
+/// read the old one, and the old error was taken for a new refusal.
+#[cfg(test)]
+#[test]
+fn an_error_counts_only_after_a_clear_older_than_the_projected_snapshot() {
+    // Sent at clear revision 1; the old error is revision 2.
+    assert!(error_predates(1, 1, 2), "nothing cleared it yet");
+    assert!(
+        error_predates(3, 1, 2),
+        "the clear is newer than the snapshot projected"
+    );
+    assert!(!error_predates(3, 1, 4), "cleared, then refused again");
+}
+#[cfg(test)]
+impl Status {
+    /// The topic revision the view would project next.
+    pub(crate) fn revision_for_test(&self) -> u64 {
+        self.source.snapshot().revision
+    }
+}
 #[cfg(test)]
 pub(crate) fn link_rows_for_test(state: &NetworkState) -> Vec<String> {
     link_rows(state).into_iter().map(|row| row.key).collect()

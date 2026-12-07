@@ -427,6 +427,20 @@ async fn a_saved_password_that_stopped_working_asks_for_the_new_one()
 #[tokio::test(flavor = "current_thread")]
 async fn an_earlier_authentication_error_does_not_fail_the_next_join()
 -> Result<(), Box<dyn std::error::Error>> {
+    refused_again(false).await
+}
+
+/// The daemon clears the old error and reports the new refusal before the view projects again
+/// (a busy frame): the view only ever sees "error", and the prompt must still come at once, not
+/// at the 30 s readback deadline. Failed 3 of 10 by chance on a loaded host before this was
+/// tracked per snapshot; here the burst is forced.
+#[tokio::test(flavor = "current_thread")]
+async fn a_refusal_right_after_the_old_error_cleared_still_prompts()
+-> Result<(), Box<dyn std::error::Error>> {
+    refused_again(true).await
+}
+
+async fn refused_again(burst: bool) -> Result<(), Box<dyn std::error::Error>> {
     let (steps, steps_rx) = mpsc::channel(8);
     let (calls_tx, mut calls) = mpsc::channel(4);
     let (lab, client, mut runtime, script) = setup(scripted(steps_rx, calls_tx)).await?;
@@ -454,11 +468,25 @@ async fn an_earlier_authentication_error_does_not_fail_the_next_join()
     assert!(connecting(&runtime));
     // The daemon clears the old error; a new one is this attempt's.
     steps.send(Step::Snap(topic(false, true))).await?;
-    until(&mut runtime, |r| {
-        connecting(r) && text(r, "network.health_message").is_empty()
-    })
-    .await;
-    steps.send(Step::Snap(topic(true, true))).await?;
+    if burst {
+        // Both snapshots arrive before the next projection (revisions: 0 setup, 1 old error,
+        // 2 cleared, 3 refused again).
+        steps.send(Step::Snap(topic(true, true))).await?;
+        let status = runtime.status.clone().unwrap();
+        while status.revision_for_test() < 3 {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    } else {
+        // The view has projected the cleared topic once the other rows stop offering "Retry".
+        until(&mut runtime, |r| {
+            connecting(r)
+                && rows(r)
+                    .iter()
+                    .any(|row| row["id"] == "ap:ap1" && row["action"] == "Connect")
+        })
+        .await;
+        steps.send(Step::Snap(topic(true, true))).await?;
+    }
     until(&mut runtime, |r| text(r, "network.view") == "prompt").await;
     drop(steps);
     finish(runtime, script, client, lab).await

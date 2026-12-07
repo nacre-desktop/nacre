@@ -162,6 +162,7 @@ pub(super) fn dispatch(
                 deadline: None,
                 reprompt,
                 old_failure,
+                cleared: control.cleared.load(std::sync::atomic::Ordering::Relaxed),
             })
         }
         Err(error) if reprompt.is_some() => {
