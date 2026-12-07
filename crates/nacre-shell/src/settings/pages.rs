@@ -1489,6 +1489,25 @@ impl Settings {
             {
                 state.scan_fetch = None;
             }
+            let State {
+                fonts, fonts_fetch, ..
+            } = &mut *state;
+            for (families, fetch) in fonts.iter_mut().zip(fonts_fetch) {
+                if let Some(reply) = fetch.as_mut().and_then(CallTicket::try_take) {
+                    *fetch = None;
+                    // Rows that set an installed family, not the ones that offer to install one.
+                    *families = entities(&reply.unwrap_or_default())
+                        .filter_map(|(_, item)| {
+                            let row = &item["presentation"];
+                            matches!(row["operation"].as_str(), Some("font" | "mono-font"))
+                                .then(|| row["value"].as_str())
+                                .flatten()
+                        })
+                        .filter(|f| !f.is_empty() && f.chars().count() <= 80)
+                        .map(String::from)
+                        .collect();
+                }
+            }
             if let Some(ticket) = &mut state.zones_fetch
                 && let Some(reply) = ticket.try_take()
             {
@@ -1524,6 +1543,19 @@ impl Settings {
     pub(super) fn fetch(&self, page: &str) {
         match page {
             "colors" => self.fetch_targets(),
+            // The helper's font catalogue, as the launcher's Style pages list it.
+            "appearance" => {
+                let mut state = self.state.borrow_mut();
+                if !state.fonts_asked {
+                    state.fonts_fetch = ["style.fonts", "style.mono-fonts"].map(|route| {
+                        self.begin_read(
+                            "menu.query",
+                            json!({"query": "", "mode": "apps", "route": route, "presentation": true}),
+                        )
+                    });
+                    state.fonts_asked = state.fonts_fetch.iter().any(Option::is_some);
+                }
+            }
             "date-time-language" => {
                 let mut state = self.state.borrow_mut();
                 if !state.zones_asked && state.zones_fetch.is_none() {
@@ -1674,19 +1706,14 @@ impl Settings {
                 let Some(setting) = self.registry.setting(a) else {
                     return changes;
                 };
-                let value = if a == "apps.startup.startup" {
-                    startup_choice(&self.state.borrow(), b)
-                } else {
-                    setting["choices"].as_array().and_then(|choices| {
-                        choices
-                            .iter()
-                            .find(|choice| choice["value"].as_str() == Some(b))
-                            .map(|choice| choice["value"].clone())
-                    })
-                };
-                let Some(value) = value else {
+                // Lists with known choices are switches now; only the app catalogue adds.
+                let Some(value) = (setting["entityType"] == "startup")
+                    .then(|| startup_choice(&self.state.borrow(), b))
+                    .flatten()
+                else {
                     return changes;
                 };
+                self.state.borrow_mut().editing.clear();
                 let page = setting["page"].as_str().unwrap_or("");
                 let store = setting["store"]["id"].as_str().unwrap_or("");
                 if setting["type"] != "array"

@@ -1075,5 +1075,8 @@
   "bead.dashboard.wallpaper-meta": "Strand wallpaper picker caption under the name: the position in the strand, for example '3 of 47'. {index} is the pearl number, {total} the count.",
   "bead.dashboard.wallpaper-meta-matches": "Strand caption while a search narrows the strand: '3 of 5 matches'. {index} is the pearl number, {count} how many wallpapers match.",
   "bead.dashboard.wallpaper-meta-size": "Strand caption for a still: the position text followed by the image size, for example '3 of 47, 3840 x 2160'. {meta} is the position text, {size} the pixel size.",
-  "bead.dashboard.wallpaper-meta-video": "Strand caption for a video wallpaper: the position text followed by what the video does. {meta} is the position text."
+  "bead.dashboard.wallpaper-meta-video": "Strand caption for a video wallpaper: the position text followed by what the video does. {meta} is the position text.",
+  "bead.settings.needs-on": "Settings window: shown in a dimmed row that depends on a switch that is off; {setting} is that switch's label.",
+  "bead.settings.needs-choice": "Settings window: shown in a dimmed row that depends on another choice; {setting} is its label and {choice} the option it needs.",
+  "bead.settings.add-app": "Settings window, Apps page: the button that opens the list of installed apps to add to the startup apps."
 }

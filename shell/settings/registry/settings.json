@@ -497,6 +497,32 @@
       ]
     },
     {
+      "id": "panels.lips.hoverDelay",
+      "page": "panels",
+      "section": "panels.lips",
+      "key": "hoverDelay",
+      "labelId": "settings.registry.panels.lips.hoverDelay.label",
+      "descriptionId": "settings.registry.panels.lips.hoverDelay.description",
+      "type": "integer",
+      "store": {
+        "id": "desktop",
+        "key": [
+          "lipHoverDelay"
+        ]
+      },
+      "default": 350,
+      "apply": "instant",
+      "synonyms": [],
+      "range": {
+        "min": 0,
+        "max": 800,
+        "step": 10
+      },
+      "unit": "ms",
+      "dependsOn": "panels.lips.clickEdgeMenus",
+      "dependsValue": false
+    },
+    {
       "id": "panels.lips.detachablePanels",
       "page": "panels",
       "section": "panels.lips",
@@ -581,7 +607,17 @@
       },
       "default": true,
       "apply": "instant",
-      "synonyms": []
+      "synonyms": [],
+      "chips": {
+        "labelId": "settings.registry.panels.lips.handles.label",
+        "descriptionId": "settings.registry.panels.lips.handles.description",
+        "members": [
+          "panels.lips.leftHandle",
+          "panels.lips.rightHandle",
+          "panels.lips.topHandle"
+        ]
+      },
+      "chipId": "settings.registry.edge.left"
     },
     {
       "id": "panels.lips.rightHandle",
@@ -599,7 +635,9 @@
       },
       "default": true,
       "apply": "instant",
-      "synonyms": []
+      "synonyms": [],
+      "chipId": "settings.registry.edge.right",
+      "partOf": "panels.lips.leftHandle"
     },
     {
       "id": "panels.lips.topHandle",
@@ -617,7 +655,9 @@
       },
       "default": true,
       "apply": "instant",
-      "synonyms": []
+      "synonyms": [],
+      "chipId": "settings.registry.edge.top",
+      "partOf": "panels.lips.leftHandle"
     },
     {
       "id": "panels.lips.topHandleVisible",
@@ -637,30 +677,6 @@
       "apply": "instant",
       "synonyms": [],
       "dependsOn": "panels.lips.topHandle"
-    },
-    {
-      "id": "panels.lips.hoverDelay",
-      "page": "panels",
-      "section": "panels.lips",
-      "key": "hoverDelay",
-      "labelId": "settings.registry.panels.lips.hoverDelay.label",
-      "descriptionId": "settings.registry.panels.lips.hoverDelay.description",
-      "type": "integer",
-      "store": {
-        "id": "desktop",
-        "key": [
-          "lipHoverDelay"
-        ]
-      },
-      "default": 350,
-      "apply": "instant",
-      "synonyms": [],
-      "range": {
-        "min": 0,
-        "max": 800,
-        "step": 10
-      },
-      "unit": "ms"
     },
     {
       "id": "panels.lips.innerEdgePush",
@@ -879,7 +895,28 @@
         "tabs",
         "extras"
       ],
-      "editorOwned": true
+      "editorOwned": true,
+      "list": {
+        "items": [
+          {
+            "value": "today",
+            "label": "bead.dashboard.page-today"
+          },
+          {
+            "value": "media",
+            "label": "bead.dashboard.page-media"
+          },
+          {
+            "value": "weather",
+            "label": "bead.dashboard.page-weather"
+          },
+          {
+            "value": "system",
+            "label": "bead.dashboard.page-system"
+          }
+        ],
+        "then": "panels/dashboard/extras.editor.order"
+      }
     },
     {
       "id": "panels/control-center.editor.tiles",
@@ -1518,7 +1555,45 @@
       "unavailableId": "settings.registry.power.idle.unavailable",
       "visibleWhen": {
         "capability": "powerIdle"
-      }
+      },
+      "options": [
+        {
+          "value": 0,
+          "labelId": "settings.registry.duration.never"
+        },
+        {
+          "value": 1,
+          "labelId": "settings.registry.duration.min1"
+        },
+        {
+          "value": 2,
+          "labelId": "settings.registry.duration.min2"
+        },
+        {
+          "value": 5,
+          "labelId": "settings.registry.duration.min5"
+        },
+        {
+          "value": 10,
+          "labelId": "settings.registry.duration.min10"
+        },
+        {
+          "value": 15,
+          "labelId": "settings.registry.duration.min15"
+        },
+        {
+          "value": 30,
+          "labelId": "settings.registry.duration.min30"
+        },
+        {
+          "value": 45,
+          "labelId": "settings.registry.duration.min45"
+        },
+        {
+          "value": 60,
+          "labelId": "settings.registry.duration.hour1"
+        }
+      ]
     },
     {
       "id": "power.idle.sleep",
@@ -1547,7 +1622,45 @@
       "unavailableId": "settings.registry.power.idle.unavailable",
       "visibleWhen": {
         "capability": "powerIdle"
-      }
+      },
+      "options": [
+        {
+          "value": 0,
+          "labelId": "settings.registry.duration.never"
+        },
+        {
+          "value": 1,
+          "labelId": "settings.registry.duration.min1"
+        },
+        {
+          "value": 2,
+          "labelId": "settings.registry.duration.min2"
+        },
+        {
+          "value": 5,
+          "labelId": "settings.registry.duration.min5"
+        },
+        {
+          "value": 10,
+          "labelId": "settings.registry.duration.min10"
+        },
+        {
+          "value": 15,
+          "labelId": "settings.registry.duration.min15"
+        },
+        {
+          "value": 30,
+          "labelId": "settings.registry.duration.min30"
+        },
+        {
+          "value": 45,
+          "labelId": "settings.registry.duration.min45"
+        },
+        {
+          "value": 60,
+          "labelId": "settings.registry.duration.hour1"
+        }
+      ]
     },
     {
       "id": "power.hardware.lid",
@@ -1700,7 +1813,45 @@
         "step": 5
       },
       "unit": "min",
-      "dependsOn": "wallpaper.rotation.rotationEnabled"
+      "dependsOn": "wallpaper.rotation.rotationEnabled",
+      "options": [
+        {
+          "value": 5,
+          "labelId": "settings.registry.duration.min5"
+        },
+        {
+          "value": 10,
+          "labelId": "settings.registry.duration.min10"
+        },
+        {
+          "value": 15,
+          "labelId": "settings.registry.duration.min15"
+        },
+        {
+          "value": 30,
+          "labelId": "settings.registry.duration.min30"
+        },
+        {
+          "value": 60,
+          "labelId": "settings.registry.duration.hour1"
+        },
+        {
+          "value": 120,
+          "labelId": "settings.registry.duration.hour2"
+        },
+        {
+          "value": 360,
+          "labelId": "settings.registry.duration.hour6"
+        },
+        {
+          "value": 720,
+          "labelId": "settings.registry.duration.hour12"
+        },
+        {
+          "value": 1440,
+          "labelId": "settings.registry.duration.day1"
+        }
+      ]
     },
     {
       "id": "wallpaper.rotation.rotationShuffle",
@@ -1820,7 +1971,8 @@
       },
       "default": "",
       "apply": "instant",
-      "synonyms": []
+      "synonyms": [],
+      "source": "fonts"
     },
     {
       "id": "appearance.fonts.monoFont",
@@ -1843,7 +1995,8 @@
         "Kitty",
         "monospace",
         "code"
-      ]
+      ],
+      "source": "mono-fonts"
     },
     {
       "id": "appearance.fonts.textSize",
@@ -1984,7 +2137,17 @@
       },
       "default": true,
       "apply": "instant",
-      "synonyms": []
+      "synonyms": [],
+      "chips": {
+        "labelId": "settings.registry.appearance.frame.edges.label",
+        "members": [
+          "appearance.frame.frameTopEnabled",
+          "appearance.frame.frameLeftEnabled",
+          "appearance.frame.frameRightEnabled",
+          "appearance.frame.frameBottomEnabled"
+        ]
+      },
+      "chipId": "settings.registry.edge.top"
     },
     {
       "id": "appearance.frame.frameLeftEnabled",
@@ -2001,7 +2164,9 @@
       },
       "default": true,
       "apply": "instant",
-      "synonyms": []
+      "synonyms": [],
+      "chipId": "settings.registry.edge.left",
+      "partOf": "appearance.frame.frameTopEnabled"
     },
     {
       "id": "appearance.frame.frameRightEnabled",
@@ -2018,7 +2183,9 @@
       },
       "default": true,
       "apply": "instant",
-      "synonyms": []
+      "synonyms": [],
+      "chipId": "settings.registry.edge.right",
+      "partOf": "appearance.frame.frameTopEnabled"
     },
     {
       "id": "appearance.frame.frameBottomEnabled",
@@ -2035,7 +2202,9 @@
       },
       "default": true,
       "apply": "instant",
-      "synonyms": []
+      "synonyms": [],
+      "chipId": "settings.registry.edge.bottom",
+      "partOf": "appearance.frame.frameTopEnabled"
     },
     {
       "id": "appearance.motion.animations",
@@ -2053,7 +2222,21 @@
       },
       "default": true,
       "apply": "instant",
-      "synonyms": []
+      "synonyms": [],
+      "levels": {
+        "reduce": "appearance.motion.reduceMotion",
+        "options": [
+          {
+            "labelId": "settings.registry.appearance.motion.level.full"
+          },
+          {
+            "labelId": "settings.registry.appearance.motion.level.reduced"
+          },
+          {
+            "labelId": "settings.registry.appearance.motion.level.off"
+          }
+        ]
+      }
     },
     {
       "id": "appearance.motion.reduceMotion",
@@ -2071,7 +2254,8 @@
       },
       "default": false,
       "apply": "instant",
-      "synonyms": []
+      "synonyms": [],
+      "partOf": "appearance.motion.animations"
     },
     {
       "id": "windows-workspaces.windows.gapsIn",
@@ -2302,7 +2486,8 @@
       ],
       "visibleWhen": {
         "capability": "niriWorkspaces"
-      }
+      },
+      "source": "outputs"
     },
     {
       "id": "windows-workspaces.workspaces.monitorWorkspaceActions",
@@ -2773,7 +2958,8 @@
       "default": [],
       "apply": "instant",
       "synonyms": [],
-      "entityType": "startup"
+      "entityType": "startup",
+      "list": {}
     },
     {
       "id": "date-time-language.locale.language",
@@ -3178,7 +3364,33 @@
         "max": 365,
         "step": 1
       },
-      "unit": "days"
+      "unit": "days",
+      "options": [
+        {
+          "value": 0,
+          "labelId": "settings.registry.duration.forever"
+        },
+        {
+          "value": 1,
+          "labelId": "settings.registry.duration.day1"
+        },
+        {
+          "value": 7,
+          "labelId": "settings.registry.duration.day7"
+        },
+        {
+          "value": 30,
+          "labelId": "settings.registry.duration.day30"
+        },
+        {
+          "value": 90,
+          "labelId": "settings.registry.duration.day90"
+        },
+        {
+          "value": 365,
+          "labelId": "settings.registry.duration.year1"
+        }
+      ]
     },
     {
       "id": "privacy.history.clipboardRetention",
@@ -3202,7 +3414,33 @@
         "max": 365,
         "step": 1
       },
-      "unit": "days"
+      "unit": "days",
+      "options": [
+        {
+          "value": 0,
+          "labelId": "settings.registry.duration.forever"
+        },
+        {
+          "value": 1,
+          "labelId": "settings.registry.duration.day1"
+        },
+        {
+          "value": 7,
+          "labelId": "settings.registry.duration.day7"
+        },
+        {
+          "value": 30,
+          "labelId": "settings.registry.duration.day30"
+        },
+        {
+          "value": 90,
+          "labelId": "settings.registry.duration.day90"
+        },
+        {
+          "value": 365,
+          "labelId": "settings.registry.duration.year1"
+        }
+      ]
     },
     {
       "id": "privacy.history.screenshotRetention",
@@ -3226,7 +3464,33 @@
         "max": 365,
         "step": 1
       },
-      "unit": "days"
+      "unit": "days",
+      "options": [
+        {
+          "value": 0,
+          "labelId": "settings.registry.duration.forever"
+        },
+        {
+          "value": 1,
+          "labelId": "settings.registry.duration.day1"
+        },
+        {
+          "value": 7,
+          "labelId": "settings.registry.duration.day7"
+        },
+        {
+          "value": 30,
+          "labelId": "settings.registry.duration.day30"
+        },
+        {
+          "value": 90,
+          "labelId": "settings.registry.duration.day90"
+        },
+        {
+          "value": 365,
+          "labelId": "settings.registry.duration.year1"
+        }
+      ]
     },
     {
       "id": "privacy.history.aiChatRetention",
@@ -3250,7 +3514,33 @@
         "max": 365,
         "step": 1
       },
-      "unit": "days"
+      "unit": "days",
+      "options": [
+        {
+          "value": 0,
+          "labelId": "settings.registry.duration.forever"
+        },
+        {
+          "value": 1,
+          "labelId": "settings.registry.duration.day1"
+        },
+        {
+          "value": 7,
+          "labelId": "settings.registry.duration.day7"
+        },
+        {
+          "value": 30,
+          "labelId": "settings.registry.duration.day30"
+        },
+        {
+          "value": 90,
+          "labelId": "settings.registry.duration.day90"
+        },
+        {
+          "value": 365,
+          "labelId": "settings.registry.duration.year1"
+        }
+      ]
     },
     {
       "id": "colors/app-theming.targets.gtk3",
@@ -3573,7 +3863,8 @@
         "extras",
         "optional dashboard pages"
       ],
-      "editorOwned": true
+      "editorOwned": true,
+      "partOf": "panels/dashboard/pages.editor.pages"
     },
     {
       "id": "panels/dashboard/extras.editor.order",
@@ -3603,7 +3894,45 @@
         "extras",
         "optional dashboard pages"
       ],
-      "editorOwned": true
+      "editorOwned": true,
+      "list": {
+        "items": [
+          {
+            "value": "focus",
+            "label": "bead.dashboard.page-focus"
+          },
+          {
+            "value": "notifications",
+            "label": "bead.dashboard.page-notifications"
+          },
+          {
+            "value": "clipboard",
+            "label": "bead.dashboard.page-clipboard"
+          },
+          {
+            "value": "devices",
+            "label": "bead.dashboard.page-devices"
+          },
+          {
+            "value": "network",
+            "label": "bead.dashboard.page-network"
+          },
+          {
+            "value": "ai-usage",
+            "label": "bead.dashboard.page-ai-usage"
+          },
+          {
+            "value": "screenshots",
+            "label": "bead.dashboard.page-screenshots"
+          },
+          {
+            "value": "brain",
+            "label": "bead.dashboard.page-brain"
+          }
+        ],
+        "toggles": "panels/dashboard/extras.editor.enabled"
+      },
+      "partOf": "panels/dashboard/pages.editor.pages"
     },
     {
       "id": "nacre-ai.assistant.defaultAssistant",
@@ -4045,7 +4374,52 @@
         "reorder",
         "navigation"
       ],
-      "entityType": "navigation-order"
+      "entityType": "navigation-order",
+      "list": {
+        "items": [
+          {
+            "value": "home",
+            "labelId": "launcher.catalog.home.label"
+          },
+          {
+            "value": "apps",
+            "labelId": "launcher.catalog.apps.label"
+          },
+          {
+            "value": "actions",
+            "labelId": "launcher.catalog.actions.label"
+          },
+          {
+            "value": "style",
+            "labelId": "launcher.catalog.style.label"
+          },
+          {
+            "value": "setup",
+            "labelId": "launcher.catalog.setup.label"
+          },
+          {
+            "value": "software",
+            "labelId": "launcher.catalog.software.label"
+          },
+          {
+            "value": "health",
+            "labelId": "launcher.catalog.health.label"
+          },
+          {
+            "value": "learn",
+            "labelId": "launcher.catalog.learn.label"
+          },
+          {
+            "value": "power",
+            "labelId": "launcher.catalog.power.label"
+          }
+        ],
+        "toggles": "launcher.sidebar.hidden",
+        "hides": true,
+        "locked": [
+          "home"
+        ]
+      }
     },
     {
       "id": "launcher.sidebar.hidden",
@@ -4069,7 +4443,8 @@
         "reorder",
         "navigation"
       ],
-      "entityType": "navigation-hidden"
+      "entityType": "navigation-hidden",
+      "partOf": "launcher.sidebar.order"
     },
     {
       "id": "keyboard-mouse.mouse.shakeCursor",

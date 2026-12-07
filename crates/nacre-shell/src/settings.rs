@@ -5,6 +5,13 @@
 //! A new page or widget is registry data or Luau, never Rust: this file only knows
 //! value types (boolean, number, enum, string, array). Nothing is resident until the
 //! window opens, and the registry, store leases and subscriptions go with it.
+//!
+//! Registry keys that only choose the control (the stored key and type stay as they are):
+//! `options` on a number (a menu of named values), `source` on a string (a menu of fonts or
+//! outputs), `choices` or `list` on an array (a row and a switch per choice; `list.items` names
+//! them, `list.toggles` keeps on/off in a second list, `list.then` appends another list),
+//! `chips` (several switches as one chip row), `levels` (two switches as one three-way choice),
+//! `partOf` (drawn inside that row, no row of its own) and `dependsValue` beside `dependsOn`.
 mod displays;
 mod pages;
 use crate::i18n::tr;
@@ -305,6 +312,81 @@ mod startup_choice_tests {
     }
 
     #[test]
+    fn a_switch_list_writes_the_whole_list_and_keeps_the_last_one_on() {
+        use bead::core::source::Source;
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell");
+        let store = |id: &str, data: serde_json::Value| {
+            let doc = json!({"store": id, "rev": 1, "data": data});
+            (
+                format!("settings.store.{id}"),
+                std::sync::Arc::new(bead_test::source::FakeSource::new(doc).unwrap())
+                    as std::sync::Arc<dyn Source>,
+            )
+        };
+        let settings = super::Settings::new(None, &root).unwrap().with_sources(
+            std::collections::BTreeMap::from([
+                store("desktop", json!({"modules": ["clock"]})),
+                store("launcher-layout", json!({"hidden": ["style"]})),
+            ]),
+        );
+        settings.retain(&[
+            "settings.store.desktop".into(),
+            "settings.store.launcher-layout".into(),
+        ]);
+        // The only module left cannot go (an empty list means all of them); another joins it.
+        let modules = settings
+            .registry
+            .setting("panels/top-bar.panel.modules")
+            .unwrap();
+        assert!(settings.switch_op(modules, "flip:9").is_none());
+        assert_eq!(
+            settings.switch_op(modules, "flip:0").unwrap().1,
+            json!(["clock", "launcher"])
+        );
+        // Showing a hidden category writes the hidden list; a move writes the order; Home stays.
+        let order = settings.registry.setting("launcher.sidebar.order").unwrap();
+        let (target, value) = settings.switch_op(order, "flip:3").unwrap();
+        assert_eq!(
+            (&target["id"], value),
+            (&json!("launcher.sidebar.hidden"), json!([]))
+        );
+        assert_eq!(
+            settings.switch_op(order, "down:1").unwrap().1,
+            json!([
+                "home", "actions", "apps", "style", "setup", "software", "health", "learn", "power"
+            ])
+        );
+        assert!(settings.switch_op(order, "up:1").is_none());
+        assert!(settings.switch_op(order, "flip:0").is_none());
+    }
+
+    /// The module switches are the bar's own default widgets: one added there needs a choice here.
+    #[test]
+    fn module_choices_are_the_default_bar_widgets() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell");
+        let text = std::fs::read_to_string(root.join("widgets/default.luau")).unwrap();
+        let mut bar: Vec<&str> = text
+            .split("instance(\"")
+            .skip(1)
+            .filter_map(|rest| rest.split('"').next())
+            .filter(|id| *id != "status-pill")
+            .collect();
+        bar.sort_unstable();
+        let settings = super::Settings::new(None, &root).unwrap();
+        let modules = settings
+            .registry
+            .setting("panels/top-bar.panel.modules")
+            .unwrap();
+        let mut choices: Vec<&str> = settings
+            .registry
+            .array(modules, "choices")
+            .filter_map(|c| c["value"].as_str())
+            .collect();
+        choices.sort_unstable();
+        assert_eq!(bar, choices);
+    }
+
+    #[test]
     fn failed_wallpaper_catalogue_can_be_retried_for_the_same_boot() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell");
         let settings = super::Settings::new(None, &root).unwrap();
@@ -411,6 +493,22 @@ struct State {
     lock_catalogue_attempted: Option<String>,
     lock_catalogue_loaded: bool,
     lock_catalogue_failed: bool,
+    /// List rows `(setting, value)` switched off during this visit: they stay listed, off.
+    dropped: Vec<(String, Json)>,
+    /// The second key of a two-key choice `(revision before the first write, setting, value)`.
+    then: Option<(u64, String, Json)>,
+    /// The helper's font families (interface, monospace), asked when Appearance first opens.
+    fonts: [Vec<String>; 2],
+    fonts_fetch: [Option<CallTicket>; 2],
+    fonts_asked: bool,
+}
+/// One row of a list with known choices (N3).
+struct Switch {
+    value: Json,
+    label: String,
+    on: bool,
+    locked: bool,
+    movable: bool,
 }
 impl State {
     fn accept_startup_catalogue(&mut self, reply: Option<Json>) {
@@ -577,6 +675,12 @@ impl Settings {
                 .collect();
             state.layouts_asked = true;
         }
+        self
+    }
+    #[cfg(test)]
+    pub fn with_fonts(self, fonts: &[&str]) -> Self {
+        let fonts: Vec<String> = fonts.iter().map(|f| f.to_string()).collect();
+        self.state.borrow_mut().fonts = [fonts.clone(), fonts];
         self
     }
     #[cfg(test)]
@@ -970,8 +1074,230 @@ impl Settings {
             .as_str()
             .and_then(|id| self.registry.setting(id))
         {
-            Some(parent) => self.current(parent) == json!(true),
+            Some(parent) => {
+                self.current(parent) == *setting.get("dependsValue").unwrap_or(&json!(true))
+            }
             None => true,
+        }
+    }
+    /// A9: why a dependent row is dimmed, in the row itself.
+    fn needs(&self, setting: &Json) -> String {
+        let parent = setting["dependsOn"]
+            .as_str()
+            .and_then(|id| self.registry.setting(id));
+        let label = parent.map_or_else(String::new, |p| self.registry.text(p, "labelId"));
+        match parent.and_then(|p| {
+            self.registry
+                .array(p, "options")
+                .find(|o| Some(&o["value"]) == setting.get("dependsValue"))
+        }) {
+            Some(option) => tr(
+                "bead.settings.needs-choice",
+                &[
+                    ("setting", &label),
+                    ("choice", &self.registry.text(option, "labelId")),
+                ],
+            ),
+            None => tr("bead.settings.needs-on", &[("setting", &label)]),
+        }
+    }
+    /// The known values of a text setting as `(value, label)`: font families, connected outputs.
+    fn source(&self, setting: &Json, state: &State) -> Vec<(String, String)> {
+        let same = |list: &[String]| -> Vec<(String, String)> {
+            list.iter().map(|f| (f.clone(), f.clone())).collect()
+        };
+        match setting["source"].as_str() {
+            Some("fonts") => same(&state.fonts[0]),
+            Some("mono-fonts") => same(&state.fonts[1]),
+            Some("outputs") => self
+                .topic("displays")
+                .iter()
+                .flat_map(|d| d["outputs"].as_array().into_iter().flatten())
+                .filter_map(|o| {
+                    let name = o["name"].as_str()?;
+                    let model = o["model"].as_str().unwrap_or("");
+                    Some((
+                        name.to_owned(),
+                        if model.is_empty() {
+                            name.to_owned()
+                        } else {
+                            format!("{name} · {model}")
+                        },
+                    ))
+                })
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+    /// A list with known choices: one row per choice and the list as it would be written. An
+    /// empty stored list shows its default (or every choice) as on. `list.toggles` names a second
+    /// list that holds on/off while this one holds the order.
+    fn switches(&self, setting: &Json, state: &State) -> (Vec<Switch>, Vec<Json>) {
+        let id = setting["id"].as_str().unwrap_or("");
+        let list = &setting["list"];
+        let known: Vec<&Json> = self
+            .registry
+            .array(setting, "choices")
+            .chain(self.registry.array(list, "items"))
+            .collect();
+        let array = |v: &Json| v.as_array().cloned().unwrap_or_default();
+        let default = array(&setting["default"]);
+        let closed = !default.is_empty() || !known.is_empty();
+        let mut values = array(&self.current(setting));
+        if values.is_empty() {
+            values = default;
+        }
+        if values.is_empty() {
+            values = known.iter().map(|k| k["value"].clone()).collect();
+        }
+        let label = |v: &Json| match known.iter().find(|k| k["value"] == *v) {
+            Some(k) => k["labelId"]
+                .as_str()
+                .or(k["label"].as_str())
+                .map(|l| self.registry.label(l)),
+            // A list without known choices (startup apps) names its own rows.
+            None if known.is_empty() => v["label"].as_str().or(v.as_str()).map(String::from),
+            None => None,
+        };
+        let ordered = self.registry.ordered.iter().any(|o| o == id);
+        let marked = list["toggles"]
+            .as_str()
+            .and_then(|t| self.registry.setting(t))
+            .map(|t| array(&self.current(t)));
+        let mut rows: Vec<Switch> = Vec::new();
+        let off = known
+            .iter()
+            .copied()
+            .map(|k| &k["value"])
+            .chain(state.dropped.iter().filter(|d| d.0 == id).map(|d| &d.1))
+            .filter(|_| marked.is_none());
+        for (value, listed) in values
+            .iter()
+            .map(|v| (v, true))
+            .chain(off.map(|v| (v, false)))
+        {
+            if rows.iter().any(|r| r.value == *value) {
+                continue;
+            }
+            // A stored value the list does not know stays stored, without a row.
+            let Some(label) = label(value) else { continue };
+            let locked = list["locked"].as_array().is_some_and(|l| l.contains(value));
+            let on = match &marked {
+                Some(marked) => locked || marked.contains(value) != (list["hides"] == true),
+                None => listed,
+            };
+            rows.push(Switch {
+                value: value.clone(),
+                label,
+                on,
+                locked,
+                movable: ordered && !locked && (on || marked.is_some()),
+            });
+        }
+        if marked.is_none() {
+            if !ordered {
+                // Order means nothing to the reader of this list (the top bar): rows keep their place.
+                rows.sort_by_key(|r| known.iter().position(|k| k["value"] == r.value));
+            }
+            // An empty list would mean the defaults again, so the last one stays on.
+            if closed && rows.iter().filter(|r| r.on).count() == 1 {
+                rows.iter_mut()
+                    .filter(|r| r.on)
+                    .for_each(|r| r.locked = true);
+            }
+        }
+        (rows, values)
+    }
+    fn switch_rows(&self, setting: &Json, state: &State) -> Vec<Json> {
+        let id = setting["id"].as_str().unwrap_or("");
+        let (rows, _) = self.switches(setting, state);
+        let arg = |verb: &str, i: usize, can: bool| {
+            if can {
+                format!("set:{id}|{verb}:{i}")
+            } else {
+                String::new()
+            }
+        };
+        rows.iter()
+            .enumerate()
+            .map(|(i, r)| {
+                let beside = |j: Option<usize>| {
+                    r.movable && j.and_then(|j| rows.get(j)).is_some_and(|o| o.movable)
+                };
+                json!({"label": r.label, "on": r.on, "flip": arg("flip", i, !r.locked),
+                    "up": arg("up", i, beside(i.checked_sub(1))),
+                    "down": arg("down", i, beside(Some(i + 1)))})
+            })
+            .collect()
+    }
+    /// A switch or a move in such a list: the setting to write and its new value. The first
+    /// change of a list that showed its defaults writes all of them (D4).
+    fn switch_op<'a>(&'a self, setting: &'a Json, how: &str) -> Option<(&'a Json, Json)> {
+        let (verb, index) = how.split_once(':')?;
+        let index: usize = index.parse().ok()?;
+        let (rows, mut values) = self.switches(setting, &self.state.borrow());
+        let row = rows.get(index)?;
+        let at = |values: &[Json], r: &Switch| values.iter().position(|v| *v == r.value);
+        match verb {
+            "flip" if !row.locked => {
+                let mut target = setting;
+                if let Some(other) = setting["list"]["toggles"]
+                    .as_str()
+                    .and_then(|t| self.registry.setting(t))
+                {
+                    target = other;
+                    values = self.current(other).as_array().cloned().unwrap_or_default();
+                }
+                match at(&values, row) {
+                    Some(i) => {
+                        values.remove(i);
+                        let id = setting["id"].as_str().unwrap_or("").to_owned();
+                        self.state
+                            .borrow_mut()
+                            .dropped
+                            .push((id, row.value.clone()));
+                    }
+                    None if values.len() < MAX_ITEMS => values.push(row.value.clone()),
+                    None => return None,
+                }
+                Some((target, Json::Array(values)))
+            }
+            "up" | "down" => {
+                let other = rows.get(if verb == "up" {
+                    index.checked_sub(1)?
+                } else {
+                    index + 1
+                })?;
+                if !(row.movable && other.movable) {
+                    return None;
+                }
+                let (a, b) = (at(&values, row)?, at(&values, other)?);
+                values.swap(a, b);
+                Some((setting, Json::Array(values)))
+            }
+            _ => None,
+        }
+    }
+    /// The second key of a two-key choice (Animations), sent once the first write shows in the
+    /// store; a failed first write drops it.
+    fn follow_up(&self) {
+        let Some((rev, id, value)) = self.state.borrow().then.clone() else {
+            return;
+        };
+        if self.state.borrow().pending.is_some() {
+            return;
+        }
+        let setting = self.registry.setting(&id);
+        let failed = setting.is_none() || !self.state.borrow().message.is_empty();
+        let written = setting
+            .is_some_and(|s| self.document(s["store"]["id"].as_str().unwrap_or("")).0 != rev);
+        if failed || written {
+            self.state.borrow_mut().then = None;
+        }
+        if let (false, true, Some(setting), Some(wake)) =
+            (failed, written, setting, self.wake.borrow().clone())
+        {
+            self.submit(setting, value, wake);
         }
     }
     /// Re-read the `capabilities` flags from the followed topic.
@@ -1027,13 +1353,38 @@ impl Settings {
                 && !self.registry.ordered.iter().any(|o| o == id))
     }
 
+    /// The control a value gets: a setting with `options` is a choice whatever it stores.
+    fn kind(setting: &Json) -> Option<&str> {
+        if setting["options"].is_array() {
+            Some("enum")
+        } else {
+            setting["type"].as_str()
+        }
+    }
+    /// An array drawn as switches (N3): it names its choices, or is marked `list`.
+    fn switched(setting: &Json) -> bool {
+        setting.get("choices").is_some() || setting.get("list").is_some()
+    }
+
     fn row(&self, setting: &Json, editable: bool, state: &State) -> Json {
         let id = setting["id"].as_str().unwrap_or("");
         let label = self.registry.text(setting, "labelId");
         let description = self.registry.text(setting, "descriptionId");
+        let depends = self.depends_on(setting);
         let mut row = json!({"id": id, "label": label, "description": description,
-            "enabled": editable && self.depends_on(setting) && self.allowed(setting.get("enabledWhen")),
+            "enabled": editable && depends && self.allowed(setting.get("enabledWhen")),
             "editing": state.editing == id});
+        // A9: a dependent row sits indented under its parent (when that is the row above it, in the
+        // same section) and says what it waits for.
+        if let Some(parent) = setting["dependsOn"]
+            .as_str()
+            .and_then(|id| self.registry.setting(id))
+        {
+            row["indent"] = (parent["section"] == setting["section"]).into();
+            if !depends {
+                row["description"] = self.needs(setting).into();
+            }
+        }
         if self.app_theme(setting) {
             return self.target_row(setting, row);
         }
@@ -1056,6 +1407,26 @@ impl Settings {
         if setting["adapter"] == "keyboard-layout" {
             return self.layout_row(setting, row);
         }
+        // Several switches drawn as one chip row: each chip is its member's own toggle.
+        if let Some(members) = setting["chips"]["members"].as_array() {
+            row["kind"] = "actions".into();
+            row["chips"] = true.into();
+            row["label"] = self.registry.text(&setting["chips"], "labelId").into();
+            row["description"] = self
+                .registry
+                .text(&setting["chips"], "descriptionId")
+                .into();
+            row["options"] = members
+                .iter()
+                .filter_map(|m| self.registry.setting(m.as_str()?))
+                .map(|m| {
+                    json!({"id": format!("set:{}", m["id"].as_str().unwrap_or("")),
+                        "label": self.registry.text(m, "chipId"),
+                        "selected": self.current(m) == json!(true), "enabled": true})
+                })
+                .collect();
+            return row;
+        }
         let value = self.current(setting);
         // Staged values show as the pending choice until applied or discarded.
         let staged = state
@@ -1066,7 +1437,29 @@ impl Settings {
         let shown = staged.clone().unwrap_or(value);
         row["staged"] = staged.is_some().into();
         row["apply"] = (setting["apply"] == "confirm").into();
-        match setting["type"].as_str() {
+        match Self::kind(setting) {
+            // One choice kept in two switches: Full, Reduced (the second switch) or Off.
+            Some("boolean") if setting.get("levels").is_some() => {
+                let reduced = setting["levels"]["reduce"]
+                    .as_str()
+                    .and_then(|r| self.registry.setting(r))
+                    .is_some_and(|r| self.current(r) == json!(true));
+                let level = match (shown == json!(true), reduced) {
+                    (true, false) => 0,
+                    (true, true) => 1,
+                    _ => 2,
+                };
+                row["kind"] = "choice".into();
+                row["options"] = self
+                    .registry
+                    .array(&setting["levels"], "options")
+                    .enumerate()
+                    .map(|(i, o)| {
+                        json!({"id": format!("set:{id}|level:{i}"), "label": self.registry.text(o, "labelId"),
+                            "selected": i == level, "enabled": true})
+                    })
+                    .collect();
+            }
             Some("boolean") => {
                 row["kind"] = "toggle".into();
                 row["checked"] = (shown == json!(true)).into();
@@ -1101,10 +1494,14 @@ impl Settings {
                 // QML (`SettingsRow`): up to four options are a segmented row, more are a drop-down.
                 if options.len() > SEGMENTS {
                     row["kind"] = "select".into();
+                    // A number outside the menu (set by hand) still reads as itself.
+                    let other = shown.as_f64().map_or(Json::from(""), |n| {
+                        format!("{n} {}", setting["unit"].as_str().unwrap_or("")).into()
+                    });
                     row["text"] = options
                         .iter()
                         .find(|o| o["selected"] == true)
-                        .map_or(Json::from(""), |o| o["label"].clone());
+                        .map_or(other, |o| o["label"].clone());
                     if nacre_protocol::settings::saved_source(setting, &shown) {
                         row["text"] = tr("bead.settings.palette-saved", &[]).into();
                     }
@@ -1139,8 +1536,59 @@ impl Settings {
                     text.clone()
                 }
                 .into();
+                // Known values (fonts, monitors) are a menu; without the list it stays a text field.
+                let choices = self.source(setting, state);
+                if !choices.is_empty() {
+                    let typed = state.pick.trim().to_lowercase();
+                    let matching: Vec<Json> = choices
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, (_, label))| label.to_lowercase().contains(&typed))
+                        .map(|(i, (value, label))| {
+                            json!({"id": format!("set:{id}|pick:{i}"), "label": label,
+                                "selected": *value == text, "enabled": true})
+                        })
+                        .collect();
+                    let more = matching.len().saturating_sub(MAX_RESULTS);
+                    let mut options = vec![json!({"id": format!("set:{id}|pick:"),
+                        "label": tr("bead.settings.default-value", &[]),
+                        "selected": text.is_empty(), "enabled": true})];
+                    options.extend(matching.into_iter().take(MAX_RESULTS));
+                    row["kind"] = "select".into();
+                    row["wide"] = true.into();
+                    row["options"] = options.into();
+                    if choices.len() > 8 {
+                        row["filter"] = tr("bead.settings.choice-filter", &[]).into();
+                        row["empty"] = tr("bead.settings.no-results", &[]).into();
+                    }
+                    if more > 0 {
+                        row["more"] =
+                            tr("bead.settings.zone-more", &[("count", &more.to_string())]).into();
+                    }
+                    return row;
+                }
                 if let Some(color) = hex_color(&text) {
                     row["swatch"] = json!(color);
+                }
+            }
+            Some("array") if Self::switched(setting) => {
+                row["kind"] = "switches".into();
+                row["reorder"] = self.registry.ordered.iter().any(|o| o == id).into();
+                let mut items = self.switch_rows(setting, state);
+                // A second list drawn in the same one (dashboard pages, then the extras).
+                if let Some(more) = setting["list"]["then"]
+                    .as_str()
+                    .and_then(|more| self.registry.setting(more))
+                {
+                    items.extend(self.switch_rows(more, state));
+                }
+                row["items"] = items.into();
+                if setting["entityType"] == "startup" {
+                    row["add"] = tr("bead.settings.add-app", &[]).into();
+                    row["choices"] = state.startup_choices.iter().enumerate().map(|(i, (label, value))| {
+                        json!({"id": format!("do:list-add|{id}|g{}i{i}", state.startup_choices_generation), "label": label,
+                            "selected": shown.as_array().is_some_and(|values| values.contains(value))})
+                    }).collect::<Vec<_>>().into();
                 }
             }
             Some("array") => {
@@ -1152,40 +1600,13 @@ impl Settings {
                     .take(MAX_ITEMS)
                     .enumerate()
                     .map(|(i, v)| {
-                        let label = self
-                            .registry
-                            .array(setting, "choices")
-                            .find(|choice| choice["value"] == *v)
-                            .map(|choice| self.registry.text(choice, "labelId"))
-                            .or_else(|| v.as_str().map(String::from))
-                            .or_else(|| v["label"].as_str().map(str::to_owned))
-                            .unwrap_or_else(|| v.to_string());
                         json!({"id": format!("{id}|rm:{i}"), "up": format!("{id}|up:{i}"),
                             "down": format!("{id}|down:{i}"),
-                            "label": label})
+                            "label": v.as_str().map_or_else(|| v.to_string(), String::from)})
                     })
                     .collect();
                 row["reorder"] = self.registry.ordered.iter().any(|o| o == id).into();
-                row["choice_editor"] =
-                    (setting.get("choices").is_some() || id == "apps.startup.startup").into();
                 row["items"] = items.into();
-                let choice_query = state.pick.trim().to_lowercase();
-                row["choices"] = self.registry.array(setting, "choices").filter_map(|choice| {
-                    let value = choice["value"].clone();
-                    let label = choice["label"].as_str().map(str::to_owned)
-                        .unwrap_or_else(|| self.registry.text(choice, "labelId"));
-                    (choice_query.is_empty() || label.to_lowercase().contains(&choice_query)).then(||
-                        json!({"id": format!("do:list-add|{id}|{}", value.as_str().unwrap_or("")),
-                            "label": label,
-                            "selected": shown.as_array().is_some_and(|values| values.contains(&value))})
-                    )
-                }).take(MAX_RESULTS).collect::<Vec<_>>().into();
-                if id == "apps.startup.startup" {
-                    row["choices"] = state.startup_choices.iter().enumerate().map(|(i, (label, value))| {
-                        json!({"id": format!("do:list-add|{id}|g{}i{i}", state.startup_choices_generation), "label": label,
-                            "selected": shown.as_array().is_some_and(|values| values.contains(value))})
-                    }).collect::<Vec<_>>().into();
-                }
             }
             _ => {
                 row["kind"] = "help".into();
@@ -1230,6 +1651,13 @@ impl Settings {
                         topics.push(topic);
                     }
                 }
+                if setting["source"] == "outputs" && !topics.iter().any(|t| t == "displays") {
+                    topics.push("displays".into());
+                }
+                // A setting drawn inside another row (a chip, a list's on/off half) has none of its own.
+                if setting.get("partOf").is_some() {
+                    continue;
+                }
                 body.push(self.row(setting, editable, state));
                 body.extend(self.after_row(setting, editable, state));
             }
@@ -1271,7 +1699,12 @@ impl Settings {
                 continue;
             }
             // A failed change says why on its own row; an opened search result is highlighted.
+            let title = registry.text(section, "labelId");
             for row in &mut body {
+                // A list under a card of the same name does not say it twice (A7).
+                if row["kind"] == "switches" && row["label"] == *title {
+                    row["label"] = "".into();
+                }
                 if !state.failed.is_empty() && row["id"] == *state.failed {
                     row["error"] = tr(&state.message, &[]).into();
                 }
@@ -1281,7 +1714,7 @@ impl Settings {
             }
             // B0067: the rows travel inside their section, which the view draws as one raised card.
             items.push(json!({"id": format!("section:{sid}"), "kind": "section",
-                "label": registry.text(section, "labelId"), "description": registry.text(section, "descriptionId"),
+                "label": title, "description": registry.text(section, "descriptionId"),
                 "rows": body}));
         }
         (items, topics)
@@ -1358,9 +1791,10 @@ impl Settings {
             );
             if matches(&hay) {
                 let id = setting["id"].as_str().unwrap_or("");
+                let row = setting["partOf"].as_str().unwrap_or(id);
                 out.push(json!({"id": format!("setting:{id}"), "kind": "link",
                     "page": setting["page"], "label": label,
-                    "action": format!("page:{}#{id}", setting["page"].as_str().unwrap_or("")),
+                    "action": format!("page:{}#{row}", setting["page"].as_str().unwrap_or("")),
                     "description": page_title(setting["page"].as_str().unwrap_or(""))}));
             }
         }
@@ -1435,6 +1869,7 @@ impl Settings {
         self.fetch_startup_choices(&page, searching);
         self.fetch_lock_wallpapers(&page, searching);
         let notice = self.settle();
+        self.follow_up();
         self.fetch(&page);
         let items = if searching {
             self.search(&query)
@@ -1587,6 +2022,8 @@ impl Settings {
                     };
                     state.found = payload.split_once('#').map_or("", |(_, row)| row).into();
                     state.editing.clear();
+                    state.dropped.clear();
+                    state.then = None;
                     state.confirm.clear();
                     state.picked.clear();
                     state.joining.clear();
@@ -1652,7 +2089,37 @@ impl Settings {
             };
             return BTreeMap::from([("settings.edit.text".into(), Value::Text(prefill))]);
         }
-        let value: Option<Json> = match (op, setting["type"].as_str()) {
+        if op == "set" && Self::switched(setting) {
+            if let Some((target, value)) = self.switch_op(setting, how) {
+                self.submit(target, value, wake);
+            }
+            return none;
+        }
+        if let (Some(level), Some(reduce)) = (
+            how.strip_prefix("level:").filter(|_| op == "set"),
+            setting["levels"]["reduce"]
+                .as_str()
+                .and_then(|r| self.registry.setting(r)),
+        ) {
+            let (animate, calm) = match level {
+                "0" => (true, Some(false)),
+                "1" => (true, Some(true)),
+                "2" => (false, None),
+                _ => return none,
+            };
+            // Off is the first key alone; Full and Reduced may need both, one write at a time.
+            let second = calm.filter(|c| self.current(reduce) != json!(c));
+            if current != json!(animate) {
+                let (rev, _, _) = self.document(store);
+                self.state.borrow_mut().then =
+                    second.map(|c| (rev, reduce["id"].as_str().unwrap_or("").into(), json!(c)));
+                self.submit(setting, json!(animate), wake);
+            } else if let Some(c) = second {
+                self.submit(reduce, json!(c), wake);
+            }
+            return none;
+        }
+        let value: Option<Json> = match (op, Self::kind(setting)) {
             ("apply", _) => self
                 .state
                 .borrow_mut()
@@ -1677,7 +2144,15 @@ impl Settings {
                 .ok()
                 .and_then(|i| setting["options"].get(i))
                 .map(|o| o["value"].clone()),
-            ("set", Some("string")) => clean_text(edit_text).map(Json::String),
+            // A menu choice is looked up again in the list it came from; an empty index is the default.
+            ("set", Some("string")) => match how.strip_prefix("pick:") {
+                Some("") => Some(json!("")),
+                Some(index) => index.parse::<usize>().ok().and_then(|i| {
+                    let choices = self.source(setting, &self.state.borrow());
+                    choices.get(i).map(|(value, _)| json!(value))
+                }),
+                None => clean_text(edit_text).map(Json::String),
+            },
             ("set", Some("array")) => {
                 let mut list = current.as_array().cloned().unwrap_or_default();
                 if let Some(index) = how
@@ -1702,11 +2177,7 @@ impl Settings {
                         list.swap(from, to);
                         Json::Array(list.clone())
                     })
-                } else if how == "add"
-                    && list.len() < MAX_ITEMS
-                    && setting.get("choices").is_none()
-                    && setting["entityType"] != "startup"
-                {
+                } else if how == "add" && list.len() < MAX_ITEMS {
                     clean_text(edit_text).filter(|t| !t.is_empty()).map(|t| {
                         list.push(Json::String(t));
                         Json::Array(list.clone())

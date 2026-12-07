@@ -76,6 +76,8 @@ local control
 -- A row whose change failed says why under it (A10); an opened search result is washed until the next action.
 function row(item,inside)
     local node=control(item,inside)
+    -- A9: a row that depends on another sits indented under it.
+    if item.indent then node=ui.Column{id="dependent",width="fill",shrink=0,padding_left=sp.xl,node} end
     if item.error then
         node=ui.Column{id="failed",width="fill",shrink=0,gap=sp.hairline,node,
             ui.Text{id="error",text=item.error,width="fill",height=16,padding_left=sp.sm,font_size=tx.caption*4/3,color="error"}}
@@ -184,24 +186,41 @@ function control(item,inside)
         node=kit.TextRow{id="text",label=item.label,description=item.description,enabled=on,text=item.text,swatch=item.swatch,
             editing=item.editing,field=ui.bind("settings.edit.text"),on_edit=act("edit:"..id),on_save=act("set:"..id),on_cancel=act("cancel"),
             save_label=ui.tr("bead.settings.save"),cancel_label=ui.tr("bead.common.cancel")}
-    elseif k=="list" then
-        local has_choices=item.choice_editor or #(item.choices or {})>0
-        local editor=kit.ListEditor{id="list",label=item.label,enabled=on,items=item.items,editing=item.editing,field=ui.bind("settings.edit.text"),
-            on_edit=not has_choices and act("edit:"..id) or nil,on_save=not has_choices and act("set:"..id.."|add") or nil,on_cancel=act("cancel"),on_remove="settings.do",remove_prefix="set:",reorder=item.reorder,up_label=ui.tr("bead.settings.move-up"),down_label=ui.tr("bead.settings.move-down"),
-            add_label=not has_choices and ui.tr("bead.settings.add") or "",remove_label=ui.tr("bead.settings.remove"),
-            save_label=ui.tr("bead.settings.save"),cancel_label=ui.tr("bead.common.cancel")}
-        if has_choices then
-            -- The catalogue picker replaces the list's free-text Add control.
-            for i=#editor.children,1,-1 do
-                if editor.children[i].props.id=="add" then table.remove(editor.children,i) end
+    elseif k=="switches" then
+        -- N3: every choice of a list is a row with its own switch, so the list shows what is on. Rows
+        -- that can move carry up and down; "Add" opens the catalogue only when asked for.
+        local rows={id="items",width="fill",gap=sp.xs,shrink=0}
+        for i,it in ipairs(item.items) do
+            local buttons={id="buttons",gap=sp.xs,align="center"}
+            if item.reorder then
+                -- An arrow with nowhere to go is dim.
+                for n,way in ipairs{{"up","arrow_upward",it.up,ui.tr("bead.settings.move-up")},{"down","arrow_downward",it.down,ui.tr("bead.settings.move-down")}} do
+                    local can=on and way[3]~=""
+                    buttons[n]=kit.IconButton{id=way[1],text=way[2],color=ui.alpha("onSurface",can and 1 or .3),
+                        aria_label=it.label.." "..way[4],on_activate=can and act(way[3]) or nil}
+                end
             end
-            table.insert(editor.children,2,kit.HelpText{id="description",text=item.description or ""})
-            return ui.Column{id="list-with-choices",width="fill",shrink=0,gap=sp.xs,editor,
-                kit.PickerList{id="list-choices",label=ui.tr("bead.settings.add"),enabled=on,
-                    placeholder=ui.tr("bead.settings.choice-filter"),
-                    items=item.choices,empty=ui.tr("bead.settings.no-results"),field=ui.bind("settings.pick.text"),on_pick="settings.do"}}
+            buttons[#buttons+1]=kit.Switch{id="switch",checked=it.on,aria_label=it.label,on_activate=on and it.flip~="" and act(it.flip) or nil}
+            rows[i]=kit.FormRow{id="item-"..i,label=it.label,description="",height=40,enabled=on and it.on,ui.Row(buttons)}
         end
-        node=editor
+        local list={id="switches",width="fill",shrink=0,gap=sp.xs,padding=sp.sm,
+            ui.Text{id="label",text=item.label,visible=item.label~="",height=20,font_size=tx.body*4/3,color=on and "onSurface" or "onSurfaceVariant"}}
+        if (item.description or "")~="" then list[2]=kit.HelpText{id="description",text=item.description} end
+        list[#list+1]=ui.Column(rows)
+        if item.add and item.editing then
+            list[#list+1]=kit.PickerList{id="choices",label=item.add,enabled=on,placeholder=ui.tr("bead.settings.choice-filter"),
+                items=item.choices,empty=ui.tr("bead.settings.no-results"),field=ui.bind("settings.pick.text"),on_pick="settings.do"}
+            list[#list+1]=kit.Button{id="cancel",text=ui.tr("bead.common.cancel"),width=120,height=32,padding=sp.xs,on_activate=act("cancel")}
+        elseif item.add then
+            list[#list+1]=kit.PillButton{id="add",label=item.add,glyph="add",label_width=ui.text_width(item.add,"IBM Plex Sans",tx.body*4/3),
+                on_activate=on and act("edit:"..id) or nil}
+        end
+        return ui.Column(list)
+    elseif k=="list" then
+        node=kit.ListEditor{id="list",label=item.label,enabled=on,items=item.items,editing=item.editing,field=ui.bind("settings.edit.text"),
+            on_edit=act("edit:"..id),on_save=act("set:"..id.."|add"),on_cancel=act("cancel"),on_remove="settings.do",remove_prefix="set:",reorder=item.reorder,up_label=ui.tr("bead.settings.move-up"),down_label=ui.tr("bead.settings.move-down"),
+            add_label=ui.tr("bead.settings.add"),remove_label=ui.tr("bead.settings.remove"),
+            save_label=ui.tr("bead.settings.save"),cancel_label=ui.tr("bead.common.cancel")}
     else
         return kit.HelpText{id="help",text=item.label}
     end

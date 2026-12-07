@@ -229,7 +229,26 @@ fn appearance_rows_follow_the_registry_types_and_the_store_with_nacre_defaults()
     assert_eq!(row(&rows, "appearance.frame.frameSheen")["checked"], false);
     // Unset keys read the registry default, like QML.
     assert_eq!(row(&rows, "appearance.frame.frameWidth")["number"], 10);
-    assert_eq!(row(&rows, "appearance.motion.animations")["checked"], true);
+    // Animations and Reduced motion are one three-way choice; the frame edges one chip row.
+    let motion = row(&rows, "appearance.motion.animations");
+    assert_eq!(motion["kind"], "choice");
+    assert_eq!(motion["options"][0]["label"], "Full");
+    assert_eq!(motion["options"][0]["selected"], true);
+    assert!(
+        rows.iter()
+            .all(|r| r["id"] != "appearance.motion.reduceMotion")
+    );
+    let edges = row(&rows, "appearance.frame.frameTopEnabled");
+    assert_eq!(
+        (&edges["kind"], &edges["chips"]),
+        (&json!("actions"), &json!(true))
+    );
+    assert_eq!(edges["label"], "Edges with a frame");
+    assert_eq!(edges["options"][3]["label"], "Bottom");
+    assert_eq!(
+        edges["options"][3]["id"],
+        "set:appearance.frame.frameBottomEnabled"
+    );
     assert_eq!(row(&rows, "appearance.fonts.monoFont")["text"], "Fira Code");
     assert_eq!(
         row(&rows, "appearance.fonts.interfaceFont")["text"],
@@ -520,9 +539,10 @@ async fn store_read_write_round_trip_over_the_wire_and_live_updates() {
                     let key = p["key"][0].as_str().unwrap();
                     let document = docs.get_mut(store).unwrap();
                     document["data"][key] = p["value"].clone();
-                    document["rev"] = json!(4);
+                    let rev = document["rev"].as_u64().unwrap() + 1;
+                    document["rev"] = json!(rev);
                     let reply = Reply::Ok {
-                        ok: json!({"rev": 4}),
+                        ok: json!({"rev": rev}),
                     };
                     framing::write(&mut writer, &Message::Ret { id, reply })
                         .await
@@ -673,17 +693,15 @@ async fn store_read_write_round_trip_over_the_wire_and_live_updates() {
         settings.project(&wallpaper_page);
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    settings.act(
-        "do:list-add|panels/top-bar.panel.modules|launcher",
-        "",
-        wake(),
-    );
+    // D4: the bar shows every module while none is stored, so switching one off writes the other ten.
+    settings.act("set:panels/top-bar.panel.modules|flip:0", "", wake());
     assert_eq!(
         tokio::time::timeout(Duration::from_secs(3), calls.recv())
             .await
             .unwrap()
             .unwrap(),
-        json!({"store":"desktop","key":["modules"],"value":["launcher"],"rev":4})
+        json!({"store":"desktop","key":["modules"],"value":["workspaces","title","updates","sound",
+            "wifi","bluetooth","battery","notifications","clock","power"],"rev":4})
     );
     for _ in 0..10 {
         settings.project(&stores("panels/top-bar", ""));
@@ -727,19 +745,76 @@ async fn store_read_write_round_trip_over_the_wire_and_live_updates() {
         json!({"store":"profile","key":["startup"],"value":[
             {"label":"Files","workspace":1,"argv":["files"],"classes":["Files"]},
             {"label":"Browser","workspace":1,"argv":["browser"],"classes":["Browser"]}
-        ],"rev":4})
+        ],"rev":5})
     );
     for _ in 0..10 {
         settings.project(&startup_page);
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    settings.act("set:apps.startup.startup|rm:0", "", wake());
+    // An app's switch takes it off the list; for the rest of the visit its row stays, off.
+    settings.act("set:apps.startup.startup|flip:0", "", wake());
     assert_eq!(
         tokio::time::timeout(Duration::from_secs(3), calls.recv())
             .await
             .unwrap()
             .unwrap(),
-        json!({"store":"profile","key":["startup"],"value":[{"label":"Browser","workspace":1,"argv":["browser"],"classes":["Browser"]}],"rev":4})
+        json!({"store":"profile","key":["startup"],"value":[{"label":"Browser","workspace":1,"argv":["browser"],"classes":["Browser"]}],"rev":6})
+    );
+    let mut startup = Json::Null;
+    for _ in 0..500 {
+        startup = row(
+            &items(&settings.project(&startup_page)),
+            "apps.startup.startup",
+        )
+        .clone();
+        if startup["items"][0]["label"] == "Browser" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(
+        (
+            &startup["items"][0]["on"],
+            &startup["items"][1]["label"],
+            &startup["items"][1]["on"]
+        ),
+        (&json!(true), &json!("Files"), &json!(false))
+    );
+    // Animations is one choice over two keys. Off is one write; Reduced from Off writes both,
+    // the second once the first shows in the store.
+    let appearance = stores("appearance", "");
+    for _ in 0..10 {
+        settings.project(&appearance);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    settings.act("set:appearance.motion.animations|level:2", "", wake());
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(3), calls.recv())
+            .await
+            .unwrap()
+            .unwrap(),
+        json!({"store":"desktop","key":["animations"],"value":false,"rev":5})
+    );
+    for _ in 0..10 {
+        settings.project(&appearance);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    settings.act("set:appearance.motion.animations|level:1", "", wake());
+    let mut written = Vec::new();
+    for _ in 0..500 {
+        settings.project(&appearance);
+        written.extend(calls.try_recv().ok());
+        if written.len() == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(
+        written,
+        [
+            json!({"store":"desktop","key":["animations"],"value":true,"rev":6}),
+            json!({"store":"desktop","key":["reduceMotion"],"value":true,"rev":7})
+        ]
     );
     // The window is closed: leases and subscriptions go with it.
     drop(settings);
@@ -775,7 +850,26 @@ fn panels_windows_date_and_lock_pages_follow_the_registry() {
         style["options"][0]["selected"], true,
         "pearl grabber by default"
     );
-    assert_eq!(row(&panels, "panels.lips.topHandle")["checked"], true);
+    // The three handle switches are one chip row; the dependent row says what it waits for.
+    let handles = row(&panels, "panels.lips.leftHandle");
+    assert_eq!(handles["label"], "Edges with a handle");
+    assert_eq!(
+        (
+            &handles["options"][2]["label"],
+            &handles["options"][2]["selected"]
+        ),
+        (&json!("Top"), &json!(true))
+    );
+    assert!(panels.iter().all(|r| r["id"] != "panels.lips.topHandle"));
+    let delay = row(&panels, "panels.lips.hoverDelay");
+    assert_eq!(
+        (&delay["enabled"], &delay["indent"]),
+        (&json!(false), &json!(true))
+    );
+    assert_eq!(
+        delay["description"],
+        "Available when Panel opening is Hover."
+    );
     let hold = row(&panels, "panels.lips.innerEdgeHoldTime");
     assert_eq!(
         (hold["kind"].as_str(), hold["number"].as_i64()),
@@ -797,16 +891,21 @@ fn panels_windows_date_and_lock_pages_follow_the_registry() {
         "toggle"
     );
     let top = items(&settings.project(&stores("top-bar", "")));
-    assert_eq!(row(&top, "panels/top-bar.panel.modules")["kind"], "list");
+    // The bar shows every module while none is stored: eleven rows, all on, in the bar's order.
+    let modules = row(&top, "panels/top-bar.panel.modules");
+    assert_eq!(
+        (&modules["kind"], &modules["reorder"]),
+        (&json!("switches"), &json!(false))
+    );
+    let listed = modules["items"].as_array().unwrap();
+    assert_eq!(listed.len(), 11);
+    assert!(listed.iter().all(|m| m["on"] == true && m["flip"] != ""));
+    assert_eq!(listed[2]["label"], "Window title");
     // D2 (spec 0237): the stack style is a two-option segment, Pearls by default.
     let stack = row(&top, "panels/top-bar.panel.stackStyle");
     assert_eq!(stack["kind"], "choice");
     assert_eq!(stack["options"][0]["label"], "Pearls");
     assert_eq!(stack["options"][0]["selected"], true);
-    assert_eq!(
-        row(&top, "panels/top-bar.panel.modules")["choice_editor"],
-        true
-    );
     assert_eq!(row(&top, "panels/top-bar.panel.enabled")["checked"], false);
     assert_eq!(row(&top, "panels/top-bar.panel.enabled")["enabled"], true);
     // The clock format is the two choices Date & time offers, never free text.
@@ -874,13 +973,82 @@ fn enum_rows_are_segments_to_four_options_and_a_drop_down_beyond() {
     assert!(options.len() == 31 && options.iter().all(|option| option["selected"] == false));
 }
 
+/// N4: known values are menus. Durations are named choices over the same integer keys, fonts and
+/// monitors come from live lists, and a value outside the menu still reads as itself.
+#[test]
+fn durations_fonts_and_monitors_are_menus() {
+    let (settings, _) = fixture_with(
+        json!({"clipboardRetention": 45, "interfaceFont": "Inter"}),
+        &[
+            ("capabilities", json!({"flags": {"niriWorkspaces": true}})),
+            (
+                "displays",
+                json!({"outputs": [{"name": "eDP-1", "model": "Built-in"}, {"name": "DP-1"}]}),
+            ),
+        ],
+    );
+    let settings = settings.with_fonts(&["IBM Plex Sans", "Inter"]);
+    let privacy = items(&settings.project(&stores("privacy", "")));
+    let keep = row(&privacy, "privacy.history.clipboardRetention");
+    assert_eq!(
+        (&keep["kind"], &keep["text"]),
+        (&json!("select"), &json!("45 days"))
+    );
+    assert_eq!(
+        keep["options"][2],
+        json!({"id": "set:privacy.history.clipboardRetention|2", "label": "7 days",
+            "selected": false, "enabled": true})
+    );
+    assert_eq!(
+        row(&privacy, "privacy.history.screenshotRetention")["text"],
+        "Forever"
+    );
+    let appearance = items(&settings.project(&stores("appearance", "")));
+    let font = row(&appearance, "appearance.fonts.interfaceFont");
+    assert_eq!(
+        (&font["kind"], &font["text"]),
+        (&json!("select"), &json!("Inter"))
+    );
+    assert_eq!(font["options"][0]["label"], "Default");
+    assert_eq!(
+        font["options"][2],
+        json!({"id": "set:appearance.fonts.interfaceFont|pick:1", "label": "Inter",
+            "selected": true, "enabled": true})
+    );
+    let windows = items(&settings.project(&stores("windows-workspaces", "")));
+    let monitor = row(
+        &windows,
+        "windows-workspaces.workspaces.workspacePrimaryOutput",
+    );
+    assert_eq!(monitor["text"], "Default");
+    assert_eq!(monitor["options"][1]["label"], "eDP-1 · Built-in");
+}
+
 /// B0058 slice 2: launcher, apps and the dashboard sub-pages.
 #[test]
 fn launcher_apps_and_dashboard_pages_follow_the_registry() {
     let (settings, _) = fixture(json!({}));
     let launcher = items(&settings.project(&stores("launcher", "")));
-    assert_eq!(row(&launcher, "launcher.sidebar.order")["reorder"], true);
-    assert_eq!(row(&launcher, "launcher.sidebar.hidden")["reorder"], false);
+    // Order and hidden are one list: Home is locked on and first, the rest move and switch.
+    let sidebar = row(&launcher, "launcher.sidebar.order");
+    assert_eq!(
+        (&sidebar["kind"], &sidebar["reorder"]),
+        (&json!("switches"), &json!(true))
+    );
+    assert_eq!(
+        sidebar["items"][0],
+        json!({"label":"Home","on":true,"flip":"","up":"","down":""})
+    );
+    assert_eq!(
+        sidebar["items"][1],
+        json!({"label":"All apps","on":true,"flip":"set:launcher.sidebar.order|flip:1","up":"",
+            "down":"set:launcher.sidebar.order|down:1"})
+    );
+    assert!(
+        launcher
+            .iter()
+            .all(|r| r["id"] != "launcher.sidebar.hidden")
+    );
     assert_eq!(
         row(&launcher, "launcher/favorites.list.favorites")["kind"],
         "list"
@@ -898,8 +1066,8 @@ fn launcher_apps_and_dashboard_pages_follow_the_registry() {
     assert_eq!(browser["items"][0]["label"], "google-chrome-stable");
     assert_eq!(browser["items"][0]["down"], "apps.defaults.browser|down:0");
     // Startup apps use the same ordered list editor; choices are fetched from the installed app catalog.
-    assert_eq!(row(&apps, "apps.startup.startup")["kind"], "list");
-    assert_eq!(row(&apps, "apps.startup.startup")["reorder"], true);
+    assert_eq!(row(&apps, "apps.startup.startup")["kind"], "switches");
+    assert_eq!(row(&apps, "apps.startup.startup")["add"], "Add app");
     let wallpaper = items(&settings.project(&stores("lock-login", "")));
     assert_eq!(
         row(&wallpaper, "wallpaper.motion.lockWallpaper")["kind"],
@@ -907,9 +1075,20 @@ fn launcher_apps_and_dashboard_pages_follow_the_registry() {
     );
     // The dashboard is one sub-page; dead rows (home clock) are hidden, not dimmed.
     let dashboard = items(&settings.project(&stores("panels/dashboard", "")));
+    // Core pages and extras are one list with translated names: four on, the eight extras off.
+    let pages = row(&dashboard, "panels/dashboard/pages.editor.pages");
+    let listed = pages["items"].as_array().unwrap();
+    assert_eq!(listed.len(), 12);
     assert_eq!(
-        row(&dashboard, "panels/dashboard/pages.editor.pages")["reorder"],
-        true
+        listed[4],
+        json!({"label":"Focus","on":false,"flip":"set:panels/dashboard/extras.editor.order|flip:0",
+            "up":"","down":"set:panels/dashboard/extras.editor.order|down:0"})
+    );
+    assert_eq!(listed.iter().filter(|p| p["on"] == true).count(), 4);
+    assert!(
+        dashboard
+            .iter()
+            .all(|r| r["id"] != "section:panels/dashboard/extras.editor")
     );
     assert!(dashboard.iter().all(|r| {
         r["id"] != "panels/dashboard/home-time.editor.homeZone"

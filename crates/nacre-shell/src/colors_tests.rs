@@ -835,9 +835,10 @@ fn settings_wallpaper_and_colors_pages_are_editable_registry_rows() {
         kind(&wallpaper, "wallpaper.rotation.rotationEnabled"),
         "toggle"
     );
+    // The interval is a menu of durations over the same minutes.
     assert_eq!(
         kind(&wallpaper, "wallpaper.rotation.rotationMinutes"),
-        "number"
+        "select"
     );
     assert_eq!(kind(&wallpaper, "wallpaper.motion.motionMode"), "choice");
     let (colors, readonly) = rows("colors");
