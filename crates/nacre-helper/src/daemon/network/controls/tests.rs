@@ -28,6 +28,8 @@ struct State {
     lookup_mode: u8,
     shared: bool,
     auth_failed: bool,
+    /// As real NetworkManager: the profile is active while the device still authenticates.
+    activating: bool,
     mode: u8,
     calls: Vec<String>,
     // What the last AddAndActivateConnection2 received (N0042).
@@ -121,7 +123,7 @@ impl Manager {
     ) -> zbus::fdo::Result<OwnedObjectPath> {
         assert_eq!(profile.as_str(), PROFILE);
         assert_eq!(device.as_str(), DEVICE);
-        assert_eq!(specific.as_str(), "/");
+        assert!(specific.as_str() == "/" || specific.as_str() == AP);
         self.0.admission("connect").await?;
         let mut state = self.0.state.lock().unwrap();
         if !matches!(state.mode, 5 | 6) {
@@ -166,7 +168,7 @@ impl Manager {
         }
         self.0.admission("access_point").await?;
         let mut state = self.0.state.lock().unwrap();
-        let new = state.added_persist == "to-disk";
+        let new = state.added_persist == "disk";
         if !matches!(state.mode, 5 | 6) {
             state.active = true;
             state.created_active = new;
@@ -227,6 +229,8 @@ impl DeviceFixture {
         let state = self.0.state.lock().unwrap();
         if state.auth_failed {
             120
+        } else if state.activating {
+            50
         } else if state.active {
             100
         } else {
@@ -390,7 +394,8 @@ impl Profile {
                 )]),
             ),
         ]);
-        if saved {
+        // A profile created with a secret is secured, as NetworkManager stores it.
+        if saved || self.0.state.lock().unwrap().added_key_mgmt.is_some() {
             settings.insert(
                 "802-11-wireless-security".into(),
                 HashMap::from([("key-mgmt".into(), text("wpa-psk"))]),
@@ -1176,7 +1181,7 @@ async fn network_secrets_join_saved_list_forget_and_needs_secret() -> crate::Res
             {
                 let backend = f.backend.state.lock().unwrap();
                 assert_eq!(backend.added_sections, ["802-11-wireless-security"]);
-                assert_eq!(backend.added_persist, "to-disk");
+                assert_eq!(backend.added_persist, "disk");
                 assert_eq!(backend.added_key_mgmt.as_deref(), Some("wpa-psk"));
                 assert_eq!(backend.added_psk.as_deref(), Some(SECRET));
             }
@@ -1191,18 +1196,20 @@ async fn network_secrets_join_saved_list_forget_and_needs_secret() -> crate::Res
                 })
                 .await;
             assert_eq!(created_profiles(&f), 0, "a working profile is kept");
-            assert!(f.backend.state.lock().unwrap().deleted.is_empty());
+            // It replaces the older saved profile of the same network (a changed password).
+            assert_eq!(f.backend.state.lock().unwrap().deleted, [PROFILE]);
             f.call("network.disconnect", json!({"device":f.device()}))
                 .await?;
-            // Forget both saved profiles.
+            f.wait(|s| s.connections.items.len() == 1).await;
+            // Forget the saved profile.
             let created = id_named(&joined, "Hidden");
             assert_eq!(
                 f.call("network.forget", json!({"connection":created}))
                     .await?,
                 json!({"changed":true})
             );
-            f.wait(|s| s.connections.items.len() == 1).await;
-            assert_eq!(f.backend.state.lock().unwrap().deleted, [CREATED]);
+            f.wait(|s| s.connections.items.is_empty()).await;
+            assert_eq!(f.backend.state.lock().unwrap().deleted, [PROFILE, CREATED]);
             // Stale, wrong-kind and malformed targets.
             for (params, code) in [
                 (json!({"connection":created}), ErrorCode::StaleRevision),
@@ -1217,14 +1224,8 @@ async fn network_secrets_join_saved_list_forget_and_needs_secret() -> crate::Res
                     code
                 );
             }
-            assert_eq!(f.backend.state.lock().unwrap().deleted, [CREATED]);
+            assert_eq!(f.backend.state.lock().unwrap().deleted, [PROFILE, CREATED]);
             // Secured access point without saved profile or secret: the UI must prompt.
-            f.call(
-                "network.forget",
-                json!({"connection":id_named(&f.snapshot(), "Fixture")}),
-            )
-            .await?;
-            f.wait(|s| s.connections.items.is_empty()).await;
             let calls = f.backend.state.lock().unwrap().calls.len();
             let error = f
                 .call("network.connect", connect_params(&f, point, json!({})))
@@ -1279,7 +1280,7 @@ async fn network_secrets_hidden_ssid_variants() -> crate::Result<()> {
                     ),
                     (Some("wpa-psk"), Some(SECRET))
                 );
-                assert_eq!(backend.added_persist, "to-disk");
+                assert_eq!(backend.added_persist, "disk");
             }
             f.call(
                 "network.connect",
@@ -1400,6 +1401,95 @@ async fn network_secrets_wrong_password_deletes_new_profile_and_allows_retry() -
                 0,
                 "the working profile is kept and untracked"
             );
+            Ok::<(), crate::Error>(())
+        }),
+    )
+    .await??;
+    Ok(())
+}
+
+/// Real NetworkManager (VM rig 2026-12-07): `AddAndActivateConnection2` with empty settings adds a
+/// second, secretless profile that cannot authenticate, so a saved network must be activated
+/// through its own profile; the access point names that profile while it is in range.
+#[tokio::test(flavor = "current_thread")]
+async fn network_access_point_of_a_saved_network_activates_its_profile() -> crate::Result<()> {
+    tokio::time::timeout(
+        Duration::from_secs(20),
+        tokio::task::LocalSet::new().run_until(async {
+            let f = Fixture::new().await?;
+            f.call("network.set_wifi", json!({"enabled":true})).await?;
+            let state = f.wait(|s| s.wireless_enabled).await;
+            let point = &state.access_points.order[0];
+            assert!(!state.access_points.items[point].active);
+            assert_eq!(
+                state.access_points.items[point].connection,
+                Some(id_named(&state, "Fixture"))
+            );
+            f.call(
+                "network.connect",
+                connect_params(&f, json!({"kind":"access_point","id":point}), json!({})),
+            )
+            .await?;
+            f.wait(|s| s.devices.items.values().any(|d| d.connected))
+                .await;
+            let backend = f.backend.state.lock().unwrap();
+            assert_eq!(backend.calls, ["wifi", "connect"]);
+            assert!(!backend.created);
+            Ok::<(), crate::Error>(())
+        }),
+    )
+    .await??;
+    Ok(())
+}
+
+/// Real NetworkManager reports a new profile as active while its device still authenticates
+/// (VM rig 2026-12-07); a wrong password fails seconds later and must still remove the profile.
+#[tokio::test(flavor = "current_thread")]
+async fn network_secrets_wrong_password_after_the_profile_went_active_deletes_it(
+) -> crate::Result<()> {
+    tokio::time::timeout(
+        Duration::from_secs(20),
+        tokio::task::LocalSet::new().run_until(async {
+            let f = Fixture::new().await?;
+            f.call("network.set_wifi", json!({"enabled":true})).await?;
+            f.wait(|s| s.wireless_enabled).await;
+            let point = json!({"kind":"access_point","id":f.snapshot().access_points.order[0]});
+            f.backend.state.lock().unwrap().activating = true;
+            f.call(
+                "network.connect",
+                connect_params(&f, point, json!({"secret":"definitely wrong"})),
+            )
+            .await?;
+            f.wait(|s| {
+                s.connections
+                    .items
+                    .values()
+                    .any(|c| c.name == "Hidden" && c.active)
+            })
+            .await;
+            assert_eq!(
+                created_profiles(&f),
+                1,
+                "not proven until the device is connected"
+            );
+            assert!(f.backend.state.lock().unwrap().deleted.is_empty());
+            {
+                let mut backend = f.backend.state.lock().unwrap();
+                backend.auth_failed = true;
+                backend.active = false;
+            }
+            f.server
+                .emit_signal(
+                    None::<&str>,
+                    DEVICE,
+                    "org.freedesktop.NetworkManager.Device",
+                    "StateChanged",
+                    &(120u32, 60u32, 7u32),
+                )
+                .await?;
+            f.wait(|s| s.health.error.is_some()).await;
+            assert_eq!(f.backend.state.lock().unwrap().deleted, [CREATED]);
+            assert_eq!(created_profiles(&f), 0);
             Ok::<(), crate::Error>(())
         }),
     )

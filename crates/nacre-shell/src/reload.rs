@@ -8403,10 +8403,12 @@ impl SceneSource for Runtime {
         if let (Some(settings), Some((id, name, bead::core::Value::Text(arg)))) =
             (&self.settings, &host_action)
             && name == "settings.do"
-            && (matches!(
+            // A click in a text field (the Wi-Fi password) places the caret; only Enter runs its action.
+            && ((matches!(
                 &event,
                 UiEvent::Click { .. } | UiEvent::Drag { .. } | UiEvent::Release
-            ) || matches!(&event, UiEvent::Command { command, .. } if command == "enter" || command == "left" || command == "right"))
+            ) && !id.ends_with(".field"))
+                || matches!(&event, UiEvent::Command { command, .. } if command == "enter" || command == "left" || command == "right"))
         {
             self.actions.authorize(name)?;
             let wakeup = self

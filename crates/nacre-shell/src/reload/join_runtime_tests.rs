@@ -319,6 +319,151 @@ async fn password_prompt_sends_the_secret_once_clears_it_and_reprompts_on_wrong_
     finish(runtime, script, client, lab).await
 }
 
+/// The script half of the two tests below: a topic snapshot when asked, and each call reported
+/// and acknowledged as admitted when released.
+enum Step {
+    Snap(serde_json::Value),
+    Admit,
+}
+fn scripted(
+    mut steps: mpsc::Receiver<Step>,
+    calls: mpsc::Sender<serde_json::Value>,
+) -> impl Send + 'static + FnOnce(Reader, tokio::net::unix::OwnedWriteHalf) -> Script {
+    move |mut reader, mut writer| {
+        tokio::spawn(async move {
+            let mut seq = 0;
+            while let Some(step) = steps.recv().await {
+                let message = match step {
+                    Step::Snap(data) => {
+                        seq += 1;
+                        Message::Snap {
+                            topic: "network".into(),
+                            seq,
+                            data,
+                        }
+                    }
+                    Step::Admit => {
+                        let Message::Call { id, p, .. } = next(&mut reader).await else {
+                            panic!("connect call expected")
+                        };
+                        calls.send(p).await.unwrap();
+                        Message::Ret {
+                            id,
+                            reply: ok(true),
+                        }
+                    }
+                };
+                framing::write(&mut writer, &message).await.unwrap();
+            }
+            assert!(matches!(next(&mut reader).await, Message::Unsub { .. }));
+        })
+    }
+}
+fn connecting(runtime: &Runtime) -> bool {
+    text(runtime, "network.view") == "list"
+        && rows(runtime)
+            .iter()
+            .any(|row| row["id"] == "ap:ap3" && row["action"] == "Connecting…")
+}
+
+/// VM rig 2026-12-07, case 8: the router's password changed. The saved profile fails, the prompt
+/// opens for that network, and the new password goes out as a fresh join (the daemon then
+/// replaces the old profile).
+#[tokio::test(flavor = "current_thread")]
+async fn a_saved_password_that_stopped_working_asks_for_the_new_one()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (steps, steps_rx) = mpsc::channel(8);
+    let (calls_tx, mut calls) = mpsc::channel(4);
+    let (lab, client, mut runtime, script) = setup(scripted(steps_rx, calls_tx)).await?;
+    // "Lab" is in range and has a saved profile.
+    let known = |auth_error| {
+        let mut state = topic(auth_error, true);
+        state["connections"]["items"]["c9"]["ssid"] = "Lab".into();
+        state["access_points"]["items"]["ap3"]["connection"] = "c9".into();
+        state
+    };
+    steps.send(Step::Snap(known(false))).await?;
+    until(&mut runtime, |r| {
+        rows(r)
+            .iter()
+            .any(|row| row["id"] == "ap:ap3" && row["group"] == "known")
+    })
+    .await;
+    tap(&runtime, "ap:ap3");
+    project(&mut runtime);
+    assert_eq!(
+        text(&runtime, "network.view"),
+        "list",
+        "a known network asks nothing"
+    );
+    steps.send(Step::Admit).await?;
+    assert_eq!(
+        calls.recv().await.unwrap(),
+        serde_json::json!({"device":"wifi0","target":{"kind":"connection","id":"c9"}})
+    );
+    until(&mut runtime, connecting).await;
+    steps.send(Step::Snap(known(true))).await?;
+    until(&mut runtime, |r| text(r, "network.view") == "prompt").await;
+    assert_eq!(text(&runtime, "network.prompt_label"), "Lab");
+    assert_eq!(
+        text(&runtime, "network.form_error"),
+        "Wrong password. Try again."
+    );
+    click(&mut runtime, "secret.field");
+    type_text(&mut runtime, SECRET);
+    enter(&mut runtime);
+    steps.send(Step::Admit).await?;
+    assert_eq!(
+        calls.recv().await.unwrap(),
+        serde_json::json!({"device":"wifi0","target":{"kind":"access_point","id":"ap3"},"secret":SECRET})
+    );
+    drop(steps);
+    finish(runtime, script, client, lab).await
+}
+
+/// VM rig 2026-12-07, case 3: after a wrong password the topic keeps its authentication error
+/// until the daemon publishes again, so the retry with the right password was reported as
+/// "Wrong password" the moment it was admitted.
+#[tokio::test(flavor = "current_thread")]
+async fn an_earlier_authentication_error_does_not_fail_the_next_join()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (steps, steps_rx) = mpsc::channel(8);
+    let (calls_tx, mut calls) = mpsc::channel(4);
+    let (lab, client, mut runtime, script) = setup(scripted(steps_rx, calls_tx)).await?;
+    steps.send(Step::Snap(topic(true, true))).await?;
+    until(&mut runtime, |r| {
+        rows(r)
+            .iter()
+            .any(|row| row["id"] == "ap:ap3" && row["action"] == "Retry")
+    })
+    .await;
+    tap(&runtime, "ap:ap3");
+    project(&mut runtime);
+    assert_eq!(text(&runtime, "network.view"), "prompt");
+    click(&mut runtime, "secret.field");
+    type_text(&mut runtime, SECRET);
+    enter(&mut runtime);
+    steps.send(Step::Admit).await?;
+    calls.recv().await.unwrap();
+    // Admitted while the old error is still in the topic: the row connects, no prompt.
+    until(&mut runtime, connecting).await;
+    for _ in 0..20 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        project(&mut runtime);
+    }
+    assert!(connecting(&runtime));
+    // The daemon clears the old error; a new one is this attempt's.
+    steps.send(Step::Snap(topic(false, true))).await?;
+    until(&mut runtime, |r| {
+        connecting(r) && text(r, "network.health_message").is_empty()
+    })
+    .await;
+    steps.send(Step::Snap(topic(true, true))).await?;
+    until(&mut runtime, |r| text(r, "network.view") == "prompt").await;
+    drop(steps);
+    finish(runtime, script, client, lab).await
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn needs_secret_refusal_opens_the_prompt() -> Result<(), Box<dyn std::error::Error>> {
     let (lab, client, mut runtime, script) = setup(|mut reader, mut writer| {
@@ -545,6 +690,12 @@ async fn esc_while_the_panel_closes_keeps_the_prompt_until_the_next_open()
     let (lab, client, mut runtime, script) = setup(|mut reader, writer| {
         tokio::spawn(async move {
             let _writer = writer;
+            // VM rig 2026-12-07: NetworkManager does not scan on its own while connected, so
+            // the list asks for one scan each time it comes on screen.
+            let Message::Call { m, .. } = next(&mut reader).await else {
+                panic!("the reopened list asks for a scan")
+            };
+            assert_eq!(m, "network.scan");
             assert!(matches!(next(&mut reader).await, Message::Unsub { .. }));
         })
     })

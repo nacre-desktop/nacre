@@ -965,6 +965,152 @@ async fn sound_page_sets_levels_mute_and_default_by_the_published_shape() {
     assert!(l.quiet());
 }
 
+/// VM rig 2026-12-07 (cases 3, 7 and 10): the page asks for a scan when it opens, lists a network
+/// with two radios once, and a refused password asks again under that network.
+#[tokio::test(flavor = "current_thread")]
+async fn network_page_scans_lists_a_network_once_and_asks_again_after_a_refused_password() {
+    let home = json!({"device": "wlan0", "name": "Home", "strength": 70, "secured": true, "active": false});
+    let mut l = lab(
+        vec![
+            ("network", json!({"health": {"available": true, "stale": false, "error":
+                    {"code": "unavailable", "message": "Network authentication required or cancelled", "retry": true}},
+                "wireless_enabled": true,
+                "devices": {"order": ["wlan0"], "items": {"wlan0": {"name": "wlan0", "kind": "wifi", "connected": false}}},
+                "access_points": {"order": ["home", "home5"], "items": {"home": home.clone(), "home5": home}},
+                "connections": {"order": [], "items": {}}})),
+            ("settings.store.desktop", desktop()),
+        ],
+        &["settings.set", "network.connect", "network.scan"],
+    )
+    .await;
+    let settings = Settings::new(Some(l.client.clone()), &root()).unwrap();
+    let at = stores("network");
+    let rows = items(&until(&settings, &at, has("ap:home")).await);
+    assert!(
+        rows.iter().all(|r| r["id"] != "ap:home5"),
+        "one row per network"
+    );
+    assert!(
+        rows.iter().all(|r| r["id"] != "network.refused"),
+        "nothing was tried yet"
+    );
+    assert_eq!(
+        l.call().await,
+        ("network.scan".into(), json!({"device": "wlan0"}))
+    );
+    settings.project(&at);
+    assert!(l.quiet(), "one scan per visit");
+    let join = |secret: &str| {
+        settings.secret(secret);
+        settings.act("do:net-join", "", wake());
+        json!({"device": "wlan0", "target": {"kind": "access_point", "id": "home"}, "secret": secret})
+    };
+    settings.act("do:net-connect|home", "", wake());
+    let sent = join("wrong-password");
+    assert_eq!(l.call().await, ("network.connect".into(), sent));
+    // The daemon reports the refusal in the topic: the password row is back, with the reason.
+    let rows = items(&until(&settings, &at, has("network.refused")).await);
+    assert_eq!(row(&rows, "network.password")["kind"], "secret");
+    l.barrier().await;
+    settings.project(&at);
+    let sent = join("right-password");
+    assert_eq!(l.call().await, ("network.connect".into(), sent));
+}
+
+/// VM rig 2026-12-07: a click on the Wi-Fi password field ran Join with nothing typed instead of
+/// focusing the field, and the typed password then went to the search box.
+#[tokio::test(flavor = "current_thread")]
+async fn network_password_field_takes_the_click_and_the_typed_password() {
+    use bead::wayland::{SceneSource, UiEvent};
+    let mut l = lab(
+        vec![
+            ("network", json!({"health": health(), "wireless_enabled": true,
+                "devices": {"order": [], "items": {}},
+                "access_points": {"order": ["home"], "items": {
+                    "home": {"device": "wlan0", "name": "Home", "strength": 70, "secured": true, "active": false}}},
+                "connections": {"order": [], "items": {}}})),
+            ("settings.store.desktop", desktop()),
+        ],
+        &["settings.set", "network.connect"],
+    )
+    .await;
+    crate::i18n::init();
+    let palette = root().join("palette.json");
+    let colors = bead::render::Palette::read(&palette).unwrap();
+    let cold = crate::sound::fallback(colors.get("surface").unwrap());
+    let session =
+        bead::ui::Session::new(root(), "settings/main.luau".into(), palette, colors, cold);
+    let mut runtime = crate::reload::Runtime::new(session)
+        .with_settings(Some(l.client.clone()), &root())
+        .unwrap();
+    runtime.services(Box::new(|_| {}));
+    runtime.viewport(960, 640);
+    runtime.stage(UiEvent::Reload).unwrap();
+    runtime.commit();
+    let page = BTreeMap::from([("settings.page".into(), Value::Text("network".into()))]);
+    runtime.stage(UiEvent::Model(page)).unwrap();
+    runtime.commit();
+    // Click the first node whose id ends with `suffix`, once the page shows it.
+    async fn click(runtime: &mut crate::reload::Runtime, suffix: &str) {
+        for _ in 0..500 {
+            let rect = runtime
+                .session
+                .view_nodes()
+                .iter()
+                .find(|n| n.id.ends_with(suffix))
+                .map(|n| bead::ui::rect(&n.draw));
+            if let Some(rect) = rect {
+                let (x, y) = (rect.x + rect.w / 2., rect.y + rect.h / 2.);
+                runtime.stage(UiEvent::Click { x, y }).unwrap();
+                runtime.commit();
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            runtime.stage(UiEvent::Model(BTreeMap::new())).unwrap();
+            runtime.commit();
+        }
+        let ids: Vec<_> = runtime
+            .session
+            .view_nodes()
+            .iter()
+            .map(|n| n.id.clone())
+            .collect();
+        panic!("no node ends with {suffix}: {ids:?}");
+    }
+    click(&mut runtime, "buttons.button-1").await;
+    click(&mut runtime, "password.field").await;
+    assert!(l.quiet(), "the click in the field must not send a join");
+    for ch in "hunter2-Passw0rd".chars() {
+        let key = UiEvent::Key {
+            text: ch.to_string(),
+            backspace: false,
+        };
+        runtime.stage(key).unwrap();
+        runtime.commit();
+    }
+    assert_eq!(
+        runtime.session.stores.get("settings.secret"),
+        Some(&Value::Text("hunter2-Passw0rd".into()))
+    );
+    assert_eq!(
+        runtime.session.stores.get("settings.search"),
+        Some(&Value::Text(String::new()))
+    );
+    let enter = UiEvent::Command {
+        command: "enter".into(),
+        shift: false,
+    };
+    runtime.stage(enter).unwrap();
+    runtime.commit();
+    assert_eq!(
+        l.call().await,
+        (
+            "network.connect".into(),
+            json!({"device": "wlan0", "target": {"kind": "access_point", "id": "home"}, "secret": "hunter2-Passw0rd"})
+        )
+    );
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn network_page_joins_open_and_secured_networks_and_forgets_saved_ones() {
     let mut l = lab(

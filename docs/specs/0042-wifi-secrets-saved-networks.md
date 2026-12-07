@@ -38,7 +38,7 @@ Generated with `cargo run -p nacre-protocol --example export` (schemas, Luau typ
 
 Backend is the existing NetworkManager D-Bus task (no new service, no worker, no process spawn). A secret
 is added as `802-11-wireless-security {key-mgmt, psk}` in `AddAndActivateConnection2` with
-`persist=to-disk`, so NetworkManager owns storage (its root-owned keyfile) and autoconnect; a join without
+`persist=disk`, so NetworkManager owns storage (its root-owned keyfile) and autoconnect; a join without
 a secret keeps the previous `volatile` behaviour. Because NetworkManager stores a profile before the
 password is verified, a profile created here is tracked per device and deleted again through the profile's
 `Delete` method if the same device then fails authentication (state FAILED, reason NO_SECRETS), so a wrong
@@ -66,7 +66,7 @@ password is never left saved. Tracking is dropped once the profile is active or 
 ## Tests
 
 Private session bus with a fake NetworkManager and temp HOME (`controls/tests.rs`): join with a secret
-(settings, `to-disk`, profile kept once active), saved-list fields, forget plus stale/wrong-kind/malformed
+(settings, `disk`, profile kept once active), saved-list fields, forget plus stale/wrong-kind/malformed
 targets, needs-secret, hidden SSID (PSK, SAE, open, invalid combinations, non-Wi-Fi device), wrong password
 (profile deleted, error published, retry succeeds and keeps the profile), and the log scan. Protocol tests
 cover validation bounds and redacted `Debug`. No real NetworkManager or network was touched.

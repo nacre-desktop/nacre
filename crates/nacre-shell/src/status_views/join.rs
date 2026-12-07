@@ -69,15 +69,8 @@ impl WifiControl {
     }
 }
 
-/// A connect to a secured access point without a saved profile needs a password first.
-pub(super) fn secret_prompt(
-    state: &NetworkState,
-    key: &str,
-    target: &LinkTarget,
-) -> Option<Prompt> {
-    if target.method != "network.connect" || target.params["target"]["kind"] != "access_point" {
-        return None;
-    }
+/// The password prompt for a secured access point row.
+pub(super) fn secret_prompt(state: &NetworkState, key: &str) -> Option<Prompt> {
     prompt_for(state, key).filter(|_| {
         key.strip_prefix("ap:")
             .and_then(|id| state.access_points.items.get(&EntityId(id.into())))
@@ -152,6 +145,7 @@ pub(super) fn dispatch(
     target: LinkTarget,
     key: String,
     reprompt: Option<Reprompt>,
+    old_failure: bool,
     wake: CallWake,
 ) {
     match client.begin_call(
@@ -172,6 +166,7 @@ pub(super) fn dispatch(
                 ticket: Some(ticket),
                 deadline: None,
                 reprompt,
+                old_failure,
             })
         }
         Err(error) if reprompt.is_some() => {
@@ -312,6 +307,7 @@ impl Status {
                 },
                 key,
                 Some(reprompt),
+                super::authentication_error(state),
                 wake,
             );
         });
@@ -358,6 +354,7 @@ impl Status {
                 target,
                 key.into(),
                 None,
+                false,
                 wake,
             );
         });

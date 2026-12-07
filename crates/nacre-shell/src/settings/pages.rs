@@ -30,6 +30,8 @@ const MAX_LAYOUTS: usize = 1024;
 const LAYOUT_LIST: &str = "/usr/share/X11/xkb/rules/base.lst";
 const MAX_LAYOUT_FILE: u64 = 4 << 20;
 const MAX_LAYOUT_TEXT: usize = 160;
+/// How long a Wi-Fi row reads "Connecting…" without an outcome (the status popout's readback wait).
+const JOIN_WAIT: Duration = Duration::from_secs(30);
 
 /// A history the Privacy page clears: the confirm/op name, the method and the texts.
 struct History {
@@ -870,11 +872,35 @@ impl Settings {
         rows.push(json!({"id": "network:available", "kind": "section",
             "label": tr("bead.settings.network-available", &[]), "description": ""}));
         let can_join = editable && self.can("network.connect");
+        // The daemon's topic error for a refused password (N0016).
+        let refused =
+            net["health"]["error"]["message"] == "Network authentication required or cancelled";
+        let network = |ap: &Json| {
+            (
+                ap["name"].as_str().unwrap_or("").to_owned(),
+                ap["secured"] == true,
+            )
+        };
+        let connected: Vec<_> = entities(&net["access_points"])
+            .filter(|(_, ap)| ap["active"] == true)
+            .map(|(_, ap)| network(ap))
+            .collect();
+        let mut listed = Vec::new();
         let mut any = false;
         for (id, ap) in entities(&net["access_points"]) {
-            any = true;
             let active = ap["active"] == true;
             let name = ap["name"].as_str().unwrap_or("");
+            // One row per network: NetworkManager lists every radio of it (2.4 and 5 GHz, mesh
+            // nodes); the connected one, else the first, stands for it.
+            if !active && (connected.contains(&network(ap)) || listed.contains(&network(ap))) {
+                continue;
+            }
+            listed.push(network(ap));
+            any = true;
+            let joined = state.joined.as_ref().filter(|(ap, _)| ap == id && !active);
+            let waiting =
+                !refused && joined.is_some_and(|(_, until)| std::time::Instant::now() < *until);
+            let retry = refused && joined.is_some() && ap["secured"] == true;
             let detail = if active {
                 format!(
                     "{} · {}%",
@@ -886,15 +912,27 @@ impl Settings {
             } else {
                 format!("{}%", ap["strength"])
             };
-            let connect = json!({"id": format!("do:net-connect|{id}"),
-                "label": tr(if active { "bead.settings.connected" } else { "bead.settings.connect" }, &[]),
+            let label = if active {
+                "bead.settings.connected"
+            } else if waiting {
+                "bead.panel.network-connecting"
+            } else {
+                "bead.settings.connect"
+            };
+            let connect = json!({"id": format!("do:net-connect|{id}"), "label": tr(label, &[]),
                 "selected": active,
-                "enabled": can_join && !active});
+                "enabled": can_join && !active && !waiting});
             rows.push(
                 json!({"id": format!("ap:{id}"), "kind": "device", "own": true, "enabled": can_join,
                 "title": short(name, 40), "detail": detail, "icon": "wifi", "buttons": [connect]}),
             );
-            if state.joining == id {
+            if retry {
+                rows.push(help(
+                    "network.refused",
+                    &tr("bead.panel.network-wrong-password", &[]),
+                ));
+            }
+            if state.joining == id || retry {
                 rows.push(json!({"id": "network.password", "kind": "secret", "own": true, "enabled": can_join,
                     "label": tr("bead.settings.network-password", &[("name", &short(name, 28))]),
                     "join": "do:net-join", "cancel": "do:cancel",
@@ -1433,6 +1471,11 @@ impl Settings {
             {
                 state.shortcuts_fetch = None;
             }
+            if let Some(ticket) = &mut state.scan_fetch
+                && ticket.try_take().is_some()
+            {
+                state.scan_fetch = None;
+            }
             if let Some(ticket) = &mut state.zones_fetch
                 && let Some(reply) = ticket.try_take()
             {
@@ -1471,14 +1514,31 @@ impl Settings {
             "date-time-language" => {
                 let mut state = self.state.borrow_mut();
                 if !state.zones_asked && state.zones_fetch.is_none() {
-                    state.zones_fetch = self.begin_read("time.zones");
+                    state.zones_fetch = self.begin_read("time.zones", json!({}));
                     state.zones_asked = state.zones_fetch.is_some();
+                }
+            }
+            // NetworkManager does not scan on its own while connected: without a scan the page
+            // lists networks that are long gone and misses the ones here now.
+            "network" => {
+                let device = self.topic("network").and_then(|net| {
+                    let wifi = net["wireless_enabled"] == true;
+                    let mut devices = entities(&net["devices"]);
+                    let id = devices
+                        .find(|(_, d)| d["kind"] == "wifi")
+                        .map(|(id, _)| id.to_owned());
+                    id.filter(|_| wifi)
+                });
+                let mut state = self.state.borrow_mut();
+                if let (false, Some(device)) = (state.scan_asked, device) {
+                    state.scan_fetch = self.begin_read("network.scan", json!({"device": device}));
+                    state.scan_asked = true;
                 }
             }
             "system" => {
                 let mut state = self.state.borrow_mut();
                 if !state.status_asked && state.status_fetch.is_none() {
-                    state.status_fetch = self.begin_read("system.status");
+                    state.status_fetch = self.begin_read("system.status", json!({}));
                     state.status_asked = state.status_fetch.is_some();
                 }
             }
@@ -1486,7 +1546,7 @@ impl Settings {
                 let mut state = self.state.borrow_mut();
                 // The compositor config is not watched: the list is asked for when the page opens.
                 if !state.shortcuts_asked && state.shortcuts_fetch.is_none() {
-                    state.shortcuts_fetch = self.begin_read("shortcuts.refresh");
+                    state.shortcuts_fetch = self.begin_read("shortcuts.refresh", json!({}));
                     state.shortcuts_asked = state.shortcuts_fetch.is_some();
                 }
                 if !state.layouts_asked {
@@ -1508,12 +1568,12 @@ impl Settings {
     }
 
     /// Begin a read-only call with no parameters, if the daemon advertises it.
-    fn begin_read(&self, method: &str) -> Option<CallTicket> {
+    fn begin_read(&self, method: &str, params: Json) -> Option<CallTicket> {
         let ((boot, timeout), client) = (self.ready_for(method)?, self.client.as_ref()?);
         client
             .begin_call(
                 method.into(),
-                json!({}),
+                params,
                 timeout,
                 CallGuard { boot, version: 1 },
                 self.wake.borrow().clone(),
@@ -1526,7 +1586,7 @@ impl Settings {
         if state.targets_asked || state.targets_fetch.is_some() {
             return;
         }
-        state.targets_fetch = self.begin_read("colors.targets");
+        state.targets_fetch = self.begin_read("colors.targets", json!({}));
         state.targets_asked = state.targets_fetch.is_some();
     }
 
@@ -1634,6 +1694,7 @@ impl Settings {
                 let mut state = self.state.borrow_mut();
                 state.confirm.clear();
                 state.joining.clear();
+                state.joined = None;
                 state.secret.clear();
                 changes.insert("settings.secret".into(), Value::Text(String::new()));
             }
@@ -1766,7 +1827,14 @@ impl Settings {
             }
             "net-connect" => self.net_connect(a, "", wake),
             "net-join" => {
-                let joining = self.state.borrow().joining.clone();
+                let joining = {
+                    let state = self.state.borrow();
+                    let again = state.joined.as_ref().map(|(ap, _)| ap.clone());
+                    Some(state.joining.clone())
+                        .filter(|ap| !ap.is_empty())
+                        .or(again)
+                        .unwrap_or_default()
+                };
                 let secret = std::mem::take(&mut self.state.borrow_mut().secret);
                 self.net_connect(&joining, &secret, wake);
                 changes.insert("settings.secret".into(), Value::Text(String::new()));
@@ -1859,7 +1927,19 @@ impl Settings {
             params["secret"] = json!(secret);
         }
         self.state.borrow_mut().joining.clear();
-        self.call("network.connect", params, wake, "");
+        self.call("network.connect", params, wake.clone(), "");
+        let mut state = self.state.borrow_mut();
+        state.joined = state
+            .pending
+            .is_some()
+            .then(|| (id.into(), std::time::Instant::now() + JOIN_WAIT));
+        if state.joined.is_some() {
+            // Wake the page at the deadline so the row stops reading "Connecting…" on its own.
+            std::thread::spawn(move || {
+                std::thread::sleep(JOIN_WAIT + Duration::from_millis(20));
+                wake();
+            });
+        }
     }
 }
 

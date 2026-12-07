@@ -115,6 +115,10 @@ struct WifiControl {
     form_error: Option<&'static str>,
     forget: Option<(String, std::time::Instant)>,
     confirm_timeout: Duration,
+    /// The list came on screen: ask for one scan. NetworkManager does not scan on its own
+    /// while connected, so other networks would be missing or long gone.
+    rescan: bool,
+    notify: Option<Wake>,
 }
 /// One in-flight connect/disconnect. `ticket` is the admission call; after an
 /// admitted change the row stays pending until topic readback or `deadline`.
@@ -126,6 +130,9 @@ struct LinkOp {
     deadline: Option<std::time::Instant>,
     /// Set for joins that sent a secret: a wrong password re-opens this form.
     reprompt: Option<Reprompt>,
+    /// The topic still shows the authentication failure of an earlier attempt; it counts
+    /// for this one only after the daemon has cleared it.
+    old_failure: bool,
 }
 const LINK_READBACK: Duration = Duration::from_secs(30);
 const MAX_LINK_ROWS: usize = 5;
@@ -241,6 +248,8 @@ impl Status {
                 form_error: None,
                 forget: None,
                 confirm_timeout: join::CONFIRM_TIMEOUT,
+                rescan: false,
+                notify: None,
             })),
             bluetooth_control: None,
             peak: None,
@@ -316,6 +325,9 @@ impl Status {
     pub fn show(&self, open: bool) {
         if let Some(peak) = &self.peak {
             peak.hidden.set(!open);
+        }
+        if let Some(control) = &self.wifi_control {
+            control.borrow_mut().rescan = open;
         }
         if !open {
             self.park();
@@ -398,6 +410,9 @@ impl Status {
     ) -> source::Result<source::Subscription> {
         if let Some(peak) = &self.peak {
             *peak.notify.borrow_mut() = Some(notify.clone());
+        }
+        if let Some(control) = &self.wifi_control {
+            control.borrow_mut().notify = Some(notify.clone());
         }
         self.source.subscribe(Arc::new(move |_| {
             notify(bead::wayland::UiEvent::Model(BTreeMap::new()))
@@ -498,7 +513,9 @@ impl Status {
             return;
         };
         // A secured network without a saved profile needs its password first.
-        if let Some(prompt) = join::secret_prompt(state, key, &target) {
+        if target.params["target"]["kind"] == "access_point"
+            && let Some(prompt) = join::secret_prompt(state, key)
+        {
             control.prompt = Some(prompt);
             control.page = Page::Prompt;
             control.form_error = None;
@@ -512,6 +529,7 @@ impl Status {
             target,
             key.into(),
             None,
+            authentication_error(state),
             wake,
         );
     }
@@ -828,6 +846,14 @@ impl Status {
         let client = control_cell.borrow().client.clone();
         let candidate = wifi_candidate(&snapshot, &client);
         let mut base = self.project_core_network_snapshot(&snapshot);
+        if candidate.fresh && std::mem::take(&mut control_cell.borrow_mut().rescan) {
+            let notify = control_cell.borrow().notify.clone();
+            if let Some(notify) = notify {
+                self.network_scan(Arc::new(move || {
+                    notify(bead::wayland::UiEvent::Model(BTreeMap::new()))
+                }));
+            }
+        }
         let mut control = control_cell.borrow_mut();
         if let Some(boot) = candidate.topic_boot.as_ref()
             && control
@@ -882,15 +908,7 @@ impl Status {
             control.checked = checked;
         }
         let busy = control.pending.is_some();
-        let authentication_error = candidate.state.as_ref().is_some_and(|state| {
-            state.health.available
-                && !state.health.stale
-                && state.health.error.as_ref().is_some_and(|error| {
-                    error.code == nacre_protocol::ErrorCode::Unavailable
-                        && error.retry
-                        && error.message == "Network authentication required or cancelled"
-                })
-        });
+        let authentication_error = candidate.state.as_ref().is_some_and(authentication_error);
         if candidate
             .topic_boot
             .as_ref()
@@ -961,9 +979,12 @@ impl Status {
         }
         // After admission the topic readback decides: clear once the row no longer
         // resolves to the same operation, on authentication failure, or at deadline.
+        if let Some(op) = control.link.as_mut() {
+            op.old_failure &= authentication_error;
+        }
         if let Some(op) = control.link.as_ref()
             && op.ticket.is_none()
-            && (authentication_error
+            && ((authentication_error && !op.old_failure)
                 || op.deadline.is_some_and(|d| std::time::Instant::now() >= d)
                 || !candidate.fresh
                 || candidate
@@ -972,7 +993,11 @@ impl Status {
                     .is_none_or(|state| !join::still_pending(state, op)))
             && let Some(op) = control.link.take()
             && authentication_error
-            && let Some(again) = op.reprompt
+            // A saved password that stopped working (changed on the router) asks for the new one.
+            && let Some(again) = op.reprompt.or_else(|| {
+                let state = candidate.state.as_ref()?;
+                join::secret_prompt(state, &op.key).map(Reprompt::Prompt)
+            })
         {
             control.reopen(again);
         }
@@ -1581,6 +1606,16 @@ fn bluetooth_candidate(
     }
 }
 
+/// The daemon's retryable topic error for a failed Wi-Fi authentication (N0016).
+fn authentication_error(state: &NetworkState) -> bool {
+    state.health.available
+        && !state.health.stale
+        && state.health.error.as_ref().is_some_and(|error| {
+            error.code == nacre_protocol::ErrorCode::Unavailable
+                && error.retry
+                && error.message == "Network authentication required or cancelled"
+        })
+}
 fn link_error_message(code: &str) -> String {
     tr(link_error_id(code), &[])
 }
@@ -1703,13 +1738,18 @@ fn link_rows(state: &NetworkState) -> Vec<LinkRow> {
             28,
         )
     };
+    let mut listed = std::collections::BTreeSet::new();
     for (id, ap) in aps {
         let key = if ap.active {
             format!("dev:{}", ap.device.0)
         } else {
             format!("ap:{}", id.0)
         };
-        if rows.iter().any(|row| row.key == key) {
+        // One row per network: NetworkManager lists every radio of it (2.4 and 5 GHz, mesh
+        // nodes); the connected or else the strongest one stands for it.
+        if rows.iter().any(|row| row.key == key)
+            || (!ap.name.is_empty() && !listed.insert((ap.name.as_str(), ap.secured)))
+        {
             continue;
         }
         rows.push(LinkRow {

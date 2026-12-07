@@ -135,6 +135,25 @@ async fn setup(
     Ok((lab, client, runtime, rx.await?))
 }
 
+/// VM rig 2026-12-07, case 7: NetworkManager lists every radio of a network; it is one row.
+#[test]
+fn a_network_on_several_access_points_is_one_row() {
+    let mut state = topic(false);
+    let mut twin = state["access_points"]["items"]["ap1"].clone();
+    twin["strength"] = 99.into();
+    state["access_points"]["items"]["ap7"] = twin;
+    state["access_points"]["order"]
+        .as_array_mut()
+        .unwrap()
+        .push("ap7".into());
+    let state: nacre_protocol::core_services::NetworkState = serde_json::from_value(state).unwrap();
+    // The stronger radio stands for the network.
+    assert_eq!(
+        crate::status_views::link_rows_for_test(&state),
+        ["dev:wifi0", "ap:ap7", "ap:ap2"]
+    );
+}
+
 #[test]
 fn link_rows_are_bounded_and_resolve_only_fresh_targets() {
     let state: nacre_protocol::core_services::NetworkState =

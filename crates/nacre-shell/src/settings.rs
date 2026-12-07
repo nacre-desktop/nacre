@@ -381,6 +381,12 @@ struct State {
     joining: String,
     secret: String,
     reveal: bool,
+    /// The access point of the last join sent and until when its row reads "Connecting…"; a
+    /// failed authentication asks for its password again.
+    joined: Option<(String, std::time::Instant)>,
+    /// One Wi-Fi scan per visit of the Network page.
+    scan_fetch: Option<CallTicket>,
+    scan_asked: bool,
     /// The Displays page: the chosen primary output and its countdown wake (B0089).
     display_primary: String,
     display_ticker: Option<displays::Ticker>,
@@ -1458,6 +1464,8 @@ impl Settings {
                     state.confirm.clear();
                     state.picked.clear();
                     state.joining.clear();
+                    state.joined = None;
+                    state.scan_asked = false;
                     state.secret.clear();
                     state.message.clear();
                     state.notice.clear();

@@ -348,30 +348,54 @@ pub(super) async fn settle_created(
     failures: &BTreeMap<EntityId, Rc<()>>,
 ) {
     let entries: Vec<_> = requests.created.borrow().clone().into_iter().collect();
+    let delete = |profile: String| async move {
+        let _ = tokio::time::timeout(
+            Duration::from_secs(2),
+            mutate(
+                connection,
+                owner,
+                &profile,
+                "Delete",
+                "org.freedesktop.NetworkManager.Settings.Connection",
+                &(),
+            ),
+        )
+        .await;
+    };
     for (device, profile) in entries {
-        let active = ids
-            .live
-            .get(&identity_key("connection", &profile))
+        let failed = failures.contains_key(&device);
+        let new = ids.live.get(&identity_key("connection", &profile));
+        // A profile is `active` from the moment its activation starts; only the device's
+        // connected access point proves the password.
+        let proven = state
+            .devices
+            .items
+            .get(&device)
+            .is_some_and(|d| d.connected)
+            && state.access_points.items.values().any(|ap| {
+                ap.active && ap.device == device && new.is_some() && ap.connection.as_ref() == new
+            });
+        if failed {
+            delete(profile).await;
+        } else if let Some(new) = new
             .and_then(|id| state.connections.items.get(id))
-            .map(|saved| saved.active);
-        if failures.contains_key(&device) {
-            let _ = tokio::time::timeout(
-                Duration::from_secs(2),
-                mutate(
-                    connection,
-                    owner,
-                    &profile,
-                    "Delete",
-                    "org.freedesktop.NetworkManager.Settings.Connection",
-                    &(),
-                ),
-            )
-            .await;
-        }
-        if active == Some(true)
-            || failures.contains_key(&device)
-            || !state.devices.items.contains_key(&device)
+            .filter(|_| proven)
         {
+            // It works, so it replaces older profiles of the same network (a changed password).
+            for (key, id) in &ids.live {
+                let old = state.connections.items.get(id).filter(|old| {
+                    !old.active
+                        && old.ssid.is_some()
+                        && old.ssid == new.ssid
+                        && (old.security.as_deref() == Some("open"))
+                            == (new.security.as_deref() == Some("open"))
+                });
+                if let (Some(path), Some(_)) = (key.strip_prefix("connection\0"), old) {
+                    delete(path.to_owned()).await;
+                }
+            }
+        }
+        if failed || proven || !state.devices.items.contains_key(&device) {
             requests.created.borrow_mut().remove(&device);
         }
     }
@@ -795,21 +819,24 @@ pub(super) async fn execute(
                                 _ => return Err(invalid()),
                             };
                             let settings = wifi_settings(None, Some(key_mgmt), Some(secret))?;
-                            Mutation::Add(settings, "to-disk", device_path, path(point)?)
+                            Mutation::Add(settings, "disk", device_path, path(point)?)
                         }
-                        None => {
-                            // Saved profiles carry their own secrets inside NetworkManager.
-                            if fresh.secured
-                                && !state
-                                    .connections
-                                    .items
-                                    .values()
-                                    .any(|saved| saved.ssid.as_deref() == Some(fresh.name.as_str()))
-                            {
-                                return Err(secret_required());
-                            }
-                            Mutation::Add(Settings::new(), "volatile", device_path, path(point)?)
-                        }
+                        // A saved profile carries its own secret inside NetworkManager; adding a
+                        // second, empty profile for a secured network could never authenticate.
+                        None => match &fresh.connection {
+                            Some(saved) => Mutation::Activate(
+                                path(source(ids, "connection", saved)?)?,
+                                device_path,
+                                path(point)?,
+                            ),
+                            None if fresh.secured => return Err(secret_required()),
+                            None => Mutation::Add(
+                                Settings::new(),
+                                "volatile",
+                                device_path,
+                                path(point)?,
+                            ),
+                        },
                     }
                 }
                 NetworkTarget::HiddenSsid(ssid) => {
@@ -829,7 +856,7 @@ pub(super) async fn execute(
                     };
                     let settings =
                         wifi_settings(Some(ssid.as_bytes()), key_mgmt, p.secret.as_deref())?;
-                    Mutation::Add(settings, "to-disk", device_path, path("/")?)
+                    Mutation::Add(settings, "disk", device_path, path("/")?)
                 }
                 NetworkTarget::Connection(id) => {
                     let profile = source(ids, "connection", id)?;
@@ -965,7 +992,7 @@ pub(super) async fn execute(
                 .body()
                 .deserialize()
                 .map_err(|_| unavailable().dispatch_state(true))?;
-            if persist == "to-disk" {
+            if persist == "disk" {
                 if let Some(device) = action_device(action) {
                     requests
                         .created

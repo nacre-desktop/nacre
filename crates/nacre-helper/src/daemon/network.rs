@@ -606,10 +606,21 @@ fn project(
 
     let mut profiles = empty_entities();
     let mut profile_ids = HashMap::new();
+    // The saved Wi-Fi profile for a network (SSID, secured or open): the most recently used one.
+    let mut saved_wifi = HashMap::<(Vec<u8>, bool), (Option<u64>, EntityId)>::new();
     for profile in raw.profiles {
         let id = identity(ids, &mut seen, "connection", &profile.path)?;
         if profiles.items.contains_key(&id) {
             return Err(CoreError::Invalid);
+        }
+        if let Some(ssid) = &profile.ssid {
+            let key = (ssid.clone(), profile.security.as_deref() != Some("open"));
+            if saved_wifi
+                .get(&key)
+                .is_none_or(|(used, _)| profile.last_used > *used)
+            {
+                saved_wifi.insert(key, (profile.last_used, id.clone()));
+            }
         }
         profile_ids.insert(profile.path, id.clone());
         profiles.order.push(id.clone());
@@ -666,6 +677,9 @@ fn project(
                 return Err(CoreError::Invalid);
             }
             let active = active_point.as_deref() == Some(point.path.as_str());
+            let secured = point.flags & 1 != 0 || point.wpa_flags != 0 || point.rsn_flags != 0;
+            // An access point in range of a saved network joins through that profile.
+            let saved = saved_wifi.get(&(point.ssid.clone(), secured));
             access_points.order.push(id.clone());
             access_points.items.insert(
                 id,
@@ -673,9 +687,13 @@ fn project(
                     device: device_id.clone(),
                     name: display_text(&String::from_utf8_lossy(&point.ssid), 32),
                     strength: point.strength,
-                    secured: point.flags & 1 != 0 || point.wpa_flags != 0 || point.rsn_flags != 0,
+                    secured,
                     active,
-                    connection: if active { profile_id.clone() } else { None },
+                    connection: if active {
+                        profile_id.clone()
+                    } else {
+                        saved.map(|(_, id)| id.clone())
+                    },
                     frequency_mhz: point.frequency,
                 },
             );
