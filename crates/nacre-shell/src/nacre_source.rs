@@ -690,6 +690,8 @@ struct Session {
     available: Vec<String>,
     advertised: BTreeMap<String, u16>,
     leased: BTreeMap<String, u64>,
+    /// Lease options the daemon has on for this session's subscriptions; it starts each without.
+    configured: std::collections::BTreeSet<(String, String)>,
 }
 async fn sync_leases(
     shared: &Shared,
@@ -767,6 +769,58 @@ async fn sync_leases(
     }
     Ok(())
 }
+/// [`Client::lease_option`]: `{topic}.configure {option: true}` once the subscription has its
+/// first snapshot (the daemon refuses a configure before it), `false` once no lease holds it.
+async fn sync_options(
+    shared: &Shared,
+    session: &mut Session,
+    next: &mut i64,
+    pending: &BTreeMap<Id, Pending>,
+) -> source::Result<()> {
+    let available = &session.available;
+    session
+        .configured
+        .retain(|(topic, _)| available.contains(topic));
+    let wanted = shared.leases.options();
+    let changes = wanted
+        .symmetric_difference(&session.configured)
+        .filter(|(topic, _)| {
+            let method = session.methods.get(&format!("{topic}.configure"));
+            method.is_some_and(|m| m.v == 1)
+                && session.available.contains(topic)
+                && shared
+                    .publisher(topic)
+                    .is_some_and(|p| p.snapshot().connected)
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    for (topic, option) in changes {
+        let on = wanted.contains(&(topic.clone(), option.clone()));
+        let id = loop {
+            *next += 1;
+            if *next as u64 > nacre_protocol::MAX_SAFE_INTEGER {
+                return Err(Error::new("internal", "call id exhausted", false));
+            }
+            if !pending.contains_key(&Id::Integer(*next)) {
+                break Id::Integer(*next);
+            }
+        };
+        let message = Message::Call {
+            id,
+            m: format!("{topic}.configure"),
+            p: serde_json::json!({ option.as_str(): on }),
+            timeout: Some(1000),
+        };
+        // The reply is not awaited: no pending entry, so `resolve` drops it.
+        send(shared, &mut session.writer, &message).await?;
+        if on {
+            session.configured.insert((topic, option));
+        } else {
+            session.configured.remove(&(topic, option));
+        }
+    }
+    Ok(())
+}
 async fn connect(config: &Config) -> source::Result<Session> {
     check_socket(&config.socket)?;
     let stream = UnixStream::connect(&config.socket)
@@ -838,6 +892,7 @@ async fn connect(config: &Config) -> source::Result<Session> {
         available,
         advertised: topics,
         leased: BTreeMap::new(),
+        configured: Default::default(),
     })
 }
 async fn send(
@@ -1061,7 +1116,7 @@ async fn run(config: Config, shared: Arc<Shared>, mut commands: mpsc::Receiver<C
                     tokio::pin!(registry_alarm);
                     tokio::select! {
                         _=shared.notify.notified()=>break,
-                        _=shared.leases.changed.notified()=>{if sync_leases(&shared,session,&mut mirrors).await.is_err(){break;}},
+                        _=shared.leases.changed.notified()=>{if sync_leases(&shared,session,&mut mirrors).await.is_err() || sync_options(&shared,session,&mut next,&pending).await.is_err(){break;}},
                         _=&mut alarm=>expire(&mut pending),
                         _=&mut registry_alarm=>{
                             if registry_pending.is_some() {
@@ -1148,7 +1203,12 @@ async fn run(config: Config, shared: Arc<Shared>, mut commands: mpsc::Receiver<C
                                     // Only the registry topic itself signals new methods (as for
                                     // Patch below); other snapshots must not re-read the registry.
                                     registry_dirty |= topic == "daemon";
+                                    // The first snapshot of a (re)subscription: the daemon starts it without options.
+                                    if !shared.publisher(&topic).is_some_and(|p| p.snapshot().connected) {
+                                        session.configured.retain(|(name, _)| *name != topic);
+                                    }
                                     if apply_snapshot(&shared,&mut mirrors,&session.boot,&topic,seq,data).is_err(){break;}
+                                    if sync_options(&shared,session,&mut next,&pending).await.is_err(){break;}
                                 },
                                 Message::Patch{topic,base,seq,data}=>{
                                     if !session.available.contains(&topic){continue;}

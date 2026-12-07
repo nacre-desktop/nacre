@@ -1351,14 +1351,123 @@ async fn accepted_dashboard(
     assert!(matches!(next(&mut r).await, Message::Hello { .. }));
     let mut welcome = welcome();
     if let Message::Welcome {
-        topics, boot: id, ..
+        topics,
+        boot: id,
+        methods,
+        ..
     } = &mut welcome
     {
         *id = boot.into();
         topics.insert("dashboard.system".into(), version);
+        let configure = methods["daemon.ping"].clone();
+        methods.insert("dashboard.system.configure".into(), configure);
     }
     framing::write(&mut w, &welcome).await.unwrap();
     (r, w)
+}
+/// No frame but this ping's pong is queued: nothing went out before it.
+async fn quiet(
+    r: &mut framing::Reader<BufReader<tokio::net::unix::OwnedReadHalf>>,
+    w: &mut tokio::net::unix::OwnedWriteHalf,
+    id: i64,
+) {
+    let id = Id::Integer(id);
+    framing::write(w, &Message::Ping { id: id.clone() })
+        .await
+        .unwrap();
+    assert_eq!(next(r).await, Message::Pong { id });
+}
+async fn configured(
+    r: &mut framing::Reader<BufReader<tokio::net::unix::OwnedReadHalf>>,
+    w: &mut tokio::net::unix::OwnedWriteHalf,
+    processes: bool,
+) {
+    let Message::Call { id, m, p, .. } = next(r).await else {
+        panic!("expected dashboard.system.configure");
+    };
+    assert_eq!(m, "dashboard.system.configure");
+    assert_eq!(p, serde_json::json!({ "processes": processes }));
+    let ok = serde_json::json!({"changed":true});
+    framing::write(
+        w,
+        &Message::Ret {
+            id,
+            reply: Reply::Ok { ok },
+        },
+    )
+    .await
+    .unwrap();
+}
+
+/// The System page alone asks the shared `dashboard.system` subscription for processes, and
+/// only after its first snapshot. The desktop widget (it leases the topic as Today's overview
+/// does) never asks; the page's close turns them off while the widget keeps the topic; a new
+/// subscription after a link drop asks again once its snapshot arrives.
+#[tokio::test(flavor = "current_thread")]
+async fn only_the_system_page_asks_for_processes_after_the_first_snapshot() {
+    let lab = Lab::new();
+    let listener = lab.bind();
+    let ready = Arc::new(Notify::new());
+    let step = ready.clone();
+    let server = tokio::spawn(async move {
+        let sub = Message::Sub {
+            topics: vec!["dashboard.system".into()],
+        };
+        let snap = |page: &str| Message::Snap {
+            topic: "dashboard.system".into(),
+            seq: 0,
+            data: serde_json::json!({ "page": page }),
+        };
+        let (mut r, mut w) = accepted_dashboard(&listener, "first-boot", 1).await;
+        assert_eq!(next(&mut r).await, sub);
+        quiet(&mut r, &mut w, 1).await;
+        framing::write(&mut w, &snap("widget")).await.unwrap();
+        quiet(&mut r, &mut w, 2).await;
+        step.notify_one();
+        configured(&mut r, &mut w, true).await;
+        step.notify_one();
+        configured(&mut r, &mut w, false).await;
+        step.notify_one();
+        configured(&mut r, &mut w, true).await;
+        drop((r, w));
+        let (mut r, mut w) = accepted_dashboard(&listener, "next-boot", 1).await;
+        assert_eq!(next(&mut r).await, sub);
+        quiet(&mut r, &mut w, 3).await;
+        framing::write(&mut w, &snap("again")).await.unwrap();
+        configured(&mut r, &mut w, true).await;
+        step.notify_one();
+        assert_eq!(
+            next(&mut r).await,
+            Message::Unsub {
+                topics: vec!["dashboard.system".into()]
+            }
+        );
+        quiet(&mut r, &mut w, 4).await;
+    });
+    let client = Client::start(Config::new(lab.socket(), vec![])).unwrap();
+    let choice = crate::dashboard::Choice {
+        client: Some(client.clone()),
+        fixtures: None,
+        prefs: None,
+    };
+    let system = crate::dashboard::Page::System;
+    let widget = crate::dashboard::widget_view(&choice, "system", None).unwrap();
+    let wait = || tokio::time::timeout(Duration::from_secs(5), ready.notified());
+    wait().await.unwrap();
+    let page = choice.open(system).unwrap();
+    wait().await.unwrap();
+    drop(page);
+    wait().await.unwrap();
+    let page = choice.open(system).unwrap();
+    wait().await.unwrap();
+    // The widget first: the page's lease alone then ends the subscription, with no call.
+    drop(widget);
+    drop(page);
+    tokio::time::timeout(Duration::from_secs(5), server)
+        .await
+        .unwrap()
+        .unwrap();
+    client.stop().await.unwrap();
 }
 
 #[tokio::test(flavor = "current_thread")]
