@@ -396,3 +396,5 @@ fn the_default_layout_places_none_of_the_data_widgets() {
         );
     }
 }
+
+mod weather_calendar;
