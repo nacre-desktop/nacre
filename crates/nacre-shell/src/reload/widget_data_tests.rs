@@ -339,7 +339,7 @@ fn the_four_widgets_load_in_the_widgets_app_the_bar_and_the_drag_ghost() {
                 (
                     "widgets.drag.source".into(),
                     Value::list(vec![json!({"widget":widget,"host":"canvas",
-                        "form":"desktop","style":"placeholder","settings":{}})]),
+                        "form":"desktop","settings":{}})]),
                 ),
                 ("widgets.drag.app_origin_valid".into(), Value::Bool(true)),
                 ("widgets.drag.x".into(), Value::Number(400.)),

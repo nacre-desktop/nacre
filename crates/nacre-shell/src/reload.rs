@@ -11478,6 +11478,8 @@ mod widget_editor_tests;
 #[cfg(test)]
 mod widget_layout_property_tests;
 #[cfg(test)]
+mod widget_media_system_tests;
+#[cfg(test)]
 mod widget_startup_tests;
 #[cfg(test)]
 mod wifi_runtime_tests;
