@@ -61,6 +61,18 @@ pub fn blend(a: [u8; 3], b: [u8; 3], amount: f64) -> [u8; 3] {
 pub fn fitted(picture: &RgbaImage, size: (u32, u32)) -> Result<RgbaImage> {
     crate::image_paint::fit(picture, size, orient_decoder::Filter::Lanczos)
 }
+fn wm_name(environment: &std::collections::BTreeMap<String, String>) -> String {
+    match crate::niri_session_gate::compositor(environment) {
+        "hyprland" => "Hyprland".into(),
+        "niri" => "niri".into(),
+        _ => environment
+            .get("XDG_CURRENT_DESKTOP")
+            .and_then(|value| value.split(':').next())
+            .filter(|value| !value.is_empty())
+            .unwrap_or("Wayland")
+            .into(),
+    }
+}
 pub fn system_info(home: &Path) -> Result<Value> {
     let os = match fs::read_to_string("/etc/os-release") {
         Ok(text) => text
@@ -94,7 +106,11 @@ pub fn system_info(home: &Path) -> Result<Value> {
     let user = nix::unistd::User::from_uid(nix::unistd::Uid::from_raw(fs::metadata(home)?.uid()))?
         .ok_or("Lock account is unavailable")?
         .name;
-    Ok(json!({"os":os,"user":user,"uptime":uptime}))
+    // vars() would panic on a non-UTF-8 entry; the daemon renders the lock.
+    let environment = std::env::vars_os()
+        .filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?)))
+        .collect();
+    Ok(json!({"os":os,"user":user,"uptime":uptime,"wm":wm_name(&environment)}))
 }
 pub fn notification_icon(name: &str, app: &str, paths: &Paths) -> Result<Option<PathBuf>> {
     let app = app.to_lowercase();
@@ -724,7 +740,8 @@ impl<'a> Painter<'a> {
         };
         for (i, line) in [
             format!("OS : {}", text(&self.details["os"])),
-            "WM : Hyprland".into(),
+            // Fixtures without "wm" keep the old Hyprland card.
+            format!("WM : {}", self.details["wm"].as_str().unwrap_or("Hyprland")),
             format!("USER : {}", text(&self.details["user"])),
             format!("UP : {}", text(&self.details["uptime"])),
         ]
@@ -1417,5 +1434,28 @@ mod background_cache_tests {
         )?;
         assert_eq!(empty.image.as_raw(), missing_wallpaper.image.as_raw());
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod wm_name_tests {
+    use super::wm_name;
+    use std::collections::BTreeMap;
+
+    fn name(desktop: Option<&str>) -> String {
+        wm_name(
+            &desktop
+                .map(|v| ("XDG_CURRENT_DESKTOP".into(), v.into()))
+                .into_iter()
+                .collect::<BTreeMap<_, _>>(),
+        )
+    }
+
+    #[test]
+    fn names_the_running_compositor() {
+        assert_eq!(name(Some("niri")), "niri");
+        assert_eq!(name(Some("Hyprland")), "Hyprland");
+        assert_eq!(name(Some("sway:wlroots")), "sway");
+        assert_eq!(name(None), "Wayland");
     }
 }
