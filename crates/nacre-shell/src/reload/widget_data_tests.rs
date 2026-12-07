@@ -282,6 +282,37 @@ fn the_weather_widget_shows_a_calm_placeholder_without_a_fresh_reading() {
     }
 }
 
+/// A gallery drag of `widget` to the desktop over `doc`.
+fn ghost(doc: &Json, widget: &str) -> Harness {
+    harness(
+        "widgets/drag/ghost.luau",
+        BTreeMap::from([
+            ("widgets.layout".into(), Value::list(vec![doc.clone()])),
+            ("widgets.drag.base".into(), Value::list(vec![doc.clone()])),
+            ("widgets.drag.active".into(), Value::Bool(true)),
+            ("widgets.drag.phase".into(), Value::Text("dragging".into())),
+            (
+                "widgets.drag.destination".into(),
+                Value::Text("desktop".into()),
+            ),
+            (
+                "widgets.drag.source".into(),
+                Value::list(vec![json!({"widget":widget,"host":"canvas",
+                    "form":"desktop","settings":{}})]),
+            ),
+            ("widgets.drag.app_origin_valid".into(), Value::Bool(true)),
+            ("widgets.drag.x".into(), Value::Number(400.)),
+            ("widgets.drag.y".into(), Value::Number(300.)),
+            ("widgets.drag.width".into(), Value::Number(240.)),
+            ("widgets.drag.height".into(), Value::Number(160.)),
+            ("widgets.drag.grab_x".into(), Value::Number(16.)),
+            ("widgets.drag.grab_y".into(), Value::Number(8.)),
+        ]),
+        1920,
+        1080,
+    )
+}
+
 #[test]
 fn the_four_widgets_load_in_the_widgets_app_the_bar_and_the_drag_ghost() {
     // The gallery renders every package's bar and desktop forms; each page renders its own.
@@ -327,33 +358,7 @@ fn the_four_widgets_load_in_the_widgets_app_the_bar_and_the_drag_ghost() {
         ("calendar", "Calendar"),
         ("system", "CPU"),
     ] {
-        let ghost = harness(
-            "widgets/drag/ghost.luau",
-            BTreeMap::from([
-                ("widgets.layout".into(), Value::list(vec![doc.clone()])),
-                ("widgets.drag.base".into(), Value::list(vec![doc.clone()])),
-                ("widgets.drag.active".into(), Value::Bool(true)),
-                ("widgets.drag.phase".into(), Value::Text("dragging".into())),
-                (
-                    "widgets.drag.destination".into(),
-                    Value::Text("desktop".into()),
-                ),
-                (
-                    "widgets.drag.source".into(),
-                    Value::list(vec![json!({"widget":widget,"host":"canvas",
-                        "form":"desktop","settings":{}})]),
-                ),
-                ("widgets.drag.app_origin_valid".into(), Value::Bool(true)),
-                ("widgets.drag.x".into(), Value::Number(400.)),
-                ("widgets.drag.y".into(), Value::Number(300.)),
-                ("widgets.drag.width".into(), Value::Number(240.)),
-                ("widgets.drag.height".into(), Value::Number(160.)),
-                ("widgets.drag.grab_x".into(), Value::Number(16.)),
-                ("widgets.drag.grab_y".into(), Value::Number(8.)),
-            ]),
-            1920,
-            1080,
-        );
+        let ghost = ghost(&doc, widget);
         let texts = texts(&ghost);
         assert!(
             texts.iter().any(|text| text == painted),
@@ -399,6 +404,7 @@ fn the_default_layout_places_none_of_the_data_widgets() {
     }
 }
 
+mod spectrum;
 mod weather_calendar;
 
 /// A canvas holding only the media strip, at `slot`.

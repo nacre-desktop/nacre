@@ -42,6 +42,11 @@ return {stores={
     -- W0 data widgets (crate::widgets::DATA_STORES; the editor and app behaviors declare the same).
     ["dashboard.state"]="unavailable",["dashboard.track"]="",["dashboard.track_detail"]="",["dashboard.artist"]="",["dashboard.album"]="",["dashboard.metric"]="",
     ["dashboard.progress"]=0,["dashboard.progress.sweep"]=0,["dashboard.can_previous"]=false,["dashboard.can_toggle"]=false,["dashboard.can_next"]=false,["dashboard.art"]=false,["dashboard.control"]=false,
+    -- The strip's visualizer (crate::widgets::SPECTRUM): one number store per bar, never a list.
+    ["media.spectrum.live"]=false,["media.spectrum.1"]=0,["media.spectrum.2"]=0,["media.spectrum.3"]=0,["media.spectrum.4"]=0,["media.spectrum.5"]=0,["media.spectrum.6"]=0,["media.spectrum.7"]=0,["media.spectrum.8"]=0,
+    ["media.spectrum.9"]=0,["media.spectrum.10"]=0,["media.spectrum.11"]=0,["media.spectrum.12"]=0,["media.spectrum.13"]=0,["media.spectrum.14"]=0,["media.spectrum.15"]=0,["media.spectrum.16"]=0,
+    ["media.spectrum.17"]=0,["media.spectrum.18"]=0,["media.spectrum.19"]=0,["media.spectrum.20"]=0,["media.spectrum.21"]=0,["media.spectrum.22"]=0,["media.spectrum.23"]=0,["media.spectrum.24"]=0,
+    ["media.spectrum.25"]=0,["media.spectrum.26"]=0,["media.spectrum.27"]=0,["media.spectrum.28"]=0,["media.spectrum.29"]=0,["media.spectrum.30"]=0,["media.spectrum.31"]=0,["media.spectrum.32"]=0,
     ["dashboard.weather.ready"]=false,["dashboard.weather.stale"]=false,["dashboard.weather.heading"]="",["dashboard.weather.summary"]="",["dashboard.weather.detail"]="",["dashboard.weather.metric"]="",
     ["dashboard.weather.rows"]={},["dashboard.weather.secondary"]={},["dashboard.weather.code"]=-1,["dashboard.weather.day"]=true,["dashboard.weather.city"]="",["dashboard.weather.metrics"]={},["dashboard.weather.sun_times"]="",
     ["calendar.ready"]=false,["calendar.today"]="",["calendar.initialized"]=false,["calendar.follow_today"]=false,["calendar.year"]=1970,["calendar.month"]=1,["dashboard.rows"]={},["dashboard.detail"]="",

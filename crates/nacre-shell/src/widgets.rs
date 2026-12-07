@@ -364,7 +364,7 @@ pub fn save_file_revisioned(
 /// W0: per opt-in data widget, the stores its forms read, as the dashboard projects them (the
 /// Weather page's own generic keys gain a `dashboard.weather.` prefix). The editor, app and drag
 /// behaviors declare each of them.
-pub(crate) const DATA_STORES: [(&str, &[&str]); 4] = [
+pub(crate) const DATA_STORES: [(&str, &[&str]); 5] = [
     (
         "media",
         &[
@@ -428,8 +428,134 @@ pub(crate) const DATA_STORES: [(&str, &[&str]); 4] = [
             "dashboard.host.uptime",
         ],
     ),
+    // The strip also reads media's stores; its bands come from the spectrum lease, not a view.
+    ("media-strip", &SPECTRUM),
 ];
+/// The media strip's visualizer (N0072 `audio.spectrum`): whether a frame is live, then bands 1 to
+/// 32, low to high, as byte / 255 (0 while not live). One number store per bar, never a list: a
+/// form iterating a list store reads it directly and re-runs the canvas view on every frame,
+/// while a store only `ui.bind`-ed to its bar updates without a Luau run.
+pub(crate) const SPECTRUM: [&str; 33] = [
+    "media.spectrum.live",
+    "media.spectrum.1",
+    "media.spectrum.2",
+    "media.spectrum.3",
+    "media.spectrum.4",
+    "media.spectrum.5",
+    "media.spectrum.6",
+    "media.spectrum.7",
+    "media.spectrum.8",
+    "media.spectrum.9",
+    "media.spectrum.10",
+    "media.spectrum.11",
+    "media.spectrum.12",
+    "media.spectrum.13",
+    "media.spectrum.14",
+    "media.spectrum.15",
+    "media.spectrum.16",
+    "media.spectrum.17",
+    "media.spectrum.18",
+    "media.spectrum.19",
+    "media.spectrum.20",
+    "media.spectrum.21",
+    "media.spectrum.22",
+    "media.spectrum.23",
+    "media.spectrum.24",
+    "media.spectrum.25",
+    "media.spectrum.26",
+    "media.spectrum.27",
+    "media.spectrum.28",
+    "media.spectrum.29",
+    "media.spectrum.30",
+    "media.spectrum.31",
+    "media.spectrum.32",
+];
+/// Writes [`SPECTRUM`]: live with each band's byte / 255, or not live and all zero.
+fn emit_spectrum(out: &mut BTreeMap<String, Value>, bands: Option<Vec<u8>>) {
+    out.insert(SPECTRUM[0].into(), Value::Bool(bands.is_some()));
+    let bands = bands.unwrap_or_else(|| vec![0; 32]);
+    for (key, byte) in SPECTRUM[1..].iter().zip(bands) {
+        out.insert((*key).into(), Value::Number(f64::from(byte) / 255.));
+    }
+}
+/// The versions of the stores a projection reads besides its views' sources.
+fn inputs(stores: &bead::core::Stores) -> [Option<u64>; 5] {
+    [
+        "widgets.layout",
+        "widgets.draft",
+        "widgets.editing",
+        "bead.desktop.covered",
+        "panel.open",
+    ]
+    .map(|key| stores.version(key))
+}
 type Wakeup = std::sync::Arc<dyn Fn(bead::wayland::UiEvent) + Send + Sync>;
+/// The `audio.spectrum` lease, held only while a strip's visualizer shows playing media.
+struct Spectrum {
+    topic: std::sync::Arc<dyn bead::core::source::Source>,
+    _subscription: bead::core::source::Subscription,
+    /// The rate the strips want, and the one this subscription runs at: 0 until configured and
+    /// after the link drops (the daemon resets a repeated subscription to 32 bands at 60 Hz).
+    want: u8,
+    rate: std::sync::Arc<std::sync::atomic::AtomicU8>,
+    /// Held until sent: dropping a queued ticket cancels its call.
+    call: Option<crate::nacre_source::CallTicket>,
+}
+impl Spectrum {
+    fn lease(client: &crate::nacre_source::Client, wakeup: &Wakeup) -> Option<Self> {
+        let topic = client.view_topic("audio.spectrum").ok()?;
+        let rate = std::sync::Arc::new(std::sync::atomic::AtomicU8::new(0));
+        let (reset, wakeup) = (rate.clone(), wakeup.clone());
+        // An empty model: the worker folds a burst of frames into one staging.
+        let subscription = topic
+            .subscribe(std::sync::Arc::new(move |snapshot| {
+                if !snapshot.connected {
+                    reset.store(0, std::sync::atomic::Ordering::Release);
+                }
+                wakeup(bead::wayland::UiEvent::Model(BTreeMap::new()));
+            }))
+            .ok()?;
+        Some(Self {
+            topic,
+            _subscription: subscription,
+            want: 0,
+            rate,
+            call: None,
+        })
+    }
+    /// Once per subscription and rate, after the daemon's first frame: it refuses a configure
+    /// that reaches it before the subscription, and the link may send them in either order.
+    fn configure(&mut self, client: &crate::nacre_source::Client) {
+        use std::sync::atomic::Ordering;
+        if self.rate.load(Ordering::Acquire) == self.want || !self.topic.snapshot().connected {
+            return;
+        }
+        let Some(boot) = client.status().boot.clone() else {
+            return;
+        };
+        self.rate.store(self.want, Ordering::Release);
+        self.call = client
+            .begin_call(
+                "audio.spectrum.configure".into(),
+                serde_json::json!({"bands":"32","rate_hz":self.want}),
+                std::time::Duration::from_secs(3),
+                crate::nacre_source::CallGuard { boot, version: 1 },
+                None,
+            )
+            .ok();
+    }
+    /// The 32 band bytes, low to high, when they arrive from a connected, available topic.
+    fn bands(&self) -> Option<Vec<u8>> {
+        use base64::Engine;
+        let snapshot = self.topic.snapshot();
+        let data = &snapshot.data;
+        data["bands"]
+            .as_str()
+            .filter(|_| snapshot.connected && data["health"]["available"] == true)
+            .and_then(|bands| base64::engine::general_purpose::STANDARD.decode(bands).ok())
+            .filter(|bytes| bytes.len() == 32)
+    }
+}
 /// W0: the desktop canvas's media, weather, calendar and system data. A widget's page view (and
 /// its daemon topic) lives only while the widget is placed on the canvas; while the output is
 /// covered it is parked (no lease) and keeps what it showed. Nothing ticks: views wake only on
@@ -445,6 +571,9 @@ pub struct Data {
             Vec<bead::core::source::Subscription>,
         ),
     >,
+    spectrum: Option<Spectrum>,
+    /// The views' epochs (summed) and [`inputs`] at the last full projection.
+    seen: (u64, [Option<u64>; 5]),
 }
 impl Data {
     pub fn new(
@@ -456,6 +585,8 @@ impl Data {
             desktop,
             wakeup: None,
             views: BTreeMap::new(),
+            spectrum: None,
+            seen: Default::default(),
         }
     }
     pub fn set_wakeup(&mut self, wakeup: Wakeup) {
@@ -480,10 +611,19 @@ impl Data {
         stores: &bead::core::Stores,
         incoming: &BTreeMap<String, Value>,
     ) -> BTreeMap<String, Value> {
+        let mut out = BTreeMap::new();
+        // A spectrum frame: an empty wake that moved nothing the views or placement read.
+        let epochs: u64 = self.views.values().map(|(view, _)| view.epoch()).sum();
+        if incoming.is_empty() && self.spectrum.is_some() && self.seen == (epochs, inputs(stores)) {
+            self.refresh_spectrum(&mut out);
+            return out;
+        }
         let get = |key: &str| incoming.get(key).or_else(|| stores.get(key));
         let covered = get("bead.desktop.covered") == Some(&Value::Bool(true));
         let editing = get("widgets.editing") == Some(&Value::Bool(true));
         let mut placed = std::collections::BTreeSet::new();
+        // The highest rate a strip's visualizer wants (it is on unless `false`).
+        let mut hz = None;
         for key in ["widgets.layout", "widgets.draft"] {
             if key == "widgets.draft" && !editing {
                 continue;
@@ -493,14 +633,25 @@ impl Data {
                     .first()
                     .and_then(|doc| doc["hosts"]["canvas"]["instances"].as_array())
             {
-                placed.extend(instances.iter().filter_map(|item| item["widget"].as_str()));
+                for item in instances {
+                    let Some(widget) = item["widget"].as_str() else {
+                        continue;
+                    };
+                    placed.insert(widget);
+                    let settings = &item["settings"];
+                    if widget == "media-strip" && settings["visualizer"] != false {
+                        let rate = settings["visualizer_hz"].as_f64().unwrap_or(30.);
+                        hz = hz.max(Some(rate.round().clamp(1., 60.) as u8));
+                    }
+                }
             }
         }
         // The strip reads the media widget's data: one view and lease for either or both.
         if placed.contains("media-strip") {
             placed.insert("media");
         }
-        let mut out = BTreeMap::new();
+        // Each view's epoch before it projects: a source event after that forces the next wake.
+        let mut epochs = 0;
         for (widget, keys) in DATA_STORES {
             if !placed.contains(widget) {
                 self.views.remove(widget);
@@ -540,6 +691,7 @@ impl Data {
             let Some((view, _)) = self.views.get(widget) else {
                 continue;
             };
+            epochs += view.epoch();
             for (key, value) in view.project_with_stores(stores) {
                 let key = if widget == "weather" && !key.starts_with("dashboard.weather.") {
                     key.replacen("dashboard.", "dashboard.weather.", 1)
@@ -551,7 +703,36 @@ impl Data {
                 }
             }
         }
+        // The visualizer's lease: a strip shows it, the output is uncovered and media plays.
+        let playing = out.get("dashboard.state") == Some(&Value::Text("playing".into()));
+        match (
+            hz.filter(|_| playing && !covered),
+            &self.choice.client,
+            &self.wakeup,
+        ) {
+            (Some(hz), Some(client), Some(wakeup)) => {
+                if self.spectrum.is_none() {
+                    self.spectrum = Spectrum::lease(client, wakeup);
+                }
+                if let Some(spectrum) = &mut self.spectrum {
+                    spectrum.want = hz;
+                }
+            }
+            _ => {
+                if self.spectrum.take().is_some() {
+                    emit_spectrum(&mut out, None);
+                }
+            }
+        }
+        self.refresh_spectrum(&mut out);
+        self.seen = (epochs, inputs(stores));
         out
+    }
+    fn refresh_spectrum(&mut self, out: &mut BTreeMap<String, Value>) {
+        if let (Some(spectrum), Some(client)) = (&mut self.spectrum, &self.choice.client) {
+            spectrum.configure(client);
+            emit_spectrum(out, spectrum.bands());
+        }
     }
     /// The media widget's cover art, as the dashboard gives its `player-art` image its pixels.
     pub fn attach_art(&self, scene: &mut bead::render::Scene) {
@@ -565,12 +746,14 @@ impl Data {
             view.act(arg, wake);
         }
     }
+    /// The leases held: the live views, then the spectrum's.
     #[cfg(test)]
     pub(crate) fn live(&self) -> Vec<&'static str> {
         self.views
             .iter()
             .filter(|(_, (view, _))| !view.parked())
             .map(|(widget, _)| *widget)
+            .chain(self.spectrum.as_ref().map(|_| "audio.spectrum"))
             .collect()
     }
 }

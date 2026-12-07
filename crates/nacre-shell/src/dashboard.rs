@@ -920,6 +920,10 @@ impl Dashboard {
     pub(crate) fn invalidate_projection(&self) {
         self.projection_epoch.fetch_add(1, Ordering::AcqRel);
     }
+    /// Moves with every source event and finished call (the projection's external input).
+    pub(crate) fn epoch(&self) -> u64 {
+        self.projection_epoch.load(Ordering::Acquire)
+    }
     pub fn subscribe(
         &self,
         notify: Arc<dyn Fn(bead::wayland::UiEvent) + Send + Sync>,
