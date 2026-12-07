@@ -90,8 +90,12 @@ fn migrate_before_startup(migrate: impl FnOnce() -> Result<(), Box<dyn std::erro
 
 fn main() {
     memory_policy::configure();
-    std::panic::set_hook(Box::new(|_| {
-        eprintln!("PANIC code=ui_panic");
+    std::panic::set_hook(Box::new(|info| {
+        // The location only: a panic message can carry private input.
+        let at = info
+            .location()
+            .map(|l| format!(" at={}:{}", l.file(), l.line()));
+        eprintln!("PANIC code=ui_panic{}", at.unwrap_or_default());
     }));
     if std::env::args().any(|a| a == "--panic-probe")
         && std::env::var("BEAD_PRIVATE_INPUT_PROOF").as_deref() == Ok("1")
