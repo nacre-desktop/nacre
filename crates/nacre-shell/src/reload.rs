@@ -745,6 +745,8 @@ pub struct Runtime {
     control_subscription: Vec<bead::core::source::Subscription>,
     dashboard: Option<std::rc::Rc<std::cell::RefCell<crate::dashboard::Dashboard>>>,
     dashboard_factory: Option<crate::dashboard::Factory>,
+    /// W0: the desktop canvas's media, weather, calendar and system data.
+    widget_data: Option<crate::widgets::Data>,
     pending_dashboard: Option<PendingDashboard>,
     dashboard_pearl_animation: Option<DashboardPearlAnimation>,
     dashboard_pearl_deadline: Option<std::time::Instant>,
@@ -2725,6 +2727,7 @@ impl Runtime {
             control_subscription: Vec::new(),
             dashboard: None,
             dashboard_factory: None,
+            widget_data: None,
             pending_dashboard: None,
             dashboard_pearl_animation: None,
             dashboard_pearl_deadline: None,
@@ -4114,6 +4117,14 @@ impl Runtime {
         self.dashboard_factory = Some(factory);
         Ok(self)
     }
+    /// W0: the desktop canvas reads its data widgets' stores from the dashboard's projections,
+    /// merged into each host model (no session projector: hover and frames project nothing).
+    pub fn with_widget_data(mut self, data: crate::widgets::Data) -> Result<Self, Box<dyn Error>> {
+        self.actions.register("dashboard.do", "dashboard.control")?;
+        self.actions.grant("dashboard.control");
+        self.widget_data = Some(data);
+        Ok(self)
+    }
     pub fn with_launcher_memory(
         mut self,
         memory: crate::launcher::Memory,
@@ -5197,6 +5208,9 @@ impl Runtime {
             if let Some(dashboard) = &self.dashboard {
                 dashboard.borrow().attach_art(scene);
             }
+            if let Some(data) = &self.widget_data {
+                data.attach_art(scene);
+            }
             if let Some(colors) = &self.colors {
                 colors.attach_images(scene);
             }
@@ -6265,6 +6279,9 @@ impl SceneSource for Runtime {
                 Ok(subscription) => self.dashboard_subscription = subscription,
                 Err(_) => eprintln!("SOURCE_ERROR code=dashboard_subscription"),
             }
+        }
+        if let Some(data) = &mut self.widget_data {
+            data.set_wakeup(wakeup.clone());
         }
         if let Some(menu) = &self.launcher {
             let wakeup = wakeup.clone();
@@ -8324,9 +8341,9 @@ impl SceneSource for Runtime {
             let scene = self.focus_network_form(scene, BTreeMap::new())?;
             return self.finish_scene(scene);
         }
-        if let (Some(dashboard), Some((_, name, bead::core::Value::Text(arg)))) =
-            (&self.dashboard, &host_action)
+        if let Some((_, name, bead::core::Value::Text(arg))) = &host_action
             && name == "dashboard.do"
+            && (self.dashboard.is_some() || self.widget_data.is_some())
             && (matches!(&event, UiEvent::Click { .. } | UiEvent::Release)
                 || matches!(&event, UiEvent::Command { command, .. } if command == "enter"))
         {
@@ -8338,7 +8355,11 @@ impl SceneSource for Runtime {
             let wake: crate::nacre_source::CallWake = std::sync::Arc::new(move || {
                 wakeup(UiEvent::Model(BTreeMap::new()));
             });
-            dashboard.borrow().act(arg, wake);
+            if let Some(dashboard) = &self.dashboard {
+                dashboard.borrow().act(arg, wake);
+            } else if let Some(data) = &self.widget_data {
+                data.act(arg, wake);
+            }
             let released = if matches!(&event, UiEvent::Release) {
                 self.session.release()?
             } else {
@@ -9183,6 +9204,10 @@ impl SceneSource for Runtime {
                                 .rows(&backend.snapshot(), self.output.as_deref()),
                         ),
                     );
+                }
+                if let Some(data) = &mut self.widget_data {
+                    let projected = data.project(&self.session.stores, &values);
+                    values.extend(projected);
                 }
                 let scene = if let Some(menu) = &mut self.tray_menu {
                     let snapshot = self
@@ -11444,6 +11469,8 @@ mod warm_park_tests;
 mod widget_app_tests;
 #[cfg(test)]
 mod widget_canvas_cost_tests;
+#[cfg(test)]
+mod widget_data_tests;
 #[cfg(test)]
 mod widget_drag_preview_tests;
 #[cfg(test)]

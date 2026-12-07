@@ -361,6 +361,216 @@ pub fn save_file_revisioned(
         .write_revisioned(document, expected)
         .map_err(widget_store_error)
 }
+/// W0: per opt-in data widget, the stores its forms read, as the dashboard projects them (the
+/// Weather page's own generic keys gain a `dashboard.weather.` prefix). The editor, app and drag
+/// behaviors declare each of them.
+pub(crate) const DATA_STORES: [(&str, &[&str]); 4] = [
+    (
+        "media",
+        &[
+            "dashboard.state",
+            "dashboard.track",
+            "dashboard.track_detail",
+            "dashboard.artist",
+            "dashboard.album",
+            "dashboard.metric",
+            "dashboard.progress",
+            "dashboard.progress.sweep",
+            "dashboard.can_previous",
+            "dashboard.can_toggle",
+            "dashboard.can_next",
+            "dashboard.art",
+            "dashboard.control",
+        ],
+    ),
+    (
+        "weather",
+        &[
+            "dashboard.weather.ready",
+            "dashboard.weather.stale",
+            "dashboard.weather.heading",
+            "dashboard.weather.summary",
+            "dashboard.weather.detail",
+            "dashboard.weather.metric",
+            "dashboard.weather.rows",
+            "dashboard.weather.secondary",
+            "dashboard.weather.code",
+            "dashboard.weather.day",
+            "dashboard.weather.city",
+            "dashboard.weather.metrics",
+            "dashboard.weather.sun_times",
+        ],
+    ),
+    (
+        "calendar",
+        &[
+            "calendar.ready",
+            "calendar.today",
+            "calendar.initialized",
+            "calendar.follow_today",
+            "calendar.year",
+            "calendar.month",
+            "dashboard.rows",
+            "dashboard.detail",
+        ],
+    ),
+    (
+        "system",
+        &[
+            "dashboard.gauges",
+            "dashboard.gauge.cpu.value",
+            "dashboard.gauge.cpu.sweep",
+            "dashboard.gauge.memory.value",
+            "dashboard.gauge.memory.sweep",
+            "dashboard.gauge.storage.value",
+            "dashboard.gauge.storage.sweep",
+            "dashboard.host",
+            "dashboard.host.uptime",
+        ],
+    ),
+];
+type Wakeup = std::sync::Arc<dyn Fn(bead::wayland::UiEvent) + Send + Sync>;
+/// W0: the desktop canvas's media, weather, calendar and system data. A widget's page view (and
+/// its daemon topic) lives only while the widget is placed on the canvas; while the output is
+/// covered it is parked (no lease) and keeps what it showed. Nothing ticks: views wake only on
+/// their topics, and project only when a host model reaches the canvas.
+pub struct Data {
+    choice: crate::dashboard::Choice,
+    desktop: Option<std::sync::Arc<bead::services::Desktop>>,
+    wakeup: Option<Wakeup>,
+    views: BTreeMap<
+        &'static str,
+        (
+            crate::dashboard::Dashboard,
+            Vec<bead::core::source::Subscription>,
+        ),
+    >,
+}
+impl Data {
+    pub fn new(
+        choice: crate::dashboard::Choice,
+        desktop: Option<std::sync::Arc<bead::services::Desktop>>,
+    ) -> Self {
+        Self {
+            choice,
+            desktop,
+            wakeup: None,
+            views: BTreeMap::new(),
+        }
+    }
+    pub fn set_wakeup(&mut self, wakeup: Wakeup) {
+        self.wakeup = Some(wakeup);
+    }
+    fn subscribe(
+        wakeup: &Option<Wakeup>,
+        view: &crate::dashboard::Dashboard,
+    ) -> Vec<bead::core::source::Subscription> {
+        let Some(wakeup) = wakeup else {
+            return Vec::new();
+        };
+        view.subscribe(wakeup.clone()).unwrap_or_else(|_| {
+            eprintln!("SOURCE_ERROR code=widget_data_subscription");
+            Vec::new()
+        })
+    }
+    /// The data stores for this model update: `incoming` (the host's change) over the canvas's
+    /// current `stores` decides what is placed and whether the output is covered.
+    pub fn project(
+        &mut self,
+        stores: &bead::core::Stores,
+        incoming: &BTreeMap<String, Value>,
+    ) -> BTreeMap<String, Value> {
+        let get = |key: &str| incoming.get(key).or_else(|| stores.get(key));
+        let covered = get("bead.desktop.covered") == Some(&Value::Bool(true));
+        let editing = get("widgets.editing") == Some(&Value::Bool(true));
+        let mut placed = std::collections::BTreeSet::new();
+        for key in ["widgets.layout", "widgets.draft"] {
+            if key == "widgets.draft" && !editing {
+                continue;
+            }
+            if let Some(Value::List(documents)) = get(key)
+                && let Some(instances) = documents
+                    .first()
+                    .and_then(|doc| doc["hosts"]["canvas"]["instances"].as_array())
+            {
+                placed.extend(instances.iter().filter_map(|item| item["widget"].as_str()));
+            }
+        }
+        let mut out = BTreeMap::new();
+        for (widget, keys) in DATA_STORES {
+            if !placed.contains(widget) {
+                self.views.remove(widget);
+                continue;
+            }
+            let wakeup = &self.wakeup;
+            match self.views.get_mut(widget) {
+                Some((view, subscriptions)) if covered => {
+                    if !view.parked() {
+                        subscriptions.clear();
+                        if view.park().is_err() {
+                            self.views.remove(widget);
+                        }
+                    }
+                    continue;
+                }
+                Some((view, subscriptions)) if view.parked() => {
+                    if let Some(fresh) =
+                        crate::dashboard::widget_view(&self.choice, widget, self.desktop.as_ref())
+                    {
+                        view.resume(fresh);
+                    }
+                    *subscriptions = Self::subscribe(wakeup, view);
+                }
+                Some(_) => {}
+                None if covered => continue,
+                None => {
+                    let Some(view) =
+                        crate::dashboard::widget_view(&self.choice, widget, self.desktop.as_ref())
+                    else {
+                        continue;
+                    };
+                    let subscriptions = Self::subscribe(wakeup, &view);
+                    self.views.insert(widget, (view, subscriptions));
+                }
+            }
+            let Some((view, _)) = self.views.get(widget) else {
+                continue;
+            };
+            for (key, value) in view.project_with_stores(stores) {
+                let key = if widget == "weather" && !key.starts_with("dashboard.weather.") {
+                    key.replacen("dashboard.", "dashboard.weather.", 1)
+                } else {
+                    key
+                };
+                if keys.contains(&key.as_str()) {
+                    out.insert(key, value);
+                }
+            }
+        }
+        out
+    }
+    /// The media widget's cover art, as the dashboard gives its `player-art` image its pixels.
+    pub fn attach_art(&self, scene: &mut bead::render::Scene) {
+        if let Some((view, _)) = self.views.get("media") {
+            view.attach_art(scene);
+        }
+    }
+    /// `dashboard.do` from a canvas form: the dashboard's own transport handling.
+    pub fn act(&self, arg: &str, wake: crate::nacre_source::CallWake) {
+        if let Some((view, _)) = self.views.get("media").filter(|(view, _)| !view.parked()) {
+            view.act(arg, wake);
+        }
+    }
+    #[cfg(test)]
+    pub(crate) fn live(&self) -> Vec<&'static str> {
+        self.views
+            .iter()
+            .filter(|(_, (view, _))| !view.parked())
+            .map(|(widget, _)| *widget)
+            .collect()
+    }
+}
+
 #[derive(Clone)]
 pub struct Inputs {
     pub client: Option<crate::nacre_source::Client>,
@@ -504,6 +714,13 @@ pub(crate) fn canvas_spec_with_root(
                     if let Some(prefs) = &inputs.prefs {
                         runtime = runtime.with_prefs(prefs.clone())?;
                     }
+                    let choice = crate::dashboard::Choice {
+                        client: inputs.client.clone(),
+                        fixtures: None,
+                        prefs: inputs.prefs.clone(),
+                    };
+                    runtime = runtime
+                        .with_widget_data(Data::new(choice, inputs.desktop.get().cloned()))?;
                     Ok(runtime)
                 })()
             };

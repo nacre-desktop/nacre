@@ -895,6 +895,13 @@ return {
         ["network.rows"]={},["network.wifi_enabled"]=false,["notifications.rows"]={},
         ["status.updates_checked"]="Never checked",["status.updates_can_open"]=false,["status.updates_can_refresh"]=false,
         ["session.enabled"]=false,["session.busy"]=false,["session.confirm"]="",["session.confirm_action"]="",["session.message"]="",
+        -- W0 data widgets (crate::widgets::DATA_STORES; the editor and drag behaviors declare the same).
+        ["dashboard.state"]="unavailable",["dashboard.track"]="",["dashboard.track_detail"]="",["dashboard.artist"]="",["dashboard.album"]="",["dashboard.metric"]="",
+        ["dashboard.progress"]=0,["dashboard.progress.sweep"]=0,["dashboard.can_previous"]=false,["dashboard.can_toggle"]=false,["dashboard.can_next"]=false,["dashboard.art"]=false,["dashboard.control"]=false,
+        ["dashboard.weather.ready"]=false,["dashboard.weather.stale"]=false,["dashboard.weather.heading"]="",["dashboard.weather.summary"]="",["dashboard.weather.detail"]="",["dashboard.weather.metric"]="",
+        ["dashboard.weather.rows"]={},["dashboard.weather.secondary"]={},["dashboard.weather.code"]=-1,["dashboard.weather.day"]=true,["dashboard.weather.city"]="",["dashboard.weather.metrics"]={},["dashboard.weather.sun_times"]="",
+        ["calendar.ready"]=false,["calendar.today"]="",["calendar.initialized"]=false,["calendar.follow_today"]=false,["calendar.year"]=1970,["calendar.month"]=1,["dashboard.rows"]={},["dashboard.detail"]="",
+        ["dashboard.gauges"]={},["dashboard.gauge.cpu.value"]="—",["dashboard.gauge.cpu.sweep"]=0,["dashboard.gauge.memory.value"]="—",["dashboard.gauge.memory.sweep"]=0,["dashboard.gauge.storage.value"]="—",["dashboard.gauge.storage.sweep"]=0,
         ["status.hovered"]="",["status.peek.visible"]=false,["status.peek.kind"]="",["status.panel.kind"]="",
         ["widgets.drag.active"]=false,["widgets.drag.source"]={},["widgets.drag.destination"]="",
         ["widgets.drag.x"]=0,["widgets.drag.y"]=0,["widgets.drag.start_x"]=0,["widgets.drag.start_y"]=0,

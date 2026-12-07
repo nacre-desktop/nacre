@@ -197,7 +197,7 @@ local categories={
     {id="containers",label=ui.tr("bead.widgets.category-containers")},
     {id="yours",label=ui.tr("bead.widgets.category-yours")},
 }
-local widget_nav_ids={"clock","battery","sound","power","notifications","bluetooth","wifi","launcher","updates","workspaces","title","pill"}
+local widget_nav_ids={"clock","battery","sound","power","notifications","bluetooth","wifi","launcher","updates","workspaces","title","pill","media","weather","calendar","system"}
 for _,id in registry.plugins.widgets do
     if not table.find(widget_nav_ids,id) then table.insert(widget_nav_ids,id) end
 end
@@ -221,8 +221,8 @@ local function matches_category(item)
     if category=="yours" then return in_document(item.id) end
     if category=="bar" then return item.id=="launcher" or item.id=="workspaces" or item.id=="title" end
     if category=="status" then return table.find({"updates","sound","wifi","bluetooth","battery","notifications"},item.id)~=nil end
-    if category=="media" then return item.id=="sound" end
-    if category=="system" then return item.id=="power" or item.id=="updates" end
+    if category=="media" then return item.id=="sound" or item.id=="media" end
+    if category=="system" then return item.id=="power" or item.id=="updates" or item.id=="system" end
     if category=="containers" then return item.id=="pill" end
     return false
 end

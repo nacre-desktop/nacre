@@ -208,6 +208,44 @@ impl Choice {
     }
 }
 
+/// W0 desktop widgets: the page view behind one data widget, leasing only that widget's topic.
+/// Media, system and calendar read Today's projection; weather reads the Weather page's.
+pub(crate) fn widget_view(
+    choice: &Choice,
+    widget: &str,
+    desktop: Option<&Arc<bead::services::Desktop>>,
+) -> Option<Dashboard> {
+    let preview = choice.fixtures.is_some();
+    let topic = |topic: &str, fixture: &str| choice.open_named(topic, fixture).ok();
+    let today = |source: Option<Arc<dyn Source>>| {
+        let source = source.or_else(|| unavailable_source().ok())?;
+        Some(Dashboard::new(Page::Today, source, None, preview))
+    };
+    Some(match widget {
+        "media" => today(None)?
+            .with_player(topic("dashboard.player", "player"))
+            .with_controls(
+                None,
+                choice.client.clone().map(controls::Controls::new),
+                choice.client.clone(),
+            ),
+        "system" => today(None)?.with_overview(topic("dashboard.system", "system"), None, None),
+        "calendar" => today(Some(choice.open(Page::Today).ok()?))?.with_clock(
+            desktop
+                .and_then(|desktop| bead::source::Clock::attach(desktop.clone()).ok())
+                .map(|clock| Arc::new(clock) as Arc<dyn Source>),
+        ),
+        "weather" => Dashboard::new(
+            Page::Weather,
+            choice.open(Page::Weather).ok()?,
+            None,
+            preview,
+        )
+        .with_prefs(choice.prefs.clone()),
+        _ => return None,
+    })
+}
+
 pub fn spec(
     page: Page,
     palette: Arc<PathBuf>,

@@ -242,6 +242,13 @@ return {
         ["status.updates_checked"]="Never checked",["status.updates_can_open"]=false,["status.updates_can_refresh"]=false,
         ["session.enabled"]=false,["session.busy"]=false,["session.confirm"]="",["session.confirm_action"]="",
         ["session.message"]="",
+        -- W0 data widgets (crate::widgets::DATA_STORES; the app and drag behaviors declare the same).
+        ["dashboard.state"]="unavailable",["dashboard.track"]="",["dashboard.track_detail"]="",["dashboard.artist"]="",["dashboard.album"]="",["dashboard.metric"]="",
+        ["dashboard.progress"]=0,["dashboard.progress.sweep"]=0,["dashboard.can_previous"]=false,["dashboard.can_toggle"]=false,["dashboard.can_next"]=false,["dashboard.art"]=false,["dashboard.control"]=false,
+        ["dashboard.weather.ready"]=false,["dashboard.weather.stale"]=false,["dashboard.weather.heading"]="",["dashboard.weather.summary"]="",["dashboard.weather.detail"]="",["dashboard.weather.metric"]="",
+        ["dashboard.weather.rows"]={},["dashboard.weather.secondary"]={},["dashboard.weather.code"]=-1,["dashboard.weather.day"]=true,["dashboard.weather.city"]="",["dashboard.weather.metrics"]={},["dashboard.weather.sun_times"]="",
+        ["calendar.ready"]=false,["calendar.today"]="",["calendar.initialized"]=false,["calendar.follow_today"]=false,["calendar.year"]=1970,["calendar.month"]=1,["dashboard.rows"]={},["dashboard.detail"]="",
+        ["dashboard.gauges"]={},["dashboard.gauge.cpu.value"]="—",["dashboard.gauge.cpu.sweep"]=0,["dashboard.gauge.memory.value"]="—",["dashboard.gauge.memory.sweep"]=0,["dashboard.gauge.storage.value"]="—",["dashboard.gauge.storage.sweep"]=0,
         ["widgets.group"]="",
         ["widgets.select"]="",["widgets.scroll"]=0,["widgets.editing"]=true,["panel.open"]=true,
         ["view.width"]=0,["view.height"]=0,
@@ -315,6 +322,17 @@ return {
         ["services.audio"]=function(_) end,
         ["bluetooth.toggle_power"]=function(_) end,
         ["view.open"]=function(_) end,
+        -- The host routes the media widget's transport to the dashboard's own handling.
+        ["dashboard.do"]=function(_) end,
+        -- The calendar widget's month buttons, as on Today: browsing stops following today.
+        calendar_month=function(s,delta)
+            if type(delta)~="number" or delta%1~=0 or math.abs(delta)>1200 then return end
+            local month=s["calendar.month"]+delta
+            local year=s["calendar.year"]+math.floor((month-1)/12)
+            if year<1 or year>9999 then return end
+            s["calendar.follow_today"]=false
+            s["calendar.year"],s["calendar.month"]=year,(month-1)%12+1
+        end,
     },
     computed={
         ["bar.clock.text"]=function(s)

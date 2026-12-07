@@ -3,7 +3,7 @@
 local registry={}
 local context=require("context")
 local ui,kit=context.ui,context.kit
-local ids={"launcher","workspaces","title","pill","sound","wifi","bluetooth","battery","notifications","clock","power"}
+local ids={"launcher","workspaces","title","pill","sound","wifi","bluetooth","battery","notifications","clock","power","media","weather","calendar","system"}
 local function integer(n,lo,hi)
     return type(n)=="number" and n%1==0 and n>=lo and n<=hi
 end
@@ -31,13 +31,17 @@ local measured_width=require("bead.widgets.measure").width
 local translations={
     battery={title="bead.widgets.battery-title",description="bead.widgets.battery-description"},
     bluetooth={title="bead.widgets.bluetooth-title",description="bead.widgets.bluetooth-description"},
+    calendar={title="bead.widgets.calendar-title",description="bead.widgets.calendar-description"},
     clock={title="bead.widgets.clock-title",description="bead.widgets.clock-description"},
     launcher={title="bead.widgets.launcher-title",description="bead.widgets.launcher-description"},
+    media={title="bead.widgets.media-title",description="bead.widgets.media-description"},
     notifications={title="bead.widgets.notifications-title",description="bead.widgets.notifications-description"},
     pill={title="bead.widgets.pill-title",description="bead.widgets.pill-description"},
     power={title="bead.widgets.power-title",description="bead.widgets.power-description"},
     sound={title="bead.widgets.sound-title",description="bead.widgets.sound-description"},
+    system={title="bead.widgets.system-title",description="bead.widgets.system-description"},
     title={title="bead.widgets.window-title",description="bead.widgets.window-title-description"},
+    weather={title="bead.widgets.weather-title",description="bead.widgets.weather-description"},
     wifi={title="bead.widgets.wifi-title",description="bead.widgets.wifi-description"},
     workspaces={title="bead.widgets.workspaces-title",description="bead.widgets.workspaces-description"},
 }
