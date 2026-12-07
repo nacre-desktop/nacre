@@ -1,23 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! B0089: the Displays page over the Nacre N0063 contract (`displays` topic, `display.apply`,
-//! `display.confirm`, `display.revert`). Same shape as QML's `NacreDisplaysPage`, inside the
-//! registry's one "Connected devices" card: a "Displays" part (primary chips, Extend right/left,
-//! Mirror), a part per output (Scale, Resolution and refresh rate) and, while a change is pending,
-//! "Keep this display change?" with Keep and Revert. Two additions: the countdown the contract's
-//! `pending.deadline_ms` allows, and the Keep part first (QML put it last, below the fold on a
-//! small window, where a 20 s question is missed).
+//! `display.confirm`, `display.revert`). A card per part: with several monitors a "Displays"
+//! part (primary chips, Extend right/left, Mirror), a part per output (Scale, Resolution, Refresh
+//! rate) and, while a change is pending, "Keep this display change?" with Keep and Revert first
+//! (below the fold a 20 s question is missed), counting down as text and as a draining bar.
 //!
 //! Nothing here positions anything: it emits generic rows (`actions`, `select`) that
 //! `shell/settings/main.luau` maps to kit components. Output names, scales and modes in a click
 //! are re-resolved against the published topic and never trusted.
-use super::pages::{actions, healthy, help, opt, select, short};
+use super::pages::{actions, healthy, help, opt, part, select, short};
 use super::*;
 use nacre_protocol::displays::{DisplayOutput, DisplaysState};
-
-/// QML makes the mode list searchable above this many entries.
-const MODE_SEARCH: usize = 8;
-/// Most modes listed at once (the filter narrows the rest).
-const MODE_ROWS: usize = 64;
 
 /// Stops the one-second countdown wake when dropped.
 pub(super) struct Ticker {
@@ -64,7 +57,7 @@ impl Settings {
     }
 
     /// The rows of the Displays page, one heading per part the QML page drew.
-    pub(super) fn display_rows(&self, state: &State) -> Vec<Json> {
+    pub(super) fn display_rows(&self) -> Vec<Json> {
         let title = tr("bead.settings.displays-title", &[]);
         let Some(display) = self.displays() else {
             return vec![help(
@@ -74,6 +67,8 @@ impl Settings {
         };
         let blocked = self.display_blocked(&display);
         let primary = self.display_primary(&display).map(|o| o.name.clone());
+        // The arrangement part is for several monitors; mirroring is only mentioned to them.
+        let several = display.outputs.len() > 1;
         let description = if !display.can_configure {
             "bead.settings.displays-unavailable"
         } else if !display.can_mirror {
@@ -81,8 +76,11 @@ impl Settings {
         } else {
             "bead.settings.displays-description"
         };
-        let mut rows = vec![part("displays", &title, &tr(description, &[]))];
-        if display.outputs.len() > 1 {
+        let mut rows = Vec::new();
+        if several || !display.can_configure {
+            rows.push(part("displays", &title, &tr(description, &[])));
+        }
+        if several {
             rows.push(chips(
                 actions(
                     "displays.primary",
@@ -134,10 +132,12 @@ impl Settings {
             ));
         }
         for output in &display.outputs {
-            rows.extend(self.output_rows(output, &display, blocked, state));
+            rows.extend(self.output_rows(output, &display, blocked));
         }
         if let Some(pending) = display.pending {
-            let seconds = pending.deadline_ms.saturating_sub(now_ms()).div_ceil(1000);
+            let left = pending.deadline_ms.saturating_sub(now_ms());
+            let seconds = left.div_ceil(1000);
+            let whole = nacre_protocol::displays::CONFIRM_SECONDS as f64 * 1000.;
             let keep = |arg: &str, label: &str| opt(arg.into(), &tr(label, &[]), false, true);
             let mut first = vec![
                 part(
@@ -148,6 +148,8 @@ impl Settings {
                         &[("seconds", &seconds.to_string())],
                     ),
                 ),
+                json!({"id": "displays.keep.left", "kind": "level",
+                    "value": (left as f64 / whole).clamp(0., 1.)}),
                 chips(
                     actions(
                         "displays.keep.buttons",
@@ -168,13 +170,12 @@ impl Settings {
         rows
     }
 
-    /// "DP-1 · 2560×1440 · 60 Hz": Scale and Resolution and refresh rate.
+    /// "DP-1 · 2560×1440 · 60 Hz": Scale, Resolution and Refresh rate.
     fn output_rows(
         &self,
         output: &DisplayOutput,
         display: &DisplaysState,
         blocked: bool,
-        state: &State,
     ) -> Vec<Json> {
         let name = short(&output.name, 40);
         let id = format!("displays.out.{}", output.name);
@@ -195,7 +196,7 @@ impl Settings {
                 &nacre_protocol::displays::CONFIRM_SECONDS.to_string(),
             )],
         );
-        // QML draws both as drop-downs (`NacreSelect`): the scale list, and the modes, searchable above 8.
+        // Drop-downs, as QML drew them (`NacreSelect`): the scale, then the resolution and its rates.
         let scale_options: Vec<Json> = display
             .scales
             .iter()
@@ -214,50 +215,7 @@ impl Settings {
             scale_options,
             can,
         )];
-        if !output.modes.is_empty() {
-            let label = tr("bead.settings.displays-mode", &[]);
-            let searchable = output.modes.len() > MODE_SEARCH;
-            // QML filters on the typed text as one substring, case-insensitively.
-            let typed = if searchable {
-                state.pick.to_lowercase()
-            } else {
-                String::new()
-            };
-            let matching: Vec<(usize, &String)> = output
-                .modes
-                .iter()
-                .enumerate()
-                .filter(|(_, m)| m.to_lowercase().contains(&typed))
-                .collect();
-            let shown: Vec<Json> = matching
-                .iter()
-                .take(MODE_ROWS)
-                .map(|(i, m)| {
-                    opt(
-                        format!("do:disp-mode|{}|{i}", output.name),
-                        m,
-                        output.mode.as_ref() == Some(*m),
-                        can,
-                    )
-                })
-                .collect();
-            let mut row = select(&format!("{id}.mode"), &label, shown, can);
-            row["wide"] = true.into();
-            row["text"] = output.mode.clone().unwrap_or_default().into();
-            if searchable {
-                row["filter"] = tr("bead.settings.displays-mode-filter", &[]).into();
-                row["empty"] = tr("bead.settings.displays-mode-none", &[]).into();
-                let more = matching.len().saturating_sub(MODE_ROWS);
-                if more > 0 {
-                    row["more"] = tr(
-                        "bead.settings.displays-mode-more",
-                        &[("count", &more.to_string())],
-                    )
-                    .into();
-                }
-            }
-            rows.push(row);
-        }
+        rows.extend(mode_rows(output, &id, can));
         rows.insert(0, part(&id, &title, &note));
         rows
     }
@@ -365,7 +323,46 @@ fn chips(mut row: Json, per_row: u64) -> Json {
     row["per_row"] = per_row.into();
     row
 }
-/// A heading with a note inside the page's card (what `main.luau` draws for a `section` row without rows).
-fn part(id: &str, label: &str, description: &str) -> Json {
-    json!({"id": format!("section:{id}"), "kind": "section", "label": label, "description": description})
+/// Resolution and refresh rate as two menus over the one mode list (`WIDTHxHEIGHT@RATEHz`; the
+/// contract applies nothing else). A resolution keeps the current rate where that size has it,
+/// else takes the first listed; a rate keeps the size. Every option is an index into `modes`.
+fn mode_rows(output: &DisplayOutput, id: &str, can: bool) -> Vec<Json> {
+    let modes = output.modes.iter().enumerate();
+    let parts: Vec<(usize, &str, &str)> = modes
+        .filter_map(|(i, mode)| mode.split_once('@').map(|(size, rate)| (i, size, rate)))
+        .collect();
+    let current = output.mode.as_deref().and_then(|mode| mode.split_once('@'));
+    let (size, rate) = current.unwrap_or_default();
+    let pick = |i: usize| format!("do:disp-mode|{}|{i}", output.name);
+    let mut sizes: Vec<Json> = Vec::new();
+    let mut seen = Vec::new();
+    let mut rates = Vec::new();
+    for (i, s, r) in parts {
+        if s == size {
+            let hz = r.trim_end_matches("Hz").parse::<f64>().unwrap_or(0.);
+            let text = format!("{hz:.2}");
+            let text = text.trim_end_matches('0').trim_end_matches('.');
+            rates.push(opt(pick(i), &format!("{text} Hz"), r == rate, can));
+        }
+        match seen.iter().position(|known| *known == s) {
+            // The entry of this size at the current rate replaces the first one listed.
+            Some(at) if r == rate => sizes[at]["id"] = pick(i).into(),
+            Some(_) => {}
+            None => {
+                seen.push(s);
+                sizes.push(opt(pick(i), &s.replace('x', " × "), s == size, can));
+            }
+        }
+    }
+    let menu = |part: &str, label: &str, options: Vec<Json>| {
+        select(&format!("{id}.{part}"), &tr(label, &[]), options, can)
+    };
+    let mut rows = Vec::new();
+    if !sizes.is_empty() {
+        rows.push(menu("size", "bead.settings.displays-size", sizes));
+    }
+    if !rates.is_empty() {
+        rows.push(menu("rate", "bead.settings.displays-rate", rates));
+    }
+    rows
 }

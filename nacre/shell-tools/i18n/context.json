@@ -1300,8 +1300,8 @@
   "settings.registry.power.button.option.menu": "Settings registry/prototype; portable schema label or description.",
   "settings.registry.power.button.option.suspend": "Settings registry/prototype; portable schema label or description.",
   "settings.registry.power.description": "Settings registry/prototype; portable schema label or description.",
-  "settings.registry.power.fix.description": "Explicit owner action; package install/start remains behind normal authentication.",
-  "settings.registry.power.fix.label": "Fix the missing power service.",
+  "settings.registry.power.fix.description": "Settings registry, Power page: what the Set up button of the missing-service notice does.",
+  "settings.registry.power.fix.label": "Settings registry, Power page: notice shown instead of the profile rows while the power profile service is missing.",
   "settings.registry.power.hardware.alerts.description": "Settings registry/prototype; portable schema label or description.",
   "settings.registry.power.hardware.alerts.label": "Settings registry/prototype; portable schema label or description.",
   "settings.registry.power.hardware.button.description": "Settings registry/prototype; portable schema label or description.",
@@ -1333,8 +1333,6 @@
   "settings.registry.power.profiles.enabled.label": "Main switch for applying distinct AC and battery profiles.",
   "settings.registry.power.profiles.label": "Settings registry/prototype; portable schema label or description.",
   "settings.registry.power.profiles.unavailable": "Settings registry/prototype; portable schema label or description.",
-  "settings.registry.power.retry.description": "On-demand read-only probe.",
-  "settings.registry.power.retry.label": "Retry the power service probe.",
   "settings.registry.power.saver.enabled.description": "Settings registry/prototype; portable schema label or description.",
   "settings.registry.power.saver.enabled.label": "Settings registry/prototype; portable schema label or description.",
   "settings.registry.power.saver.label": "Settings registry/prototype; portable schema label or description.",
@@ -1482,7 +1480,6 @@
   "software.aur.provenance": "Registered profile AUR review policy and its provenance; no package action is performed by opening Settings.",
   "software.aur.provenance-description": "Registered profile AUR review policy and its provenance; no package action is performed by opening Settings.",
   "software.aur.required": "Registered profile AUR review policy and its provenance; no package action is performed by opening Settings.",
-  "software.aur.section": "Registered profile AUR review policy and its provenance; no package action is performed by opening Settings.",
   "software.aur.setting": "Registered profile AUR review policy and its provenance; no package action is performed by opening Settings.",
   "software.catalog.extensions.description": "Software library navigation label or description.",
   "software.catalog.extensions.import.description": "Software library navigation label or description.",
@@ -1731,5 +1728,8 @@
   "settings.registry.edge.bottom": "Portable Settings label or explanation.",
   "settings.registry.appearance.frame.edges.label": "Portable Settings label or explanation.",
   "settings.registry.panels.lips.handles.label": "Portable Settings label or explanation.",
-  "settings.registry.panels.lips.handles.description": "Portable Settings label or explanation."
+  "settings.registry.panels.lips.handles.description": "Portable Settings label or explanation.",
+  "settings.registry.network.saved.label": "Settings registry; page, row, section or action.",
+  "settings.registry.network.saved.description": "Settings registry; page, row, section or action.",
+  "settings.registry.system.advanced.label": "Settings registry; page, row, section or action."
 }

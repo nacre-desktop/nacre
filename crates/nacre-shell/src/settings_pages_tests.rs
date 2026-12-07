@@ -176,8 +176,13 @@ async fn lab(topics: Vec<(&str, Json)>, methods: &[&str]) -> Lab {
                     }
                 }
                 Message::Call { id, m, p, .. } => {
+                    // `dev_wait` never finishes pairing: its prompt stays open.
+                    let waits = m == "bluetooth.pair" && p["device"] == "dev_wait";
                     if m != "daemon.status" {
                         let _ = calls_tx.send((m.clone(), p));
+                    }
+                    if waits {
+                        continue;
                     }
                     let code = failing.lock().unwrap().get(&m).cloned();
                     let reply = match code {
@@ -258,7 +263,10 @@ fn has(id: &'static str) -> impl Fn(&BTreeMap<String, Value>) -> bool {
     move |m| items(m).iter().any(|r| r["id"] == id)
 }
 fn option_args(row: &Json) -> Vec<String> {
-    row["options"]
+    option_args_of(&row["options"])
+}
+fn option_args_of(options: &Json) -> Vec<String> {
+    options
         .as_array()
         .unwrap()
         .iter()
@@ -740,27 +748,29 @@ async fn theme_targets_show_their_status_and_retheme_through_set_target() {
     let at = stores("colors/app-theming");
     let model = until(&settings, &at, |m| {
         items(m).iter().any(|r| {
-            r["id"] == "colors/app-theming.targets.gtk4"
-                && r["description"]
-                    .as_str()
-                    .is_some_and(|d| d.contains("not installed"))
+            r["id"] == "colors/app-theming.targets.gtk4" && r["tag"] == "Tool not installed"
         })
     })
     .await;
     assert_eq!(l.call().await, ("colors.targets".into(), json!({})));
     let rows = items(&model);
+    // A switch per app: on offers off, with the published status as its tag.
     let gtk3 = row(&rows, "colors/app-theming.targets.gtk3");
     assert_eq!(
-        option_args(gtk3),
-        ["do:app-theme|gtk3|on", "do:app-theme|gtk3|off"]
+        (&gtk3["kind"], &gtk3["checked"], &gtk3["action"]),
+        (
+            &json!("toggle"),
+            &json!(true),
+            &json!("do:app-theme|gtk3|off")
+        )
     );
-    assert_eq!(gtk3["options"][0]["selected"], true);
+    let gtk4 = row(&rows, "colors/app-theming.targets.gtk4");
     assert_eq!(
-        row(&rows, "colors/app-theming.targets.gtk4")["options"][0]["selected"],
-        false
+        (&gtk4["checked"], &gtk4["action"]),
+        (&json!(false), &json!("do:app-theme|gtk4|on"))
     );
     // The four statuses the publisher writes, each with its own text.
-    let say = |id: &str| row(&rows, id)["description"].as_str().unwrap().to_string();
+    let say = |id: &str| row(&rows, id)["tag"].as_str().unwrap().to_string();
     let texts = [
         say("colors/app-theming.targets.gtk3"),
         say("colors/app-theming.targets.gtk4"),
@@ -968,16 +978,25 @@ async fn sound_page_sets_levels_mute_and_default_by_the_published_shape() {
         50.0,
         "perceptual: cube root of 0.125"
     );
+    // Output, Input and Application audio are a card each; the default device has the radio mark.
+    let cards: Vec<Json> = nested_items(&model)
+        .iter()
+        .map(|c| c["label"].clone())
+        .collect();
+    assert_eq!(cards, ["Output", "Input", "Application audio", ""]);
+    assert_eq!(row(&rows, "node:out")["mark"]["on"], true, "default output");
+    let other = &row(&rows, "node:hdmi")["mark"];
     assert_eq!(
-        row(&rows, "node:out")["buttons"][0]["selected"],
-        true,
-        "default output"
+        (&other["on"], &other["id"], &other["enabled"]),
+        (&json!(false), &json!("do:default|hdmi"), &json!(true))
     );
-    assert_eq!(row(&rows, "node:hdmi")["buttons"][1]["icon"], "volume_off");
+    assert_eq!(row(&rows, "node:hdmi")["buttons"][0]["icon"], "volume_off");
     assert!(
-        row(&rows, "node:app")["buttons"].as_array().unwrap().len() == 1,
-        "streams have no default button"
+        row(&rows, "node:app")["mark"].is_null(),
+        "streams are never the default"
     );
+    // No measured level, no meter: the lab publishes no `audio.peak`.
+    assert!(row(&rows, "node:in")["meter"].is_null());
     // The default output is addressed as the sink; another node by its name; the slider is cubic.
     settings.act("do:vol|out|60", "", wake());
     assert_eq!(l.call().await.1, json!({"target": "sink", "value": 0.216}));
@@ -1033,7 +1052,7 @@ async fn network_page_scans_lists_a_network_once_and_asks_again_after_a_refused_
         "one row per network"
     );
     assert!(
-        rows.iter().all(|r| r["id"] != "network.refused"),
+        row(&rows, "ap:home")["error"].is_null(),
         "nothing was tried yet"
     );
     assert_eq!(
@@ -1050,8 +1069,13 @@ async fn network_page_scans_lists_a_network_once_and_asks_again_after_a_refused_
     settings.act("do:net-connect|home", "", wake());
     let sent = join("wrong-password");
     assert_eq!(l.call().await, ("network.connect".into(), sent));
-    // The daemon reports the refusal in the topic: the password row is back, with the reason.
-    let rows = items(&until(&settings, &at, has("network.refused")).await);
+    // The daemon reports the refusal in the topic: the password row is back, the reason on its row.
+    let refused = |m: &BTreeMap<String, Value>| {
+        items(m)
+            .iter()
+            .any(|r| r["id"] == "ap:home" && r["error"].is_string())
+    };
+    let rows = items(&until(&settings, &at, refused).await);
     assert_eq!(row(&rows, "network.password")["kind"], "secret");
     l.barrier().await;
     settings.project(&at);
@@ -1246,11 +1270,15 @@ async fn network_page_joins_open_and_secured_networks_and_forgets_saved_ones() {
     let mut l = lab(
         vec![
             ("network", json!({"health": health(), "wireless_enabled": true,
-                "devices": {"order": [], "items": {}},
+                "devices": {"order": ["wlan0", "eth0"], "items": {
+                    "wlan0": {"name": "wlan0", "kind": "wifi", "connected": false},
+                    "eth0": {"name": "enp3s0", "kind": "ethernet", "connected": true}}},
                 "access_points": {"order": ["home", "cafe"], "items": {
                     "home": {"device": "wlan0", "name": "Home", "strength": 70, "secured": true, "active": false},
                     "cafe": {"device": "wlan0", "name": "Cafe", "strength": 40, "secured": false, "active": false}}},
-                "connections": {"order": ["c1"], "items": {"c1": {"name": "Old", "kind": "wifi", "active": false, "ssid": "Old"}}}})),
+                "connections": {"order": ["c1", "v1"], "items": {
+                    "c1": {"name": "Old", "kind": "wifi", "active": false, "ssid": "Old", "autoconnect": true},
+                    "v1": {"name": "Work", "kind": "vpn", "active": false}}}})),
             ("settings.store.desktop", desktop()),
         ],
         &["settings.set", "network.connect", "network.forget", "network.set_wifi"],
@@ -1258,7 +1286,22 @@ async fn network_page_joins_open_and_secured_networks_and_forgets_saved_ones() {
     .await;
     let settings = Settings::new(Some(l.client.clone()), &root()).unwrap();
     let at = stores("network");
-    until(&settings, &at, has("ap:home")).await;
+    let rows = items(&until(&settings, &at, has("ap:home")).await);
+    // The switch leads; signal and lock are in the row; wired devices and VPN profiles are listed (D7).
+    assert_eq!(rows[1]["id"], "network.wifi");
+    assert_eq!(rows[1]["action"], "do:wifi|off");
+    let home = row(&rows, "ap:home");
+    assert_eq!(
+        (&home["icon"], &home["lock"], &home["detail"]),
+        (&json!("wifi"), &json!(true), &json!("Secured"))
+    );
+    assert_eq!(row(&rows, "ap:cafe")["icon"], "wifi_2_bar");
+    let wired = row(&rows, "wired:eth0");
+    assert_eq!(
+        (&wired["detail"], &wired["tags"]),
+        (&json!("enp3s0"), &json!(["Connected"]))
+    );
+    assert_eq!(row(&rows, "vpn:v1")["title"], "Work");
     settings.act("do:net-connect|cafe", "", wake());
     assert_eq!(
         l.call().await,
@@ -1290,14 +1333,49 @@ async fn network_page_joins_open_and_secured_networks_and_forgets_saved_ones() {
         settings.project(&at);
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
-    // Forgetting needs the confirming press.
+    // Saved networks are a sub-page behind a link; forgetting needs the confirming press.
+    let rows = items(&settings.project(&at));
+    assert_eq!(row(&rows, "network.saved")["page"], "network/saved");
+    assert!(rows.iter().all(|r| r["id"] != "saved:c1"));
+    settings.act("page:network/saved", "", wake());
+    let saved = stores("network/saved");
+    let model = until(&settings, &saved, has("saved:c1")).await;
+    assert_eq!(model["settings.back"], Value::Text("Network".into()));
+    let rows = items(&model);
+    let old = row(&rows, "saved:c1");
+    assert_eq!(old["tags"], json!(["Joins automatically"]));
+    assert_eq!(old["buttons"][0]["id"], "do:confirm|forget:c1");
     settings.act("do:net-forget|c1", "", wake());
     assert!(l.quiet());
     settings.act("do:confirm|forget:c1", "", wake());
+    let rows = items(&settings.project(&saved));
+    assert_eq!(
+        row(&rows, "saved:c1")["buttons"][0]["id"],
+        "do:net-forget|c1"
+    );
     settings.act("do:net-forget|c1", "", wake());
     assert_eq!(
         l.call().await,
         ("network.forget".into(), json!({"connection": "c1"}))
+    );
+    for _ in 0..100 {
+        settings.project(&at);
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    // A network that hides its name: the typed name and password go out once (N0042).
+    settings.act("do:net-hidden", "", wake());
+    let rows = items(&settings.project(&at));
+    assert_eq!(row(&rows, "network.hidden.name")["kind"], "field");
+    assert_eq!(row(&rows, "network.password")["join"], "do:net-join-hidden");
+    settings.secret("cellar door");
+    settings.act("do:net-join-hidden", " Cellar ", wake());
+    assert_eq!(
+        l.call().await,
+        (
+            "network.connect".into(),
+            json!({"device": "wlan0", "secret": "cellar door",
+            "target": {"kind": "hidden_ssid", "id": "Cellar"}})
+        )
     );
     for _ in 0..100 {
         settings.project(&at);
@@ -1311,27 +1389,61 @@ async fn network_page_joins_open_and_secured_networks_and_forgets_saved_ones() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn bluetooth_page_powers_scans_and_connects_known_devices_only() {
+async fn bluetooth_page_powers_scans_pairs_connects_and_forgets_known_devices_only() {
+    let device = |name: &str, connected: bool, paired: bool| {
+        json!({"adapter": "hci0", "name": name, "connected": connected, "paired": paired,
+            "trusted": connected, "pairing": false})
+    };
+    let mut buds = device("Buds", true, true);
+    buds["battery"] = json!(80);
     let mut l = lab(
         vec![
             ("bluetooth", json!({"health": health(),
                 "adapters": {"order": ["hci0"], "items": {"hci0": {"name": "Laptop", "powered": true, "discovering": false}}},
-                "devices": {"order": ["dev_1", "dev_2"], "items": {
-                    "dev_1": {"adapter": "hci0", "name": "Buds", "connected": true, "paired": true, "trusted": true, "pairing": false, "battery": 80},
-                    "dev_2": {"adapter": "hci0", "name": "Speaker", "connected": false, "paired": true, "trusted": false, "pairing": false}}}})),
+                "devices": {"order": ["dev_1", "dev_2", "dev_3", "dev_wait"], "items": {
+                    "dev_1": buds, "dev_2": device("Speaker", false, true),
+                    "dev_3": device("Keyboard", false, false), "dev_wait": device("Mouse", false, false)}}})),
+            ("bluetooth.pairing", json!({"health": health(), "prompt":
+                {"device": "dev_wait", "kind": "confirm", "name": "Mouse", "code": "123456", "timeout_ms": 60000}})),
             ("settings.store.desktop", desktop()),
         ],
-        &["settings.set", "bluetooth.set_power", "bluetooth.set_discovery", "bluetooth.connect", "bluetooth.disconnect", "bluetooth.set_trusted"],
+        &["settings.set", "bluetooth.set_power", "bluetooth.set_discovery", "bluetooth.connect", "bluetooth.disconnect",
+            "bluetooth.set_trusted", "bluetooth.forget", "bluetooth.pair", "bluetooth.pair.respond", "bluetooth.pair.cancel"],
     )
     .await;
     let settings = Settings::new(Some(l.client.clone()), &root()).unwrap();
+    // The connect after a pairing is sent from a projection: it needs the window's wake.
+    settings.subscribe(Arc::new(|| {}));
     let at = stores("bluetooth");
     let model = until(&settings, &at, has("btdev:dev_1")).await;
     let rows = items(&model);
-    assert_eq!(row(&rows, "btdev:dev_1")["detail"], "Connected · 80%");
+    // The switch, then "My devices" (paired) and "Nearby devices" as cards.
+    let cards: Vec<Json> = nested_items(&model)
+        .iter()
+        .map(|c| c["label"].clone())
+        .collect();
+    assert_eq!(cards, ["", "My devices", "Nearby devices"]);
+    let power = row(&rows, "bt:hci0");
     assert_eq!(
-        row(&rows, "btdev:dev_1")["buttons"][0]["id"],
-        "do:bt-disconnect|dev_1"
+        (&power["kind"], &power["label"], &power["action"]),
+        (
+            &json!("toggle"),
+            &json!("Bluetooth"),
+            &json!("do:bt-power|hci0|off")
+        )
+    );
+    // State is a tag; Connect or Disconnect is the row's action; Trust and Forget sit behind the overflow.
+    let buds = row(&rows, "btdev:dev_1");
+    assert_eq!(
+        (&buds["tags"], &buds["detail"]),
+        (&json!(["Connected"]), &json!("Battery 80%"))
+    );
+    assert_eq!(buds["buttons"][0]["id"], "do:bt-disconnect|dev_1");
+    assert_eq!(buds["more"][0]["id"], "do:bt-trust|dev_1|off");
+    assert_eq!(buds["more"][1]["id"], "do:confirm|bt-forget:dev_1");
+    assert_eq!(
+        row(&rows, "btdev:dev_3")["buttons"][0]["id"],
+        "do:bt-pair|dev_3"
     );
     settings.act("do:bt-connect|dev_2", "", wake());
     assert_eq!(
@@ -1354,20 +1466,6 @@ async fn bluetooth_page_powers_scans_and_connects_known_devices_only() {
         )
     );
     pause().await;
-    settings.act("do:bt-power|hci0|off", "", wake());
-    assert_eq!(
-        l.call().await,
-        (
-            "bluetooth.set_power".into(),
-            json!({"adapter": "hci0", "powered": false})
-        )
-    );
-    pause().await;
-    // Trust is a second button on each device: it writes the opposite of what is published.
-    assert_eq!(
-        row(&rows, "btdev:dev_1")["buttons"][1]["id"],
-        "do:bt-trust|dev_1|off"
-    );
     settings.act("do:bt-trust|dev_2|on", "", wake());
     assert_eq!(
         l.call().await,
@@ -1377,9 +1475,69 @@ async fn bluetooth_page_powers_scans_and_connects_known_devices_only() {
         )
     );
     pause().await;
+    // Forget asks once more in the row, then removes the device.
+    settings.act("do:bt-forget|dev_2", "", wake());
+    settings.act("do:confirm|bt-forget:dev_2", "", wake());
+    let rows = items(&settings.project(&at));
+    assert_eq!(
+        option_args_of(&row(&rows, "btdev:dev_2")["buttons"]),
+        ["do:bt-forget|dev_2", "do:cancel"]
+    );
+    settings.act("do:bt-forget|dev_2", "", wake());
+    assert_eq!(
+        l.call().await,
+        ("bluetooth.forget".into(), json!({"device": "dev_2"}))
+    );
+    pause().await;
+    // Pairing makes the control centre's calls (N0045); a paired device is connected next.
+    settings.act("do:bt-pair|dev_3", "", wake());
+    assert_eq!(
+        l.call().await,
+        ("bluetooth.pair".into(), json!({"device": "dev_3"}))
+    );
+    pause().await;
+    assert_eq!(
+        l.call().await,
+        ("bluetooth.connect".into(), json!({"device": "dev_3"}))
+    );
+    pause().await;
+    // While the agent waits, its prompt is under the device and is answered from there.
+    settings.act("do:bt-pair|dev_wait", "", wake());
+    assert_eq!(l.call().await.0, "bluetooth.pair");
+    let asked = |m: &BTreeMap<String, Value>| {
+        items(m)
+            .iter()
+            .any(|r| r["id"] == "bluetooth.prompt" && r["label"].to_string().contains("123456"))
+    };
+    let rows = items(&until(&settings, &at, asked).await);
+    assert_eq!(row(&rows, "btdev:dev_wait")["busy"], true);
+    assert_eq!(
+        option_args(row(&rows, "bluetooth.prompt")),
+        ["do:bt-pair-answer", "do:bt-pair-cancel"]
+    );
+    settings.act("do:bt-pair-answer", "", wake());
+    assert_eq!(
+        l.call().await,
+        (
+            "bluetooth.pair.respond".into(),
+            json!({"device": "dev_wait", "accept": true})
+        )
+    );
+    // Leaving the page gives the pairing up.
+    settings.act("page:sound", "", wake());
+    assert_eq!(
+        l.call().await,
+        (
+            "bluetooth.pair.cancel".into(),
+            json!({"device": "dev_wait"})
+        )
+    );
     // An id the daemon never published is not sent.
     settings.act("do:bt-connect|../../x", "", wake());
     settings.act("do:bt-trust|../../x|on", "", wake());
+    settings.act("do:bt-pair|../../x", "", wake());
+    settings.act("do:bt-forget|../../x", "", wake());
+    tokio::time::sleep(Duration::from_millis(50)).await;
     assert!(l.quiet());
 }
 
@@ -1540,17 +1698,22 @@ async fn power_page_refreshes_and_starts_the_service_with_the_packages_menu_as_f
     let settings = Settings::new(Some(l.client.clone()), &root()).unwrap();
     settings.subscribe(Arc::new(|| {}));
     let at = stores("power");
-    let model = until(&settings, &at, has("power.profiles.fix")).await;
+    // Without the service: one notice with its way out, and no dimmed profile rows under it.
+    let model = until(&settings, &at, |m| {
+        has("power.profiles.fix")(m) && !has("power.profiles.enabled")(m)
+    })
+    .await;
     let rows = items(&model);
     assert_eq!(
-        row(&rows, "power.profiles.retry")["options"][0]["id"],
-        "do:refresh-caps"
+        option_args(row(&rows, "power.profiles.fix")),
+        ["do:open|power-service"]
     );
     assert_eq!(
-        row(&rows, "power.profiles.fix")["action"],
-        "do:open|power-service"
+        row(&rows, "power.profiles.fix")["options"][0]["label"],
+        "Set up"
     );
-    settings.act("do:refresh-caps", "", wake());
+    assert!(rows.iter().all(|r| r["id"] != "power.profiles.ac"));
+    // Opening the page asks the daemon to look again: the service may have been set up meanwhile.
     assert_eq!(l.call().await, ("capabilities.refresh".into(), json!({})));
     settle_calls(&settings, &at).await;
     settings.act("do:open|power-service", "", wake());
@@ -1598,14 +1761,46 @@ async fn system_page_shows_the_status_and_launches_the_aur_policy_and_setup() {
     .await;
     let settings = Settings::new(Some(l.client.clone()), &root()).unwrap();
     let at = stores("system");
-    let model = until(&settings, &at, has("status.release")).await;
+    let model = until(&settings, &at, |m| {
+        items(m)
+            .iter()
+            .any(|r| r["id"] == "system.health" && r["kind"] == "link")
+    })
+    .await;
     assert_eq!(l.call().await, ("system.status".into(), json!({})));
     let rows = items(&model);
+    // About first: the release, Update with when the list was last checked, then Welcome.
+    let ids: Vec<&str> = rows.iter().filter_map(|r| r["id"].as_str()).collect();
+    assert_eq!(
+        ids[..4],
+        [
+            "section:system.about",
+            "status.release",
+            "system.update",
+            "system.welcome"
+        ]
+    );
     assert_eq!(row(&rows, "status.release")["value"], "0123456789ab");
+    let update = row(&rows, "system.update");
+    assert_eq!(
+        (&update["description"], &update["action"]),
+        (
+            &json!("Update list checked 2 h ago"),
+            &json!("do:open|updates")
+        )
+    );
+    // Health is one line that says what needs a look; it opens to the details.
+    let health = row(&rows, "system.health");
+    assert_eq!(
+        (&health["label"], &health["description"]),
+        (&json!("Needs a look: 1"), &json!("nacre-brain"))
+    );
+    assert!(rows.iter().all(|r| r["id"] != "status.drift"));
+    settings.act("do:expand", "", wake());
+    let rows = items(&settings.project(&at));
     assert_eq!(row(&rows, "status.service:nacre-brain")["value"], "failed");
     assert_eq!(row(&rows, "status.drift")["value"], "2");
     assert_eq!(row(&rows, "status.config")["value"], "Valid");
-    assert_eq!(row(&rows, "status.updates")["value"], "2 h ago");
     // Read-only: the status rows have no button, and the AUR policy shows its provenance.
     let aur = row(&rows, "system.packages.aurProvenance");
     assert_eq!(aur["action"], "do:open|aur-review-policy");
@@ -1633,7 +1828,9 @@ async fn system_page_shows_the_status_and_launches_the_aur_policy_and_setup() {
     // N0234: without Nacre AI its pages are not reachable by id either.
     assert_eq!(settings.page_for("nacre-ai"), "addons");
     assert_eq!(settings.page_for("panels/ai-sidebar"), "panels");
-    assert_eq!(row(&addons, "addon.brain")["action"], "do:open|setup");
+    // A card per missing add-on, named after it, with Install.
+    assert_eq!(row(&addons, "section:addon.brain")["label"], "Brain");
+    assert_eq!(option_args(row(&addons, "addon.brain")), ["do:open|setup"]);
     settings.act("do:open|setup", "", wake());
     assert_eq!(
         l.call().await,
@@ -1773,8 +1970,8 @@ async fn displays_page_draws_the_qml_cards_from_the_topic() {
             .any(|r| r["id"] == "section:displays.out.DP-1")
     })
     .await;
-    // One registry card holds the parts QML drew.
-    assert_eq!(nested_items(&model).len(), 1);
+    // A card per part: the arrangement, then each monitor.
+    assert_eq!(nested_items(&model).len(), 3);
     let rows = items(&model);
     let parts: Vec<&str> = rows
         .iter()
@@ -1784,7 +1981,6 @@ async fn displays_page_draws_the_qml_cards_from_the_topic() {
     assert_eq!(
         parts,
         [
-            "section:displays.devices",
             "section:displays",
             "section:displays.out.DP-1",
             "section:displays.out.HDMI-A-1"
@@ -1848,39 +2044,34 @@ async fn displays_page_draws_the_qml_cards_from_the_topic() {
         "125 %"
     );
     assert_eq!(row(&rows, "displays.out.HDMI-A-1.scale")["text"], "125%");
-    let mode = row(&rows, "displays.out.DP-1.mode");
-    assert_eq!(mode["kind"], "select", "the modes are a drop-down too");
-    assert_eq!(mode["options"][0]["selected"], true);
-    assert_eq!(mode["options"][1]["id"], "do:disp-mode|DP-1|1");
-    assert!(mode["filter"].is_null(), "few modes need no search");
-    let long = row(&rows, "displays.out.HDMI-A-1.mode");
+    // Resolution and refresh rate are two menus over the one mode list; each option is a mode.
+    let labels = |row: &Json| -> Vec<String> {
+        let options = row["options"].as_array().unwrap().iter();
+        options
+            .map(|o| o["label"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let size = row(&rows, "displays.out.DP-1.size");
     assert_eq!(
-        (
-            long["kind"].clone(),
-            long["options"].as_array().unwrap().len()
-        ),
-        (json!("select"), 12)
+        (&size["kind"], &size["text"]),
+        (&json!("select"), &json!("1920 × 1080"))
     );
-    assert_eq!(long["filter"], "Filter modes");
-    assert!(
-        long["more"].is_null(),
-        "the whole list scrolls in the popup"
-    );
-    // The filter field narrows the long list by the typed text, case-insensitively.
-    let filtered = stores("displays")
-        .reconcile(&BTreeMap::from([(
-            "settings.pick.text".into(),
-            Value::Text("1920X1080".into()),
-        )]))
-        .unwrap();
-    settings.project(&filtered);
-    let rows = items(&settings.project(&filtered));
+    assert_eq!(labels(size), ["1920 × 1080", "1280 × 720"]);
     assert_eq!(
-        row(&rows, "displays.out.HDMI-A-1.mode")["options"]
-            .as_array()
-            .unwrap()
-            .len(),
-        1
+        option_args(size),
+        ["do:disp-mode|DP-1|0", "do:disp-mode|DP-1|2"]
+    );
+    let rate = row(&rows, "displays.out.DP-1.rate");
+    assert_eq!(labels(rate), ["60 Hz", "144 Hz"]);
+    assert_eq!(
+        option_args(rate),
+        ["do:disp-mode|DP-1|0", "do:disp-mode|DP-1|1"]
+    );
+    assert_eq!(rate["options"][0]["selected"], true);
+    assert_eq!(
+        labels(row(&rows, "displays.out.HDMI-A-1.size")).len(),
+        12,
+        "every size is listed; the menu scrolls"
     );
     // A compositor that can mirror offers it.
     drop(settings);
@@ -1895,6 +2086,49 @@ async fn displays_page_draws_the_qml_cards_from_the_topic() {
         option_args(row(&rows, "displays.arrange")).last().unwrap(),
         "do:disp-arrange|mirror"
     );
+    // One monitor has nothing to arrange: no arrangement card and no word about mirroring.
+    drop(settings);
+    let mut one = displays_topic(false, None);
+    one["outputs"] = json!([one["outputs"][0]]);
+    let l = lab(vec![("displays", one)], &DISPLAY_METHODS).await;
+    let settings = Settings::new(Some(l.client.clone()), &root()).unwrap();
+    let rows = items(&until(&settings, &at, has("displays.out.DP-1.scale")).await);
+    assert_eq!(rows[0]["id"], "section:displays.out.DP-1");
+}
+
+/// Owner 2026-12-07: Night light is a row of Displays. It shows the state the control centre's
+/// tile shows and makes the same call; it is fixed while another tool owns it.
+#[tokio::test(flavor = "current_thread")]
+async fn displays_page_has_the_night_light_switch_of_the_control_centre() {
+    let at = stores("displays");
+    for external in [false, true] {
+        let controls =
+            json!({"health": health(), "night_light": {"enabled": false, "external": external}});
+        let mut l = lab(
+            vec![
+                ("displays", displays_topic(false, None)),
+                ("controls", controls),
+            ],
+            &["night_light.set"],
+        )
+        .await;
+        let settings = Settings::new(Some(l.client.clone()), &root()).unwrap();
+        let rows = items(&until(&settings, &at, has("displays.night-light")).await);
+        let night = row(&rows, "displays.night-light");
+        assert_eq!(
+            (&night["kind"], &night["checked"], &night["action"]),
+            (&json!("toggle"), &json!(false), &json!("do:night-light|on"))
+        );
+        assert_eq!(night["enabled"], !external);
+        settings.act("do:night-light|on", "", wake());
+        if external {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            assert!(l.quiet());
+        } else {
+            let sent = l.call().await;
+            assert_eq!(sent, ("night_light.set".into(), json!({"enabled": true})));
+        }
+    }
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -1997,6 +2231,9 @@ async fn displays_page_counts_down_and_keeps_or_reverts_a_pending_change() {
         row(&rows, "section:displays.keep")["label"],
         "Keep this display change?"
     );
+    // What is left of the 20 s, as a bar: 14.5 s of them.
+    let left = row(&rows, "displays.keep.left")["value"].as_f64().unwrap();
+    assert!((0.6..0.75).contains(&left), "{left}");
     let at_part = |id: &str| rows.iter().position(|r| r["id"] == id).unwrap();
     assert!(
         at_part("section:displays.keep") < at_part("section:displays"),
@@ -2187,14 +2424,16 @@ fn topics_for_goldens() -> Vec<(&'static str, Json)> {
         ),
         (
             "network",
-            json!({"health": health(), "wireless_enabled": true, "devices": {"order": [], "items": {}},
+            json!({"health": health(), "wireless_enabled": true,
+            "devices": {"order": ["eth0"], "items": {"eth0": {"name": "enp3s0", "kind": "ethernet", "connected": false}}},
             "access_points": {"order": ["home", "cafe", "guest"], "items": {
-                "home": {"device": "wlan0", "name": "Home network", "strength": 82, "secured": true, "active": true, "connection": "c1"},
+                "home": {"device": "wlan0", "name": "Home network", "strength": 82, "secured": true, "active": true, "connection": "c1", "frequency_mhz": 5180},
                 "cafe": {"device": "wlan0", "name": "Cafe", "strength": 55, "secured": false, "active": false},
                 "guest": {"device": "wlan0", "name": "Neighbour", "strength": 31, "secured": true, "active": false}}},
-            "connections": {"order": ["c1", "c2"], "items": {
-                "c1": {"name": "Home network", "kind": "wifi", "active": true, "ssid": "Home network"},
-                "c2": {"name": "Office", "kind": "wifi", "active": false, "ssid": "Office"}}}}),
+            "connections": {"order": ["c1", "c2", "v1"], "items": {
+                "c1": {"name": "Home network", "kind": "wifi", "active": true, "ssid": "Home network", "autoconnect": true},
+                "c2": {"name": "Office", "kind": "wifi", "active": false, "ssid": "Office"},
+                "v1": {"name": "Work VPN", "kind": "wireguard", "active": true}}}}),
         ),
         (
             "bluetooth",
@@ -2211,6 +2450,10 @@ fn topics_for_goldens() -> Vec<(&'static str, Json)> {
             "scales": [1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0],
             "outputs": [display_output("DP-1", 0, 1.0, few_modes(), "1920x1080@60.000Hz"),
                         display_output("HDMI-A-1", 1920, 1.25, many_modes(), "640x360@60.000Hz")]}),
+        ),
+        (
+            "controls",
+            json!({"health": health(), "night_light": {"enabled": true, "external": false}}),
         ),
         (
             "battery",

@@ -106,9 +106,8 @@ fn launch(key: &str) -> Option<Launch> {
                 ),
             )),
         ),
-        "audio-manager" | "connection-editor" | "setup" | "ai-workspace" | "aur-review-policy" => {
-            ("tools.launch", json!({"tool": key}), None)
-        }
+        "audio-manager" | "connection-editor" | "setup" | "ai-workspace" | "aur-review-policy"
+        | "updates" => ("tools.launch", json!({"tool": key}), None),
         _ => return None,
     })
 }
@@ -193,27 +192,41 @@ fn requires(id: &str, label: &str) -> Json {
         &format!("{label}: {}", tr("bead.settings.requires-contract", &[])),
     )
 }
-fn on_off(id: &str, label: &str, description: &str, on: bool, arg: &str, enabled: bool) -> Json {
-    actions(
-        id,
-        label,
-        description,
-        vec![
-            opt(
-                format!("do:{arg}|on"),
-                &tr("bead.settings.on", &[]),
-                on,
-                enabled,
-            ),
-            opt(
-                format!("do:{arg}|off"),
-                &tr("bead.settings.off", &[]),
-                !on,
-                enabled,
-            ),
-        ],
-        enabled,
-    )
+/// A switch whose press is a `do:` op (device power, an app's theme), not a store write (A8).
+fn switch(id: &str, label: &str, description: &str, on: bool, arg: &str, enabled: bool) -> Json {
+    json!({"id": id, "kind": "toggle", "label": label, "description": description, "checked": on,
+        "action": format!("do:{arg}|{}", if on { "off" } else { "on" }), "enabled": enabled, "own": true})
+}
+/// A part of a device page: a heading with a note. `page_items` gives each part its own card (A7).
+pub(super) fn part(id: &str, label: &str, description: &str) -> Json {
+    json!({"id": format!("section:{id}"), "kind": "section", "label": label, "description": description})
+}
+/// A device or network line: `tags` say its state, `buttons` (`opt` entries) act on it.
+fn device_row(
+    id: String,
+    icon: &str,
+    title: &str,
+    detail: String,
+    tags: Vec<String>,
+    buttons: Vec<Json>,
+) -> Json {
+    json!({"id": id, "kind": "device", "own": true, "enabled": true, "icon": icon, "title": title,
+        "detail": detail, "tags": tags, "buttons": buttons})
+}
+/// Forget asks once more in place: the first press arms `armed`, the second one sends `arg`.
+fn forget_buttons(armed: &str, arg: String, confirm: &str, state: &State, can: bool) -> Vec<Json> {
+    if state.confirm == armed {
+        let cancel = opt(
+            "do:cancel".into(),
+            &tr("bead.common.cancel", &[]),
+            false,
+            true,
+        );
+        vec![opt(arg, &tr(confirm, &[]), true, can), cancel]
+    } else {
+        let forget = tr("bead.settings.forget", &[]);
+        vec![opt(format!("do:confirm|{armed}"), &forget, false, can)]
+    }
 }
 /// A PipeWire node name the daemon accepts: `[A-Za-z0-9._:@+-]{1,128}`.
 fn node_name(id: &str) -> bool {
@@ -312,11 +325,29 @@ impl Settings {
                 self.workflow_rows(editable, state),
                 vec!["settings.desktop".into(), "settings.store.desktop".into()],
             ),
-            "displays.devices" => (self.display_rows(state), topic("displays")),
-            "sound.devices" => (self.sound_rows(editable), topic("audio")),
+            "displays.devices" => {
+                let mut rows = self.display_rows();
+                rows.extend(self.night_rows());
+                (rows, vec!["displays".into(), "controls".into()])
+            }
+            // The microphone is captured for its level only while it is live (N0061).
+            "sound.devices" => {
+                let mut topics = topic("audio");
+                topics.extend(self.live_mic().map(|_| "audio.peak".to_owned()));
+                (self.sound_rows(editable), topics)
+            }
             "network.devices" => (self.network_rows(editable, state), topic("network")),
-            "bluetooth.devices" => (self.bluetooth_rows(editable), topic("bluetooth")),
-            "system.health" => (self.status_rows(), vec![]),
+            "network/saved.networks" => (self.saved_rows(editable, state), topic("network")),
+            // The agent's prompt is followed only while this page pairs a device (N0045).
+            "bluetooth.devices" => {
+                let mut topics = topic("bluetooth");
+                if !state.pairing.is_empty() {
+                    topics.push("bluetooth.pairing".into());
+                }
+                (self.bluetooth_rows(editable, state), topics)
+            }
+            "system.about" => (self.about_rows(state), vec![]),
+            "system.health" => (self.status_rows(state), vec![]),
             "keyboard-mouse.shortcuts" => (self.shortcut_rows(), topic("shortcuts")),
             "addons.optional" => (self.addon_rows(), vec![]),
             "nacre-ai.assistant" => (self.assistant_rows(), vec![]),
@@ -394,19 +425,17 @@ impl Settings {
             "launcher-history" => {
                 self.clear_history_row(&HISTORIES[2], id, &label, &description, state, editable)
             }
-            "power-refresh" => actions(
-                id,
-                &label,
-                &description,
-                vec![opt(
-                    "do:refresh-caps".into(),
-                    &label,
+            // One notice with the way out, where three dimmed rows were.
+            "power-fix" => {
+                let can = self.can("tools.launch");
+                let fix = opt(
+                    "do:open|power-service".into(),
+                    &tr("bead.settings.set-up", &[]),
                     false,
-                    self.can("capabilities.refresh"),
-                )],
-                self.can("capabilities.refresh"),
-            ),
-            "power-fix" => self.launch_row(id, &label, &description, "power-service"),
+                    can,
+                );
+                actions(id, &label, &description, vec![fix], can)
+            }
             "setup" => self.launch_row(id, &label, &description, "setup"),
             "brain" => self.launch_row(id, &label, &description, "brain"),
             "welcome" => self.launch_row(id, &label, &description, "welcome"),
@@ -426,9 +455,15 @@ impl Settings {
     /// A row that opens one of the closed set of `launch` targets (D12: a titled link); the
     /// daemon method must be advertised, else the row is dim.
     fn launch_row(&self, id: &str, label: &str, description: &str, key: &str) -> Json {
-        let can = launch(key).is_some_and(|(method, ..)| self.can(method));
-        json!({"id": id, "kind": "link", "label": label, "description": description,
-            "action": format!("do:open|{key}"), "enabled": can, "own": true})
+        let method = launch(key).map_or("", |(method, ..)| method);
+        // A tool outside the shell is marked as leaving it.
+        let mark = if method == "tools.launch" {
+            "open_in_new"
+        } else {
+            "chevron_right"
+        };
+        json!({"id": id, "kind": "link", "label": label, "description": description, "chevron": mark,
+            "action": format!("do:open|{key}"), "enabled": self.can(method), "own": true})
     }
     /// The AUR review policy: the daemon's provenance when `system.status` has it, and the
     /// button that opens the policy view.
@@ -511,7 +546,7 @@ impl Settings {
         )];
         let ntp = &time["ntp"];
         let can_ntp = editable && ntp["supported"] == true && self.can("time.set_ntp");
-        rows.push(on_off(
+        rows.push(switch(
             "time.ntp",
             &tr("bead.settings.ntp", &[]),
             &tr(
@@ -738,21 +773,41 @@ impl Settings {
         rows
     }
 
+    /// A card per add-on that is not installed, with the way to install it (`nacre setup` in a
+    /// terminal). An installed add-on has its own registry section.
     fn addon_rows(&self) -> Vec<Json> {
-        // QML offers an install button for each missing add-on; `nacre setup` runs in a terminal.
         let flags = self.caps.borrow().clone();
         let missing = |flag: &str| {
             flags
                 .as_ref()
                 .is_some_and(|f| f.get(flag).and_then(Json::as_bool) != Some(true))
         };
+        let can = self.can("tools.launch");
         let mut rows = Vec::new();
-        for (flag, label) in [
-            ("ai", "bead.settings.addon-ai"),
-            ("brain", "bead.settings.addon-brain"),
-        ] {
+        for (flag, page) in [("ai", "nacre-ai"), ("brain", "brain")] {
             if missing(flag) {
-                rows.push(self.launch_row(&format!("addon.{flag}"), &tr(label, &[]), "", "setup"));
+                let text = |what: &str| {
+                    self.registry
+                        .label(&format!("settings.registry.{page}.{what}"))
+                };
+                rows.push(part(
+                    &format!("addon.{flag}"),
+                    &text("label"),
+                    &text("description"),
+                ));
+                let install = opt(
+                    "do:open|setup".into(),
+                    &tr("bead.settings.addon-install", &[]),
+                    false,
+                    can,
+                );
+                rows.push(actions(
+                    &format!("addon.{flag}"),
+                    &tr("bead.settings.addon-missing", &[]),
+                    "",
+                    vec![install],
+                    can,
+                ));
             }
         }
         rows
@@ -781,10 +836,22 @@ impl Settings {
         ]
     }
 
+    /// The default microphone while it is ready and not muted: only then is its level captured.
+    fn live_mic(&self) -> Option<String> {
+        let audio = self.topic("audio").filter(healthy)?;
+        let id = audio["default_input"].as_str()?;
+        let node = &audio["nodes"]["items"][id];
+        (node["ready"] == true && node["muted"] != true).then(|| id.to_owned())
+    }
     fn sound_rows(&self, editable: bool) -> Vec<Json> {
         let Some(audio) = self.topic("audio").filter(healthy) else {
             return vec![help("sound", &tr("bead.settings.unavailable-now", &[]))];
         };
+        let mic = self.live_mic();
+        let peak = self
+            .topic("audio.peak")
+            .filter(healthy)
+            .and_then(|peak| peak["level"].as_f64());
         let mut rows = Vec::new();
         let groups = [
             (
@@ -804,8 +871,7 @@ impl Settings {
             ),
         ];
         for (kind, title, none) in groups {
-            rows.push(json!({"id": format!("sound:{kind}"), "kind": "section",
-                "label": tr(title, &[]), "description": ""}));
+            rows.push(part(&format!("sound:{kind}"), &tr(title, &[]), ""));
             let mut any = false;
             for (id, node) in entities(&audio["nodes"]) {
                 let node_kind = node["kind"].as_str().unwrap_or("");
@@ -814,12 +880,18 @@ impl Settings {
                     continue;
                 }
                 any = true;
-                rows.push(self.node_row(&audio, id, node, stream, editable));
+                let mut row = self.node_row(&audio, id, node, stream, editable);
+                // A measured level or none: the meter is never drawn from the volume.
+                if let (true, Some(level)) = (mic.as_deref() == Some(id), peak) {
+                    row["meter"] = json!(level.clamp(0., 1.));
+                }
+                rows.push(row);
             }
             if !any {
                 rows.push(help(&format!("sound:{kind}:none"), &tr(none, &[])));
             }
         }
+        rows.push(part("sound:more", "", ""));
         rows.push(self.launch_row(
             "sound.routing",
             &tr("bead.settings.sound-routing", &[]),
@@ -840,22 +912,23 @@ impl Settings {
         let percent = (linear.max(0.).cbrt() * 100.).round().clamp(0., 100.);
         let default = audio["default_output"] == id || audio["default_input"] == id;
         let writable = editable && ready && node_name(id);
-        let mut buttons = Vec::new();
-        if !stream {
-            buttons.push(json!({"id": format!("do:default|{id}"),
-                "label": tr("bead.settings.sound-default", &[]),
-                "selected": default, "enabled": editable && ready && self.can("audio.set_default")}));
-        }
-        buttons.push(json!({"id": format!("do:mute|{id}"), "icon": if muted { "volume_off" } else { "volume_up" },
+        let mute = json!({"id": format!("do:mute|{id}"), "icon": if muted { "volume_off" } else { "volume_up" },
             "label": tr(if muted { "bead.settings.sound-unmute" } else { "bead.settings.sound-mute" }, &[]),
-            "selected": muted, "enabled": writable && self.can("audio.set_mute")}));
-        json!({"id": format!("node:{id}"), "kind": "device", "own": true, "enabled": writable,
+            "selected": muted, "enabled": writable && self.can("audio.set_mute")});
+        let mut row = json!({"id": format!("node:{id}"), "kind": "device", "own": true, "enabled": writable,
             "title": node["name"].as_str().map(|n| short(n, 60)).unwrap_or_default(),
-            "detail": "", "buttons": buttons,
+            "detail": "", "buttons": [mute],
             "slider": {"value": percent, "min": 0, "max": 100, "step": 5,
                 "label": tr("bead.settings.sound-volume", &[]), "prefix": format!("do:vol|{id}|"),
                 "text": if ready { format!("{percent}%") } else { "—".into() },
-                "enabled": writable && self.can("audio.set_volume")}})
+                "enabled": writable && self.can("audio.set_volume")}});
+        if !stream {
+            // The default device carries the radio mark; another device's mark makes it the default.
+            row["mark"] = json!({"on": default, "id": format!("do:default|{id}"),
+                "label": tr("bead.settings.sound-default", &[]),
+                "enabled": editable && ready && !default && self.can("audio.set_default")});
+        }
+        row
     }
 
     fn network_rows(&self, editable: bool, state: &State) -> Vec<Json> {
@@ -863,7 +936,7 @@ impl Settings {
             return vec![help("network", &tr("bead.settings.unavailable-now", &[]))];
         };
         let wifi = net["wireless_enabled"] == true;
-        let mut rows = vec![on_off(
+        let mut rows = vec![switch(
             "network.wifi",
             &tr("bead.settings.wifi", &[]),
             "",
@@ -871,12 +944,71 @@ impl Settings {
             "wifi",
             editable && self.can("network.set_wifi"),
         )];
-        if !wifi {
+        if wifi {
+            self.wifi_rows(&net, editable, state, &mut rows);
+        } else {
             rows.push(help("network.off", &tr("bead.settings.network-off", &[])));
-            return rows;
         }
-        rows.push(json!({"id": "network:available", "kind": "section",
-            "label": tr("bead.settings.network-available", &[]), "description": ""}));
+        // D7: wired devices and VPN profiles, when the system has any.
+        let tags = |on: bool| Vec::from_iter(on.then(|| tr("bead.settings.connected", &[])));
+        let ethernet = tr("bead.settings.network-ethernet", &[]);
+        let name = |item: &Json| short(item["name"].as_str().unwrap_or(""), 40);
+        let mut wired: Vec<Json> = entities(&net["devices"])
+            .filter(|(_, device)| device["kind"] == "ethernet")
+            .map(|(id, device)| {
+                let on = tags(device["connected"] == true);
+                device_row(
+                    format!("wired:{id}"),
+                    "lan",
+                    &ethernet,
+                    name(device),
+                    on,
+                    vec![],
+                )
+            })
+            .collect();
+        wired.extend(
+            entities(&net["connections"])
+                .filter(|(_, c)| matches!(c["kind"].as_str(), Some("vpn" | "wireguard")))
+                .map(|(id, c)| {
+                    let on = tags(c["active"] == true);
+                    device_row(
+                        format!("vpn:{id}"),
+                        "vpn_key",
+                        &name(c),
+                        String::new(),
+                        on,
+                        vec![],
+                    )
+                }),
+        );
+        if !wired.is_empty() {
+            rows.push(part(
+                "network:wired",
+                &tr("bead.settings.network-wired", &[]),
+                "",
+            ));
+            rows.extend(wired);
+        }
+        rows.push(part("network:more", "", ""));
+        if let Some(saved) = self.registry.page("network/saved") {
+            rows.push(
+                json!({"id": "network.saved", "kind": "link", "page": "network/saved",
+                "label": self.registry.text(saved, "labelId"),
+                "description": self.registry.text(saved, "descriptionId")}),
+            );
+        }
+        rows.push(self.launch_row(
+            "network.editor",
+            &tr("bead.settings.network-editor", &[]),
+            "",
+            "connection-editor",
+        ));
+        rows
+    }
+    /// The connected network under the switch, then the others as their own card. One row per
+    /// network; a join in flight or refused shows on its row (A10).
+    fn wifi_rows(&self, net: &Json, editable: bool, state: &State, rows: &mut Vec<Json>) {
         let can_join = editable && self.can("network.connect");
         // The daemon's topic error for a refused password (N0016).
         let refused =
@@ -887,12 +1019,19 @@ impl Settings {
                 ap["secured"] == true,
             )
         };
+        let password = |label: String, join: &str| {
+            json!({"id": "network.password", "kind": "secret", "own": true, "enabled": can_join,
+                "label": label, "join": join, "cancel": "do:cancel",
+                "join_label": tr("bead.settings.join", &[]),
+                "cancel_label": tr("bead.common.cancel", &[])})
+        };
         let connected: Vec<_> = entities(&net["access_points"])
             .filter(|(_, ap)| ap["active"] == true)
             .map(|(_, ap)| network(ap))
             .collect();
         let mut listed = Vec::new();
-        let mut any = false;
+        let mut others = Vec::new();
+        let mut asking = false;
         for (id, ap) in entities(&net["access_points"]) {
             let active = ap["active"] == true;
             let name = ap["name"].as_str().unwrap_or("");
@@ -905,172 +1044,385 @@ impl Settings {
                 continue;
             }
             listed.push(network(ap));
-            any = true;
             let joined = state.joined.as_ref().filter(|(ap, _)| ap == id && !active);
             let waiting =
                 !refused && joined.is_some_and(|(_, until)| std::time::Instant::now() < *until);
-            let retry = refused && joined.is_some() && ap["secured"] == true;
-            let detail = if active {
-                format!(
-                    "{} · {}%",
-                    tr("bead.settings.connected", &[]),
-                    ap["strength"]
-                )
-            } else if ap["secured"] == true {
-                format!("{} · {}%", tr("bead.settings.secured", &[]), ap["strength"])
-            } else {
-                format!("{}%", ap["strength"])
-            };
-            let label = if active {
-                "bead.settings.connected"
-            } else if waiting {
-                "bead.panel.network-connecting"
-            } else {
-                "bead.settings.connect"
-            };
-            let connect = json!({"id": format!("do:net-connect|{id}"), "label": tr(label, &[]),
-                "selected": active,
-                "enabled": can_join && !active && !waiting});
-            rows.push(
-                json!({"id": format!("ap:{id}"), "kind": "device", "own": true, "enabled": can_join,
-                "title": short(name, 40), "detail": detail, "icon": "wifi", "buttons": [connect]}),
-            );
-            if retry {
-                rows.push(help(
-                    "network.refused",
-                    &tr("bead.panel.network-wrong-password", &[]),
-                ));
+            let secured = ap["secured"] == true;
+            let retry = refused && joined.is_some() && secured;
+            let mut detail = Vec::new();
+            if waiting {
+                detail.push(tr("bead.panel.network-connecting", &[]));
             }
+            if secured {
+                detail.push(tr("bead.settings.secured", &[]));
+            }
+            match ap["frequency_mhz"].as_u64() {
+                Some(0..3000) => detail.push("2.4 GHz".into()),
+                Some(3000..5900) => detail.push("5 GHz".into()),
+                Some(_) => detail.push("6 GHz".into()),
+                None => {}
+            }
+            let icon = match ap["strength"].as_u64().unwrap_or(0) {
+                0..34 => "wifi_1_bar",
+                34..67 => "wifi_2_bar",
+                _ => "wifi",
+            };
+            let (tags, buttons) = if active {
+                (vec![tr("bead.settings.connected", &[])], vec![])
+            } else {
+                let saved = ap["connection"].is_string();
+                let connect = opt(
+                    format!("do:net-connect|{id}"),
+                    &tr("bead.settings.connect", &[]),
+                    false,
+                    can_join && !waiting,
+                );
+                (
+                    Vec::from_iter(saved.then(|| tr("bead.settings.network-saved-tag", &[]))),
+                    vec![connect],
+                )
+            };
+            let mut row = device_row(
+                format!("ap:{id}"),
+                icon,
+                &short(name, 40),
+                detail.join(" · "),
+                tags,
+                buttons,
+            );
+            row["enabled"] = can_join.into();
+            row["lock"] = secured.into();
+            row["busy"] = waiting.into();
+            if retry {
+                row["error"] = tr("bead.panel.network-wrong-password", &[]).into();
+            }
+            let list = if active { &mut *rows } else { &mut others };
+            list.push(row);
             if state.joining == id || retry {
-                rows.push(json!({"id": "network.password", "kind": "secret", "own": true, "enabled": can_join,
-                    "label": tr("bead.settings.network-password", &[("name", &short(name, 28))]),
-                    "join": "do:net-join", "cancel": "do:cancel",
-                    "join_label": tr("bead.settings.join", &[]),
-                    "cancel_label": tr("bead.common.cancel", &[])}));
+                asking = true;
+                let label = tr(
+                    "bead.settings.network-password",
+                    &[("name", &short(name, 28))],
+                );
+                list.push(password(label, "do:net-join"));
             }
         }
-        if !any {
+        rows.push(part(
+            "network:available",
+            &tr("bead.settings.network-available", &[]),
+            "",
+        ));
+        if listed.is_empty() {
             rows.push(help("network.none", &tr("bead.settings.network-none", &[])));
         }
-        let saved: Vec<(&str, &Json)> = entities(&net["connections"])
-            .filter(|(_, c)| c["ssid"].is_string())
-            .collect();
-        if !saved.is_empty() {
-            rows.push(json!({"id": "network:saved", "kind": "section",
-                "label": tr("bead.settings.network-saved", &[]), "description": ""}));
-            let can_forget = editable && self.can("network.forget");
-            for (id, connection) in saved {
-                let confirming = state.confirm == format!("forget:{id}");
-                let button = if confirming {
-                    json!({"id": format!("do:net-forget|{id}"),
-                        "label": tr("bead.settings.forget-confirm", &[]), "selected": true, "enabled": can_forget})
-                } else {
-                    json!({"id": format!("do:confirm|forget:{id}"),
-                        "label": tr("bead.settings.forget", &[]), "selected": false, "enabled": can_forget})
-                };
-                let mut buttons = vec![button];
-                if confirming {
-                    buttons.push(
-                        json!({"id": "do:cancel", "label": tr("bead.common.cancel", &[]),
-                        "selected": false, "enabled": true}),
-                    );
-                }
-                rows.push(json!({"id": format!("saved:{id}"), "kind": "device", "own": true,
-                    "enabled": can_forget, "title": short(connection["ssid"].as_str().unwrap_or(""), 40),
-                    "detail": "", "icon": "wifi", "buttons": buttons}));
-            }
+        rows.extend(others);
+        // A network that hides its name is joined by typing it.
+        if state.hidden && !asking {
+            rows.push(
+                json!({"id": "network.hidden.name", "kind": "field", "own": true,
+                "enabled": can_join, "label": tr("bead.settings.network-hidden-name", &[])}),
+            );
+            rows.push(password(
+                tr("bead.settings.network-hidden-password", &[]),
+                "do:net-join-hidden",
+            ));
+        } else {
+            rows.push(
+                json!({"id": "network.hidden", "kind": "link", "own": true, "enabled": can_join,
+                "label": tr("bead.settings.network-hidden", &[]), "description": "",
+                "action": "do:net-hidden"}),
+            );
         }
-        rows.push(self.launch_row(
-            "network.editor",
-            &tr("bead.settings.network-editor", &[]),
-            "",
-            "connection-editor",
-        ));
+    }
+    /// The Saved networks sub-page: what each profile does on its own, and a Forget that asks twice.
+    fn saved_rows(&self, editable: bool, state: &State) -> Vec<Json> {
+        let Some(net) = self.topic("network").filter(healthy) else {
+            return vec![help("network", &tr("bead.settings.unavailable-now", &[]))];
+        };
+        let can_forget = editable && self.can("network.forget");
+        let mut rows: Vec<Json> = entities(&net["connections"])
+            .filter(|(_, c)| c["ssid"].is_string())
+            .map(|(id, c)| {
+                let mut tags = Vec::new();
+                if c["active"] == true {
+                    tags.push(tr("bead.settings.connected", &[]));
+                }
+                if c["autoconnect"] == true {
+                    tags.push(tr("bead.settings.network-auto", &[]));
+                }
+                let buttons = forget_buttons(
+                    &format!("forget:{id}"),
+                    format!("do:net-forget|{id}"),
+                    "bead.settings.forget-confirm",
+                    state,
+                    can_forget,
+                );
+                let title = short(c["ssid"].as_str().unwrap_or(""), 40);
+                let mut row = device_row(
+                    format!("saved:{id}"),
+                    "wifi",
+                    &title,
+                    String::new(),
+                    tags,
+                    buttons,
+                );
+                row["enabled"] = can_forget.into();
+                row
+            })
+            .collect();
+        if rows.is_empty() {
+            rows.push(help(
+                "network.saved.none",
+                &tr("bead.settings.network-saved-none", &[]),
+            ));
+        }
         rows
     }
 
-    fn bluetooth_rows(&self, editable: bool) -> Vec<Json> {
+    fn bluetooth_rows(&self, editable: bool, state: &State) -> Vec<Json> {
         let Some(bt) = self.topic("bluetooth").filter(healthy) else {
             return vec![help("bluetooth", &tr("bead.settings.unavailable-now", &[]))];
         };
-        let mut rows = Vec::new();
         let can_power = editable && self.can("bluetooth.set_power");
         let can_scan = editable && self.can("bluetooth.set_discovery");
+        let can_pair = [
+            "bluetooth.pair",
+            "bluetooth.pair.respond",
+            "bluetooth.pair.cancel",
+        ]
+        .iter()
+        .all(|method| self.can(method));
+        let can_forget = self.can("bluetooth.forget");
+        let single = bt["adapters"]["order"].as_array().map_or(0, Vec::len) == 1;
+        let mut rows = Vec::new();
+        let mut nearby = Vec::new();
         for (id, adapter) in entities(&bt["adapters"]) {
             let on = adapter["powered"] == true;
-            let name = adapter["name"].as_str().unwrap_or(id);
-            rows.push(on_off(
+            let name = short(adapter["name"].as_str().unwrap_or(id), 40);
+            // One adapter is "Bluetooth"; several go by their names.
+            let title = tr("bead.settings.bluetooth", &[]);
+            let (label, detail) = if single {
+                (title.as_str(), name.as_str())
+            } else {
+                (name.as_str(), "")
+            };
+            rows.push(switch(
                 &format!("bt:{id}"),
-                &short(name, 40),
-                "",
+                label,
+                detail,
                 on,
                 &format!("bt-power|{id}"),
                 can_power,
             ));
-            // `on_off` appends "|on"/"|off" to the op name; the adapter id sits before it.
-            let scanning = adapter["discovering"] == true;
-            rows.push(actions(
-                &format!("bt-scan:{id}"),
-                "",
-                "",
-                vec![opt(
-                    format!("do:bt-scan|{id}|{}", if scanning { "off" } else { "on" }),
-                    &tr(
-                        if scanning {
-                            "bead.settings.bt-stop"
-                        } else {
-                            "bead.settings.bt-scan"
-                        },
-                        &[],
-                    ),
+            if on {
+                let scanning = adapter["discovering"] == true;
+                let (hint, verb, text) = if scanning {
+                    ("bead.settings.bt-scanning", "off", "bead.settings.bt-stop")
+                } else {
+                    (
+                        "bead.settings.bt-nearby-hint",
+                        "on",
+                        "bead.settings.bt-scan",
+                    )
+                };
+                let scan = opt(
+                    format!("do:bt-scan|{id}|{verb}"),
+                    &tr(text, &[]),
                     scanning,
-                    can_scan && on,
-                )],
-                can_scan && on,
-            ));
+                    can_scan,
+                );
+                nearby.push(actions(
+                    &format!("bt-scan:{id}"),
+                    &tr(hint, &[]),
+                    "",
+                    vec![scan],
+                    can_scan,
+                ));
+            }
         }
-        let mut any = false;
+        if nearby.is_empty() {
+            rows.push(help("bluetooth.off", &tr("bead.settings.bt-off", &[])));
+            return rows;
+        }
+        let mut mine = Vec::new();
         for (id, device) in entities(&bt["devices"]) {
-            any = true;
             let connected = device["connected"] == true;
-            let paired = device["paired"] == true;
-            let mut detail = Vec::new();
-            if connected {
-                detail.push(tr("bead.settings.connected", &[]));
-            } else if paired {
-                detail.push(tr("bead.settings.paired", &[]));
+            let pairing = state.pairing == id;
+            let idle = editable && device["pairing"] != true && !pairing;
+            let title = short(device["name"].as_str().unwrap_or(id), 48);
+            let row = format!("btdev:{id}");
+            if device["paired"] != true {
+                let pair = opt(
+                    format!("do:bt-pair|{id}"),
+                    &tr("bead.settings.bt-pair", &[]),
+                    false,
+                    idle && can_pair,
+                );
+                let mut row =
+                    device_row(row, "bluetooth", &title, String::new(), vec![], vec![pair]);
+                row["busy"] = (!idle && editable).into();
+                nearby.push(row);
+                if pairing {
+                    nearby.push(self.pairing_row(id));
+                }
+                continue;
             }
+            let detail = device["battery"]
+                .as_u64()
+                .map_or_else(String::new, |battery| {
+                    tr(
+                        "bead.settings.bt-battery",
+                        &[("percent", &battery.to_string())],
+                    )
+                });
+            let tags = Vec::from_iter(connected.then(|| tr("bead.settings.connected", &[])));
+            let armed = format!("bt-forget:{id}");
+            // Connect is the main action; an armed Forget takes its place until answered.
+            let buttons = if state.confirm == armed {
+                forget_buttons(
+                    &armed,
+                    format!("do:bt-forget|{id}"),
+                    "bead.settings.bt-forget-confirm",
+                    state,
+                    idle && can_forget,
+                )
+            } else if connected {
+                let label = tr("bead.settings.disconnect", &[]);
+                let can = idle && self.can("bluetooth.disconnect");
+                vec![opt(format!("do:bt-disconnect|{id}"), &label, false, can)]
+            } else {
+                let label = tr("bead.settings.connect", &[]);
+                let can = idle && self.can("bluetooth.connect");
+                vec![opt(format!("do:bt-connect|{id}"), &label, false, can)]
+            };
             let trusted = device["trusted"] == true;
-            if let Some(battery) = device["battery"].as_u64() {
-                detail.push(format!("{battery}%"));
-            }
-            let idle = editable && !(device["pairing"] == true);
-            let can = idle && paired;
-            let (verb, label) = if connected {
-                ("bt-disconnect", "bead.settings.disconnect")
+            let trust = if trusted {
+                "bead.settings.untrust"
             } else {
-                ("bt-connect", "bead.settings.connect")
+                "bead.settings.trust"
             };
-            let method = if connected {
-                "bluetooth.disconnect"
-            } else {
-                "bluetooth.connect"
-            };
-            rows.push(
-                json!({"id": format!("btdev:{id}"), "kind": "device", "own": true,
-                "enabled": idle, "title": short(device["name"].as_str().unwrap_or(id), 48),
-                "detail": detail.join(" · "), "icon": "bluetooth",
-                "buttons": [{"id": format!("do:{verb}|{id}"), "label": tr(label, &[]),
-                    "selected": connected, "enabled": can && self.can(method)},
-                    {"id": format!("do:bt-trust|{id}|{}", if trusted { "off" } else { "on" }),
-                    "label": tr(if trusted { "bead.settings.untrust" } else { "bead.settings.trust" }, &[]),
-                    "selected": trusted, "enabled": idle && self.can("bluetooth.set_trusted")}]}),
-            );
+            let mut row = device_row(row, "bluetooth", &title, detail, tags, buttons);
+            row["enabled"] = idle.into();
+            // Trust and Forget are rare: they sit behind the row's overflow button.
+            row["more"] = json!([
+                opt(
+                    format!("do:bt-trust|{id}|{}", if trusted { "off" } else { "on" }),
+                    &tr(trust, &[]),
+                    false,
+                    idle && self.can("bluetooth.set_trusted"),
+                ),
+                opt(
+                    format!("do:confirm|{armed}"),
+                    &tr("bead.settings.forget", &[]),
+                    false,
+                    idle && can_forget,
+                ),
+            ]);
+            mine.push(row);
         }
-        if !any {
-            rows.push(help("bluetooth.none", &tr("bead.settings.bt-none", &[])));
+        rows.push(part(
+            "bluetooth:mine",
+            &tr("bead.settings.bt-mine", &[]),
+            "",
+        ));
+        if mine.is_empty() {
+            mine.push(help("bluetooth.none", &tr("bead.settings.bt-none", &[])));
         }
+        rows.extend(mine);
+        rows.push(part(
+            "bluetooth:nearby",
+            &tr("bead.settings.bt-nearby", &[]),
+            "",
+        ));
+        rows.extend(nearby);
         rows
+    }
+    /// What the daemon's pairing agent waits for (N0045), under the device being paired.
+    fn pairing_row(&self, id: &str) -> Json {
+        let prompt = self
+            .topic("bluetooth.pairing")
+            .filter(healthy)
+            .map(|topic| topic["prompt"].clone())
+            .filter(|prompt| prompt["device"] == id)
+            .unwrap_or_default();
+        let code = [("code", prompt["code"].as_str().unwrap_or(""))];
+        let cancel = tr("bead.common.cancel", &[]);
+        let pair = tr("bead.settings.bt-pair", &[]);
+        let ask = |text: String, answer: bool| {
+            let mut options = vec![opt("do:bt-pair-cancel".into(), &cancel, false, true)];
+            if answer {
+                options.insert(0, opt("do:bt-pair-answer".into(), &pair, true, true));
+            }
+            actions("bluetooth.prompt", &text, "", options, true)
+        };
+        match prompt["kind"].as_str() {
+            Some(kind @ ("pin" | "passkey")) => {
+                let label = if kind == "pin" {
+                    "bead.panel.bluetooth-pair-enter-pin"
+                } else {
+                    "bead.panel.bluetooth-pair-enter-passkey"
+                };
+                json!({"id": "bluetooth.prompt", "kind": "secret", "own": true, "enabled": true,
+                    "label": tr(label, &[]), "join": "do:bt-pair-answer",
+                    "cancel": "do:bt-pair-cancel", "join_label": pair, "cancel_label": cancel})
+            }
+            Some("confirm") => ask(tr("bead.panel.bluetooth-pair-confirm-code", &code), true),
+            Some("authorize") => ask(tr("bead.panel.bluetooth-pair-authorize", &[]), true),
+            Some("display") => ask(tr("bead.panel.bluetooth-pair-display", &code), false),
+            _ => ask(tr("bead.panel.bluetooth-pair-waiting", &[]), false),
+        }
+    }
+    /// Answer the pairing prompt (`bluetooth.pair.respond`) or give the pairing up (`.cancel`).
+    /// A typed PIN or passkey goes into this one call and is not kept.
+    pub(super) fn pair_answer(&self, accept: bool) -> BTreeMap<String, Value> {
+        let (device, secret) = {
+            let mut state = self.state.borrow_mut();
+            (state.pairing.clone(), std::mem::take(&mut state.secret))
+        };
+        let changes = BTreeMap::from([
+            ("settings.secret".into(), Value::Text(String::new())),
+            ("settings.reveal".into(), Value::Bool(false)),
+        ]);
+        if device.is_empty() {
+            return changes;
+        }
+        let mut params = json!({"device": device});
+        if accept {
+            params["accept"] = true.into();
+            let kind = self
+                .topic("bluetooth.pairing")
+                .map(|topic| topic["prompt"]["kind"].clone())
+                .unwrap_or_default();
+            match kind.as_str() {
+                Some("pin") if !nacre_protocol::core_services::pairing_text_valid(&secret) => {
+                    self.say("bead.panel.bluetooth-pair-pin-invalid");
+                    return changes;
+                }
+                Some("pin") => params["pin"] = secret.into(),
+                Some("passkey") => match secret.parse::<u32>() {
+                    Ok(passkey) if passkey <= 999_999 => params["passkey"] = passkey.into(),
+                    _ => {
+                        self.say("bead.panel.bluetooth-pair-passkey-invalid");
+                        return changes;
+                    }
+                },
+                _ => {}
+            }
+        }
+        let method = if accept {
+            "bluetooth.pair.respond"
+        } else {
+            "bluetooth.pair.cancel"
+        };
+        let reply = self.begin_read(method, params);
+        let mut state = self.state.borrow_mut();
+        state.pair_reply = reply;
+        if !accept {
+            // Back to the list at once; the waiting `bluetooth.pair` ends on its own, unreported.
+            state.pair_cancelled = true;
+            state.pairing.clear();
+        }
+        changes
     }
 
     // ---- N0051 pages: shortcuts, status, input store ------------------------------------------
@@ -1113,9 +1465,42 @@ impl Settings {
         rows
     }
 
-    /// The System page's read-only status (`system.status`, read when the page opens).
-    fn status_rows(&self) -> Vec<Json> {
-        let state = self.state.borrow();
+    /// About: the installed release and the way to update it (`system.status`, read when the
+    /// page opens). The Welcome link follows from the registry.
+    fn about_rows(&self, state: &State) -> Vec<Json> {
+        let status = state.status.as_ref();
+        let release = status
+            .and_then(|s| s["release"].as_str())
+            .map(|r| short(&r.chars().take(12).collect::<String>(), 12))
+            .unwrap_or_else(|| tr("bead.settings.status-unknown", &[]));
+        let checked = status
+            .and_then(|s| s["updates_age_seconds"].as_u64())
+            .map(|age| {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_millis() as u64);
+                let when = ago(now.saturating_sub(age.saturating_mul(1000)));
+                tr("bead.settings.status-updates", &[("when", &when)])
+            })
+            .unwrap_or_default();
+        vec![
+            info(
+                "status.release",
+                &tr("bead.settings.status-release", &[]),
+                &release,
+                "",
+            ),
+            self.launch_row(
+                "system.update",
+                &tr("bead.settings.update", &[]),
+                &checked,
+                "updates",
+            ),
+        ]
+    }
+    /// Desktop health as one line that says how many things need a look; it opens to the
+    /// read-only details.
+    fn status_rows(&self, state: &State) -> Vec<Json> {
         let Some(status) = &state.status else {
             let text = if self.can("system.status") {
                 "bead.settings.status-loading"
@@ -1128,15 +1513,29 @@ impl Settings {
         let line = |id: &str, label: &str, value: String, detail: &str| {
             info(&format!("status.{id}"), &tr(label, &[]), &value, detail)
         };
-        let mut rows = vec![line(
-            "release",
-            "bead.settings.status-release",
-            status["release"]
-                .as_str()
-                .map(|r| short(&r.chars().take(12).collect::<String>(), 12))
-                .unwrap_or_else(|| tr("bead.settings.status-unknown", &[])),
-            "",
-        )];
+        let failed: Vec<String> = status["failed_services"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Json::as_str)
+            .map(|unit| short(unit.trim_end_matches(".service"), 48))
+            .collect();
+        let errors = text(&status["config_errors"], 200);
+        let issues = failed.len() + usize::from(!errors.is_empty());
+        let summary = if issues == 0 {
+            tr("bead.settings.health-ok", &[])
+        } else {
+            tr(
+                "bead.settings.health-issues",
+                &[("count", &issues.to_string())],
+            )
+        };
+        let mut rows = vec![json!({"id": "system.health", "kind": "link", "own": true,
+            "label": summary, "description": failed.join(", "), "action": "do:expand",
+            "chevron": if state.expanded { "expand_less" } else { "expand_more" }})];
+        if !state.expanded {
+            return rows;
+        }
         if let Some(services) = status["services"].as_object() {
             let mut names: Vec<&String> = services.keys().collect();
             names.sort();
@@ -1150,7 +1549,6 @@ impl Settings {
                 ));
             }
         }
-        let errors = text(&status["config_errors"], 200);
         rows.push(line(
             "config",
             "bead.settings.status-config",
@@ -1210,18 +1608,36 @@ impl Settings {
                 "",
             ));
         }
-        if let Some(age) = status["updates_age_seconds"].as_u64() {
-            rows.push(line(
-                "updates",
-                "bead.settings.status-updates",
-                ago(std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map_or(0, |d| d.as_millis() as u64)
-                    .saturating_sub(age.saturating_mul(1000))),
-                "",
-            ));
-        }
         rows
+    }
+    /// Night light in Displays (owner 2026-12-07): the state the control centre's tile shows and
+    /// the call it makes. Absent where the compositor has none; fixed while another tool owns it.
+    fn night_rows(&self) -> Vec<Json> {
+        let controls = self.topic("controls").filter(healthy);
+        let Some(night) = controls
+            .as_ref()
+            .map(|c| &c["night_light"])
+            .filter(|n| n.is_object())
+        else {
+            return Vec::new();
+        };
+        let external = night["external"] == true;
+        let note = if external {
+            "bead.settings.night-light-external"
+        } else {
+            "bead.settings.night-light-description"
+        };
+        vec![
+            part("displays.night", "", ""),
+            switch(
+                "displays.night-light",
+                &tr("bead.panel.control-night", &[]),
+                &tr(note, &[]),
+                night["enabled"] == true,
+                "night-light",
+                !external && self.can("night_light.set"),
+            ),
+        ]
     }
 
     /// Rows that follow a registry setting: the keyboard layout picker.
@@ -1374,8 +1790,9 @@ impl Settings {
     pub(super) fn app_theme(&self, setting: &Json) -> bool {
         setting["adapter"] == "app-theme" && self.can("colors.set_target")
     }
-    /// One target: On / Off buttons and the published status (`current`, `not-published`,
-    /// `tool-missing`, `paused`; unknown until `colors.targets` answers).
+    /// One target: a switch per app with the published status as a tag (`current`,
+    /// `not-published`, `tool-missing`, `paused`; unknown until `colors.targets` answers). The
+    /// registry description (an app's one-time setup) stays under the name.
     pub(super) fn target_row(&self, setting: &Json, mut row: Json) -> Json {
         let key = setting["key"].as_str().unwrap_or("");
         let status = self
@@ -1392,20 +1809,12 @@ impl Settings {
             Some("paused") => "bead.settings.target-paused",
             _ => "bead.settings.target-unknown",
         };
-        let enabled = row["enabled"] == true && status.is_some();
         let on = self.current(setting) == json!(true);
-        let mut out = on_off(
-            row["id"].as_str().unwrap_or(""),
-            row["label"].as_str().unwrap_or(""),
-            &tr(text, &[]),
-            on,
-            &format!("app-theme|{key}"),
-            enabled,
-        );
-        out["own"] = json!(false);
-        if let (Some(r), Some(o)) = (row.as_object_mut(), out.as_object()) {
-            r.extend(o.clone());
-        }
+        row["kind"] = "toggle".into();
+        row["checked"] = on.into();
+        row["tag"] = tr(text, &[]).into();
+        row["action"] = format!("do:app-theme|{key}|{}", if on { "off" } else { "on" }).into();
+        row["enabled"] = (row["enabled"] == true && status.is_some()).into();
         row
     }
 
@@ -1425,12 +1834,21 @@ impl Settings {
                     state.targets_asked = false;
                 }
                 let fallback = state.fallback.take();
+                let paired = std::mem::take(&mut state.pairing);
+                let cancelled = std::mem::take(&mut state.pair_cancelled);
                 match reply {
                     Ok(_) => {
                         state.message.clear();
                         state.target.clear();
                         state.notice = std::mem::take(&mut state.on_ok);
+                        // BlueZ drops the bare link pairing leaves unless a profile connects.
+                        if !paired.is_empty() {
+                            let connect = json!({"device": paired});
+                            state.queued = Some(("bluetooth.connect".into(), connect));
+                        }
                     }
+                    // The user's own cancel of a pairing is not a failure to report.
+                    Err(_) if cancelled => state.target.clear(),
                     Err(e) if e.code == "unavailable" && fallback.is_some() => {
                         state.on_ok.clear();
                         state.queued = fallback;
@@ -1443,7 +1861,9 @@ impl Settings {
                         state.message = match e.code.as_str() {
                             "stale_revision" => "bead.settings.changed-elsewhere".into(),
                             "permission_denied" => "bead.settings.permission-denied".into(),
-                            "busy" => "bead.settings.displays-busy".into(),
+                            "busy" if state.page == "displays" => {
+                                "bead.settings.displays-busy".into()
+                            }
                             _ if !reason.is_empty() => reason,
                             _ if state.pending_write => "bead.settings.save-failed".into(),
                             _ => "bead.settings.action-failed".into(),
@@ -1488,6 +1908,11 @@ impl Settings {
                 && ticket.try_take().is_some()
             {
                 state.scan_fetch = None;
+            }
+            if let Some(ticket) = &mut state.pair_reply
+                && ticket.try_take().is_some()
+            {
+                state.pair_reply = None;
             }
             let State {
                 fonts, fonts_fetch, ..
@@ -1577,6 +2002,14 @@ impl Settings {
                 let mut state = self.state.borrow_mut();
                 if let (false, Some(device)) = (state.scan_asked, device) {
                     state.scan_fetch = self.begin_read("network.scan", json!({"device": device}));
+                    state.scan_asked = true;
+                }
+            }
+            // The profile service may have been set up since the last visit.
+            "power" => {
+                let mut state = self.state.borrow_mut();
+                if !state.scan_asked {
+                    state.scan_fetch = self.begin_read("capabilities.refresh", json!({}));
                     state.scan_asked = true;
                 }
             }
@@ -1730,9 +2163,20 @@ impl Settings {
                 }
             }
             "confirm" => self.state.borrow_mut().confirm = a.into(),
+            "expand" => {
+                let mut state = self.state.borrow_mut();
+                state.expanded = !state.expanded;
+            }
+            "net-hidden" => {
+                let mut state = self.state.borrow_mut();
+                state.hidden = true;
+                state.joining.clear();
+                state.joined = None;
+            }
             "cancel" => {
                 let mut state = self.state.borrow_mut();
                 state.confirm.clear();
+                state.hidden = false;
                 state.joining.clear();
                 state.joined = None;
                 state.secret.clear();
@@ -1749,16 +2193,42 @@ impl Settings {
             }
             "disp-primary" | "disp-arrange" | "disp-scale" | "disp-mode" | "disp-keep"
             | "disp-revert" => self.display_op(op, a, b, wake),
-            "refresh-caps" => self.call("capabilities.refresh", json!({}), wake, ""),
+            "night-light"
+                if (a == "on" || a == "off")
+                    && self
+                        .topic("controls")
+                        .is_some_and(|c| c["night_light"]["external"] != true) =>
+            {
+                self.call("night_light.set", json!({"enabled": a == "on"}), wake, "");
+            }
             "layout" => self.toggle_layout(a, wake),
             "layout-reset" => self.set_layouts("", wake),
             "bt-trust" if self.known("bluetooth", "devices", a) && (b == "on" || b == "off") => {
-                self.call(
+                self.call_at(
+                    &format!("btdev:{a}"),
                     "bluetooth.set_trusted",
                     json!({"device": a, "trusted": b == "on"}),
                     wake,
-                    "",
                 );
+            }
+            "bt-pair"
+                if self.known("bluetooth", "devices", a)
+                    && self.can("bluetooth.pair.respond")
+                    && self.can("bluetooth.pair.cancel") =>
+            {
+                let row = format!("btdev:{a}");
+                if self.call_at(&row, "bluetooth.pair", json!({"device": a}), wake) {
+                    self.state.borrow_mut().pairing = a.into();
+                }
+            }
+            "bt-pair-answer" | "bt-pair-cancel" => return self.pair_answer(op == "bt-pair-answer"),
+            "bt-forget" => {
+                let armed = std::mem::take(&mut self.state.borrow_mut().confirm)
+                    == format!("bt-forget:{a}");
+                if armed && self.known("bluetooth", "devices", a) {
+                    let row = format!("btdev:{a}");
+                    self.call_at(&row, "bluetooth.forget", json!({"device": a}), wake);
+                }
             }
             "app-theme"
                 if (b == "on" || b == "off")
@@ -1889,7 +2359,8 @@ impl Settings {
                 let armed =
                     std::mem::take(&mut self.state.borrow_mut().confirm) == format!("forget:{a}");
                 if armed && self.known("network", "connections", a) {
-                    self.call("network.forget", json!({"connection": a}), wake, "");
+                    let row = format!("saved:{a}");
+                    self.call_at(&row, "network.forget", json!({"connection": a}), wake);
                 }
             }
             "bt-power" if self.known("bluetooth", "adapters", a) && (b == "on" || b == "off") => {
@@ -1914,11 +2385,52 @@ impl Settings {
                 } else {
                     "bluetooth.disconnect"
                 };
-                self.call(method, json!({"device": a}), wake, "");
+                self.call_at(&format!("btdev:{a}"), method, json!({"device": a}), wake);
             }
             _ => {}
         }
         changes
+    }
+
+    /// A call from a device row: a failure is said on that row (A10). Returns whether it was sent.
+    fn call_at(&self, row: &str, method: &str, params: Json, wake: CallWake) -> bool {
+        if self.state.borrow().pending.is_some() {
+            return false;
+        }
+        self.call(method, params, wake, "");
+        let mut state = self.state.borrow_mut();
+        let sent = state.pending.is_some();
+        if sent {
+            state.target = row.into();
+        }
+        sent
+    }
+
+    /// Join a network that hides its name (N0042): the typed name, and the password if one was
+    /// typed, go to the daemon once.
+    pub(super) fn join_hidden(&self, name: &str, wake: CallWake) -> BTreeMap<String, Value> {
+        let device = self.topic("network").and_then(|net| {
+            let mut devices = entities(&net["devices"]);
+            let wifi = devices.find(|(_, device)| device["kind"] == "wifi");
+            wifi.map(|(id, _)| id.to_owned())
+        });
+        let secret = std::mem::take(&mut self.state.borrow_mut().secret);
+        let name = name.trim();
+        if let (Some(device), 1..=32) = (device, name.len()) {
+            let mut params =
+                json!({"device": device, "target": {"kind": "hidden_ssid", "id": name}});
+            if !secret.is_empty() {
+                params["secret"] = secret.into();
+            }
+            if self.call_at("network.hidden", "network.connect", params, wake) {
+                self.state.borrow_mut().hidden = false;
+            }
+        }
+        BTreeMap::from([
+            ("settings.secret".into(), Value::Text(String::new())),
+            ("settings.reveal".into(), Value::Bool(false)),
+            ("settings.edit.text".into(), Value::Text(String::new())),
+        ])
     }
 
     /// Is `id` an entity of `topic.collection` right now.
@@ -1967,7 +2479,7 @@ impl Settings {
             params["secret"] = json!(secret);
         }
         self.state.borrow_mut().joining.clear();
-        self.call("network.connect", params, wake.clone(), "");
+        self.call_at(&format!("ap:{id}"), "network.connect", params, wake.clone());
         let mut state = self.state.borrow_mut();
         state.joined = state
             .pending

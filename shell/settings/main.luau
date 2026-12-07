@@ -57,7 +57,7 @@ end
 local function section(item)
     local padding=item.id=="section:wallpaper.scene" and sp.md or sp.xl
     local children={id="section",width="fill",shrink=0,padding=padding,gap=sp.xs,radius=kit.tokens.radii.medium,fill="surfaceContainer"}
-    children[1]=ui.Text{id="title",text=item.label,height=24,font_size=tx.title*4/3,color="onSurface"}
+    children[1]=ui.Text{id="title",text=item.label,visible=item.label~="",height=24,font_size=tx.title*4/3,color="onSurface"}
     children[2]=ui.Text{id="detail",text=item.description or "",visible=(item.description or "")~="",height=16,font_size=tx.caption*4/3,color="onSurfaceVariant"}
     -- Kit rows use fixed child ids, so each row sits in its own uniquely named wrapper.
     for i,child in ipairs(item.rows or {}) do
@@ -72,13 +72,88 @@ local function unavailable(item)
         ui.Text{id="description",text=item.description or "",visible=(item.description or "")~="",height=16,font_size=tx.caption*4/3,color="onSurfaceVariant"},
         ui.Text{id="note",text=item.note,height=16,font_size=tx.caption*4/3,color="onSurfaceVariant"}}
 end
+-- A device or network line (N5, N7): a leading icon or the radio mark of a default device, the title with its
+-- state tags, detail and error lines, then a busy ring or the buttons. `more` actions open under the row from
+-- its overflow button (`settings.select` holds the open one); a `slider` line spans the card, with a measured
+-- `meter` under it. Kit ask: kit.DeviceRow has no tags, mark, overflow or full-width slider.
+local function device(item,on)
+    local id=item.id
+    local glyph=kit.tokens.icons.large*4/3
+    local function button(n,b,more)
+        local armed=on and b.enabled~=false
+        local out={id=(more and "more-" or "button-")..n,selected=b.selected,aria_label=item.title..": "..b.label,
+            fill=b.selected and "primaryContainer" or "surfaceContainer",color=ui.alpha(b.selected and "onPrimaryContainer" or "onSurface",armed and 1 or .4),
+            on_activate=armed and act(b.id) or nil}
+        if b.icon then out.text=b.icon return kit.IconButton(out) end
+        out.text,out.height,out.padding,out.shrink,out.width=b.label,32,sp.xs,0,sp.xxl+(utf8.len(b.label) or 4)*8
+        out.text_align="center"
+        return kit.Button(out)
+    end
+    local head={id="head",width="fill",height=(item.error or "")~="" and 74 or 56,shrink=0,gap=sp.md,align="center",padding_left=sp.sm,padding_right=sp.sm}
+    if item.mark then
+        local live=on and item.mark.enabled
+        head[#head+1]=kit.IconButton{id="mark",text=item.mark.on and "radio_button_checked" or "radio_button_unchecked",fill="transparent",
+            color=item.mark.on and "primary" or "onSurfaceVariant",aria_label=item.title..": "..item.mark.label,on_activate=live and act(item.mark.id) or nil}
+    elseif item.icon then
+        head[#head+1]=ui.Text{id="icon",text=item.icon,width=24,height=24,shrink=0,family="Material Symbols Rounded",font_size=glyph,color="onSurfaceVariant"}
+    end
+    local size=tx.body*4/3
+    local name={id="name",height=20,gap=sp.sm,align="center",
+        ui.Text{id="label",text=item.title,width=math.ceil(ui.text_width(item.title,"IBM Plex Sans",size))+sp.hairline,height=20,shrink=1,font_size=size,color=on and "onSurface" or "onSurfaceVariant"}}
+    if item.lock then
+        name[#name+1]=ui.Text{id="lock",text="lock",width=16,height=16,shrink=0,family="Material Symbols Rounded",font_size=16,color="onSurfaceVariant"}
+    end
+    for n,tag in ipairs(item.tags or {}) do name[#name+1]=kit.Tag{id="tag-"..n,text=tag} end
+    head[#head+1]=ui.Column{id="labels",grow=1,gap=sp.hairline,justify="center",
+        ui.Row(name),
+        ui.Text{id="description",text=item.detail or "",visible=(item.detail or "")~="",height=16,font_size=tx.caption*4/3,color="onSurfaceVariant"},
+        ui.Text{id="error",text=item.error or "",visible=(item.error or "")~="",height=16,font_size=tx.caption*4/3,color="error"}}
+    local buttons={id="buttons",gap=sp.xs,align="center",shrink=0}
+    if item.busy then
+        -- shortcut: the ring does not turn (as kit.DeviceRow's); animate it when the kit's does.
+        buttons[1]=ui.Box{id="busy",width=24,height=24,shrink=0,
+            ui.Arc{id="track",position="absolute",left=3,top=3,width=18,height=18,start_angle=0,sweep_angle=360,stroke_width=2,color="outlineVariant"},
+            ui.Arc{id="ring",position="absolute",left=3,top=3,width=18,height=18,start_angle=-90,sweep_angle=90,stroke_width=2,color="primary"}}
+    else
+        for n,b in ipairs(item.slider and {} or item.buttons or {}) do buttons[n]=button(n,b) end
+        if item.more then
+            buttons[#buttons+1]=kit.IconButton{id="overflow",text="more_horiz",fill="transparent",selected=opened==id,
+                aria_label=item.title..": "..ui.tr("bead.settings.more"),on_activate=on and ui.action("settings.dropdown",id) or nil}
+        end
+    end
+    head[#head+1]=ui.Row(buttons)
+    local lines={id="device",width="fill",shrink=0,gap=0,ui.Row(head)}
+    if item.more and opened==id and not item.busy then
+        local more={id="more",width="fill",height=40,shrink=0,gap=sp.xs,align="center",justify="end",padding_right=sp.sm}
+        for n,b in ipairs(item.more) do more[n]=button(n,b,true) end
+        lines[#lines+1]=ui.Row(more)
+    end
+    local s=item.slider
+    if s then
+        -- The card's inner width: the window less the rail, the gutters and the card and row padding.
+        local viewport=ui.resolve_for_check(ui.bind("bead.viewport.width")) or ui.resolve_for_check(ui.bind("window.width"))
+        local level={id="level",width="fill",height=40,shrink=0,gap=sp.md,align="center",padding_left=sp.sm,padding_right=sp.sm}
+        for n,b in ipairs(item.buttons or {}) do level[n]=button(n,b) end
+        local width=math.max(120,viewport-2*sp.lg-RAIL-sp.xxl-2*sp.xl-2*sp.sm-#level*(40+sp.md)-48-sp.md-sp.lg)
+        level[#level+1]=on and s.enabled and kit.Slider{id="slider",value=s.value,min=s.min,max=s.max,step=s.step,width=width,label=s.label,
+                on_change="settings.do",change_arg=function(n) return s.prefix..n end}
+            or kit.LevelMeter{id="slider",value=s.value/(s.max-s.min),width=width}
+        level[#level+1]=ui.Text{id="percent",text=s.text,width=48,height=24,shrink=0,font_size=tx.caption*4/3,text_align="right",color="onSurface"}
+        lines[#lines+1]=ui.Row(level)
+        if item.meter then
+            lines[#lines+1]=ui.Row{id="meter",width="fill",height=12,shrink=0,padding_left=sp.sm+#(item.buttons or {})*(40+sp.md)+6,
+                kit.LevelMeter{id="input-level",value=item.meter,width=width-12,height=4,label=ui.tr("bead.settings.sound-level")}}
+        end
+    end
+    return ui.Column(lines)
+end
 local control
 -- A row whose change failed says why under it (A10); an opened search result is washed until the next action.
 function row(item,inside)
     local node=control(item,inside)
     -- A9: a row that depends on another sits indented under it.
     if item.indent then node=ui.Column{id="dependent",width="fill",shrink=0,padding_left=sp.xl,node} end
-    if item.error then
+    if item.error and item.kind~="device" then
         node=ui.Column{id="failed",width="fill",shrink=0,gap=sp.hairline,node,
             ui.Text{id="error",text=item.error,width="fill",height=16,padding_left=sp.sm,font_size=tx.caption*4/3,color="error"}}
     end
@@ -107,7 +182,7 @@ function control(item,inside)
                 ui.Column{grow=1,justify="center",gap=sp.hairline,
                     ui.Text{id="label",text=item.label,height=20,font_size=tx.body*4/3,color=live and "onSurface" or "onSurfaceVariant"},
                     ui.Text{id="detail",text=item.description or "",visible=(item.description or "")~="",height=16,font_size=tx.caption*4/3,color="onSurfaceVariant"}},
-                ui.Text{id="chevron",text="chevron_right",family="Material Symbols Rounded",width=glyph,height=glyph,shrink=0,font_size=glyph,color="onSurfaceVariant"}}}
+                ui.Text{id="chevron",text=item.chevron or "chevron_right",family="Material Symbols Rounded",width=glyph,height=glyph,shrink=0,font_size=glyph,color="onSurfaceVariant"}}}
     elseif k=="info" then
         return kit.InfoRow{id="info",label=item.label,description=item.description,value=item.value}
     elseif k=="wallpaper-scene" then
@@ -154,7 +229,15 @@ function control(item,inside)
         end
         node=kit.ChoiceRow{id="actions",label=item.label,description=item.description,enabled=on,options=item.options,on_change="settings.do"}
     elseif k=="device" then
-        return kit.DeviceRow{id="device",title=item.title,detail=item.detail,icon=item.icon,enabled=on,buttons=item.buttons,slider=item.slider,on_action="settings.do"}
+        return device(item,on)
+    elseif k=="level" then
+        -- What is left of a countdown, as a draining bar.
+        return ui.Row{id="level",width="fill",height=12,shrink=0,align="center",padding_left=sp.sm,padding_right=sp.sm,
+            kit.LevelMeter{id="left",value=item.value,width="fill",height=4}}
+    elseif k=="field" then
+        -- A name typed into the page's edit field (a hidden network); Escape leaves the form.
+        return kit.FormRow{id="field",label=item.label,description="",enabled=on,
+            kit.TextInput{id="input",text=ui.bind("settings.edit.text"),width=240,outlined=true,autofocus=true,aria_label=item.label,on_cancel=act("do:cancel")}}
     elseif k=="picker" then
         local picker=kit.PickerList{id="picker",label=item.label,placeholder=item.placeholder,enabled=on,items=item.items,empty=item.empty,more=item.more,
             field=ui.bind("settings.pick.text"),on_pick="settings.do"}
@@ -167,7 +250,11 @@ function control(item,inside)
             on_toggle=act("do:reveal"),on_join=act(item.join),on_cancel=act(item.cancel),join_label=item.join_label,cancel_label=item.cancel_label,
             show_label=ui.tr("bead.panel.network-password-show"),hide_label=ui.tr("bead.panel.network-password-hide")}
     elseif k=="toggle" then
-        node=kit.ToggleRow{id="toggle",label=item.label,description=item.description,checked=item.checked,enabled=on,on_activate=act("set:"..id)}
+        -- `action` is a device or app switch (a `do:` op); `tag` says its state beside the switch.
+        local form={id="toggle",label=item.label,description=item.description,enabled=on}
+        if item.tag then form[1]=kit.Tag{id="tag",text=item.tag} end
+        form[#form+1]=kit.Switch{id="switch",checked=item.checked,aria_label=item.label,on_activate=on and act(item.action or "set:"..id) or nil}
+        node=kit.FormRow(form)
     elseif k=="choice" then
         node=segment.Row{id="choice",label=item.label,description=item.description,enabled=on,options=item.options,on_change="settings.do"}
     elseif k=="select" then

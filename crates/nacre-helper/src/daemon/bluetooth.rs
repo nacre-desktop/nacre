@@ -31,7 +31,7 @@ use zbus::{
 
 pub const TOPIC: &str = "bluetooth.pairing";
 pub const STATE_TOPIC: &str = "bluetooth";
-const METHODS: [&str; 8] = [
+const METHODS: [&str; 9] = [
     "bluetooth.pair",
     "bluetooth.pair.respond",
     "bluetooth.pair.cancel",
@@ -40,6 +40,7 @@ const METHODS: [&str; 8] = [
     "bluetooth.connect",
     "bluetooth.disconnect",
     "bluetooth.set_trusted",
+    "bluetooth.forget",
 ];
 const BLUEZ: &str = "org.bluez";
 const AGENT_PATH: &str = "/org/nacre/bluetooth/agent";
@@ -750,6 +751,24 @@ impl Service {
         Ok(json!({"changed":true}))
     }
 
+    /// BlueZ `Adapter1.RemoveDevice`: the pairing and the device go. The id is resolved like every
+    /// other device call; the adapter is the device object's parent.
+    async fn forget(&self, device: EntityId) -> std::result::Result<Value, Failure> {
+        let (path, _) = self.find(&device, "org.bluez.Device1").await?;
+        let (adapter, _) = path.rsplit_once('/').ok_or_else(unavailable)?;
+        let object = ObjectPath::try_from(path.as_str()).map_err(|_| unavailable())?;
+        self.call(
+            adapter,
+            "org.bluez.Adapter1",
+            "RemoveDevice",
+            &(object,),
+            QUICK,
+        )
+        .await
+        .map_err(|_| unavailable().dispatch_state(true))?;
+        Ok(json!({"changed":true}))
+    }
+
     async fn pair(
         self: &Rc<Self>,
         hub: &Shared,
@@ -999,6 +1018,7 @@ pub async fn dispatch(
         CoreCall::BluetoothConnect(target) => service.link(target.device, true).await,
         CoreCall::BluetoothDisconnect(target) => service.link(target.device, false).await,
         CoreCall::BluetoothTrusted(p) => service.set_trusted(p.device, p.trusted).await,
+        CoreCall::BluetoothForget(target) => service.forget(target.device).await,
         _ => Err(invalid()),
     };
     service.publish(&hub);

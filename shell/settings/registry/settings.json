@@ -234,6 +234,13 @@
       "target": "network"
     },
     {
+      "id": "network/saved.networks",
+      "page": "network/saved",
+      "order": 0,
+      "customType": "device-content",
+      "target": "network"
+    },
+    {
       "id": "bluetooth.devices",
       "page": "bluetooth",
       "labelId": "settings.registry.bluetooth.devices.label",
@@ -301,18 +308,20 @@
       "order": 1
     },
     {
-      "id": "system.health",
+      "id": "system.about",
       "page": "system",
-      "labelId": "settings.registry.system.health.label",
+      "labelId": "settings.registry.system.about.label",
       "order": 0,
       "customType": "device-content",
       "target": "system"
     },
     {
-      "id": "system.about",
+      "id": "system.health",
       "page": "system",
-      "labelId": "settings.registry.system.about.label",
-      "order": 1
+      "labelId": "settings.registry.system.health.label",
+      "order": 1,
+      "customType": "device-content",
+      "target": "system"
     },
     {
       "id": "addons.optional",
@@ -433,7 +442,7 @@
     {
       "id": "system.packages",
       "page": "system",
-      "labelId": "software.aur.section",
+      "labelId": "settings.registry.system.advanced.label",
       "order": 2
     }
   ],
@@ -458,7 +467,7 @@
         "automatic power profile",
         "power-profiles-daemon"
       ],
-      "enabledWhen": {
+      "visibleWhen": {
         "capability": "powerProfiles"
       },
       "unavailableId": "settings.registry.power.profiles.unavailable"
@@ -1459,7 +1468,7 @@
           }
         }
       ],
-      "enabledWhen": {
+      "visibleWhen": {
         "capability": "powerProfiles"
       },
       "unavailableId": "settings.registry.power.profiles.unavailable",
@@ -1499,7 +1508,7 @@
           }
         }
       ],
-      "enabledWhen": {
+      "visibleWhen": {
         "capability": "powerProfiles"
       },
       "unavailableId": "settings.registry.power.profiles.unavailable",
@@ -4601,19 +4610,6 @@
       "labelId": "settings.registry.lock-login.lock-now.label",
       "descriptionId": "settings.registry.lock-login.lock-now.description",
       "adapter": "lock-now"
-    },
-    {
-      "id": "power.profiles.retry",
-      "page": "power",
-      "section": "power.profiles",
-      "labelId": "settings.registry.power.retry.label",
-      "descriptionId": "settings.registry.power.retry.description",
-      "adapter": "power-refresh",
-      "visibleWhen": {
-        "not": {
-          "capability": "powerProfiles"
-        }
-      }
     },
     {
       "id": "power.profiles.fix",

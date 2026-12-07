@@ -143,7 +143,8 @@ async fn dispatch(
         | "bluetooth.set_discovery"
         | "bluetooth.connect"
         | "bluetooth.disconnect"
-        | "bluetooth.set_trusted")
+        | "bluetooth.set_trusted"
+        | "bluetooth.forget")
             if !hub.borrow().safe =>
         {
             super::bluetooth::dispatch(hub, method, params).await
@@ -253,6 +254,7 @@ async fn call(
             | "bluetooth.connect"
             | "bluetooth.disconnect"
             | "bluetooth.set_trusted"
+            | "bluetooth.forget"
             | "niri.action"
             | "settings.set"
             | "settings.publish"

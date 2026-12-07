@@ -309,6 +309,23 @@
       ]
     },
     {
+      "description": "Remove a device and its pairing from its adapter.",
+      "type": "object",
+      "properties": {
+        "m": {
+          "type": "string",
+          "const": "bluetooth.forget"
+        },
+        "p": {
+          "$ref": "#/$defs/DeviceTarget"
+        }
+      },
+      "required": [
+        "m",
+        "p"
+      ]
+    },
+    {
       "type": "object",
       "properties": {
         "m": {

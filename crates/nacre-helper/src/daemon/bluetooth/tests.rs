@@ -46,6 +46,8 @@ struct State {
     fail_connect: bool,
     /// What the paired device's `Trusted` was last set to; unset means trusted, as paired.
     trusted: Option<bool>,
+    /// The object paths `RemoveDevice` was called with.
+    removed: Vec<String>,
 }
 #[derive(Clone, Default)]
 struct Backend {
@@ -115,6 +117,9 @@ impl Adapter {
         state.discovering = true;
         state.discovery_starts += 1;
         Ok(())
+    }
+    fn remove_device(&self, device: ObjectPath<'_>) {
+        self.0.state().removed.push(device.to_string());
     }
     fn stop_discovery(&self) -> std::result::Result<(), BluezError> {
         let mut state = self.0.state();
@@ -774,6 +779,7 @@ fn methods_are_advertised_only_while_bluez_is_present() -> Result<()> {
             [
                 "bluetooth.connect",
                 "bluetooth.disconnect",
+                "bluetooth.forget",
                 "bluetooth.pair",
                 "bluetooth.pair.cancel",
                 "bluetooth.pair.respond",
@@ -1050,6 +1056,24 @@ fn power_discovery_connect_and_disconnect_reach_bluez_and_the_topic() -> Result<
             let error = f.call("bluetooth.set_trusted", params).await.unwrap_err();
             assert_eq!(error.code, ErrorCode::Validation);
         }
+
+        // Forget removes the device from its own adapter by the path BlueZ published.
+        assert_eq!(
+            f.call("bluetooth.forget", target(PAIRED_ID)).await.unwrap(),
+            json!({"changed":true})
+        );
+        assert_eq!(f.backend.state().removed, [PAIRED]);
+        let stale = f
+            .call("bluetooth.forget", target("dev_FF"))
+            .await
+            .unwrap_err();
+        assert_eq!(stale.code, ErrorCode::StaleRevision);
+        let bad = f
+            .call("bluetooth.forget", target("../x"))
+            .await
+            .unwrap_err();
+        assert_eq!(bad.code, ErrorCode::Validation);
+        assert_eq!(f.backend.state().removed.len(), 1);
         Ok(())
     })
 }

@@ -475,9 +475,18 @@ struct State {
     /// The access point of the last join sent and until when its row reads "Connecting…"; a
     /// failed authentication asks for its password again.
     joined: Option<(String, std::time::Instant)>,
-    /// One Wi-Fi scan per visit of the Network page.
+    /// One read per visit of a page: the Wi-Fi scan (Network), the capability refresh (Power).
     scan_fetch: Option<CallTicket>,
     scan_asked: bool,
+    /// The form for a network that hides its name is open.
+    hidden: bool,
+    /// The Bluetooth device a `bluetooth.pair` in flight is for, the answer or cancel sent to its
+    /// prompt, and whether the user gave the pairing up (its failure is then not reported).
+    pairing: String,
+    pair_reply: Option<CallTicket>,
+    pair_cancelled: bool,
+    /// About: the health details are open.
+    expanded: bool,
     /// The Displays page: the chosen primary output and its countdown wake (B0089).
     display_primary: String,
     display_ticker: Option<displays::Ticker>,
@@ -1662,9 +1671,11 @@ impl Settings {
         let editable = registry.editable(page);
         let mut items = Vec::new();
         let mut topics: Vec<String> = Vec::new();
+        // A `linked` sub-page has its link among the parent's own rows, not at the top.
         let mut children: Vec<&Json> = registry
             .array(&registry.navigation, "pages")
             .filter(|p| p["parent"] == page && self.allowed(p.get("visibleWhen")))
+            .filter(|p| p["linked"] != true)
             .collect();
         children.sort_by_key(|p| Registry::order(p));
         for child in children {
@@ -1755,6 +1766,27 @@ impl Settings {
                 }
             }
             // B0067: the rows travel inside their section, which the view draws as one raised card.
+            // A7: a device page is a card per part (output, input, each monitor); rows before the
+            // first part share a card without a title.
+            if body.iter().any(|row| row["kind"] == "section") {
+                let mut card = pages::part(sid, "", "");
+                card["rows"] = json!([]);
+                // A last, empty part closes the card before it.
+                for row in body.into_iter().chain([pages::part("", "", "")]) {
+                    if let (false, Some(rows)) =
+                        (row["kind"] == "section", card["rows"].as_array_mut())
+                    {
+                        rows.push(row);
+                        continue;
+                    }
+                    let done = std::mem::replace(&mut card, row);
+                    card["rows"] = json!([]);
+                    if done["label"] != "" || done["rows"] != json!([]) {
+                        items.push(done);
+                    }
+                }
+                continue;
+            }
             items.push(json!({"id": format!("section:{sid}"), "kind": "section",
                 "label": title, "description": registry.text(section, "descriptionId"),
                 "rows": body}));
@@ -2047,6 +2079,7 @@ impl Settings {
         let (op, payload) = arg.split_once(':').unwrap_or((arg, ""));
         self.state.borrow_mut().found.clear();
         match op {
+            "do" if payload == "net-join-hidden" => return self.join_hidden(edit_text, wake),
             "do" => return self.do_op(payload, wake),
             "back" => {
                 let page = self.state.borrow().page.clone();
@@ -2056,6 +2089,8 @@ impl Settings {
                 };
             }
             "page" => {
+                // A pairing nobody watches is given up.
+                self.pair_answer(false);
                 {
                     let mut state = self.state.borrow_mut();
                     // A sub-page remembers the top-level page that opened it; the sidebar and
@@ -2082,6 +2117,8 @@ impl Settings {
                     state.picked.clear();
                     state.joining.clear();
                     state.joined = None;
+                    state.hidden = false;
+                    state.expanded = false;
                     state.scan_asked = false;
                     state.secret.clear();
                     state.message.clear();

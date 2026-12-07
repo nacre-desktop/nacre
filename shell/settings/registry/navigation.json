@@ -262,6 +262,16 @@
       "descriptionId": "settings.registry.windows-workspaces.workflows.description",
       "order": 38,
       "parent": "windows-workspaces"
+    },
+    {
+      "id": "network/saved",
+      "group": "devices",
+      "icon": "bookmark",
+      "labelId": "settings.registry.network.saved.label",
+      "descriptionId": "settings.registry.network.saved.description",
+      "order": 39,
+      "parent": "network",
+      "linked": true
     }
   ],
   "aliases": {

@@ -1595,6 +1595,9 @@ pub enum CoreCall {
     BluetoothDisconnect(DeviceTarget),
     #[serde(rename = "bluetooth.set_trusted")]
     BluetoothTrusted(BluetoothTrusted),
+    /// Remove a device and its pairing from its adapter.
+    #[serde(rename = "bluetooth.forget")]
+    BluetoothForget(DeviceTarget),
     #[serde(rename = "bluetooth.pair")]
     BluetoothPair(DeviceTarget),
     #[serde(rename = "bluetooth.pair.respond")]
@@ -1666,6 +1669,7 @@ impl CoreCall {
             | Self::NetworkScan(p)
             | Self::BluetoothConnect(p)
             | Self::BluetoothDisconnect(p)
+            | Self::BluetoothForget(p)
             | Self::BluetoothPair(p)
             | Self::BluetoothPairCancel(p) => p.device.valid(),
             Self::BluetoothPairRespond(p) => {
