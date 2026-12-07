@@ -496,6 +496,10 @@ impl Data {
                 placed.extend(instances.iter().filter_map(|item| item["widget"].as_str()));
             }
         }
+        // The strip reads the media widget's data: one view and lease for either or both.
+        if placed.contains("media-strip") {
+            placed.insert("media");
+        }
         let mut out = BTreeMap::new();
         for (widget, keys) in DATA_STORES {
             if !placed.contains(widget) {

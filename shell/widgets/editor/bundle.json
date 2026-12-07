@@ -4,6 +4,7 @@
     "widgets/battery/widget.luau",
     "widgets/calendar/widget.luau",
     "widgets/media/widget.luau",
+    "widgets/media-strip/widget.luau",
     "widgets/system/widget.luau",
     "widgets/weather/widget.luau",
     "widgets/bluetooth/widget.luau",

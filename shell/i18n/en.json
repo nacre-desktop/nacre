@@ -912,6 +912,8 @@
   "bead.widgets.clock-description": "Time and date styles",
   "bead.widgets.media-title": "Media",
   "bead.widgets.media-description": "Now playing and playback controls",
+  "bead.widgets.media-strip-title": "Media strip",
+  "bead.widgets.media-strip-description": "Full-width now playing strip",
   "bead.widgets.weather-title": "Weather",
   "bead.widgets.weather-description": "Current conditions for your city",
   "bead.widgets.calendar-title": "Calendar",

@@ -3,7 +3,7 @@
 local registry={}
 local context=require("context")
 local ui,kit=context.ui,context.kit
-local ids={"launcher","workspaces","title","pill","sound","wifi","bluetooth","battery","notifications","clock","power","media","weather","calendar","system"}
+local ids={"launcher","workspaces","title","pill","sound","wifi","bluetooth","battery","notifications","clock","power","media","media-strip","weather","calendar","system"}
 local function integer(n,lo,hi)
     return type(n)=="number" and n%1==0 and n>=lo and n<=hi
 end
@@ -35,6 +35,7 @@ local translations={
     clock={title="bead.widgets.clock-title",description="bead.widgets.clock-description"},
     launcher={title="bead.widgets.launcher-title",description="bead.widgets.launcher-description"},
     media={title="bead.widgets.media-title",description="bead.widgets.media-description"},
+    ["media-strip"]={title="bead.widgets.media-strip-title",description="bead.widgets.media-strip-description"},
     notifications={title="bead.widgets.notifications-title",description="bead.widgets.notifications-description"},
     pill={title="bead.widgets.pill-title",description="bead.widgets.pill-description"},
     power={title="bead.widgets.power-title",description="bead.widgets.power-description"},

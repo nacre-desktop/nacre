@@ -885,6 +885,8 @@
   "bead.widgets.clock-description": "One-line description shown below Clock and in the widget list.",
   "bead.widgets.media-title": "Widgets app sidebar and page title for the Media desktop widget.",
   "bead.widgets.media-description": "One-line description shown below Media and in the widget list.",
+  "bead.widgets.media-strip-title": "Widgets app sidebar and page title for the full-width Media strip desktop widget.",
+  "bead.widgets.media-strip-description": "One-line description shown below Media strip and in the widget list.",
   "bead.widgets.weather-title": "Widgets app sidebar and page title for the Weather desktop widget.",
   "bead.widgets.weather-description": "One-line description shown below Weather and in the widget list.",
   "bead.widgets.calendar-title": "Widgets app sidebar and page title for the Calendar desktop widget; also its heading before the month is known.",

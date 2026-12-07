@@ -285,7 +285,7 @@ fn the_weather_widget_shows_a_calm_placeholder_without_a_fresh_reading() {
 #[test]
 fn the_four_widgets_load_in_the_widgets_app_the_bar_and_the_drag_ghost() {
     // The gallery renders every package's bar and desktop forms; each page renders its own.
-    for selected in ["", "media", "weather", "calendar", "system"] {
+    for selected in ["", "media", "media-strip", "weather", "calendar", "system"] {
         let app = harness(
             "widgets/app/main.luau",
             BTreeMap::from([("widgets.selected".into(), Value::Text(selected.into()))]),
@@ -293,13 +293,14 @@ fn the_four_widgets_load_in_the_widgets_app_the_bar_and_the_drag_ghost() {
             800,
         );
         if !selected.is_empty() {
-            let title = selected[..1].to_uppercase() + &selected[1..];
+            let title = selected[..1].to_uppercase() + &selected[1..].replace('-', " ");
             assert!(texts(&app).contains(&title), "{selected} page");
         }
     }
     let mut doc = seed();
     let bar = doc["hosts"]["top_bar"]["instances"].as_array_mut().unwrap();
-    for (start, widget) in WIDGETS.iter().enumerate() {
+    let all: Vec<&str> = WIDGETS.into_iter().chain(["media-strip"]).collect();
+    for (start, widget) in all.iter().enumerate() {
         bar.push(
             json!({"iid":format!("bar-{widget}"),"widget":widget,"host":"top_bar",
             "slot":{"region":"left","start":start + 2,"span":1},"settings":{}}),
@@ -312,7 +313,7 @@ fn the_four_widgets_load_in_the_widgets_app_the_bar_and_the_drag_ghost() {
         50,
     );
     let ids = instance_ids(&bar_view);
-    for widget in WIDGETS {
+    for widget in &all {
         assert!(
             ids.contains(&format!("bar-{widget}")),
             "bar {widget}: {ids:?}"
@@ -321,6 +322,7 @@ fn the_four_widgets_load_in_the_widgets_app_the_bar_and_the_drag_ghost() {
     // A gallery drag to the desktop: the ghost paints the placeholder with the declared defaults.
     for (widget, painted) in [
         ("media", "Playback unavailable"),
+        ("media-strip", "Playback unavailable"),
         ("weather", "Weather unavailable"),
         ("calendar", "Calendar"),
         ("system", "CPU"),
@@ -398,3 +400,64 @@ fn the_default_layout_places_none_of_the_data_widgets() {
 }
 
 mod weather_calendar;
+
+/// A canvas holding only the media strip, at `slot`.
+fn strip(x: u32, w: u32) -> Json {
+    let mut doc = with_instances(&seed(), &[]);
+    doc["hosts"]["canvas"]["instances"] = json!([{"iid":"strip","widget":"media-strip","host":"canvas",
+        "settings":{},"slot":{"x":x,"y":96,"w":w,"h":88}}]);
+    doc
+}
+
+/// The strip shares the media view: one lease for either or both, none when covered or removed.
+#[test]
+fn the_media_strip_shares_the_media_lease() {
+    let stores = bead::core::Stores::default();
+    let mut data = data(&fixtures());
+    let projected = data.project(&stores, &placed(&strip(0, 1920), false));
+    assert_eq!(data.live(), ["media"]);
+    assert_eq!(
+        projected["dashboard.track"],
+        Value::Text("Preview track".into())
+    );
+    assert!(
+        data.project(&stores, &placed(&strip(0, 1920), true))
+            .is_empty()
+    );
+    assert!(data.live().is_empty());
+    data.project(&stores, &placed(&strip(0, 1920), false));
+    assert_eq!(data.live(), ["media"]);
+    data.project(&stores, &placed(&with_instances(&seed(), &[]), false));
+    assert!(data.live().is_empty());
+    // Media and the strip together: still one view.
+    let mut both = with_instances(&seed(), &["media"]);
+    both["hosts"]["canvas"]["instances"]
+        .as_array_mut()
+        .unwrap()
+        .extend(
+            strip(0, 1920)["hosts"]["canvas"]["instances"]
+                .as_array()
+                .unwrap()
+                .clone(),
+        );
+    data.project(&stores, &placed(&both, false));
+    assert_eq!(data.live(), ["media"]);
+}
+
+/// A full-width slot validates and the placeholder shows the track, or the unavailable wording.
+#[test]
+fn the_media_strip_renders_full_width() {
+    let doc = strip(0, 1920);
+    let mut data = data(&fixtures());
+    let projected = data.project(&bead::core::Stores::default(), &placed(&doc, false));
+    let harness = canvas(&doc, projected);
+    assert_eq!(instance_ids(&harness), ["strip"]);
+    assert!(texts(&harness).iter().any(|text| text == "Preview track"));
+    let idle = texts(&canvas(&doc, BTreeMap::new()));
+    assert!(
+        idle.iter().any(|text| text == "Playback unavailable"),
+        "{idle:?}"
+    );
+    let default = include_str!("../../../../shell/widgets/default.luau");
+    assert!(!default.contains("media-strip"));
+}
