@@ -430,6 +430,11 @@ playback—the cover stays still and grows, and the audio bars are hidden. Reduc
 motion disables the pulse. Volume and connections remain in the right-side
 controls. Optional pages stay off by default; Focus can be enabled without adding the other extras to the top strip.
 
+Weather comes from [Open-Meteo](https://open-meteo.com/) and stays offline until you set
+**Weather location** in Settings (empty on a new install). Then the daemon sends the place name
+to Open-Meteo's geocoding service once per location, and its coordinates to the forecast and
+air-quality services every 30 minutes.
+
 **City photos in Weather**, in Customize or Settings → Panels → Dashboard, is enabled
 by default for new settings; an existing off preference is preserved.
 It sends the city name to Wikipedia/Wikimedia, checks the place against the
