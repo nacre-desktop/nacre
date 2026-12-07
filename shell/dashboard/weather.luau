@@ -2,6 +2,7 @@
 local ui=require("bead.ui")
 local style=require("./weather-style")
 local sky=require("./weather-sky")
+local condition=require("../../ui/components/weather-glyph")
 return function()
     local metrics={}
     for i,item in ipairs(ui.resolve_for_check(ui.bind("dashboard.weather.metrics"))) do
@@ -27,12 +28,6 @@ return function()
         if m<3 then y-=1 end
         local day=(y+math.floor(y/4)-math.floor(y/100)+math.floor(y/400)+offsets[m]+d)%7
         return ui.tr(weekdays[day+1])
-    end
-    local function condition(code)
-        if type(code)~="number" or code<0 then return "cloud_off" end
-        return code<=1 and "sunny" or code==2 and "partly_cloudy_day" or code==3 and "cloud"
-            or (code==45 or code==48) and "foggy" or code>=95 and "thunderstorm"
-            or (code>=71 and code<=77 or code==85 or code==86) and "weather_snowy" or "rainy"
     end
     local hours={}
     local low,high=math.huge,-math.huge

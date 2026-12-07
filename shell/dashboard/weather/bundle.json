@@ -1,1 +1,1 @@
-../bundle.json
+{"modules":["ui/components/weather-glyph.luau","bar/pearl.luau"]}

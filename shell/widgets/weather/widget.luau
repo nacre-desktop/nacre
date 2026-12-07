@@ -40,16 +40,23 @@ local function desktop(props,_settings,_data)
             ui.Text{id="unavailable",text=ui.tr("bead.dashboard.weather-unavailable"),width="fill",height=math.ceil(body*1.35),font_size=body,text_align="center",color=ink},
             ui.Text{id="hint",text=ui.tr("bead.settings.weather-city-hint"),width="fill",height=math.ceil(caption*1.35),font_size=caption,text_align="center",color=muted}}}
     else
+        -- Required here, not at load: the bar loads this package but never draws its desktop
+        -- form, and keeps ui/ modules out of its bundle.
+        local glyph=require("../../ui/components/weather-glyph")
         local days=get("secondary") or {}
         -- The next days (the first is today) beside the reading, only when the tile has room for them.
         local outlook=w>=300 and inner_h>=84 and #days>1
-        local main_w=outlook and math.floor(inner_w*.52) or inner_w
+        local main_w=outlook and math.floor(inner_w*.56) or inner_w
         local metric=tostring(get("metric") or "")
-        local temp_size=math.clamp((inner_h-2*math.ceil(body*1.35))/1.25,20,72)
-        local natural=ui.text_width(metric,visual.display_font,temp_size,visual.display_weight)
-        if natural>main_w then temp_size*=main_w/natural end
+        local size=math.clamp((inner_h-2*math.ceil(body*1.35))/1.25,20,72)
+        -- The condition glyph (one em) and the temperature share a row and shrink together to fit it.
+        local per_px=1+ui.text_width(metric,visual.display_font,size,visual.display_weight)/size
+        if size*per_px+sp.sm>main_w then size=(main_w-sp.sm)/per_px end
         content={ui.Column{id="reading",width=main_w,height="fill",justify="center",
-            visual.display("temperature",metric,main_w,math.ceil(temp_size*1.2),temp_size,ink),
+            ui.Row{id="now",width=main_w,height=math.ceil(size*1.2),align="center",gap=sp.sm,
+                ui.Text{id="glyph",text=glyph(get("code")),width=math.ceil(size),height=math.ceil(size),family=kit.tokens.fonts.icon,
+                    font_size=size,text_align="center",color="primary"},
+                visual.display("temperature",metric,main_w-math.ceil(size)-sp.sm,math.ceil(size*1.2),size,ink)},
             line("summary",get("summary"),main_w,body,ink),
             line("place",get("heading"),main_w,caption,muted)}}
         if outlook then

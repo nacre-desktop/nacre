@@ -72,9 +72,10 @@ fn the_weather_tile_shows_the_reading_and_the_next_days_when_they_fit() {
         "palette.json",
         BTreeMap::new(),
     ));
-    // The fixture's 2024-03-01..03 are Friday to Sunday; today's row is not repeated.
+    // WMO 3 is the Weather page's `cloud` glyph. The fixture's 2024-03-01..03 are Friday to
+    // Sunday; today's row is not repeated.
     for expected in [
-        "9°C", "Cloudy", "Harbour", "Fri", "Sat", "Sun", "11°C", "4°C",
+        "cloud", "9°C", "Cloudy", "Harbour", "Fri", "Sat", "Sun", "11°C", "4°C",
     ] {
         assert!(
             texts.iter().any(|text| text == expected),

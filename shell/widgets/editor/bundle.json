@@ -24,7 +24,8 @@
     "widgets/workspaces/widget.luau",
     "bar/tokens.luau",
     "widgets/editing.luau",
-    "widgets/desktop-visuals.luau"
+    "widgets/desktop-visuals.luau",
+    "ui/components/weather-glyph.luau"
   ],
   "assets": [
     "widgets/clock/assets/analog-ticks.themed.svg",

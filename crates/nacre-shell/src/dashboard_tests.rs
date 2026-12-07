@@ -1096,7 +1096,7 @@ fn dashboard_pages_have_deterministic_pixels_and_only_navigation_actions() -> Re
                         == if page == Page::Today {
                             "sources=13"
                         } else if page == Page::Weather {
-                            "sources=27"
+                            "sources=28"
                         } else if page == Page::Media {
                             "sources=9"
                         } else {
