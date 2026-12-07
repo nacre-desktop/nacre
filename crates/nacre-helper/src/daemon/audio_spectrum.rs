@@ -19,7 +19,8 @@ pub(super) const HOP: usize = RATE / 60;
 const SIZE: usize = 4096;
 const SILENCE: f32 = 0.0001;
 
-pub fn methods() -> BTreeMap<String, Method> {
+/// A per-subscription `*.configure` method (this one and `dashboard.system.configure`).
+pub fn configure_method(name: &str) -> BTreeMap<String, Method> {
     let schema: Value = serde_json::from_str(include_str!(
         "../../../../protocol/schema/core-service-call.json"
     ))
@@ -28,10 +29,10 @@ pub fn methods() -> BTreeMap<String, Method> {
         .as_array()
         .expect("call variants")
         .iter()
-        .find(|v| v["properties"]["m"]["const"] == "audio.spectrum.configure")
-        .expect("spectrum call");
+        .find(|v| v["properties"]["m"]["const"] == name)
+        .expect("configure call");
     BTreeMap::from([(
-        "audio.spectrum.configure".into(),
+        name.into(),
         Method {
             v: 1,
             class: Capability::Desktop,

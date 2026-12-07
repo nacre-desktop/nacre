@@ -2456,6 +2456,7 @@
           "$ref": "#/$defs/Health"
         },
         "processes": {
+          "description": "Empty unless a subscription asked for it (`dashboard.system.configure`).",
           "$ref": "#/$defs/Entities_SystemProcess"
         },
         "disks": {

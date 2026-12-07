@@ -118,7 +118,7 @@ fn reserved_transcripts_replay_typed_calls_and_complete_snapshots() {
         }
     }
     assert_eq!(topics, 16);
-    assert_eq!(calls.len(), 28);
+    assert_eq!(calls.len(), 29);
     for method in calls {
         assert!(
             !nacre_protocol::core_methods().contains_key(&method),
@@ -739,4 +739,15 @@ fn spectrum_rejects_invalid_bands_and_leases() {
     assert!(!lease(json!({"rate_hz":61})).unwrap().valid());
     assert!(lease(json!({"bands":"17"})).is_err());
     assert!(lease(json!({"extra":true})).is_err());
+    let system = |params| {
+        serde_json::from_value::<CoreCall>(json!({"m":"dashboard.system.configure","p":params}))
+    };
+    assert_eq!(
+        system(json!({})).unwrap(),
+        CoreCall::SystemConfigure(SystemLease { processes: false }),
+        "processes default off"
+    );
+    assert!(system(json!({"processes":true})).unwrap().valid());
+    assert!(system(json!({"processes":"yes"})).is_err());
+    assert!(system(json!({"extra":true})).is_err());
 }

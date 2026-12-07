@@ -934,9 +934,19 @@ pub struct SystemHost {
     #[schemars(range(min = 0, max = 9007199254740991_u64))]
     pub boot_ms: Option<u64>,
 }
+/// Configure the caller's existing `dashboard.system` subscription; a repeated subscription,
+/// unsubscribe or disconnect resets it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SystemLease {
+    /// Scan the process listing; while no subscription asks, `processes` stays empty.
+    #[serde(default)]
+    pub processes: bool,
+}
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct DashboardSystemState {
     pub health: Health,
+    /// Empty unless a subscription asked for it (`dashboard.system.configure`).
     pub processes: Entities<SystemProcess>,
     pub disks: Entities<SystemDisk>,
     /// Whole-machine busy share in [0,100] over the last sample interval.
@@ -1558,6 +1568,8 @@ pub struct NotificationInhibited {
 pub enum CoreCall {
     #[serde(rename = "audio.spectrum.configure")]
     SpectrumConfigure(SpectrumLease),
+    #[serde(rename = "dashboard.system.configure")]
+    SystemConfigure(SystemLease),
     #[serde(rename = "notifications.set_dnd")]
     NotificationDnd(NotificationDnd),
     #[serde(rename = "notifications.dismiss")]
@@ -1635,6 +1647,7 @@ impl CoreCall {
         match self {
             Self::SpectrumConfigure(p) => (1..=60).contains(&p.rate_hz),
             Self::WifiPower(_)
+            | Self::SystemConfigure(_)
             | Self::NotificationDnd(_)
             | Self::NotificationClear(_)
             | Self::NotificationInhibited(_)

@@ -24,6 +24,22 @@
       "properties": {
         "m": {
           "type": "string",
+          "const": "dashboard.system.configure"
+        },
+        "p": {
+          "$ref": "#/$defs/SystemLease"
+        }
+      },
+      "required": [
+        "m",
+        "p"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "m": {
+          "type": "string",
           "const": "notifications.set_dnd"
         },
         "p": {
@@ -592,6 +608,18 @@
         "32",
         "64"
       ]
+    },
+    "SystemLease": {
+      "description": "Configure the caller's existing `dashboard.system` subscription; a repeated subscription,\nunsubscribe or disconnect resets it.",
+      "type": "object",
+      "properties": {
+        "processes": {
+          "description": "Scan the process listing; while no subscription asks, `processes` stays empty.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false
     },
     "NotificationDnd": {
       "type": "object",

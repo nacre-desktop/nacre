@@ -1,5 +1,6 @@
 //! `dashboard.system`: process/disk snapshot plus CPU, memory, GPU and network
-//! readings. Sampling runs only while a client subscribes and stops with it.
+//! readings. Sampling runs only while a client subscribes and stops with it; the
+//! process scan only while a subscription asks for it (`dashboard.system.configure`).
 use super::hub::{failure, Shared};
 use crate::{dashboard_system, resource_state, Result};
 use nacre_protocol::{
@@ -7,13 +8,13 @@ use nacre_protocol::{
         CoreSnapshot, DashboardSystemState, Entities, EntityId, Health, NetworkSample, SystemDisk,
         SystemGpu, SystemHost, SystemMemory, SystemProcess,
     },
-    ErrorCode,
+    ErrorCode, Failure,
 };
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, VecDeque},
     fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
@@ -408,6 +409,41 @@ fn publish_idle(hub: &Shared) -> Result<()> {
 pub fn initial(hub: &Shared) -> Result<()> {
     publish_idle(hub)
 }
+pub fn configure(hub: &Shared, client: u64, params: Value) -> std::result::Result<Value, Failure> {
+    let lease = serde_json::from_value(params)
+        .map_err(|_| failure(ErrorCode::InvalidRequest, "Invalid system lease", false))?;
+    hub.borrow_mut().configure_system(client, lease)?;
+    Ok(json!({"changed":true}))
+}
+fn take(latest: &mut Latest, snapshot: Option<Value>) {
+    match snapshot.as_ref().and_then(listings) {
+        Some(rows) => {
+            latest.listing = Some(rows);
+            latest.listing_failed = false;
+        }
+        None => latest.listing_failed = true,
+    }
+}
+/// Disks inline (a `mounts` read and a statvfs per local mount) while no subscription wants
+/// processes; otherwise the `/proc` scan on the offload worker, which keeps its thread between
+/// ticks, one scan in flight at a time.
+fn list(latest: &mut Latest, job: &mut Option<JoinHandle<Option<Value>>>, proc: &Path, scan: bool) {
+    if !scan {
+        take(latest, dashboard_system::snapshot(proc, false).ok());
+    } else if job.is_none() {
+        let proc = proc.to_owned();
+        *job = Some(tokio::task::spawn_local(async move {
+            crate::process::offload(move || {
+                #[cfg(test)]
+                tests::scanned(&proc);
+                dashboard_system::snapshot(&proc, true).ok()
+            })
+            .await
+            .ok()
+            .flatten()
+        }));
+    }
+}
 
 async fn finished<T>(job: &mut Option<JoinHandle<T>>) -> Option<T> {
     match job {
@@ -422,6 +458,7 @@ async fn finished<T>(job: &mut Option<JoinHandle<T>>) -> Option<T> {
 
 pub async fn run(hub: Shared, sources: Sources) -> Result<()> {
     let mut interest = hub.borrow_mut().watch_interest(TOPIC);
+    let mut processes = hub.borrow().system_processes.subscribe();
     hub.borrow_mut().service("dashboard-system", "running", 0)?;
     // The running compositor version cannot change: read it off the executor
     // on the first subscription, again only while it is unknown.
@@ -452,7 +489,7 @@ pub async fn run(hub: Shared, sources: Sources) -> Result<()> {
             host: host_state(&sources, now_ms, niri_version.as_deref()),
             ..Latest::default()
         };
-        let mut listing: Option<JoinHandle<Result<Value>>> = None;
+        let mut listing: Option<JoinHandle<Option<Value>>> = None;
         let mut gpu: Option<JoinHandle<Option<SystemGpu>>> = None;
         let mut ticks = 0u32;
         let mut timer = tokio::time::interval_at(tokio::time::Instant::now(), WARM);
@@ -460,6 +497,13 @@ pub async fn run(hub: Shared, sources: Sources) -> Result<()> {
         while *interest.borrow() {
             tokio::select! {
                 changed = interest.changed() => changed?,
+                changed = processes.changed() => {
+                    changed?;
+                    // Asked for: scan now, not a tick later; the next tick drops released rows.
+                    if *processes.borrow() {
+                        list(&mut latest, &mut listing, &sources.proc, true);
+                    }
+                }
                 _ = timer.tick() => {
                     // Warm up quickly: a counter needs two reads before a rate. WARM lands the fresh rate
                     // after the panel's ~380 ms open slide, so it never restages the sliding content.
@@ -469,10 +513,7 @@ pub async fn run(hub: Shared, sources: Sources) -> Result<()> {
                     }
                     metrics.sample(&sources, Instant::now());
                     last_cpu = metrics.cpu_percent;
-                    if listing.is_none() {
-                        let proc = sources.proc.clone();
-                        listing = Some(tokio::task::spawn_blocking(move || dashboard_system::snapshot(&proc)));
-                    }
+                    list(&mut latest, &mut listing, &sources.proc, *processes.borrow());
                     if gpu.is_none() && ticks.is_multiple_of(GPU_EVERY) {
                         let sys = sources.sys.clone();
                         // N0067: GPU sensors read ACPI/hwmon files; keep them off tokio's blocking pool.
@@ -484,11 +525,11 @@ pub async fn run(hub: Shared, sources: Sources) -> Result<()> {
                     publish(&hub, state(&latest, &metrics))?;
                 }
                 Some(result) = finished(&mut listing) => {
-                    match result.ok().and_then(|v| listings(&v)) {
-                        Some(rows) => { latest.listing = Some(rows); latest.listing_failed = false; }
-                        None => latest.listing_failed = true,
+                    // A scan that lands after its last asker left would show rows nobody wants.
+                    if *processes.borrow() {
+                        take(&mut latest, result);
+                        publish(&hub, state(&latest, &metrics))?;
                     }
-                    publish(&hub, state(&latest, &metrics))?;
                 }
                 Some(result) = finished(&mut gpu) => {
                     latest.gpu = result;
@@ -777,6 +818,148 @@ mod tests {
                     seq,
                     "no sampling without a subscriber"
                 );
+                service.abort();
+                Ok(())
+            })
+            .await
+    }
+
+    /// Each process scan by fake `/proc` root, with the thread that ran it (`list`'s seam).
+    static SCANS: std::sync::Mutex<Vec<(PathBuf, Option<String>)>> =
+        std::sync::Mutex::new(Vec::new());
+    pub(super) fn scanned(proc: &Path) {
+        let thread = std::thread::current().name().map(str::to_owned);
+        SCANS.lock().unwrap().push((proc.to_owned(), thread));
+    }
+    fn scans(proc: &Path) -> Vec<Option<String>> {
+        let scans = SCANS.lock().unwrap();
+        scans
+            .iter()
+            .filter(|(p, _)| p == proc)
+            .map(|(_, t)| t.clone())
+            .collect()
+    }
+    fn stat(rss: u64) -> String {
+        format!("123 (worker) S 1 0 0 0 0 0 0 0 0 0 100 50 0 0 0 0 0 0 1000 0 {rss} 0 0 0")
+    }
+    fn read(hub: &Shared) -> DashboardSystemState {
+        serde_json::from_value(hub.borrow().snapshot(TOPIC).unwrap()).unwrap()
+    }
+    /// A quarter tick of the paused clock, then real time for the offload threads.
+    async fn step() {
+        tokio::time::sleep(TICK / 4).await;
+        std::thread::sleep(Duration::from_millis(5));
+        tokio::task::yield_now().await;
+    }
+    async fn until(hub: &Shared, what: &str, check: impl Fn(&DashboardSystemState) -> bool) {
+        for _ in 0..400 {
+            if check(&read(hub)) {
+                return;
+            }
+            step().await;
+        }
+        panic!("Timed out waiting for {what}: {:?}", read(hub));
+    }
+
+    #[test]
+    fn processes_follow_the_subscriptions_that_ask_for_them() -> Result<()> {
+        use crate::daemon::hub::Hub;
+        let hub = Hub::new("boot".into(), false, Duration::from_millis(16)).shared();
+        initial(&hub)?;
+        let wanted = hub.borrow().system_processes.subscribe();
+        let on = || *wanted.borrow();
+        let ask = |client, processes: bool| {
+            configure(&hub, client, json!({ "processes": processes })).map_err(|e| e.message)
+        };
+        let (a, _) = hub.borrow_mut().add_client()?;
+        let (b, _) = hub.borrow_mut().add_client()?;
+        assert!(ask(a, true).is_err(), "the subscription comes first");
+        hub.borrow_mut().subscribe(a, &[TOPIC.into()], false)?;
+        hub.borrow_mut().subscribe(b, &[TOPIC.into()], false)?;
+        assert!(!on(), "a subscription starts without processes");
+        assert!(configure(&hub, a, json!({"processes":1})).is_err());
+        ask(a, true)?;
+        assert!(on());
+        ask(a, false)?;
+        assert!(!on(), "asking off stops them");
+        ask(a, true)?;
+        ask(b, true)?;
+        hub.borrow_mut().unsubscribe(a, &[TOPIC.into()]);
+        assert!(on(), "the other subscription still asks");
+        hub.borrow_mut().subscribe(b, &[TOPIC.into()], false)?;
+        assert!(!on(), "a repeated subscription resets to off");
+        ask(b, true)?;
+        hub.borrow_mut().remove_client(b);
+        assert!(!on(), "a closed connection releases its request");
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "current_thread", start_paused = true)]
+    async fn processes_are_scanned_off_the_executor_only_while_asked() -> Result<()> {
+        use crate::daemon::hub::Hub;
+        let dir = proc_fixture("cpu  100 0 100 700 100 0 0 0\n", &dev(1000, 500, 5))?;
+        // One process of this user, and the fixture's own filesystem as the one disk.
+        fs::create_dir(dir.path().join("123"))?;
+        fs::write(dir.path().join("123/stat"), stat(10))?;
+        fs::write(
+            dir.path().join("mounts"),
+            format!("/dev/fixture {} ext4 rw 0 0\n", dir.path().display()),
+        )?;
+        let sources = Sources {
+            proc: dir.path().into(),
+            sys: dir.path().into(),
+            etc: dir.path().into(),
+            user: None,
+        };
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let hub = Hub::new("boot".into(), false, Duration::from_millis(16)).shared();
+                initial(&hub)?;
+                let service = tokio::task::spawn_local(run(hub.clone(), sources));
+                let (widget, _wake) = hub.borrow_mut().add_client()?;
+                hub.borrow_mut().subscribe(widget, &[TOPIC.into()], false)?;
+                until(&hub, "five ticks", |s| s.network.len() >= 5).await;
+                let state = read(&hub);
+                assert!(state.health.available && state.memory.is_some());
+                assert_eq!(state.disks.order, [EntityId("disk-1".into())]);
+                assert!(state.processes.order.is_empty());
+                assert!(scans(dir.path()).is_empty(), "no scan without a request");
+
+                let (page, _wake) = hub.borrow_mut().add_client()?;
+                hub.borrow_mut().subscribe(page, &[TOPIC.into()], false)?;
+                configure(&hub, page, json!({"processes":true})).map_err(|e| e.message)?;
+                until(&hub, "process rows", |s| s.processes.order.len() == 1).await;
+                // Every tick scans again: each new reading of the fake process gets published.
+                for rss in [11u64, 12, 13] {
+                    fs::write(dir.path().join("123/stat"), stat(rss))?;
+                    let memory = rss * rustix::param::page_size() as u64;
+                    until(&hub, "next scan", |s| {
+                        s.processes.items.values().any(|p| p.memory == memory)
+                    })
+                    .await;
+                }
+                let threads = scans(dir.path());
+                assert!(threads.len() >= 4, "{threads:?}");
+                // The offload worker, never a blocking-pool thread made for one tick.
+                assert!(
+                    threads
+                        .iter()
+                        .all(|t| t.as_deref() == Some("nacre-offload")),
+                    "{threads:?}"
+                );
+                assert_eq!(read(&hub).disks.order.len(), 1);
+
+                // The asker leaves while the widget stays: the rows go and no scan runs again.
+                hub.borrow_mut().unsubscribe(page, &[TOPIC.into()]);
+                let count = scans(dir.path()).len();
+                until(&hub, "rows dropped", |s| s.processes.order.is_empty()).await;
+                for _ in 0..20 {
+                    step().await;
+                }
+                assert_eq!(scans(dir.path()).len(), count, "scans stop with the asker");
+                let state = read(&hub);
+                assert!(state.memory.is_some() && state.disks.order.len() == 1);
                 service.abort();
                 Ok(())
             })

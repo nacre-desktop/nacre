@@ -42,6 +42,7 @@ struct Topic {
 }
 struct Subscription {
     spectrum: nacre_protocol::core_services::SpectrumLease,
+    system: nacre_protocol::core_services::SystemLease,
     delivered: Option<Rc<Topic>>,
     considered: Option<u64>,
     generation: u64,
@@ -100,6 +101,8 @@ pub struct Hub {
     internal: broadcast::Sender<Notice>,
     /// Lazy producers wait on "has any client subscribed to this topic".
     interest: BTreeMap<String, tokio::sync::watch::Sender<bool>>,
+    /// True while any `dashboard.system` subscription asks for processes.
+    pub system_processes: tokio::sync::watch::Sender<bool>,
     pub network: Option<super::network::Requests>,
     pub bluetooth: Option<Rc<super::bluetooth::Service>>,
     pub notifications: Option<super::notifications::Requests>,
@@ -182,6 +185,25 @@ impl Hub {
         }
         Ok(())
     }
+    pub fn configure_system(
+        &mut self,
+        id: u64,
+        lease: nacre_protocol::core_services::SystemLease,
+    ) -> Result<(), Failure> {
+        self.clients
+            .get_mut(&id)
+            .and_then(|c| c.topics.get_mut(super::dashboard_metrics::TOPIC))
+            .ok_or_else(|| {
+                failure(
+                    ErrorCode::InvalidRequest,
+                    "Subscribe to dashboard.system first",
+                    false,
+                )
+            })?
+            .system = lease;
+        self.refresh_interest();
+        Ok(())
+    }
     pub fn spectrum_period(&self) -> Duration {
         let rate = self
             .clients
@@ -213,6 +235,7 @@ impl Hub {
             next_route: 0,
             internal,
             interest: BTreeMap::new(),
+            system_processes: tokio::sync::watch::channel(false).0,
             network: None,
             bluetooth: None,
             notifications: None,
@@ -250,6 +273,13 @@ impl Hub {
             let wanted = self.clients.values().any(|c| c.topics.contains_key(topic));
             sender.send_if_modified(|current| std::mem::replace(current, wanted) != wanted);
         }
+        let processes = self.clients.values().any(|c| {
+            c.topics
+                .get(super::dashboard_metrics::TOPIC)
+                .is_some_and(|s| s.system.processes)
+        });
+        self.system_processes
+            .send_if_modified(|current| std::mem::replace(current, processes) != processes);
     }
     pub fn observe(&self) -> broadcast::Receiver<Notice> {
         self.internal.subscribe()
@@ -456,7 +486,14 @@ impl Hub {
                 methods.extend(super::dashboard_extras::methods());
             }
             if self.topics.contains_key(super::audio_spectrum::TOPIC) {
-                methods.extend(super::audio_spectrum::methods());
+                methods.extend(super::audio_spectrum::configure_method(
+                    "audio.spectrum.configure",
+                ));
+            }
+            if self.topics.contains_key(super::dashboard_metrics::TOPIC) {
+                methods.extend(super::audio_spectrum::configure_method(
+                    "dashboard.system.configure",
+                ));
             }
             if self
                 .services
@@ -639,6 +676,7 @@ impl Hub {
                 topic.clone(),
                 Subscription {
                     spectrum: Default::default(),
+                    system: Default::default(),
                     delivered: None,
                     considered: None,
                     generation: client.generation,

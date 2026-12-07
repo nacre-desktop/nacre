@@ -59,9 +59,12 @@ pub fn process_info(pid: i64, proc: &Path) -> Option<ProcessInfo> {
     }
 }
 
-pub fn snapshot(proc: &Path) -> Result<Value> {
+/// Disks always (cheap: one `mounts` read and a statvfs per local mount); the `/proc` process scan
+/// only with `scan`, otherwise `processes` is empty.
+pub fn snapshot(proc: &Path, scan: bool) -> Result<Value> {
     let mut processes = Vec::new();
-    for entry in fs::read_dir(proc)? {
+    let scanned = scan.then(|| fs::read_dir(proc)).transpose()?;
+    for entry in scanned.into_iter().flatten() {
         let entry = entry?;
         let name = entry.file_name();
         let Some(name) = name
@@ -117,12 +120,16 @@ mod tests {
         fs::create_dir(proc.path().join("123"))?;
         fs::write(proc.path().join("123/stat"), STAT)?;
         fs::write(proc.path().join("mounts"), "")?;
-        let snapshot = snapshot(proc.path())?;
+        let snapshot = snapshot(proc.path(), true)?;
         assert_eq!(
             snapshot["processes"][0],
             json!({"pid":123,"name":"demo worker","start":"1000","uid":getuid().as_raw(),"memory":10 * rustix::param::page_size(),"cpuSeconds":150.0 / rustix::param::clock_ticks_per_second() as f64,"parent":1})
         );
         assert_eq!(snapshot["disks"], json!([]));
+        assert_eq!(
+            super::snapshot(proc.path(), false)?,
+            json!({"processes":[],"disks":[]})
+        );
         Ok(())
     }
 }

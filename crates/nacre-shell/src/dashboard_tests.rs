@@ -131,7 +131,7 @@ fn published_dashboard_frames_match_and_merge_to_valid_typed_states() -> Result<
             count += 1;
         }
     }
-    assert_eq!(count, 16);
+    assert_eq!(count, 18);
     Ok(())
 }
 
