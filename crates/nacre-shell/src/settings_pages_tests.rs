@@ -1100,49 +1100,7 @@ async fn network_password_field_takes_the_click_and_the_typed_password() {
         &["settings.set", "network.connect"],
     )
     .await;
-    crate::i18n::init();
-    let palette = root().join("palette.json");
-    let colors = bead::render::Palette::read(&palette).unwrap();
-    let cold = crate::sound::fallback(colors.get("surface").unwrap());
-    let session =
-        bead::ui::Session::new(root(), "settings/main.luau".into(), palette, colors, cold);
-    let mut runtime = crate::reload::Runtime::new(session)
-        .with_settings(Some(l.client.clone()), &root())
-        .unwrap();
-    runtime.services(Box::new(|_| {}));
-    runtime.viewport(960, 640);
-    runtime.stage(UiEvent::Reload).unwrap();
-    runtime.commit();
-    let page = BTreeMap::from([("settings.page".into(), Value::Text("network".into()))]);
-    runtime.stage(UiEvent::Model(page)).unwrap();
-    runtime.commit();
-    // Click the first node whose id ends with `suffix`, once the page shows it.
-    async fn click(runtime: &mut crate::reload::Runtime, suffix: &str) {
-        for _ in 0..500 {
-            let rect = runtime
-                .session
-                .view_nodes()
-                .iter()
-                .find(|n| n.id.ends_with(suffix))
-                .map(|n| bead::ui::rect(&n.draw));
-            if let Some(rect) = rect {
-                let (x, y) = (rect.x + rect.w / 2., rect.y + rect.h / 2.);
-                runtime.stage(UiEvent::Click { x, y }).unwrap();
-                runtime.commit();
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-            runtime.stage(UiEvent::Model(BTreeMap::new())).unwrap();
-            runtime.commit();
-        }
-        let ids: Vec<_> = runtime
-            .session
-            .view_nodes()
-            .iter()
-            .map(|n| n.id.clone())
-            .collect();
-        panic!("no node ends with {suffix}: {ids:?}");
-    }
+    let mut runtime = settings_window(&l, "network", 640);
     click(&mut runtime, "buttons.button-1").await;
     // The field has the focus as it appears; Escape there cancels the prompt and forgets the text.
     let key = |text: &str| UiEvent::Key {
@@ -1167,6 +1125,21 @@ async fn network_password_field_takes_the_click_and_the_typed_password() {
     );
     let nodes = runtime.session.view_nodes();
     assert!(!nodes.iter().any(|n| n.id.ends_with("password.field")));
+    // The cancelled field left nothing focused (not the search field): the next prompt's field
+    // takes the focus again.
+    click(&mut runtime, "buttons.button-1").await;
+    runtime.stage(key("y")).unwrap();
+    runtime.commit();
+    assert_eq!(
+        runtime.session.stores.get("settings.secret"),
+        Some(&Value::Text("y".into()))
+    );
+    let escape = UiEvent::Command {
+        command: "escape".into(),
+        shift: false,
+    };
+    runtime.stage(escape).unwrap();
+    runtime.commit();
     click(&mut runtime, "buttons.button-1").await;
     click(&mut runtime, "password.field").await;
     assert!(l.quiet(), "the click in the field must not send a join");
@@ -1199,6 +1172,114 @@ async fn network_password_field_takes_the_click_and_the_typed_password() {
             json!({"device": "wlan0", "target": {"kind": "access_point", "id": "home"}, "secret": "hunter2-Passw0rd"})
         )
     );
+}
+
+/// Click the first node whose id ends with `suffix`, once the page shows it.
+async fn click(runtime: &mut crate::reload::Runtime, suffix: &str) {
+    use bead::wayland::{SceneSource, UiEvent};
+    for _ in 0..500 {
+        let rect = runtime
+            .session
+            .view_nodes()
+            .iter()
+            .find(|n| n.id.ends_with(suffix))
+            .map(|n| bead::ui::rect(&n.draw));
+        if let Some(rect) = rect {
+            let (x, y) = (rect.x + rect.w / 2., rect.y + rect.h / 2.);
+            runtime.stage(UiEvent::Click { x, y }).unwrap();
+            runtime.commit();
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        runtime.stage(UiEvent::Model(BTreeMap::new())).unwrap();
+        runtime.commit();
+    }
+    let ids: Vec<_> = runtime
+        .session
+        .view_nodes()
+        .iter()
+        .map(|n| n.id.clone())
+        .collect();
+    panic!("no node ends with {suffix}: {ids:?}");
+}
+
+/// The Settings window over the lab's daemon, on `page`.
+fn settings_window(l: &Lab, page: &str, height: u32) -> crate::reload::Runtime {
+    use bead::wayland::{SceneSource, UiEvent};
+    crate::i18n::init();
+    let palette = root().join("palette.json");
+    let colors = bead::render::Palette::read(&palette).unwrap();
+    let cold = crate::sound::fallback(colors.get("surface").unwrap());
+    let session =
+        bead::ui::Session::new(root(), "settings/main.luau".into(), palette, colors, cold);
+    let mut runtime = crate::reload::Runtime::new(session)
+        .with_settings(Some(l.client.clone()), &root())
+        .unwrap();
+    runtime.services(Box::new(|_| {}));
+    runtime.viewport(960, height);
+    runtime.stage(UiEvent::Reload).unwrap();
+    runtime.commit();
+    let page = BTreeMap::from([("settings.page".into(), Value::Text(page.into()))]);
+    runtime.stage(UiEvent::Model(page)).unwrap();
+    runtime.commit();
+    runtime
+}
+
+/// In the window: a pressed cell is the focused field, Enter saves it, and the next cell takes
+/// the focus again (not the search field).
+#[tokio::test(flavor = "current_thread")]
+async fn workspace_table_cells_take_the_focus_and_save_on_enter() {
+    use bead::wayland::{SceneSource, UiEvent};
+    let mut l = lab(
+        vec![
+            ("capabilities", caps(json!({"niriWorkspaces": true}))),
+            ("settings.store.desktop", desktop()),
+            (
+                "settings.store.profile",
+                store("profile", 4, json!({"workspaceCount": 2})),
+            ),
+        ],
+        &["settings.set"],
+    )
+    .await;
+    let mut runtime = settings_window(&l, "windows-workspaces", 2400);
+    for (cell, text, key) in [
+        ("row-1.long", "Web", "workspaceNames"),
+        ("row-2.short", "mail", "workspaceIcons"),
+    ] {
+        // The cells are live once the store is readable and no write is in flight.
+        for _ in 0..500 {
+            if runtime.session.stores.get("settings.writable") == Some(&Value::Bool(true)) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            runtime.stage(UiEvent::Model(BTreeMap::new())).unwrap();
+            runtime.commit();
+        }
+        click(&mut runtime, cell).await;
+        for ch in text.chars() {
+            let key = UiEvent::Key {
+                text: ch.to_string(),
+                backspace: false,
+            };
+            runtime.stage(key).unwrap();
+            runtime.commit();
+        }
+        let enter = UiEvent::Command {
+            command: "enter".into(),
+            shift: false,
+        };
+        runtime.stage(enter).unwrap();
+        runtime.commit();
+        let (method, sent) = l.call().await;
+        assert_eq!(method, "settings.set");
+        assert_eq!(sent["key"], json!([key]));
+        assert_eq!(sent["value"].as_array().unwrap().last().unwrap(), text);
+        assert_eq!(
+            runtime.session.stores.get("settings.search"),
+            Some(&Value::Text(String::new()))
+        );
+    }
 }
 
 /// A4: the workspace symbols and names are one table; a cell writes its own list, padded to its row.

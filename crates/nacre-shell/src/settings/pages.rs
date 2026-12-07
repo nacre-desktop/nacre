@@ -1049,8 +1049,10 @@ impl Settings {
                 !refused && joined.is_some_and(|(_, until)| std::time::Instant::now() < *until);
             let secured = ap["secured"] == true;
             let retry = refused && joined.is_some() && secured;
+            // A join whose call already failed says why; it does not also read as connecting.
+            let busy = waiting && state.failed != format!("ap:{id}");
             let mut detail = Vec::new();
-            if waiting {
+            if busy {
                 detail.push(tr("bead.panel.network-connecting", &[]));
             }
             if secured {
@@ -1092,7 +1094,7 @@ impl Settings {
             );
             row["enabled"] = can_join.into();
             row["lock"] = secured.into();
-            row["busy"] = waiting.into();
+            row["busy"] = busy.into();
             if retry {
                 row["error"] = tr("bead.panel.network-wrong-password", &[]).into();
             }
@@ -1116,7 +1118,13 @@ impl Settings {
             rows.push(help("network.none", &tr("bead.settings.network-none", &[])));
         }
         rows.extend(others);
-        // A network that hides its name is joined by typing it.
+        // A network that hides its name is joined by typing it. The link stays above its form:
+        // the pressed row keeps the focus, so the name field can take it.
+        rows.push(
+            json!({"id": "network.hidden", "kind": "link", "own": true, "enabled": can_join,
+            "label": tr("bead.settings.network-hidden", &[]), "description": "",
+            "action": "do:net-hidden"}),
+        );
         if state.hidden && !asking {
             rows.push(
                 json!({"id": "network.hidden.name", "kind": "field", "own": true,
@@ -1126,12 +1134,6 @@ impl Settings {
                 tr("bead.settings.network-hidden-password", &[]),
                 "do:net-join-hidden",
             ));
-        } else {
-            rows.push(
-                json!({"id": "network.hidden", "kind": "link", "own": true, "enabled": can_join,
-                "label": tr("bead.settings.network-hidden", &[]), "description": "",
-                "action": "do:net-hidden"}),
-            );
         }
     }
     /// The Saved networks sub-page: what each profile does on its own, and a Forget that asks twice.

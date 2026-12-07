@@ -8467,7 +8467,24 @@ impl SceneSource for Runtime {
             {
                 settings.secret(secret);
             }
+            // A field that ran its Enter or Escape action usually goes away. Left focused, the focus
+            // would fall to the search field, and the next edit's field could not take it.
+            let from_field = matches!(&event, UiEvent::Command { .. })
+                && self
+                    .session
+                    .view_nodes()
+                    .iter()
+                    .any(|n| n.id == *id && n.input.is_some());
+            // A pressed table cell ("<row>:<column>") becomes a field with the cell's own id, so it
+            // does not count as newly shown: it is given the focus here.
+            let cell = arg
+                .split_once(':')
+                .is_some_and(|(row, _)| row.parse::<usize>().is_ok());
             let mut changes = settings.act(arg, &edit, wake);
+            if from_field || cell {
+                let focused = if cell { id.clone() } else { String::new() };
+                changes.insert("bead.focused".into(), bead::core::Value::Text(focused));
+            }
             // Any settings action (a choice in an open drop-down, a page change) closes the open list.
             if !arg.starts_with("do:vol|") {
                 changes.insert(

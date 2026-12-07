@@ -117,7 +117,7 @@ local function device(item,on)
     else
         for n,b in ipairs(item.slider and {} or item.buttons or {}) do buttons[n]=button(n,b) end
         if item.more then
-            buttons[#buttons+1]=kit.IconButton{id="overflow",text="more_horiz",fill="transparent",selected=opened==id,
+            buttons[#buttons+1]=kit.IconButton{id="overflow",text=opened==id and "expand_less" or "expand_more",fill="transparent",
                 aria_label=item.title..": "..ui.tr("bead.settings.more"),on_activate=on and ui.action("settings.dropdown",id) or nil}
         end
     end
@@ -308,9 +308,12 @@ function control(item,inside)
         return ui.Column{id="table",width="fill",shrink=0,gap=sp.xs,padding=sp.sm,
             ui.Text{id="label",text=item.label,height=20,font_size=tx.body*4/3,color=on and "onSurface" or "onSurfaceVariant"},
             kit.HelpText{id="description",text=item.description},
-            kit.TableEditor{id="rows",label=item.label,enabled=on,rows=item.rows,editing=item.cell,field=ui.bind("settings.edit.text"),
-                short_family="Material Symbols Rounded",long_placeholder=ui.tr("bead.settings.table-name"),
-                on_edit="settings.do",on_save=act("set:"..id),on_cancel=act("cancel")}}
+            -- shortcut: the kit's name cell is as wide as the whole row, so the row runs past the card by its other
+            -- cells (22+10+64+10); the padding takes that back. Drop it when kit.TableEditor fits its row.
+            ui.Column{id="fit",width="fill",shrink=0,padding_right=106,
+                kit.TableEditor{id="rows",label=item.label,enabled=on,rows=item.rows,editing=item.cell,field=ui.bind("settings.edit.text"),
+                    short_family="Material Symbols Rounded",long_placeholder=ui.tr("bead.settings.table-name"),
+                    on_edit="settings.do",on_save=act("set:"..id),on_cancel=act("cancel")}}}
     elseif k=="list" then
         node=kit.ListEditor{id="list",label=item.label,enabled=on,items=item.items,editing=item.editing,field=ui.bind("settings.edit.text"),
             on_edit=act("edit:"..id),on_save=act("set:"..id.."|add"),on_cancel=act("cancel"),on_remove="settings.do",remove_prefix="set:",reorder=item.reorder,up_label=ui.tr("bead.settings.move-up"),down_label=ui.tr("bead.settings.move-down"),
