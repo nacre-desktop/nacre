@@ -328,6 +328,14 @@ impl Service {
                 false,
             ));
         }
+        if request.store == "wallpaper-picker"
+            && matches!(
+                request.key[0].as_str(),
+                "palettePreset" | "palettePersonality"
+            )
+        {
+            super::control_center::palette_choice_stored(&request.key[0]);
+        }
         self.changed.notify_one();
         self.durable_changed.notify_waiters();
         serde_json::to_value(&store.snapshot).map_err(|_| unavailable())
@@ -1493,6 +1501,40 @@ mod tests {
                 &failed, target, &expected
             ));
         }
+    }
+
+    /// F4: a palette choice stored by `settings.set` is reported for the theme tool; a tool's own
+    /// provider write is not.
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_palette_choice_through_settings_set_is_reported_for_applying() {
+        use super::super::control_center::take_palette_choices;
+        let (_home, _paths, _hub, service) = fixture().await;
+        let set = |key: &str, value: &str, rev| SettingsSet {
+            store: "wallpaper-picker".into(),
+            key: vec![key.into()],
+            value: json!(value),
+            rev,
+        };
+        take_palette_choices();
+        service.set(set("palettePreset", "ocean", 0)).await.unwrap();
+        service.set(set("lockWallpaper", "", 1)).await.unwrap();
+        service
+            .set(set("palettePersonality", "harmony", 2))
+            .await
+            .unwrap();
+        assert_eq!(
+            take_palette_choices(),
+            ["palettePreset", "palettePersonality"]
+        );
+        service
+            .provider_write(SettingsProviderWrite {
+                store: "wallpaper-picker".into(),
+                value: json!({"version":1,"palettePreset":"forest"}),
+                rev: 3,
+            })
+            .await
+            .unwrap();
+        assert!(take_palette_choices().is_empty());
     }
 
     /// F9: a save that could not reach the disk stays queued and lands once the folder allows it.

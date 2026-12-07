@@ -90,6 +90,8 @@ thread_local! {
     static CAPTURE_BUSY: Cell<bool> = const { Cell::new(false) };
     /// When the slow members were last read, see [`session`].
     static SLOW_READ: Cell<Option<Instant>> = const { Cell::new(None) };
+    /// Palette keys stored through `settings.set` and not yet applied, and the applier's wake.
+    static PALETTE_CHOICES: (RefCell<Vec<String>>, std::rc::Rc<tokio::sync::Notify>) = Default::default();
 }
 #[cfg(test)]
 pub(crate) fn set_env(env: Option<Env>) {
@@ -824,11 +826,17 @@ fn spawn_capture_with(
 // ------------------------------------------------------------ appearance
 
 fn set_appearance(env: &Env, mode: AppearanceMode) -> std::result::Result<(), Failure> {
-    let request = match mode {
-        AppearanceMode::Auto => json!({"paletteAutoMode":true}),
-        AppearanceMode::Light => json!({"paletteAutoMode":false,"paletteMode":"light"}),
-        AppearanceMode::Dark => json!({"paletteAutoMode":false,"paletteMode":"dark"}),
-    };
+    apply_theme(
+        env,
+        &match mode {
+            AppearanceMode::Auto => json!({"paletteAutoMode":true}),
+            AppearanceMode::Light => json!({"paletteAutoMode":false,"paletteMode":"light"}),
+            AppearanceMode::Dark => json!({"paletteAutoMode":false,"paletteMode":"dark"}),
+        },
+    )
+}
+/// `wallpaper-media theme`: store the appearance preferences and rebuild the palette from them.
+fn apply_theme(env: &Env, request: &Value) -> std::result::Result<(), Failure> {
     let line = format!("{request}\n");
     let (code, reply) = engine(
         env,
@@ -979,10 +987,50 @@ pub async fn run_palette_schedule(hub: Shared) -> Result<()> {
     }
 }
 
-/// Apply `wallpaper-picker.lockWallpaper` to the generated lock and login stills.
+/// The colour source and palette style take effect only through `wallpaper-media theme`. A tool
+/// that stores one runs it itself; a plain `settings.set` (the Settings window) reports the key
+/// here, and [`run_lock_wallpaper_refresh`] applies it. Following the store instead would also
+/// re-run the tools' own writes, with the mode still on screen rather than the one they chose.
+pub(super) fn palette_choice_stored(key: &str) {
+    PALETTE_CHOICES.with(|(keys, wake)| {
+        keys.borrow_mut().push(key.to_owned());
+        wake.notify_one();
+    });
+}
+pub(super) fn take_palette_choices() -> Vec<String> {
+    PALETTE_CHOICES.with(|(keys, _)| std::mem::take(&mut *keys.borrow_mut()))
+}
+/// Rebuild the palette for the reported keys, from the values the store holds now.
+async fn apply_palette_choices(hub: &Shared) {
+    let request: serde_json::Map<String, Value> =
+        match hub.borrow().snapshot_ref("settings.store.wallpaper-picker") {
+            Some(store) => take_palette_choices()
+                .into_iter()
+                .map(|key| {
+                    let value = store["data"][&key].clone();
+                    (key, value)
+                })
+                .collect(),
+            None => return,
+        };
+    if request.is_empty() {
+        return;
+    }
+    let applied = match env() {
+        Ok(env) => blocking(move || apply_theme(&env, &Value::Object(request))).await,
+        Err(error) => Err(error),
+    };
+    if applied.is_err() {
+        tracing::warn!("Palette choice was saved but the palette could not be rebuilt");
+    }
+}
+
+/// Apply `wallpaper-picker.lockWallpaper` to the generated lock and login stills, and its
+/// palette choices to the palette.
 pub async fn run_lock_wallpaper_refresh(hub: Shared) -> Result<()> {
     let mut notices = hub.borrow().observe();
     let mut last: Option<String> = None;
+    let palette = PALETTE_CHOICES.with(|(_, wake)| wake.clone());
     loop {
         let selected = lock_wallpaper_selection(&hub);
         if last.as_deref() != Some(&selected) {
@@ -999,7 +1047,11 @@ pub async fn run_lock_wallpaper_refresh(hub: Shared) -> Result<()> {
             }
             last = Some(selected);
         }
-        behaviours::changed(&mut notices, &["settings.store.wallpaper-picker"]).await?;
+        apply_palette_choices(&hub).await;
+        tokio::select! {
+            result = behaviours::changed(&mut notices, &["settings.store.wallpaper-picker"]) => result?,
+            () = palette.notified() => {}
+        }
     }
 }
 

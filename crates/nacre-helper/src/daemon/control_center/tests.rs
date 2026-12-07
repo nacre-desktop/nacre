@@ -1234,6 +1234,41 @@ fn lock_wallpaper_refresh_tracks_only_the_selected_image() {
     );
 }
 
+/// F4: a colour source or palette style stored through `settings.set` reaches the theme tool.
+#[test]
+fn a_stored_palette_choice_is_applied_through_the_theme_tool() {
+    run(async {
+        let f = Fixture::new();
+        let store = |preset: &str, style: &str| {
+            f.hub
+                .borrow_mut()
+                .publish(
+                    "settings.store.wallpaper-picker",
+                    json!({"data":{"palettePreset":preset,"palettePersonality":style}}),
+                )
+                .unwrap();
+        };
+        // A tool's own write (no report) is not applied a second time.
+        store("forest", "natural");
+        apply_palette_choices(&f.hub).await;
+        assert_eq!(f.text("theme.log"), "");
+        // Two quick choices of one key are one run, with the value the store holds now.
+        palette_choice_stored("palettePreset");
+        store("ocean", "natural");
+        palette_choice_stored("palettePreset");
+        apply_palette_choices(&f.hub).await;
+        assert_eq!(f.text("theme.log"), "{\"palettePreset\":\"ocean\"}\n");
+        apply_palette_choices(&f.hub).await;
+        store("ocean", "harmony");
+        palette_choice_stored("palettePersonality");
+        apply_palette_choices(&f.hub).await;
+        assert_eq!(
+            f.text("theme.log"),
+            "{\"palettePreset\":\"ocean\"}\n{\"palettePersonality\":\"harmony\"}\n"
+        );
+    });
+}
+
 #[test]
 fn recorder_follows_the_user_manager_without_polling() {
     use std::io::{BufRead, BufReader};
