@@ -2870,6 +2870,40 @@ fn widget_app_runtime() -> Runtime {
 }
 
 #[test]
+fn widgets_app_markup_with_every_shipped_widget_stays_within_half_of_beads_cap() {
+    // Bead refuses a view above 8 MiB; the app previews every widget, so it must keep headroom,
+    // on the first frame and after an edit (the layout it carries has grown by then).
+    let file = std::env::temp_dir().join(format!("widget-app-budget-{}.json", std::process::id()));
+    let mut runtime = widget_app_runtime();
+    runtime.widgets_file = Some(file.clone());
+    let budget = |runtime: &Runtime, when: &str| {
+        let counts = runtime.session.resource_counts();
+        let bytes: usize = counts
+            .split("markup_values_bytes=")
+            .nth(1)
+            .and_then(|rest| rest.split_whitespace().next())
+            .and_then(|value| value.parse().ok())
+            .unwrap_or_else(|| panic!("no markup_values_bytes in {counts}"));
+        assert!(
+            (1..=4 << 20).contains(&bytes),
+            "the Widgets app's markup {when} is {bytes} bytes (cap 4 MiB, Bead's 8 MiB): {counts}"
+        );
+    };
+    runtime.warm_frame().unwrap();
+    budget(&runtime, "on the first frame");
+    runtime
+        .stage(UiEvent::Action {
+            name: "widgets.edit".into(),
+            argument: Value::list(vec![
+                json!({"op":"add","widget":"clock","form":"bar","style":"time"}),
+            ]),
+        })
+        .unwrap();
+    budget(&runtime, "after adding a widget");
+    let _ = std::fs::remove_file(file);
+}
+
+#[test]
 fn widgets_app_add_and_remove_commit_the_layout_store() {
     // N0233 B6: "Add to bar" in the app is the non-drag `add` op; it (and `remove`)
     // must write the store like the other persistent ops.

@@ -84,8 +84,9 @@ local wallpaper=get("widgets.wallpaper","")
 if wallpaper=="" then wallpaper=wallpaper_preview(get("settings.items",{})) end
 local wallpaper_path=get("widgets.wallpaper.path","")
 
+-- Navigation never reads the layout: a copy of it in each of the ~40 nav actions was most of the app's markup.
 local function navigate(op,value)
-    return ui.action("widgets.navigate",{{op=op,value=value,document=doc,initial=initial,rev=rev,catalogue=catalogue}})
+    return ui.action("widgets.navigate",{{op=op,value=value}})
 end
 local function find_item(widget,group)
     local found
