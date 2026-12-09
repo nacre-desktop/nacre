@@ -61,7 +61,7 @@ use tokio::{task::JoinHandle, time::MissedTickBehavior};
 
 pub const TOPIC: &str = "dashboard.system";
 const TICK: Duration = Duration::from_secs(2);
-const WARM: Duration = Duration::from_millis(500);
+const WARM: Duration = Duration::from_millis(120);
 /// GPU sysfs/NVML reads are the heaviest source: every fifth tick (10 s).
 const GPU_EVERY: u32 = 5;
 const NETWORK_SAMPLES: usize = 32;
@@ -529,7 +529,8 @@ pub async fn run(hub: Shared, sources: Sources) -> Result<()> {
                 }
                 _ = timer.tick() => {
                     // Warm up quickly: a counter needs two reads before a rate. WARM lands the fresh rate
-                    // after the panel's ~380 ms open slide, so it never restages the sliding content.
+                    // inside the 360 ms open slide: the gauges are bound scalars, so it patches in place
+                    // (~30 us) instead of popping in ~150 ms after the panel has come to rest.
                     if ticks == 1 {
                         timer = tokio::time::interval_at(tokio::time::Instant::now() + TICK, TICK);
                         timer.set_missed_tick_behavior(MissedTickBehavior::Skip);
