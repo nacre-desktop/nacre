@@ -101,8 +101,8 @@ pub struct Hub {
     internal: broadcast::Sender<Notice>,
     /// Lazy producers wait on "has any client subscribed to this topic".
     interest: BTreeMap<String, tokio::sync::watch::Sender<bool>>,
-    /// True while any `dashboard.system` subscription asks for processes.
-    pub system_processes: tokio::sync::watch::Sender<bool>,
+    /// (processes, gpu): true while any `dashboard.system` subscription asks for it.
+    pub system_wanted: tokio::sync::watch::Sender<(bool, bool)>,
     pub network: Option<super::network::Requests>,
     pub bluetooth: Option<Rc<super::bluetooth::Service>>,
     pub notifications: Option<super::notifications::Requests>,
@@ -190,7 +190,8 @@ impl Hub {
         id: u64,
         lease: nacre_protocol::core_services::SystemLease,
     ) -> Result<(), Failure> {
-        self.clients
+        let sub = self
+            .clients
             .get_mut(&id)
             .and_then(|c| c.topics.get_mut(super::dashboard_metrics::TOPIC))
             .ok_or_else(|| {
@@ -199,8 +200,11 @@ impl Hub {
                     "Subscribe to dashboard.system first",
                     false,
                 )
-            })?
-            .system = lease;
+            })?;
+        // A field left out keeps its value.
+        let held = &mut sub.system;
+        held.processes = lease.processes.or(held.processes);
+        held.gpu = lease.gpu.or(held.gpu);
         self.refresh_interest();
         Ok(())
     }
@@ -235,7 +239,7 @@ impl Hub {
             next_route: 0,
             internal,
             interest: BTreeMap::new(),
-            system_processes: tokio::sync::watch::channel(false).0,
+            system_wanted: tokio::sync::watch::channel((false, false)).0,
             network: None,
             bluetooth: None,
             notifications: None,
@@ -273,13 +277,16 @@ impl Hub {
             let wanted = self.clients.values().any(|c| c.topics.contains_key(topic));
             sender.send_if_modified(|current| std::mem::replace(current, wanted) != wanted);
         }
-        let processes = self.clients.values().any(|c| {
-            c.topics
-                .get(super::dashboard_metrics::TOPIC)
-                .is_some_and(|s| s.system.processes)
-        });
-        self.system_processes
-            .send_if_modified(|current| std::mem::replace(current, processes) != processes);
+        let asked = |ask: fn(&nacre_protocol::core_services::SystemLease) -> Option<bool>| {
+            self.clients.values().any(|c| {
+                c.topics
+                    .get(super::dashboard_metrics::TOPIC)
+                    .is_some_and(|s| ask(&s.system) == Some(true))
+            })
+        };
+        let wanted = (asked(|s| s.processes), asked(|s| s.gpu));
+        self.system_wanted
+            .send_if_modified(|current| std::mem::replace(current, wanted) != wanted);
     }
     pub fn observe(&self) -> broadcast::Receiver<Notice> {
         self.internal.subscribe()

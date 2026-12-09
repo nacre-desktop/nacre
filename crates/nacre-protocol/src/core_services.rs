@@ -940,8 +940,12 @@ pub struct SystemHost {
 #[serde(deny_unknown_fields)]
 pub struct SystemLease {
     /// Scan the process listing; while no subscription asks, `processes` stays empty.
+    /// A field left out keeps its value (off after a new subscription).
     #[serde(default)]
-    pub processes: bool,
+    pub processes: Option<bool>,
+    /// Sample the GPU (NVML, about 21 MiB while loaded); while no subscription asks, `gpu` is unknown.
+    #[serde(default)]
+    pub gpu: Option<bool>,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct DashboardSystemState {

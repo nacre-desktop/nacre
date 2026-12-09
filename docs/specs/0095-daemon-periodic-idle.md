@@ -44,7 +44,7 @@ service. A leased job sleeps entirely when its topic has no subscribers.
 | Package update count | Startup plus 30 min, regardless of subscribers | First `dashboard.updates` subscription, then 30 min while subscribed | Pacman database watch and updater completion are event-driven |
 | Calendar projection | 60 s | 60 s | Also reacts to settings, explicit refresh and calendar-file changes |
 | Weather refresh | 30 min | 30 min | Also reacts to weather settings changes |
-| Dashboard system metrics | 500 ms warm-up, then 2 s; GPU every 10 s | Same | Only while `dashboard.system` is subscribed; the process scan only while a subscription configures `processes` |
+| Dashboard system metrics | 500 ms warm-up, then 2 s; GPU every 10 s | Same | Only while `dashboard.system` is subscribed; the process scan and the GPU read only while a subscription configures `processes` or `gpu` |
 | Control-center state | 2 s | 2 s | Only during a subscribed control-center session |
 | Daemon watchdog | 10 s heartbeat with the 20 s service watchdog | Same | Only when systemd provides `NOTIFY_SOCKET` and watchdog settings |
 | System-power reconnect | 5 s after connection failure | Same | Normal updates use D-Bus signals |

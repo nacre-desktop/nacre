@@ -260,7 +260,10 @@ pub(crate) fn transcripts() -> BTreeMap<String, String> {
             "dashboard.system",
             json!({"health":health,"processes":entities(json!({"process-1":{"pid":123,"name":"Fixture worker","start":"1000","uid":1000,"memory":4096,"cpu_seconds":1.5,"parent":1}})),
             "disks":entities(json!({"disk-1":{"path":"/","total":1000000,"used":250000}}))}),
-            vec![("dashboard.system.configure", json!({"processes":true}))],
+            vec![(
+                "dashboard.system.configure",
+                json!({"processes":true,"gpu":true}),
+            )],
         ),
         (
             "dashboard.player",

@@ -1,6 +1,6 @@
 //! `dashboard.system`: process/disk snapshot plus CPU, memory, GPU and network
 //! readings. Sampling runs only while a client subscribes and stops with it; the
-//! process scan only while a subscription asks for it (`dashboard.system.configure`).
+//! process scan and the GPU read only while a subscription asks for them (`dashboard.system.configure`).
 use super::hub::{failure, Shared};
 use crate::{dashboard_system, resource_state, Result};
 use nacre_protocol::{
@@ -445,6 +445,23 @@ fn list(latest: &mut Latest, job: &mut Option<JoinHandle<Option<Value>>>, proc: 
     }
 }
 
+/// One GPU read at a time, off the executor (N0067: GPU sensors read ACPI/hwmon files and NVML).
+fn sample_gpu(job: &mut Option<JoinHandle<Option<SystemGpu>>>, sources: &Sources) {
+    if job.is_none() {
+        let sys = sources.sys.clone();
+        *job = Some(tokio::task::spawn_local(async move {
+            crate::process::offload(move || {
+                #[cfg(test)]
+                tests::sampled_gpu(&sys);
+                gpu_state(&sys)
+            })
+            .await
+            .ok()
+            .flatten()
+        }));
+    }
+}
+
 async fn finished<T>(job: &mut Option<JoinHandle<T>>) -> Option<T> {
     match job {
         Some(handle) => {
@@ -458,7 +475,7 @@ async fn finished<T>(job: &mut Option<JoinHandle<T>>) -> Option<T> {
 
 pub async fn run(hub: Shared, sources: Sources) -> Result<()> {
     let mut interest = hub.borrow_mut().watch_interest(TOPIC);
-    let mut processes = hub.borrow().system_processes.subscribe();
+    let mut wanted = hub.borrow().system_wanted.subscribe();
     hub.borrow_mut().service("dashboard-system", "running", 0)?;
     // The running compositor version cannot change: read it off the executor
     // on the first subscription, again only while it is unknown.
@@ -490,18 +507,24 @@ pub async fn run(hub: Shared, sources: Sources) -> Result<()> {
             ..Latest::default()
         };
         let mut listing: Option<JoinHandle<Option<Value>>> = None;
-        let mut gpu: Option<JoinHandle<Option<SystemGpu>>> = None;
+        let mut gpu_job: Option<JoinHandle<Option<SystemGpu>>> = None;
         let mut ticks = 0u32;
         let mut timer = tokio::time::interval_at(tokio::time::Instant::now(), WARM);
         timer.set_missed_tick_behavior(MissedTickBehavior::Skip);
         while *interest.borrow() {
             tokio::select! {
                 changed = interest.changed() => changed?,
-                changed = processes.changed() => {
+                changed = wanted.changed() => {
                     changed?;
-                    // Asked for: scan now, not a tick later; the next tick drops released rows.
-                    if *processes.borrow() {
+                    // Asked for: sample now, not a tick later; the next tick drops released rows.
+                    let (processes, gpu) = *wanted.borrow();
+                    if processes {
                         list(&mut latest, &mut listing, &sources.proc, true);
+                    }
+                    if gpu {
+                        sample_gpu(&mut gpu_job, &sources);
+                    } else if latest.gpu.take().is_some() {
+                        publish(&hub, state(&latest, &metrics))?;
                     }
                 }
                 _ = timer.tick() => {
@@ -513,26 +536,23 @@ pub async fn run(hub: Shared, sources: Sources) -> Result<()> {
                     }
                     metrics.sample(&sources, Instant::now());
                     last_cpu = metrics.cpu_percent;
-                    list(&mut latest, &mut listing, &sources.proc, *processes.borrow());
-                    if gpu.is_none() && ticks.is_multiple_of(GPU_EVERY) {
-                        let sys = sources.sys.clone();
-                        // N0067: GPU sensors read ACPI/hwmon files; keep them off tokio's blocking pool.
-                        gpu = Some(tokio::task::spawn_local(async move {
-                            crate::process::offload(move || gpu_state(&sys)).await.ok().flatten()
-                        }));
+                    list(&mut latest, &mut listing, &sources.proc, wanted.borrow().0);
+                    if wanted.borrow().1 && ticks.is_multiple_of(GPU_EVERY) {
+                        sample_gpu(&mut gpu_job, &sources);
                     }
                     ticks = ticks.wrapping_add(1);
                     publish(&hub, state(&latest, &metrics))?;
                 }
                 Some(result) = finished(&mut listing) => {
                     // A scan that lands after its last asker left would show rows nobody wants.
-                    if *processes.borrow() {
+                    if wanted.borrow().0 {
                         take(&mut latest, result);
                         publish(&hub, state(&latest, &metrics))?;
                     }
                 }
-                Some(result) = finished(&mut gpu) => {
-                    latest.gpu = result;
+                Some(result) = finished(&mut gpu_job) => {
+                    // A sample that lands after its last asker left stays unknown.
+                    latest.gpu = result.filter(|_| wanted.borrow().1);
                     publish(&hub, state(&latest, &metrics))?;
                 }
             }
@@ -831,6 +851,19 @@ mod tests {
         let thread = std::thread::current().name().map(str::to_owned);
         SCANS.lock().unwrap().push((proc.to_owned(), thread));
     }
+    /// Each GPU read by fake `/sys` root (`sample_gpu`'s seam).
+    static GPU_READS: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+    pub(super) fn sampled_gpu(sys: &Path) {
+        GPU_READS.lock().unwrap().push(sys.to_owned());
+    }
+    fn gpu_reads(sys: &Path) -> usize {
+        GPU_READS
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|p| *p == sys)
+            .count()
+    }
     fn scans(proc: &Path) -> Vec<Option<String>> {
         let scans = SCANS.lock().unwrap();
         scans
@@ -866,8 +899,11 @@ mod tests {
         use crate::daemon::hub::Hub;
         let hub = Hub::new("boot".into(), false, Duration::from_millis(16)).shared();
         initial(&hub)?;
-        let wanted = hub.borrow().system_processes.subscribe();
-        let on = || *wanted.borrow();
+        let wanted = hub.borrow().system_wanted.subscribe();
+        let on = || wanted.borrow().0;
+        let gpu = || wanted.borrow().1;
+        let ask_gpu =
+            |client, on: bool| configure(&hub, client, json!({ "gpu": on })).map_err(|e| e.message);
         let ask = |client, processes: bool| {
             configure(&hub, client, json!({ "processes": processes })).map_err(|e| e.message)
         };
@@ -877,20 +913,34 @@ mod tests {
         hub.borrow_mut().subscribe(a, &[TOPIC.into()], false)?;
         hub.borrow_mut().subscribe(b, &[TOPIC.into()], false)?;
         assert!(!on(), "a subscription starts without processes");
+        assert!(!gpu(), "and without the GPU");
         assert!(configure(&hub, a, json!({"processes":1})).is_err());
         ask(a, true)?;
         assert!(on());
+        assert!(!gpu(), "asking for processes leaves the GPU alone");
+        ask_gpu(a, true)?;
+        assert!(on() && gpu(), "asking for the GPU leaves processes alone");
+        ask_gpu(a, false)?;
+        assert!(on() && !gpu());
         ask(a, false)?;
         assert!(!on(), "asking off stops them");
         ask(a, true)?;
         ask(b, true)?;
+        ask_gpu(a, true)?;
         hub.borrow_mut().unsubscribe(a, &[TOPIC.into()]);
-        assert!(on(), "the other subscription still asks");
+        assert!(
+            on() && !gpu(),
+            "the other still asks; the departed GPU ask is gone"
+        );
+        ask_gpu(b, true)?;
+        assert!(gpu());
         hub.borrow_mut().subscribe(b, &[TOPIC.into()], false)?;
         assert!(!on(), "a repeated subscription resets to off");
+        assert!(!gpu(), "a repeated subscription resets the GPU too");
         ask(b, true)?;
+        ask_gpu(b, true)?;
         hub.borrow_mut().remove_client(b);
-        assert!(!on(), "a closed connection releases its request");
+        assert!(!on() && !gpu(), "a closed connection releases its requests");
         Ok(())
     }
 
@@ -925,6 +975,7 @@ mod tests {
                 assert_eq!(state.disks.order, [EntityId("disk-1".into())]);
                 assert!(state.processes.order.is_empty());
                 assert!(scans(dir.path()).is_empty(), "no scan without a request");
+                assert_eq!(gpu_reads(dir.path()), 0, "no GPU read without a request");
 
                 let (page, _wake) = hub.borrow_mut().add_client()?;
                 hub.borrow_mut().subscribe(page, &[TOPIC.into()], false)?;
@@ -949,6 +1000,11 @@ mod tests {
                     "{threads:?}"
                 );
                 assert_eq!(read(&hub).disks.order.len(), 1);
+                assert_eq!(
+                    gpu_reads(dir.path()),
+                    0,
+                    "processes alone never read the GPU"
+                );
 
                 // The asker leaves while the widget stays: the rows go and no scan runs again.
                 hub.borrow_mut().unsubscribe(page, &[TOPIC.into()]);
@@ -960,6 +1016,31 @@ mod tests {
                 assert_eq!(scans(dir.path()).len(), count, "scans stop with the asker");
                 let state = read(&hub);
                 assert!(state.memory.is_some() && state.disks.order.len() == 1);
+
+                // The GPU: read at once when asked, then every GPU_EVERY ticks, never again once off.
+                let (gpu, _wake) = hub.borrow_mut().add_client()?;
+                hub.borrow_mut().subscribe(gpu, &[TOPIC.into()], false)?;
+                configure(&hub, gpu, json!({"gpu":true})).map_err(|e| e.message)?;
+                for _ in 0..4 {
+                    step().await;
+                }
+                let first = gpu_reads(dir.path());
+                assert!(first >= 1, "read when asked");
+                for _ in 0..(8 * GPU_EVERY) {
+                    step().await;
+                }
+                let reads = gpu_reads(dir.path()) - first;
+                assert!(
+                    (1..=3).contains(&reads),
+                    "one read per GPU_EVERY ticks: {reads}"
+                );
+                configure(&hub, gpu, json!({"gpu":false})).map_err(|e| e.message)?;
+                step().await;
+                let reads = gpu_reads(dir.path());
+                for _ in 0..(8 * GPU_EVERY) {
+                    step().await;
+                }
+                assert_eq!(gpu_reads(dir.path()), reads, "reads stop when off");
                 service.abort();
                 Ok(())
             })

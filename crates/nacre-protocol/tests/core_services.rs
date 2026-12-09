@@ -744,10 +744,12 @@ fn spectrum_rejects_invalid_bands_and_leases() {
     };
     assert_eq!(
         system(json!({})).unwrap(),
-        CoreCall::SystemConfigure(SystemLease { processes: false }),
-        "processes default off"
+        CoreCall::SystemConfigure(SystemLease::default()),
+        "a missing field is left unchanged"
     );
     assert!(system(json!({"processes":true})).unwrap().valid());
+    assert!(system(json!({"gpu":true})).unwrap().valid());
     assert!(system(json!({"processes":"yes"})).is_err());
+    assert!(system(json!({"gpu":1})).is_err());
     assert!(system(json!({"extra":true})).is_err());
 }

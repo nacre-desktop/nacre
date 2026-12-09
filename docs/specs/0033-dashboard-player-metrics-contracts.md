@@ -67,7 +67,7 @@ disks reuse the helper `dashboard-system` snapshot (`pid:start` identity, consum
 derives per-process CPU from `cpu_seconds`). Process termination stays out of scope.
 Processes are scanned (off the executor) only while some subscription asked with
 `dashboard.system.configure {"processes":true}`; a new subscription starts without, and
-`processes` is then empty. Disks, CPU, memory, network and host stay on the inline tick.
+`processes` is then empty. The GPU (NVML) is likewise read only while a subscription asks with `{"gpu":true}`; `gpu` is unknown otherwise. A configure leaves the fields it omits unchanged. Disks, CPU, memory, network and host stay on the inline tick.
 
 ## Producer behavior
 

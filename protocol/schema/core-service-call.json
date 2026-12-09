@@ -614,9 +614,20 @@
       "type": "object",
       "properties": {
         "processes": {
-          "description": "Scan the process listing; while no subscription asks, `processes` stays empty.",
-          "type": "boolean",
-          "default": false
+          "description": "Scan the process listing; while no subscription asks, `processes` stays empty.\nA field left out keeps its value (off after a new subscription).",
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "gpu": {
+          "description": "Sample the GPU (NVML, about 21 MiB while loaded); while no subscription asks, `gpu` is unknown.",
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
         }
       },
       "additionalProperties": false
