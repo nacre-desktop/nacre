@@ -166,7 +166,7 @@ local function label(id,value,size,color,props)
     props.id=id
     props.text=value or ""
     props.font_size=size or text.body*4/3
-    props.width=props.width or (props.grow and 0 or math.ceil(ui.text_width(props.text,"IBM Plex Sans",props.font_size))+spacing.hairline)
+    props.width=props.width or (props.grow and 0 or math.ceil(ui.text_width(props.text,ui.default_font_family,props.font_size))+spacing.hairline)
     props.color=color or "onSurface"
     return ui.Text(props)
 end
@@ -175,7 +175,7 @@ local function button(id,value,action,props)
     props.id=id
     props.text=value
     props.height=props.height or spacing.huge+spacing.xs
-    props.width=props.width or math.ceil(ui.text_width(value,props.family or "IBM Plex Sans",props.font_size or text.body*4/3))+2*(props.padding or spacing.sm)
+    props.width=props.width or math.ceil(ui.text_width(value,props.family or ui.default_font_family,props.font_size or text.body*4/3))+2*(props.padding or spacing.sm)
     props.padding=props.padding or spacing.sm
     props.radius=props.radius or kit.tokens.radii.small
     props.fill=props.fill or "surfaceContainerHigh"
@@ -255,7 +255,10 @@ end
 local RAIL=math.min(spacing.huge*7+spacing.xl,math.max(spacing.huge*4,width*.28))
 local gallery_grid_width=math.max(1,width-RAIL-3*spacing.lg)
 local CARD_W=math.max(160,(gallery_grid_width-spacing.md)/2)
-local PREVIEW_W=math.max(48,CARD_W-2*spacing.md-50-spacing.sm)
+-- The Bar and Desktop rows share one measured label width, so their previews line up.
+local FORM_LABEL_W=math.ceil(math.max(ui.text_width("Desktop",ui.default_font_family,text.caption*4/3),
+    ui.text_width("Bar only",ui.default_font_family,text.caption*4/3)))
+local PREVIEW_W=math.max(48,CARD_W-2*spacing.md-FORM_LABEL_W-spacing.sm)
 local function gallery_card(item)
     local package=registry.catalogue[item.id]
     local bar=preview.render(item.id,"bar",style_name(package,"bar"),package.defaults,PREVIEW_W,36)
@@ -275,17 +278,17 @@ local function gallery_card(item)
         selected=selected==item.id,selected_fill=ui.alpha("primaryVivid",.12),focus_on_pointer=false,
         aria_label="Open "..item.title,on_activate=navigate("select",item.id),
         ui.Column{id="card-content",width="fill",height="fill",gap=spacing.xs,
-            ui.Row{id="card-heading",width="fill",height=38,align="center",gap=spacing.sm,
+            ui.Row{id="card-heading",width="fill",height=42,align="center",gap=spacing.sm,
                 ui.Text{id="card-icon",text=item.icon or "widgets",family="Material Symbols Rounded",font_size=kit.tokens.icons.medium,width=24,height=24,color="primary"},
                 ui.Column{id="card-copy",width=0,grow=1,gap=spacing.hairline,justify="center",
-                    label("card-title",item.title,text.title*4/3,"onSurface",{width="fill",height=20}),
+                    label("card-title",item.title,text.title*4/3,"onSurface",{width="fill",height=24}),
                     label("card-description",package.description,text.caption*4/3,"onSurfaceVariant",{width="fill",height=16})},
                 ui.Text{id="card-open",text="chevron_right",family="Material Symbols Rounded",font_size=kit.tokens.icons.medium,width=20,height=24,color="onSurfaceVariant"}},
             ui.Row{id="bar-preview-row",width="fill",height=48,gap=spacing.sm,align="center",
-                label("bar-label","Bar",text.caption*4/3,"onSurfaceVariant",{width=50,height=18}),
+                label("bar-label","Bar",text.caption*4/3,"onSurfaceVariant",{width=FORM_LABEL_W,height=18}),
                 source("bar",bar)},
             ui.Row{id="desktop-preview-row",width="fill",height=56,gap=spacing.sm,align="center",
-                label("desktop-label",desktop and "Desktop" or "Bar only",text.caption*4/3,"onSurfaceVariant",{width=50,height=18}),
+                label("desktop-label",desktop and "Desktop" or "Bar only",text.caption*4/3,"onSurfaceVariant",{width=FORM_LABEL_W,height=18}),
                 desktop and source("desktop",desktop)
                     or ui.Box{id="desktop-empty",width="fill",height=48,radius=kit.tokens.radii.small,fill="surfaceContainerHigh",
                         label("desktop-empty-copy","This widget stays in the bar",text.caption*4/3,"onSurfaceVariant",{width="fill",height=18,text_align="center"})}},
