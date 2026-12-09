@@ -44,6 +44,7 @@ def families(root):
     """Every package name the repository may publish or retain."""
     sessions = json.loads((root / "packaging/sessions.json").read_text())
     names = (
+        "clasp",
         "nacre",
         "nacre-ai",
         "nacre-brain",
@@ -82,9 +83,18 @@ def verify_artifacts(root, artifacts):
     fork_recipe = artifacts / "niri/PKGBUILD"
     if not fork_recipe.read_text().startswith(f"_commit={fork.SOURCE}\n"):
         raise ValueError("Fork recipe must pin the reviewed source")
+    spec = importlib.util.spec_from_file_location(
+        "clasp_recipe", root / "packaging/arch/clasp/recipe.py"
+    )
+    clasp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(clasp)
+    clasp_recipe = artifacts / "clasp/PKGBUILD"
+    if not clasp_recipe.read_text().startswith(f"CLASP_COMMIT={clasp.SOURCE}\n"):
+        raise ValueError("Clasp recipe must pin the reviewed source")
+    recipes = {"nacre-niri": fork_recipe, "clasp": clasp_recipe}
     paths = {}
     records = {}
-    for directory in ("nacre", "orient", "niri"):
+    for directory in ("nacre", "orient", "niri", "clasp"):
         for path in sorted((artifacts / directory).glob("*.pkg.tar.zst")):
             if path.is_symlink():
                 raise ValueError("Package archive must be a regular file")
@@ -100,7 +110,7 @@ def verify_artifacts(root, artifacts):
                 raise ValueError("Archive filename and metadata disagree")
             if name != "orient":
                 build = run("bsdtar", "-xOf", str(path), ".BUILDINFO")
-                tested_recipe = fork_recipe if name == "nacre-niri" else recipe
+                tested_recipe = recipes.get(name, recipe)
                 if (
                     "pkgbuild_sha256sum = " + digest(tested_recipe)
                     not in build.splitlines()
@@ -134,7 +144,7 @@ def verify_artifacts(root, artifacts):
         or records["nacre-keyring"]["version"] != core["version"]
     ):
         raise ValueError("Core must depend on the nacre-keyring of its own cut")
-    for name in expected - {"nacre", "nacre-keyring", "orient", "nacre-niri"}:
+    for name in expected - {"clasp", "nacre", "nacre-keyring", "orient", "nacre-niri"}:
         if (
             "nacre=" + core["version"].rsplit("-", 1)[0]
             not in records[name]["dependencies"]

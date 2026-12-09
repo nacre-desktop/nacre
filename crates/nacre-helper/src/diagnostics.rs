@@ -134,6 +134,7 @@ const PACKAGES: &[&str] = &[
     "ark",
     "hypridle",
     "hyprlock",
+    "clasp",
     "grim",
     "slurp",
     "wl-clipboard",

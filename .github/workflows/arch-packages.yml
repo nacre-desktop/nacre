@@ -87,6 +87,7 @@ jobs:
           fi
           python3 packaging/arch/recipe.py --source-root package-source --revision HEAD --output "$work/nacre/PKGBUILD"
           python3 packaging/arch/niri/recipe.py --output "$work/niri/PKGBUILD"
+          python3 packaging/arch/clasp/recipe.py --output "$work/clasp/PKGBUILD"
           cp packaging/arch/test-installed.py "$work/test-installed.py"
           # As in Orient's distribution checks, devtools needs systemd as PID1.
           container=$(docker run --detach --privileged --cgroupns=host --tmpfs /run --tmpfs /tmp \
@@ -121,6 +122,9 @@ jobs:
             sudo -u builder extra-x86_64-build 2>&1 | tee /work/niri.log
             namcap /work/niri/PKGBUILD /work/niri/nacre-niri-[0-9]*.pkg.tar.zst > /work/niri-namcap.log 2>&1
             if [[ "$PACKAGE_COMPONENT" != niri ]]; then
+              # Clasp, the lock screen the session packages depend on, from its own reviewed recipe.
+              cd /work/clasp
+              sudo -u builder extra-x86_64-build 2>&1 | tee /work/clasp.log
               if [[ "$USE_RELEASED_ORIENT" != true ]]; then
                 cd /work/orient
                 sudo -u builder extra-x86_64-build 2>&1 | tee /work/orient.log
@@ -135,12 +139,13 @@ jobs:
               cd /work/nacre
               sudo -u builder makechrootpkg -c -r /var/tmp/nacre-package-build \
                 -I /work/orient/orient-[0-9]*.pkg.tar.zst \
-                -I /work/niri/nacre-niri-[0-9]*.pkg.tar.zst 2>&1 | tee /work/nacre.log
+                -I /work/niri/nacre-niri-[0-9]*.pkg.tar.zst \
+                -I /work/clasp/clasp-[0-9]*.pkg.tar.zst 2>&1 | tee /work/nacre.log
               sudo -u builder makepkg --printsrcinfo > /work/nacre/.SRCINFO
               namcap /work/nacre/*.pkg.tar.zst > /work/namcap.log 2>&1
             fi
             shopt -s nullglob
-            archives=(/work/{orient,nacre,niri}/*.pkg.tar.zst)
+            archives=(/work/{orient,nacre,niri,clasp}/*.pkg.tar.zst)
             (( ${#archives[@]} > 0 ))
             sha256sum "${archives[@]}" > /work/package-sha256.txt
           '
@@ -163,7 +168,7 @@ jobs:
                 /work/nacre/nacre-brain-[0-9]*.pkg.tar.zst \
                 /work/nacre/nacre-keyring-[0-9]*.pkg.tar.zst \
                 /work/nacre/nacre-session-{nacre-niri,niri,hyprland}-[0-9]*.pkg.tar.zst \
-                /work/niri/nacre-niri-[0-9]*.pkg.tar.zst
+                /work/niri/nacre-niri-[0-9]*.pkg.tar.zst /work/clasp/clasp-[0-9]*.pkg.tar.zst
               for backend in nacre-niri niri hyprland both; do
                 account="nacre-package-test-$backend"
                 useradd -m "$account"
@@ -172,7 +177,7 @@ jobs:
               # Namcap maps linked libraries to packages through the local pacman database, so only
               # this root, with every runtime package installed, shows a missing library dependency.
               pacman -S --noconfirm --needed namcap
-              namcap $(ls /work/nacre/*.pkg.tar.zst | grep -v -- -debug-) /work/niri/nacre-niri-[0-9]*.pkg.tar.zst > /tmp/namcap.log 2>&1
+              namcap $(ls /work/nacre/*.pkg.tar.zst | grep -v -- -debug-) /work/niri/nacre-niri-[0-9]*.pkg.tar.zst /work/clasp/clasp-[0-9]*.pkg.tar.zst > /tmp/namcap.log 2>&1
               cat /tmp/namcap.log
               # Gate (no allowlist yet): packaging/arch/README.md, "Namcap diagnostic review".
               if grep -E " E: | detected and implicitly satisfied but optional \(libraries | W: Referenced library [^ ]+\.so[^ ]* is an uninstalled dependency" /tmp/namcap.log; then exit 1; fi

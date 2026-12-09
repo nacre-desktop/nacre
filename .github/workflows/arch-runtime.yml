@@ -52,7 +52,7 @@ jobs:
               /work/nacre/nacre-[0-9]*.pkg.tar.zst /work/nacre/nacre-ai-[0-9]*.pkg.tar.zst \
               /work/nacre/nacre-brain-[0-9]*.pkg.tar.zst /work/nacre/nacre-keyring-[0-9]*.pkg.tar.zst \
               /work/nacre/nacre-session-{niri,hyprland,nacre-niri}-[0-9]*.pkg.tar.zst \
-              /work/niri/nacre-niri-[0-9]*.pkg.tar.zst
+              /work/niri/nacre-niri-[0-9]*.pkg.tar.zst /work/clasp/clasp-[0-9]*.pkg.tar.zst
             for backend in nacre-niri niri hyprland both; do
               useradd -m "nacre-package-test-$backend"
               runuser -u "nacre-package-test-$backend" -- python /work/test-installed.py --compositor "$backend"

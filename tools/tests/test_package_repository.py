@@ -82,7 +82,7 @@ class RepositoryTests(unittest.TestCase):
         (self.root / "dependencies.lock.json").write_text(
             '{"orient":{"version":"0.1.0-dev.7"}}'
         )
-        for name in ("nacre", "orient", "niri"):
+        for name in ("nacre", "orient", "niri", "clasp"):
             (self.artifacts / name).mkdir(parents=True)
         (self.artifacts / "nacre/PKGBUILD").write_text(
             "source=('nacre::git+https://github.com/nacre-desktop/nacre.git#commit="
@@ -105,6 +105,19 @@ class RepositoryTests(unittest.TestCase):
         fork_spec.loader.exec_module(fork)
         (self.artifacts / "niri/PKGBUILD").write_text(
             f"_commit={fork.SOURCE}\n# fixture\n"
+        )
+        (self.root / "packaging/arch/clasp").mkdir()
+        shutil.copy2(
+            ROOT / "packaging/arch/clasp/recipe.py",
+            self.root / "packaging/arch/clasp/recipe.py",
+        )
+        clasp_spec = importlib.util.spec_from_file_location(
+            "fixture_clasp", ROOT / "packaging/arch/clasp/recipe.py"
+        )
+        clasp = importlib.util.module_from_spec(clasp_spec)
+        clasp_spec.loader.exec_module(clasp)
+        (self.artifacts / "clasp/PKGBUILD").write_text(
+            f"CLASP_COMMIT={clasp.SOURCE}\n# fixture\n"
         )
         self.recipe_digest = hashlib.sha256(
             (self.artifacts / "nacre/PKGBUILD").read_bytes()
@@ -130,9 +143,13 @@ class RepositoryTests(unittest.TestCase):
                 "pkgbuild_sha256sum = "
                 + (
                     hashlib.sha256(
-                        (self.artifacts / "niri/PKGBUILD").read_bytes()
+                        (
+                            self.artifacts
+                            / ("clasp" if name == "clasp" else "niri")
+                            / "PKGBUILD"
+                        ).read_bytes()
                     ).hexdigest()
-                    if name == "nacre-niri"
+                    if name in ("nacre-niri", "clasp")
                     else self.recipe_digest
                 )
                 + "\n"
@@ -142,6 +159,8 @@ class RepositoryTests(unittest.TestCase):
                 / (
                     "orient"
                     if name == "orient"
+                    else "clasp"
+                    if name == "clasp"
                     else "niri"
                     if name == "nacre-niri"
                     else "nacre"
@@ -181,6 +200,8 @@ class RepositoryTests(unittest.TestCase):
             self.archive("nacre-niri", "26.04.r3079.g1028c5b9-1", ("niri>=26.04",))
         if not list((self.artifacts / "orient").glob("*.pkg.tar.zst")):
             self.archive("orient", "0.1.0dev7-1")
+        if not list((self.artifacts / "clasp").glob("*.pkg.tar.zst")):
+            self.archive("clasp", "0.1.0.r1.gaaaaaaaa-1", ("pam",))
 
     def test_missing_runtime_proof_and_wrong_recipe_are_rejected(self):
         proof = self.artifacts / "installed-runtime.log"
@@ -298,6 +319,13 @@ class RepositoryTests(unittest.TestCase):
     def test_fork_recipe_must_keep_the_reviewed_pin(self):
         (self.artifacts / "niri/PKGBUILD").write_text("_commit=" + "b" * 40 + "\n")
         with self.assertRaisesRegex(ValueError, "reviewed source"):
+            repository.verify_artifacts(self.root, self.artifacts)
+
+    def test_clasp_recipe_must_keep_the_reviewed_pin(self):
+        (self.artifacts / "clasp/PKGBUILD").write_text(
+            "CLASP_COMMIT=" + "b" * 40 + "\n"
+        )
+        with self.assertRaisesRegex(ValueError, "Clasp recipe must pin"):
             repository.verify_artifacts(self.root, self.artifacts)
 
     def test_signed_repository_retains_previous_cut_and_refuses_tampering(self):

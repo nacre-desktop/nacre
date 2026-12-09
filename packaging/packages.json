@@ -121,6 +121,7 @@
       "xdg-desktop-portal-gnome",
       "hypridle",
       "hyprlock",
+      "clasp",
       "kwallet-pam",
       "polkit-gnome"
     ],
@@ -131,6 +132,7 @@
       "xdg-desktop-portal-gnome",
       "hypridle",
       "hyprlock",
+      "clasp",
       "kwallet-pam",
       "polkit-gnome"
     ],
@@ -140,6 +142,7 @@
       "xdg-desktop-portal-hyprland",
       "hypridle",
       "hyprlock",
+      "clasp",
       "polkit-gnome"
     ]
   }

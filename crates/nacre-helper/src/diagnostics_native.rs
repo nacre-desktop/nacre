@@ -254,6 +254,7 @@ pub fn report(as_json: bool) -> Result<String> {
             "dolphin",
             "hypridle",
             "hyprlock",
+            "clasp",
             "grim",
             "slurp",
             "wl-copy",
