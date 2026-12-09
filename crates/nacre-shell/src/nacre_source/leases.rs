@@ -13,7 +13,7 @@ struct Record {
     users: usize,
     publisher: Publisher,
     resync: bool,
-    /// Leases holding each option of this connection's subscription ([`Client::lease_option`]).
+    /// Leases holding each option of this connection's subscription ([`Client::lease_options`]).
     options: BTreeMap<String, usize>,
 }
 pub(super) struct Wanted {
@@ -91,19 +91,19 @@ struct Lease {
     generation: u64,
     publisher: Mutex<Option<Publisher>>,
     empty: Arc<Snapshot>,
-    option: Option<String>,
+    options: Vec<String>,
 }
 impl Client {
     pub fn lease_topic(&self, name: &str) -> source::Result<LeasedTopic> {
-        self.lease(name, None)
+        self.lease(name, &[])
     }
-    /// A lease that also holds a boolean `option` on for this connection's shared subscription:
+    /// A lease that also holds boolean `options` on for this connection's shared subscription:
     /// the link sends `{name}.configure {option: true}` after its first snapshot (again after each
-    /// resubscription) and `{option: false}` when the last such lease ends while the topic stays.
-    pub fn lease_option(&self, name: &str, option: &str) -> source::Result<LeasedTopic> {
-        self.lease(name, Some(option.into()))
+    /// resubscription) and `{option: false}` when the last lease holding it ends while the topic stays.
+    pub fn lease_options(&self, name: &str, options: &[&str]) -> source::Result<LeasedTopic> {
+        self.lease(name, options)
     }
-    fn lease(&self, name: &str, option: Option<String>) -> source::Result<LeasedTopic> {
+    fn lease(&self, name: &str, options: &[&str]) -> source::Result<LeasedTopic> {
         if self.0.shared.topics.contains_key(name) {
             return Err(Error::new(
                 "validation",
@@ -145,8 +145,8 @@ impl Client {
             }
         };
         record.users += 1;
-        if let Some(option) = &option {
-            *record.options.entry(option.clone()).or_default() += 1;
+        for option in options {
+            *record.options.entry((*option).into()).or_default() += 1;
         }
         let publisher = record.publisher.clone();
         let generation = record.generation;
@@ -164,7 +164,7 @@ impl Client {
             generation,
             publisher: Mutex::new(Some(publisher)),
             empty,
-            option,
+            options: options.iter().map(|o| (*o).into()).collect(),
         })))
     }
 }
@@ -197,9 +197,10 @@ impl Lease {
             && r.generation == self.generation
         {
             r.users -= 1;
-            if let Some(option) = &self.option
-                && let Some(holders) = r.options.get_mut(option)
-            {
+            for option in &self.options {
+                let Some(holders) = r.options.get_mut(option) else {
+                    continue;
+                };
                 *holders -= 1;
                 if *holders == 0 {
                     r.options.remove(option);

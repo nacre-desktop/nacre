@@ -1380,13 +1380,19 @@ async fn quiet(
 async fn configured(
     r: &mut framing::Reader<BufReader<tokio::net::unix::OwnedReadHalf>>,
     w: &mut tokio::net::unix::OwnedWriteHalf,
-    processes: bool,
+    on: bool,
 ) {
-    let Message::Call { id, m, p, .. } = next(r).await else {
-        panic!("expected dashboard.system.configure");
-    };
-    assert_eq!(m, "dashboard.system.configure");
-    assert_eq!(p, serde_json::json!({ "processes": processes }));
+    // One option per call, so the daemon leaves the other as it was; sorted by name.
+    for option in ["gpu", "processes"] {
+        let Message::Call { id, m, p, .. } = next(r).await else {
+            panic!("expected dashboard.system.configure");
+        };
+        assert_eq!(m, "dashboard.system.configure");
+        assert_eq!(p, serde_json::json!({ option: on }));
+        reply(w, id).await;
+    }
+}
+async fn reply(w: &mut tokio::net::unix::OwnedWriteHalf, id: Id) {
     let ok = serde_json::json!({"changed":true});
     framing::write(
         w,
@@ -1399,7 +1405,7 @@ async fn configured(
     .unwrap();
 }
 
-/// The System page alone asks the shared `dashboard.system` subscription for processes, and
+/// The System page alone asks the shared `dashboard.system` subscription for processes and the GPU, and
 /// only after its first snapshot. The desktop widget (it leases the topic as Today's overview
 /// does) never asks; the page's close turns them off while the widget keeps the topic; a new
 /// subscription after a link drop asks again once its snapshot arrives.

@@ -188,9 +188,11 @@ pub struct Choice {
 }
 impl Choice {
     pub fn open(&self, page: Page) -> source::Result<Arc<dyn Source>> {
-        // Only the System page lists processes; the daemon scans them while a lease asks.
+        // Only the System page lists processes and shows a GPU card; the daemon works for them while a lease asks.
         if let (Page::System, None, Some(client)) = (page, &self.fixtures, &self.client) {
-            return Ok(Arc::new(client.lease_option(&page.topic(), "processes")?));
+            return Ok(Arc::new(
+                client.lease_options(&page.topic(), &["processes", "gpu"])?,
+            ));
         }
         self.open_named(&page.topic(), page.fixture())
     }

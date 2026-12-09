@@ -769,7 +769,7 @@ async fn sync_leases(
     }
     Ok(())
 }
-/// [`Client::lease_option`]: `{topic}.configure {option: true}` once the subscription has its
+/// [`Client::lease_options`]: `{topic}.configure {option: true}` once the subscription has its
 /// first snapshot (the daemon refuses a configure before it), `false` once no lease holds it.
 async fn sync_options(
     shared: &Shared,
