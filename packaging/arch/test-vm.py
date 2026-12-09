@@ -30,6 +30,7 @@ QEMU = """nice -n 10 qemu-system-x86_64 -machine q35,accel=kvm
     -device virtio-rng-pci -device virtio-vga-gl
     -display egl-headless,rendernode=/dev/dri/renderD128 -rtc base=utc -monitor none"""
 
+MARKER = "kitty --config NONE -o background=#ff00ff -o foreground=#ff00ff"
 ENVIRONMENT = 'export XDG_RUNTIME_DIR=/run/user/$(id -u); eval "$(systemctl --user show-environment | sed "s/^/export /" )"; '
 
 # A file setup seeds once and then leaves to the user (0101: kept when edited).
@@ -206,9 +207,16 @@ def main():
         type=upgrade_source,
         help="older archive directory or published repo URL",
     )
+    parser.add_argument(
+        "--hw",
+        action="store_true",
+        help="extra run: a second display card and S3; ends after the first session",
+    )
     args = parser.parse_args()
     if args.upgrade_from and not args.packages:
         parser.error("--upgrade-from needs --packages")
+    if args.hw and (args.upgrade_from or args.tier == "niri"):
+        parser.error("--hw is a fresh nacre-niri or Hyprland run")
     old = args.upgrade_from if isinstance(args.upgrade_from, str) else None
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=False)
@@ -238,13 +246,25 @@ def main():
             timeout=180,
         )
 
-    def keys(*combos):
-        """Press each combo (QMP qcodes, space-separated) on the VM's own keyboard."""
+    def monitor(*commands, pause=0.0):
+        """Send QMP commands on the VM's own monitor; the last reply's return value."""
         with socket.socket(socket.AF_UNIX) as sock:
             sock.connect(str(out / "qmp.sock"))
             stream = sock.makefile("rw")
             stream.readline()
-            commands = [{"execute": "qmp_capabilities"}] + [
+            for command in ({"execute": "qmp_capabilities"}, *commands):
+                stream.write(json.dumps(command) + "\n")
+                stream.flush()
+                while "return" not in (reply := json.loads(stream.readline())):
+                    if "error" in reply:
+                        raise RuntimeError("QMP: " + reply["error"]["desc"])
+                time.sleep(pause)
+        return reply["return"]
+
+    def keys(*combos):
+        """Press each combo (QMP qcodes, space-separated) on the VM's own keyboard."""
+        monitor(
+            *(
                 {
                     "execute": "send-key",
                     "arguments": {
@@ -254,14 +274,102 @@ def main():
                     },
                 }
                 for combo in combos
-            ]
-            for command in commands:
-                stream.write(json.dumps(command) + "\n")
-                stream.flush()
-                while "return" not in (reply := json.loads(stream.readline())):
-                    if "error" in reply:
-                        raise RuntimeError("QMP: " + reply["error"]["desc"])
-                time.sleep(0.2)
+            ),
+            pause=0.2,
+        )
+
+    # The session lock: Clasp since v0.1, hyprlock as its fallback.
+    def shown():
+        """Whether a capture shows the magenta marker window (no lock covers it)."""
+        share = guest(
+            ENVIRONMENT
+            + "grim -t ppm - | python -c "
+            + shlex.quote(
+                "import sys; d = sys.stdin.buffer.read().split(b'\\n', 3)[3]; print("
+                "sum(d[i:i + 3] == b'\\xff\\x00\\xff' for i in range(0, len(d), 3)) * 100 // (len(d) // 3))"
+            )
+        )
+        return int(share) > 0
+
+    def covered(event, locker="clasp"):
+        if not guest(f"pgrep -x {locker} || true").strip() or shown():
+            raise RuntimeError(event + " uncovered the locked session")
+
+    def lock(trigger, event, locker="clasp"):
+        trigger()
+        if not guest(
+            f"for i in $(seq 20); do pgrep -x {locker} && break; sleep 0.5; done; true"
+        ).strip():
+            raise RuntimeError(f"{event} did not start {locker}")
+        time.sleep(2)
+
+    def unlock(*typed, locker="clasp"):
+        keys(*typed, "ret")
+        state = guest(
+            f"for i in $(seq 20); do pgrep -x {locker} >/dev/null || break; sleep 0.5; done;"
+            f" sleep 3; pgrep -x {locker} >/dev/null && echo locked || echo unlocked"
+        )
+        if state.strip() != "unlocked":
+            log = guest(f"journalctl -b --no-pager -o cat -t {locker} -n 20 || true")
+            raise RuntimeError(f"{locker} did not take the password\n{log}")
+
+    def halves():
+        """The capture's width and height, and the marker's share (%) of each half."""
+        reply = guest(
+            ENVIRONMENT
+            + "grim -t ppm - | python -c "
+            + shlex.quote(
+                "import sys; h = sys.stdin.buffer.read().split(b'\\n', 3)\n"
+                "w, t = map(int, h[1].split()); d = h[3]; m = [0, 0]\n"
+                "for y in range(0, t, 4):\n"
+                "    for x in range(0, w, 4):\n"
+                "        i = (y * w + x) * 3\n"
+                "        m[x * 2 // w] += d[i:i + 3] == b'\\xff\\x00\\xff'\n"
+                "n = max(1, (w // 4) * (t // 4) // 2)\n"
+                "print(w, t, m[0] * 100 // n, m[1] * 100 // n)"
+            )
+        )
+        return [int(value) for value in reply.split()]
+
+    def hardware():
+        """--hw: Super+L covers both outputs (Hyprland drives the second card; niri cannot
+        here: NoSupportedPlaneFormat), then a real suspend locks and the QMP wake keeps it.
+        Last in its run: after a resume the VM's GPU has lost its buffers."""
+        if args.tier == "hyprland":
+            guest(
+                ENVIRONMENT
+                + """hyprctl dispatch 'hl.dsp.focus({direction="right"})'; """
+                + f"setsid -f {MARKER} >/dev/null 2>&1 </dev/null; sleep 4"
+            )
+            width, height, left, right = halves()
+            if width < 2 * height or not (left and right):
+                raise RuntimeError(
+                    f"Two outputs with a marker each: {width}x{height}, {left}/{right}%"
+                )
+            lock(lambda: keys("meta_l l"), "Super+L on two outputs")
+            if any(halves()[2:]):
+                raise RuntimeError("The lock left an output uncovered")
+            unlock(*"lockpw42")
+        guest("sudo systemd-run --on-active=2 systemctl suspend")
+        deadline = time.monotonic() + 60
+        while monitor({"execute": "query-status"})["status"] != "suspended":
+            if time.monotonic() > deadline:
+                raise RuntimeError("The guest did not suspend")
+            time.sleep(2)
+        time.sleep(5)
+        monitor({"execute": "system_wakeup"})
+        deadline = time.monotonic() + 120
+        while True:
+            try:
+                guest("true", timeout=15)
+                break
+            except subprocess.SubprocessError as error:
+                if time.monotonic() > deadline:
+                    raise RuntimeError("No ssh after the wake") from error
+                time.sleep(3)
+        time.sleep(3)
+        covered("The resume")
+        unlock(*"lockpw42")
 
     def finish(name=None):
         nonlocal stage, started
@@ -368,7 +476,14 @@ systemctl --user is-active nacre-shell.service
                 ),
             )
         if problems:
-            raise RuntimeError("First-login problems: " + "; ".join(problems))
+            # The failed units' own status and last lines, for failure.txt.
+            status = guest(
+                "systemctl --user --failed --no-legend --plain | cut -d' ' -f1"
+                " | xargs -r systemctl --user status --no-pager -n 30 || true"
+            )
+            raise RuntimeError(
+                "First-login problems: " + "; ".join(problems) + "\n" + status
+            )
         guest(ENVIRONMENT + "grim /tmp/screenshot.png")
         copy("/tmp/screenshot.png", out / screenshot, download=True)
         if not strict:
@@ -391,7 +506,8 @@ systemctl --user is-active nacre-shell.service
             "assert len(pixels) > height and len(set(pixels)) > 10\n"
             "PY"
         )
-        wallpaper(screenshot, since)
+        if not args.hw:  # its reference is one output wide
+            wallpaper(screenshot, since)
         guest("systemctl --user is-active nacre-shell.service")
         now = guest("systemctl --user show -p MainPID --value nacre-shell.service")
         if pid.strip() in ("", "0") or now != pid:
@@ -425,28 +541,13 @@ systemctl --user is-active nacre-shell.service
                 )
             )
 
-            def shown():
-                """Whether a capture shows the magenta marker window (no lock covers it)."""
-                share = guest(
-                    ENVIRONMENT
-                    + "grim -t ppm - | python -c "
-                    + shlex.quote(
-                        "import sys; d = sys.stdin.buffer.read().split(b'\\n', 3)[3]; print("
-                        "sum(d[i:i + 3] == b'\\xff\\x00\\xff' for i in range(0, len(d), 3)) * 100 // (len(d) // 3))"
-                    )
-                )
-                return int(share) > 0
-
-            def covered(event):
-                if not guest("pgrep -x hyprlock || true").strip() or shown():
-                    raise RuntimeError(event + " uncovered the locked session")
-
             if niri:
                 # The floating Welcome tour would hide most of the marker; Nacre's kitty config is translucent.
                 guest(
                     ENVIRONMENT
-                    + "nacre-niri msg action close-window; nacre-niri msg action spawn --"
-                    " kitty --config NONE -o background=#ff00ff -o foreground=#ff00ff; sleep 4"
+                    + "nacre-niri msg action close-window; nacre-niri msg action spawn -- "
+                    + MARKER
+                    + "; sleep 4"
                 )
                 if not shown():
                     raise RuntimeError("The marker window is not on screen")
@@ -457,23 +558,13 @@ systemctl --user is-active nacre-shell.service
                     + "setsid -f nacre-niri msg pick-color </dev/null >/tmp/pick 2>&1;"
                     " sleep 1; [ ! -s /tmp/pick ]"
                 )
-
-            def lock(trigger, event):
-                trigger()
-                if not guest(
-                    "for i in $(seq 20); do pgrep -x hyprlock && break; sleep 0.5; done; true"
-                ).strip():
-                    raise RuntimeError(event + " did not start hyprlock")
-                time.sleep(2)
-
-            def unlock(*typed):
-                keys(*typed, "ret")
-                state = guest(
-                    "for i in $(seq 20); do pgrep -x hyprlock >/dev/null || break; sleep 0.5; done;"
-                    " sleep 3; pgrep -x hyprlock >/dev/null && echo locked || echo unlocked"
+            elif strict:
+                guest(
+                    ENVIRONMENT
+                    + f"setsid -f {MARKER} >/dev/null 2>&1 </dev/null; sleep 4"
                 )
-                if state.strip() != "unlocked":
-                    raise RuntimeError("hyprlock did not take the password")
+                if not shown():
+                    raise RuntimeError("The marker window is not on screen")
 
             lock(lambda: keys("meta_l l"), "Super+L")
             if not niri:
@@ -527,14 +618,55 @@ systemctl --user is-active nacre-shell.service
                 guest(ENVIRONMENT + output + "on; sleep 3")
                 covered("Turning the output on")
                 unlock(*"lockpw42")
+            if strict:
+                # Clasp runs in its own user scope (lock.sh), so restarting hypridle or the
+                # daemon keeps it up; a killed lock client leaves the session locked and Super+L
+                # takes over.
+                lock(lambda: keys("meta_l l"), "Super+L before the restarts")
+                scopes = "systemctl --user list-units --no-legend 'nacre-lock-*'"
+                if "nacre-lock-" not in guest(ENVIRONMENT + scopes):
+                    raise RuntimeError("The lock is not in its own scope")
+                # The idle unit Nacre itself restarts (power_policy.rs): its own on nacre-niri.
+                idle = "nacre-niri-lock" if niri else "hypridle"
+                for unit in (idle, "nacre-daemon"):
+                    guest(
+                        ENVIRONMENT
+                        + f"systemctl --user restart {unit}.service; sleep 3"
+                    )
+                    covered(f"Restarting {unit}")
+                vendor = guest("systemctl --user is-active hypridle.service || true")
+                if niri and vendor.strip() == "active":
+                    raise RuntimeError(
+                        "The vendor hypridle.service runs beside nacre-niri-lock"
+                    )
+                guest("sudo pkill -KILL -x clasp; sleep 2")
+                if shown():
+                    raise RuntimeError("Killing clasp uncovered the locked session")
+                lock(lambda: keys("meta_l l"), "Super+L after the kill")
+                covered("The takeover")
+                unlock(*"lockpw42")
+                # Without a working clasp the lock path falls back to hyprlock (v0.1).
+                guest("sudo mv /usr/bin/clasp /usr/bin/clasp.gate")
+                for event, stub in (
+                    ("without clasp", ":"),
+                    (
+                        "with a failing clasp",
+                        "printf '#!/bin/sh\\nexit 1\\n' | sudo tee /usr/bin/clasp >/dev/null; sudo chmod 755 /usr/bin/clasp",
+                    ),
+                ):
+                    guest(stub)
+                    lock(lambda: keys("meta_l l"), "Super+L " + event, "hyprlock")
+                    covered("The fallback lock", "hyprlock")
+                    unlock(*"lockpw42", locker="hyprlock")
+                guest("sudo mv -f /usr/bin/clasp.gate /usr/bin/clasp")
 
     def interrupted(signum, frame):
         raise RuntimeError("Interrupted by signal " + str(signum))
 
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, interrupted)
-    with args.lock.open("a") as lock, (out / "qemu.log").open("w") as log:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with args.lock.open("a") as gate, (out / "qemu.log").open("w") as log:
+        fcntl.flock(gate, fcntl.LOCK_EX)
         try:
             key = out / "ssh-key"
             run("ssh-keygen -q -t ed25519 -N '' -f", key)
@@ -565,7 +697,8 @@ bootcmd:
             options += ["-i", str(key), "-o", hosts]
             ssh = ["ssh", "-p", str(port), *options, "tester@127.0.0.1"]
             q = shlex.quote
-            command = f"""{QEMU}
+            hardware_options = " -device virtio-gpu-pci -global ICH9-LPC.disable_s3=0"
+            command = f"""{QEMU}{hardware_options if args.hw else ""}
  -drive {q(f"file={out}/overlay.qcow2,if=virtio,format=qcow2")}
  -drive {q(f"file={out}/seed.iso,media=cdrom,readonly=on")}
  -netdev user,id=net0,hostfwd=tcp:127.0.0.1:{port}-:22
@@ -651,6 +784,11 @@ printf '%s\\n' 'Server = https://mirror.osbeck.com/archlinux/$repo/os/$arch' 'Se
             managed = [] if old else managed_files()  # r406 has no `status --files`
             finish("session")
             session("screenshot.png", strict=not args.upgrade_from)
+            if args.hw:
+                finish("hardware")
+                hardware()
+                finish()
+                return 0
             if args.upgrade_from:
                 finish("upgrade")
                 edit = "/home/tester/" + USER_EDIT[args.tier]
@@ -712,6 +850,15 @@ printf '%s\\n' 'Server = https://mirror.osbeck.com/archlinux/$repo/os/$arch' 'Se
                         raise RuntimeError("nacre update did not run the updater")
                     reviewed(transcript)
                     session("screenshot-updated.png", "uwsm stop;")
+                    if args.tier == "hyprland":  # r406 locked with hyprlock
+                        # r406's own session returns before the lock checks set it.
+                        guest("echo tester:lockpw42 | sudo chpasswd")
+                        lock(
+                            lambda: keys("meta_l l"),
+                            "Super+L after the update",
+                            "clasp",
+                        )
+                        unlock(*"lockpw42", locker="clasp")
                 else:
                     publish(args.packages)
                     transcript = update()
