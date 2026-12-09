@@ -877,6 +877,8 @@
   "bead.widgets.media-description": "One-line description shown below Media and in the widget list.",
   "bead.widgets.media-strip-title": "Widgets app sidebar and page title for the full-width Media strip desktop widget.",
   "bead.widgets.media-strip-description": "One-line description shown below Media strip and in the widget list.",
+  "bead.widgets.media-now-playing": "Small label above the track title on the Media desktop widget while a track plays. Capitals in English; use the case that reads well as a short label.",
+  "bead.widgets.media-paused": "Small label above the track title on the Media desktop widget while playback is paused or stopped. Capitals in English.",
   "bead.widgets.weather-title": "Widgets app sidebar and page title for the Weather desktop widget.",
   "bead.widgets.weather-description": "One-line description shown below Weather and in the widget list.",
   "bead.widgets.calendar-title": "Widgets app sidebar and page title for the Calendar desktop widget; also its heading before the month is known.",

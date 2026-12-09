@@ -122,26 +122,26 @@ fn texts(harness: &Harness) -> Vec<String> {
         .collect()
 }
 
-/// The cover: the only image the tiles draw.
+/// The cover: the one sharp image (the media tile also pours it, blurred, under its face).
 fn cover(harness: &Harness) -> Option<Rect> {
     harness
         .scene()
         .primitives
         .iter()
         .find_map(|primitive| match primitive {
-            Primitive::Image { rect, .. } => Some(*rect),
+            Primitive::Image { rect, blur, .. } if *blur == 0. => Some(*rect),
             _ => None,
         })
 }
 
-/// The 4 px bars, widest first: the progress line, then its played part when that is drawn.
+/// The 2 px bars, widest first: the strand's thread, then its played part when that is drawn.
 fn line(harness: &Harness) -> Vec<Rect> {
     let mut bars: Vec<Rect> = harness
         .scene()
         .primitives
         .iter()
         .filter_map(|primitive| match primitive {
-            Primitive::Rounded { rect, .. } if (rect.h - 4.).abs() < 0.01 => Some(*rect),
+            Primitive::Rounded { rect, .. } if (rect.h - 2.).abs() < 0.01 => Some(*rect),
             _ => None,
         })
         .collect();
@@ -294,17 +294,7 @@ fn the_system_tile_draws_three_rings_and_keeps_their_tracks_when_unavailable() {
     for size in [(360, 160), (300, 120), (480, 220)] {
         let ready = tile("system", size, &gauges(), DARK);
         let shown = texts(&ready);
-        for expected in [
-            "7%",
-            "26%",
-            "65%",
-            "CPU",
-            "Memory",
-            "Storage",
-            "memory",
-            "storage",
-            "hard_drive",
-        ] {
+        for expected in ["7%", "26%", "65%", "CPU", "Memory", "Storage"] {
             assert!(
                 shown.iter().any(|t| t == expected),
                 "{size:?} {expected}: {shown:?}"
@@ -366,9 +356,192 @@ fn shots_of_the_media_and_system_tiles_in_both_palettes() {
             ),
             ("system", "system", (360, 160), gauges()),
             ("system-unavailable", "system", (360, 160), vec![]),
+            (
+                "media-strip",
+                "media-strip",
+                (1440, 88),
+                playing("playing", "Midnight Static", true, 0.38),
+            ),
+            ("media-strip-unavailable", "media-strip", (1440, 88), vec![]),
         ] {
             let mut harness = tile(widget, size, &data, palette);
             shot(&mut harness, &format!("{name}-{mode}"), dark);
         }
     }
+}
+
+/// Square boxes drawn as pearls (the bar's pearl recipe: four radial layers) with this side, or
+/// of any side for `None`.
+fn pearls(harness: &Harness, side: Option<f32>) -> Vec<Rect> {
+    harness
+        .scene()
+        .primitives
+        .iter()
+        .filter_map(|primitive| match primitive {
+            Primitive::Rounded {
+                rect,
+                radial: Some(layers),
+                ..
+            } if layers.len() == 4
+                && (rect.w - rect.h).abs() < 0.01
+                && side.is_none_or(|side| (rect.w - side).abs() < 0.01) =>
+            {
+                Some(*rect)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_media_tile_labels_its_state_and_pours_the_cover_only_when_there_is_one() {
+    let images = |harness: &Harness| {
+        harness
+            .scene()
+            .primitives
+            .iter()
+            .filter(|primitive| matches!(primitive, Primitive::Image { .. }))
+            .count()
+    };
+    let live = tile(
+        "media",
+        (360, 180),
+        &playing("playing", "Midnight Static", true, 0.38),
+        DARK,
+    );
+    assert!(texts(&live).iter().any(|t| t == "NOW PLAYING"));
+    assert_eq!(images(&live), 2, "the cover and its blurred copy");
+    // The knob is the one pearl; the strand's beads are flat.
+    assert_eq!(pearls(&live, None).len(), 1);
+    assert_eq!(pearls(&live, Some(42.)).len(), 1);
+    for state in ["paused", "stopped"] {
+        let held = tile(
+            "media",
+            (360, 180),
+            &playing(state, "Midnight Static", false, 0.38),
+            DARK,
+        );
+        let shown = texts(&held);
+        assert!(shown.iter().any(|t| t == "PAUSED"), "{state}: {shown:?}");
+        assert!(shown.iter().any(|t| t == "play_arrow"), "{state}");
+        assert_eq!(images(&held), 0, "{state}");
+    }
+    // A player that takes no commands: the transport is drawn, and its knob is no pearl.
+    let mut locked = playing("playing", "Midnight Static", true, 0.38);
+    locked.push(("dashboard.control", Value::Bool(false)));
+    let locked = tile("media", (360, 180), &locked, DARK);
+    assert!(texts(&locked).iter().any(|t| t == "pause"));
+    assert!(pearls(&locked, Some(42.)).is_empty());
+}
+
+/// The strip's visualizer bars: plain borderless rounded boxes at most 10 px wide and taller
+/// than a dot (the strand's beads have a border).
+fn bars(harness: &Harness) -> Vec<Rect> {
+    let mut bars: Vec<Rect> = harness
+        .scene()
+        .primitives
+        .iter()
+        .filter_map(|primitive| match primitive {
+            Primitive::Rounded {
+                rect,
+                radial: None,
+                border: None,
+                ..
+            } if rect.w <= 10.5 && rect.h > 4.5 => Some(*rect),
+            _ => None,
+        })
+        .collect();
+    bars.sort_by(|a, b| a.x.total_cmp(&b.x));
+    bars
+}
+
+fn spectrum(live: bool) -> BTreeMap<String, Value> {
+    let mut stores = BTreeMap::from([("media.spectrum.live".to_string(), Value::Bool(live))]);
+    for band in 1..=32 {
+        let level = if live { f64::from(band) / 32. } else { 0. };
+        stores.insert(format!("media.spectrum.{band}"), Value::Number(level));
+    }
+    stores
+}
+
+#[test]
+fn the_media_strip_shows_the_player_and_stands_bars_behind_the_strand_only_while_live() {
+    for palette in [DARK, LIGHT] {
+        for size in [(1440, 88), (1920, 92), (800, 72)] {
+            let mut strip = tile(
+                "media-strip",
+                size,
+                &playing("playing", "Midnight Static", true, 0.38),
+                palette,
+            );
+            let shown = texts(&strip);
+            for expected in ["Midnight Static", "1:08 / 2:59", "skip_previous", "pause"] {
+                assert!(
+                    shown.iter().any(|t| t == expected),
+                    "{size:?} {expected}: {shown:?}"
+                );
+            }
+            // Not live: the strand alone is the position, and no bar is drawn.
+            assert!(bars(&strip).is_empty(), "{size:?}: {:?}", bars(&strip));
+            let [thread, played] = line(&strip)[..] else {
+                panic!("{size:?}: the thread and its played part");
+            };
+            assert!((played.w - 0.38 * thread.w).abs() < 1.);
+
+            // Live: one bar per band, each centred on the strand and as tall as its level; the
+            // layout does not move.
+            strip.update(spectrum(true)).unwrap();
+            let standing = bars(&strip);
+            assert!(
+                standing.len() >= 24 && standing.len() <= 32,
+                "{size:?}: {standing:?}"
+            );
+            // Whole pixels, so neighbours may tie.
+            assert!(
+                standing.windows(2).all(|pair| pair[1].h >= pair[0].h)
+                    && standing[standing.len() - 1].h > 3. * standing[0].h,
+                "{size:?}: {standing:?}"
+            );
+            let centre = thread.y + thread.h / 2.;
+            for bar in &standing {
+                assert!((bar.y + bar.h / 2. - centre).abs() < 1., "{bar:?}");
+                assert!(bar.x >= thread.x - 1. && bar.x + bar.w <= thread.x + thread.w + 1.);
+            }
+            assert_eq!(line(&strip)[0], thread, "{size:?}");
+
+            strip.update(spectrum(false)).unwrap();
+            assert!(bars(&strip).is_empty());
+        }
+        // No player: the calm band, no transport, no strand and no bars even if levels arrive.
+        let mut idle = tile("media-strip", (1440, 88), &[], palette);
+        idle.update(spectrum(true)).unwrap();
+        let shown = texts(&idle);
+        assert!(
+            shown.iter().any(|t| t == "Playback unavailable"),
+            "{shown:?}"
+        );
+        assert!(!shown.iter().any(|t| t == "skip_next" || t == "play_arrow"));
+        assert!(line(&idle).is_empty() && bars(&idle).is_empty());
+    }
+}
+
+#[test]
+fn the_calendar_marks_today_with_a_pearl_and_the_rings_close_on_one() {
+    let month = [
+        ("calendar.ready", Value::Bool(true)),
+        ("calendar.initialized", Value::Bool(true)),
+        ("calendar.today", text("2024-02-29")),
+        ("calendar.year", Value::Number(2024.)),
+        ("calendar.month", Value::Number(2.)),
+    ];
+    let pearl_count = |harness: &Harness| pearls(harness, None).len();
+    assert_eq!(pearl_count(&tile("calendar", (360, 240), &month, DARK)), 1);
+    // Another month than today's: no pearl.
+    let mut march = month.to_vec();
+    march[4].1 = Value::Number(3.);
+    assert_eq!(pearl_count(&tile("calendar", (360, 240), &march, DARK)), 0);
+    assert_eq!(
+        pearl_count(&tile("system", (360, 160), &gauges(), LIGHT)),
+        3
+    );
 }

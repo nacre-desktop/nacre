@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: GPL-3.0-only
--- Desktop calendar tile: the browsed month as Today's Sunday-first grid, today on an accent disc.
+-- Desktop calendar tile: the browsed month as Today's Sunday-first grid, today on a pearl, on a lacquer tile.
 -- Today's grid is computed by its behavior, which the canvas does not load, so the tile builds it from the same stores.
 local c=require("../context")
 local ui,kit,t=c.ui,c.kit,c.t
@@ -17,7 +17,8 @@ local function days_in(year,month)
 end
 local function desktop(props,_settings,_data)
     local w,h=visual.slot(props.instance,360,240)
-    local tone=visual.tone(props.instance)
+    -- Required here, not at load: the bar loads this package but never draws its desktop form.
+    local L=require("../media/look")
     local function get(key) return ui.resolve_for_check(ui.bind("calendar."..key)) end
     local year,month=get("year"),get("month")
     local ready=get("ready")==true and months[month]~=nil and year>=1 and year<=9999
@@ -80,19 +81,16 @@ local function desktop(props,_settings,_data)
             local inside=day>=1 and day<=count
             local cell={id="day-"..index,width=cell_w,height=cell_h}
             if inside and day==today then
-                table.insert(cell,ui.Box{id="today",position="absolute",left=(cell_w-disc)/2,top=(cell_h-disc)/2,width=disc,height=disc,radius=disc/2,fill="primaryVivid"})
+                table.insert(cell,L.pearl_dot("today",(cell_w-disc)/2,(cell_h-disc)/2,disc))
             end
             table.insert(cell,ui.Text{id="label",position="absolute",left=0,top=(cell_h-text_h)/2,width=cell_w,height=text_h,
                 text=tostring(inside and day or day<1 and day+before or day-count),font_size=day_size,font_weight=inside and day==today and 600 or 400,text_align="center",
-                color=inside and (day==today and "onPrimaryVivid" or "onSurface") or ui.alpha("onSurfaceVariant",.5)})
+                color=inside and (day==today and ui.alpha("shadow",.8) or "onSurface") or ui.alpha("onSurfaceVariant",.5)})
             table.insert(cells,ui.Box(cell))
         end
         body=ui.Column{id="month-grid",width="fill",height=0,grow=1,gap=sp.xs,ui.Row(names),ui.Grid(cells)}
     end
-    -- Over a wallpaper the palette's ink does not read on, the tile closes up so its own text still does.
-    return ui.Column{id="calendar-desktop",width=w,height=h,padding=pad,gap=sp.xs,radius=visual.radius,
-        fill=ui.alpha("surfaceContainer",tone.ink=="onSurface" and not tone.scrim and .8 or .94),
-        border_width=1,border_color=ui.alpha("outlineVariant",.35),ui.Row(header),body}
+    return L.lacquer("calendar-desktop",w,h,pad,{ui.Column{id="calendar-layout",width="fill",height="fill",gap=sp.xs,ui.Row(header),body}},"primary")
 end
 return {id="calendar",title="Calendar",icon="calendar_month",category="desktop",
     data={topics={"dashboard.calendar"},actions={"calendar_month"}},settings={},defaults={},
