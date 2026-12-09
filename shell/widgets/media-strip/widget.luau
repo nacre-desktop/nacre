@@ -62,7 +62,7 @@ local function desktop(props,_settings,_data)
 end
 -- `visualizer` and `visualizer_hz` are read by the host (crate::widgets), which leases the spectrum.
 return {id="media-strip",title="Media strip",icon="music_note",category="media",
-    data={topics={"dashboard.player"},actions={"dashboard.do"}},settings={},defaults={visualizer=true,visualizer_hz=30},
+    data={topics={"dashboard.player"},actions={"dashboard.do"}},settings={},defaults={visualizer=false,visualizer_hz=30},
     budget={fps_active=0,fps_idle=0,pause_on={"fullscreen","lock","battery_saver"}},
     forms={bar={default_style="icon",styles={icon={title="Icon",min_span=1,max_span=60,preferred_span=1,render=bar}}},
         desktop={default_style="strip",styles={strip={title="Strip",min_span=1,max_span=20000,preferred_span=1440,preferred_height=88,render=desktop}}}}}

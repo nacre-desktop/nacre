@@ -622,7 +622,8 @@ impl Data {
         let covered = get("bead.desktop.covered") == Some(&Value::Bool(true));
         let editing = get("widgets.editing") == Some(&Value::Bool(true));
         let mut placed = std::collections::BTreeSet::new();
-        // The highest rate a strip's visualizer wants (it is on unless `false`).
+        // The highest rate a strip's visualizer wants. It is opt-in, on only when `true`: at 30 Hz
+        // the bars cost ~9 ms of shell CPU per update (Platform, 15b6331bc).
         let mut hz = None;
         for key in ["widgets.layout", "widgets.draft"] {
             if key == "widgets.draft" && !editing {
@@ -639,7 +640,7 @@ impl Data {
                     };
                     placed.insert(widget);
                     let settings = &item["settings"];
-                    if widget == "media-strip" && settings["visualizer"] != false {
+                    if widget == "media-strip" && settings["visualizer"] == true {
                         let rate = settings["visualizer_hz"].as_f64().unwrap_or(30.);
                         hz = hz.max(Some(rate.round().clamp(1., 60.) as u8));
                     }

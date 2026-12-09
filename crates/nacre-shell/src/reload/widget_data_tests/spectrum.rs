@@ -67,13 +67,18 @@ fn player(status: &str) -> Json {
     player
 }
 
-/// A canvas of media strips, one per `settings`.
+/// A canvas of media strips, one per `settings`; a strip whose `settings` leave out `visualizer`
+/// has turned it on (it is opt-in).
 fn strips(settings: &[Json]) -> Json {
     let mut doc = with_instances(&seed(), &[]);
     doc["hosts"]["canvas"]["instances"] = settings
         .iter()
         .enumerate()
         .map(|(i, settings)| {
+            let mut settings = settings.clone();
+            if settings.get("visualizer").is_none() {
+                settings["visualizer"] = json!(true);
+            }
             json!({"iid":format!("strip-{i}"),"widget":"media-strip","host":"canvas",
                 "settings":settings,"slot":{"x":0,"y":96 + 100 * i,"w":1440,"h":88}})
         })
@@ -271,17 +276,20 @@ async fn heard(daemon: &mut Daemon, line: &str, times: usize) {
     );
 }
 
-/// Paused or stopped, the visualizer off, or media without a strip: the player is read and the
-/// spectrum never leased.
+/// Paused or stopped, the visualizer off or never turned on (it is opt-in), or media without a
+/// strip: the player is read and the spectrum never leased.
 #[tokio::test(flavor = "current_thread")]
 async fn no_spectrum_lease_without_a_visible_playing_strip() {
     let strip = strips(&[json!({})]);
     let off = strips(&[json!({"visualizer":false,"visualizer_hz":60})]);
+    let mut unset = strips(&[json!({})]);
+    unset["hosts"]["canvas"]["instances"][0]["settings"] = json!({"visualizer_hz":30});
     let media = with_instances(&seed(), &["media"]);
     for (status, doc) in [
         ("paused", &strip),
         ("stopped", &strip),
         ("playing", &off),
+        ("playing", &unset),
         ("playing", &media),
     ] {
         let mut daemon = daemon(status).await;
