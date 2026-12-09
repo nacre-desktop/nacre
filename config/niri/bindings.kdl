@@ -75,7 +75,7 @@ binds {
     Super+Ctrl+C repeat=false { spawn "nacrectl" "ui" "nacre" "menu" "actions.capture" ""; }
     Super+X repeat=false hotkey-overlay-title="Nacre:power" { spawn "nacrectl" "ui" "nacre" "menu" "power" ""; }
     Super+ESCAPE repeat=false hotkey-overlay-title="Nacre:power" { spawn "nacrectl" "ui" "nacre" "menu" "power" ""; }
-    Super+L repeat=false hotkey-overlay-title="Nacre:lock" { spawn-sh "loginctl lock-session"; }
+    Super+L repeat=false allow-when-locked=true hotkey-overlay-title="Nacre:lock" { spawn-sh "loginctl lock-session"; }
     Super+Shift+R repeat=false { spawn-sh "exec env NACRE_COMPOSITOR=niri \"${NACRE_COMPOSITOR_TOOLS:-$HOME/.local/share/nacre/shell/tools}/nacre-helper\" compositor action reload"; }
     Super+RETURN repeat=false hotkey-overlay-title="Nacre:terminal" { spawn-sh "uwsm app -- ~/.local/bin/nacre-app terminal"; }
     Super+Shift+B repeat=false hotkey-overlay-title="Nacre:browser" { spawn-sh "uwsm app -- ~/.local/bin/nacre-app browser"; }

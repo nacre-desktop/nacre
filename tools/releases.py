@@ -737,6 +737,7 @@ def package_configuration(repo, profile, keyboard, compositor, *, validate_confi
                             validate_config=validate_config,
                         )
                     )
+            desired.update(package_runtime.managed_shims(HOME, repo))
             if any(
                 package_sessions.integration(repo, name) is not None
                 for name in package_sessions.backends(compositor)

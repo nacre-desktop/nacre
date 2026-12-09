@@ -514,6 +514,23 @@ pub fn prepare_config(
     )
 }
 
+/// The lock still for the current desktop wallpaper; empty before one is set.
+fn current_lock_image(paths: &Paths) -> Result<std::path::PathBuf> {
+    let image = match fs::read_to_string(paths.state.join("wallpaper/last.txt")) {
+        Ok(v) => v.trim().to_owned(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e.into()),
+    };
+    Ok(lock_image(paths, Path::new(&image)))
+}
+
+/// `nacre-helper lock-image`: the still `lock.sh` gives `clasp lock --wallpaper`
+/// (hyprlock.conf shows the same one).
+pub fn print_image() -> Result<i32> {
+    println!("{}", current_lock_image(&Paths::environment()?)?.display());
+    Ok(0)
+}
+
 /// Render a lock projection from the accepted desktop snapshot when hosted.
 /// Standalone callers retain the established disk-read behavior.
 pub(crate) fn publish(
@@ -530,16 +547,11 @@ pub(crate) fn publish(
         saved = crate::state::read(&paths.config.join("desktop.json"), json!({}))?;
         &saved
     };
-    let image = match std::fs::read_to_string(paths.state.join("wallpaper/last.txt")) {
-        Ok(v) => v.trim().into(),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(e.into()),
-    };
     let body = prepare_config(
         paths,
         &paths.assets(),
         scheme["colours"].as_object().ok_or("Missing lock colors")?,
-        &lock_image(paths, Path::new(&image)),
+        &current_lock_image(paths)?,
         preferences,
         &paths.tools().join("nacre-helper"),
         &monitors,
@@ -594,6 +606,23 @@ mod tests {
         assert_eq!(lock_image(&paths, &desktop), fallback);
         // Resolving stills writes nothing (no previews or thumbnails in the media cache).
         assert!(!paths.cache.join("wallpaper-media").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn lock_image_command_follows_the_desktop_wallpaper_record() -> Result<()> {
+        let home = tempfile::tempdir()?;
+        let paths = Paths::new(home.path());
+        fs::create_dir_all(paths.state.join("wallpaper"))?;
+        // A fresh home has no wallpaper yet: no still, so lock.sh runs Clasp without one.
+        assert_eq!(current_lock_image(&paths)?, std::path::PathBuf::new());
+        let desktop = home.path().join("desktop.png");
+        image::RgbImage::from_pixel(4, 4, image::Rgb([10, 20, 30])).save(&desktop)?;
+        fs::write(
+            paths.state.join("wallpaper/last.txt"),
+            format!("{}\n", desktop.display()),
+        )?;
+        assert_eq!(current_lock_image(&paths)?, fs::canonicalize(&desktop)?);
         Ok(())
     }
 

@@ -91,6 +91,26 @@ def vendor_units(root):
     )
 
 
+def managed_shims(home, root):
+    """Nacre's unedited HOME loginctl shims (run only by a source-prepared session) take
+    this release's; a hand-made or edited one is never touched."""
+    from configure import digest
+
+    manifest = home / ".local/state/nacre/configuration.json"
+    known = _state.read_json_file(manifest) if manifest.is_file() else {}
+    return {
+        Path(relative): root / "config/uwsm/session-bin/loginctl"
+        for relative in (
+            ".config/uwsm/session-bin/loginctl",
+            ".config/uwsm/niri-session-bin/loginctl",  # its place before 2026-12
+        )
+        if known.get(relative) is not None
+        # Never write through a symlinked directory into another tree.
+        and (home / relative).resolve() == home.resolve() / relative
+        and digest(home / relative) == known[relative]
+    }
+
+
 def legacy_units(home, root, *, apply=False):
     """Retire only regular HOME copies verified by the prior setup receipt."""
     from configure import atomic, digest

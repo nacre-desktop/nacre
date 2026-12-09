@@ -231,7 +231,7 @@
  "settings.registry.lock-login.widgets.lockNotificationContents.label": "Notification contents",
  "settings.registry.lock-login.widgets.lockNotifications.label": "Notifications",
  "settings.registry.lock-login.widgets.lockWeather.label": "Weather",
- "settings.registry.lock-login.widgets.description": "Information visible while your desktop is locked.",
+ "settings.registry.lock-login.widgets.description": "Media, weather and notifications show only on the fallback lock (hyprlock).",
  "settings.registry.nacre-ai.description": "Nacre AI connects your desktop to your installed assistants.",
  "settings.registry.nacre-ai.label": "AI assistant",
  "settings.registry.network.description": "Wi-Fi, Ethernet and VPN connections.",

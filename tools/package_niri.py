@@ -407,11 +407,14 @@ def files(root, home, profile, keyboard, destination, common, *, validate_config
     )
     # Owner 2026-11-15: packaged niri always locks before suspend. Only the idle
     # listeners (hypridle-idle.conf) wait for the niri-session-gate idle condition,
-    # the same check that shows the idle controls.
+    # the same check that shows the idle controls. lock.sh locks with Clasp; hyprlock
+    # (with this -c) is its fallback. inhibit_sleep = 3 holds suspend until locked.
     general = (
-        "general {\n    lock_cmd = pidof hyprlock || hyprlock -c "
+        "general {\n    lock_cmd = "
+        + shlex.quote(str(home / ".local/share/nacre/shell/tools/lock.sh"))
+        + " -c "
         + shlex.quote(str(home / lock))
-        + "\n    before_sleep_cmd = loginctl lock-session\n}\n"
+        + "\n    before_sleep_cmd = loginctl lock-session\n    inhibit_sleep = 3\n}\n"
     )
     add(config / "hypridle.conf", general)
     add(

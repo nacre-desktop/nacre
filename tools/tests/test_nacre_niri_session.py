@@ -63,7 +63,16 @@ class NacreNiriSessionTests(unittest.TestCase):
             ].read_text()
             self.assertIn("before_sleep_cmd = loginctl lock-session", idle_config)
             self.assertNotIn("source =", idle_config)
-            self.assertIn("lock_cmd =", idle_config)
+            # Clasp via lock.sh; hyprlock keeps its config as the fallback.
+            self.assertIn(
+                "lock_cmd = "
+                + str(home / ".local/share/nacre/shell/tools/lock.sh")
+                + " -c "
+                + str(home / ".config/hypr/hyprlock.conf")
+                + "\n",
+                idle_config,
+            )
+            self.assertIn("inhibit_sleep = 3\n", idle_config)
 
             configured_policy = (
                 '// Generated policy\nswitch-events { lid-close { spawn "true"; }; }\n'
@@ -89,10 +98,12 @@ class NacreNiriSessionTests(unittest.TestCase):
 
             fresh_hypr = hypr_files(base / "hypr-fresh")
             self.assertEqual(fresh_hypr[hypr_idle_path].read_text(), "")
+            hypr_idle = fresh_hypr[hypr_config].read_text()
+            self.assertIn("source = ~/.config/nacre/power-idle.conf", hypr_idle)
             self.assertIn(
-                "source = ~/.config/nacre/power-idle.conf",
-                fresh_hypr[hypr_config].read_text(),
+                "lock_cmd = ~/.local/share/nacre/shell/tools/lock.sh\n", hypr_idle
             )
+            self.assertIn("inhibit_sleep = 3\n", hypr_idle)
             configured_hypr_idle = "listener { timeout = 900 on-timeout = true }\n"
             (hypr_home / hypr_idle_path).parent.mkdir(parents=True, exist_ok=True)
             (hypr_home / hypr_idle_path).write_text(configured_hypr_idle)
@@ -159,11 +170,11 @@ class NacreNiriSessionTests(unittest.TestCase):
 
             for gate in (None, "1"):
                 denied = selected(gate)
-                self.assertIn("lock_cmd = pidof hyprlock", denied)
+                self.assertIn("/shell/tools/lock.sh -c ", denied)
                 self.assertIn("before_sleep_cmd = loginctl lock-session", denied)
                 self.assertNotIn("source =", denied)
             allowed = selected("0")
-            self.assertIn("lock_cmd = pidof hyprlock", allowed)
+            self.assertIn("/shell/tools/lock.sh -c ", allowed)
             self.assertIn("before_sleep_cmd = loginctl lock-session", allowed)
             self.assertIn("source = ~/.config/nacre/power-idle.conf", allowed)
 

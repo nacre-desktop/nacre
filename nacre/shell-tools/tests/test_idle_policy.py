@@ -31,7 +31,11 @@ class IdlePolicyTests(unittest.TestCase):
             listener = (
                 "listener {\n timeout = 1234\n on-timeout = loginctl lock-session\n}\n"
             )
-            original = "general {\n lock_cmd = hyprlock\n}\n" + listener
+            # The Clasp trial's private override (Profile A) moves aside like any old hook.
+            original = (
+                "general {\n lock_cmd = clasp-trial-lock\n inhibit_sleep = 3\n}\n"
+                + listener
+            )
             p.write_text(original)
             m.prepare(home)
             self.assertIn(listener, p.read_text())

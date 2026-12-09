@@ -92,7 +92,7 @@ hl.bind("SUPER + I", hl.dsp.exec_cmd("~/.local/bin/nacre-settings"), {descriptio
 hl.bind("SUPER + CTRL + C", hl.dsp.exec_cmd("nacrectl ui nacre menu actions.capture ''"), {})
 hl.bind("SUPER + X", hl.dsp.exec_cmd("nacrectl ui nacre menu power ''"), {description="Nacre:power"})
 hl.bind("SUPER + ESCAPE", hl.dsp.exec_cmd("nacrectl ui nacre menu power ''"), {description="Nacre:power"})
-hl.bind("SUPER + L", hl.dsp.exec_cmd("loginctl lock-session"), {description="Nacre:lock"})
+hl.bind("SUPER + L", hl.dsp.exec_cmd("loginctl lock-session"), {description="Nacre:lock",locked=true})
 hl.bind("SUPER + SHIFT + R", hl.dsp.exec_cmd("hyprctl reload"), {})
 hl.bind("SUPER + RETURN", hl.dsp.exec_cmd("uwsm app -- ~/.local/bin/nacre-app terminal"), {description="Nacre:terminal"})
 hl.bind("SUPER + SHIFT + B", hl.dsp.exec_cmd("uwsm app -- ~/.local/bin/nacre-app browser"), {description="Nacre:browser"})

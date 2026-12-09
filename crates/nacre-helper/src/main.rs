@@ -217,6 +217,9 @@ fn run() -> Result<i32> {
     if tool == "lock-prepare" {
         return nacre_helper::lock_prepare::run(&arguments);
     }
+    if tool == "lock-image" {
+        return nacre_helper::lock_config::print_image();
+    }
     if tool == "monitor-workspaces" {
         return nacre_helper::compositor::niri_workspaces::run(&arguments);
     }

@@ -23,6 +23,7 @@ def prepare(home=None):
                     "lock_cmd",
                     "before_sleep_cmd",
                     "after_sleep_cmd",
+                    "inhibit_sleep",  # Clasp's Profile A; the managed config sets it now
                 ):
                     raise RuntimeError(
                         tr(

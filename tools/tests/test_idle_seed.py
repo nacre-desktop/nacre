@@ -17,6 +17,7 @@ class IdleSeedTests(unittest.TestCase):
     def test_actual_seed_applies_only_when_private_policy_is_missing(self):
         seed = (ROOT / "tools/defaults/hypridle.conf").read_bytes()
         self.assertIn(b"before_sleep_cmd = loginctl lock-session", seed)
+        self.assertIn(b"lock_cmd = ~/.local/share/nacre/shell/tools/lock.sh\n", seed)
         self.assertIn(
             b"after_sleep_cmd = ~/.config/hypr/scripts/hyprctl-lua.sh dpms enable", seed
         )

@@ -81,6 +81,9 @@ class BindingContractTests(unittest.TestCase):
                 row["action"]["args"][0] = "nacrectl ui " + shlex.join(arguments)
                 changed += 1
         self.assertEqual(changed, 10)
+        # Super+L works while locked: after a lock screen crash it starts the lock again.
+        lock = next(row for row in migrated if row["keys"] == "SUPER + L")
+        lock["flags"]["locked"] = True
         # Super+C (control centre) and Super+D (dashboard) are new since the frozen defaults.
         for row in compositor_contract["outputs"]["hypr/conf/keybinding.lua"]:
             if row.get("keys") in ("SUPER + C", "SUPER + D"):
@@ -146,6 +149,11 @@ class BindingContractTests(unittest.TestCase):
         )
         self.assertEqual(keys["SUPER + A"]["flags"]["description"], "Nacre:ai-sidebar")
         self.assertEqual(keys["SUPER + L"]["action"]["args"], ["loginctl lock-session"])
+        self.assertTrue(keys["SUPER + L"]["flags"]["locked"])
+        niri = (TOOLS.parent / "config/niri/bindings.kdl").read_text().splitlines()
+        for key in ("Super+L ", "XF86PowerOff "):
+            line = next(line for line in niri if line.strip().startswith(key))
+            self.assertIn(" allow-when-locked=true ", line)
         self.assertEqual(keys["SUPER + ESCAPE"]["action"], keys["SUPER + X"]["action"])
         self.assertEqual(keys["Print"]["action"], keys["SUPER + SHIFT + S"]["action"])
         for key, number in [(str(n), n) for n in range(1, 10)] + [("0", 10)]:

@@ -1113,7 +1113,8 @@
           "command": "loginctl lock-session"
         },
         "options": {
-          "description": "Nacre:lock"
+          "description": "Nacre:lock",
+          "locked": true
         }
       },
       {

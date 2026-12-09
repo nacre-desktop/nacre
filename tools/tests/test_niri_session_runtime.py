@@ -111,45 +111,42 @@ class NiriRuntimeTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_bare_lock_session_runs_hyprlock_and_other_loginctl_calls_pass_through(
+    def test_bare_lock_session_runs_the_lock_command_and_other_calls_pass_through(
         self,
     ):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            for name, text in {
-                "hyprlock": "echo manual-lock",
-                "loginctl": 'printf "original:%s\\n" "$*"',
-                "pgrep": '[ -e "$0.running" ]',
-            }.items():
-                p = root / name
-                p.write_text("#!/bin/sh\n" + text + "\n")
-                p.chmod(0o700)
+            loginctl = root / "loginctl"
+            loginctl.write_text('#!/bin/sh\nprintf "original:%s\\n" "$*"\n')
+            loginctl.chmod(0o700)
+            hyprlock = root / "hyprlock"
             text = (ROOT / "config/uwsm/session-bin/loginctl").read_text()
-            for name in ("hyprlock", "loginctl"):
-                text = text.replace("/usr/bin/" + name, str(root / name))
             script = root / "wrapper"
-            script.write_text(text)
-            # The same script without hyprlock installed.
-            missing = root / "missing"
-            missing.write_text(
-                text.replace(str(root / "hyprlock"), str(root / "absent"))
+            script.write_text(
+                text.replace("/usr/bin/loginctl", str(loginctl)).replace(
+                    "/usr/bin/hyprlock", str(hyprlock)
+                )
             )
-            env = dict(os.environ, PATH=str(root) + ":" + os.defpath)
+            env = dict(os.environ, HOME=str(root))
 
-            def run(wrapper, *args):
+            def run(*args):
                 return subprocess.check_output(
-                    ["sh", str(wrapper), *args], env=env, text=True
+                    ["sh", str(script), *args], env=env, text=True
                 ).strip()
 
-            self.assertEqual(run(script, "lock-session"), "manual-lock")
-            self.assertEqual(
-                run(script, "lock-session", "3"), "original:lock-session 3"
-            )
-            self.assertEqual(run(script, "show-session"), "original:show-session")
-            self.assertEqual(run(missing, "lock-session"), "original:lock-session")
-            # A running hyprlock is not started twice.
-            (root / "pgrep.running").touch()
-            self.assertEqual(run(script, "lock-session"), "")
+            # Without lock.sh and hyprlock the call reaches logind; with hyprlock alone, a
+            # partial install still locks (hypridle's lock_cmd names the missing lock.sh too).
+            self.assertEqual(run("lock-session"), "original:lock-session")
+            hyprlock.write_text('#!/bin/sh\necho "hyprlock:$#"\n')
+            hyprlock.chmod(0o700)
+            self.assertEqual(run("lock-session"), "hyprlock:0")
+            lock = root / ".local/share/nacre/shell/tools/lock.sh"
+            lock.parent.mkdir(parents=True)
+            lock.write_text('#!/bin/sh\necho "nacre-lock:$#"\n')
+            lock.chmod(0o700)
+            self.assertEqual(run("lock-session"), "nacre-lock:0")
+            self.assertEqual(run("lock-session", "3"), "original:lock-session 3")
+            self.assertEqual(run("show-session"), "original:show-session")
 
     def test_hyprland_executes_original_controller_without_namespace_or_env_changes(
         self,

@@ -95,9 +95,12 @@ and back in.
 ## The screen does not lock
 
 Nacre's own lock paths (Super+L, the power key, the Lock action, idle and
-before-sleep locking) start `hyprlock` directly. A lock that comes from outside
-Nacre, such as `loginctl lock-sessions` run by an administrator, goes through
-hypridle. hypridle picks its logind session once, when it starts, so after you log
+before-sleep locking) start the lock screen, Clasp, directly; Clasp's messages are
+in `journalctl -t clasp`. If Clasp is missing or cannot lock, `hyprlock` locks
+instead. A lock that comes from outside Nacre, such as `loginctl lock-sessions`
+run by an administrator, goes through hypridle, which starts the same lock.
+If the lock screen crashes, the screen stays locked (red on niri): press Super+L
+to bring it back. hypridle picks its logind session once, when it starts, so after you log
 in on a tty while an older ssh or VT session of yours is open, it can be listening
 on that other session. Once that session closes, outside lock requests do nothing.
 Log out and back in, or run `systemctl --user restart hypridle.service` (on niri:

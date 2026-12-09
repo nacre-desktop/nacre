@@ -412,6 +412,84 @@ class PackageSetupTests(unittest.TestCase):
                 self.assertFalse(fallback.exists())
                 self.assertEqual(account.read_text(), "private fixture")
 
+    def test_update_moves_unedited_nacre_lock_files_to_clasp_only(self):
+        shim = Path(".config/uwsm/session-bin/loginctl")
+        older = Path(".config/uwsm/niri-session-bin/loginctl")
+        idle = Path(".config/hypr/hypridle.conf")
+        old = "#!/bin/sh\nexec /usr/bin/hyprlock\n"  # an older release's shim
+        trial = "#!/bin/sh\nexec ~/.local/bin/clasp-trial-lock\n"  # hand-made
+        # r406's managed Hyprland idle hooks (hypr/hypridle.conf at 51f8ee918490).
+        r406 = (
+            "# Authentication and suspend hooks are managed; only idle timeouts are private.\n"
+            "general {\n    lock_cmd = pidof hyprlock || hyprlock\n"
+            "    before_sleep_cmd = loginctl lock-session\n"
+            "    after_sleep_cmd = ~/.config/hypr/scripts/hyprctl-lua.sh dpms enable\n"
+            "}\nsource = ~/.config/nacre/hypridle.local.conf\n"
+        )
+
+        def update(folder, files, receipt):
+            """An r406-era Hyprland home; `nacre update` applies this release to it."""
+            root, home, profile = self.fixture(folder)
+            for relative in (
+                "packaging/sessions.json",
+                "tools/package_hyprland.py",
+                "tools/defaults/hypridle.conf",
+                "config/uwsm/session-bin/loginctl",
+                "config/hypr/hypridle.conf",
+            ):
+                (root / relative).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(TOOLS.parent / relative, root / relative)
+            for relative, text in files.items():
+                (home / relative).parent.mkdir(parents=True, exist_ok=True)
+                (home / relative).write_text(text)
+                (home / relative).chmod(0o755)
+            manifest = home / ".local/state/nacre/configuration.json"
+            manifest.parent.mkdir(parents=True)
+            manifest.write_text(
+                json.dumps(
+                    {
+                        str(path): hashlib.sha256(text.encode()).hexdigest()
+                        for path, text in receipt.items()
+                    }
+                )
+            )
+            with (
+                patch.object(releases, "HOME", home),
+                patch.object(releases, "STATE", home / "releases"),
+                patch.object(releases, "subprocess"),
+            ):
+                releases.deploy_package(root, profile, {"layout": "us"}, "hyprland")
+            return root, home
+
+        # (managed: Nacre wrote it and nobody edited it; recorded: in its manifest.)
+        for managed, kept, recorded in ((shim, older, False), (older, shim, True)):
+            with (
+                self.subTest(managed=str(managed)),
+                tempfile.TemporaryDirectory() as folder,
+            ):
+                receipt = {managed: old, idle: r406}
+                if recorded:  # Nacre wrote it once; the trial replaced it since.
+                    receipt[kept] = old
+                root, home = update(
+                    folder, {managed: old, kept: trial, idle: r406}, receipt
+                )
+                current = (root / "config/uwsm/session-bin/loginctl").read_text()
+                self.assertIn("lock.sh", current)
+                self.assertEqual((home / managed).read_text(), current)
+                self.assertTrue(os.access(home / managed, os.X_OK))
+                self.assertEqual((home / kept).read_text(), trial)
+                hooks = (home / idle).read_text()
+                self.assertIn(
+                    "lock_cmd = ~/.local/share/nacre/shell/tools/lock.sh\n", hooks
+                )
+                self.assertIn("inhibit_sleep = 3\n", hooks)
+        # Hand-edited hooks: the update stops before writing anything.
+        with tempfile.TemporaryDirectory() as folder:
+            edited = r406.replace("pidof hyprlock || hyprlock", "my-lock")
+            with self.assertRaisesRegex(RuntimeError, "Local edit preserved"):
+                update(folder, {idle: edited}, {idle: r406})
+            self.assertEqual((Path(folder) / "home" / idle).read_text(), edited)
+
     def test_restore_ignores_and_removes_python_bytecode(self):
         with tempfile.TemporaryDirectory() as folder:
             root, home, profile = self.fixture(folder)
