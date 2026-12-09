@@ -278,8 +278,7 @@ pub fn spec(
     if let Some(motion) = &mut fallback.motion {
         motion.id = "dashboard".into();
         motion.edge = bead::core::Edge::Top;
-        // QML: the panel grows out of the bar over 360 ms, in-out cubic, opaque throughout.
-        motion.duration = bead::core::animation::panel_open_duration(650.);
+        crate::popouts::panel_motion(motion);
         motion.fade = false;
         motion.reveal = true;
     }

@@ -475,7 +475,7 @@ fn clicked_status_factories_use_top_popout_geometry_and_peeks_stay_small() -> Re
             .motion
             .as_ref()
             .map(|motion| motion.duration),
-        Some(0.18)
+        Some(crate::popouts::PANEL_MOTION_SECONDS)
     );
     let position = status
         .position
@@ -494,7 +494,7 @@ fn clicked_status_factories_use_top_popout_geometry_and_peeks_stay_small() -> Re
     ));
     assert_eq!(
         peek.fallback.motion.as_ref().map(|motion| motion.duration),
-        Some(0.18)
+        Some(crate::popouts::PANEL_MOTION_SECONDS)
     );
     assert!(!peek.passive, "pointer may cross into the quick-info panel");
     assert!(
@@ -2156,5 +2156,76 @@ fn sound_streams_and_network_scan_have_goldens_at_both_scales() -> Result<()> {
             )?;
         }
     }
+    Ok(())
+}
+
+#[test]
+fn panel_motion_is_one_ease_in_out_and_fallbacks_carry_their_views_id() -> Result<()> {
+    use crate::popouts::{PANEL_MOTION_IDS, PANEL_MOTION_SECONDS, panel_motion};
+    use bead::core::animation::Curve::EaseInOut;
+    // Every panel id resolves to the same curve and equal open and close times; others keep their own motion.
+    for id in PANEL_MOTION_IDS {
+        let mut motion = crate::sound::fallback([0; 4]).motion.ok_or("motion")?;
+        motion.id = id.into();
+        panel_motion(&mut motion);
+        assert_eq!(motion.curve, Some(EaseInOut), "{id}");
+        assert_eq!(motion.return_curve, Some(EaseInOut), "{id}");
+        assert_eq!(motion.duration, PANEL_MOTION_SECONDS, "{id}");
+        assert_eq!(motion.return_duration, Some(PANEL_MOTION_SECONDS), "{id}");
+        assert!(!motion.auto_open && !motion.spring, "{id}");
+    }
+    let mut other = crate::sound::fallback([0; 4]).motion.ok_or("motion")?;
+    other.id = "osd".into();
+    panel_motion(&mut other);
+    assert_eq!(other.duration, 0.2);
+    // The real view's motion id (and curve) equals its cold fallback's, so a restart can continue the slide.
+    let palette_path = root().join("palette.json");
+    let colors = Arc::new(bead::render::Palette::read(&palette_path)?);
+    let palette = Arc::new(palette_path.clone());
+    let owner = Arc::new(std::sync::OnceLock::new());
+    let sound = crate::popouts::core_sound_with_root(
+        root(),
+        None,
+        palette_path.clone(),
+        (*colors).clone(),
+        false,
+    )?;
+    let fallback = sound.fallback.motion.clone().ok_or("fallback motion")?;
+    let mut runtime = (sound.factory)(true).map_err(std::io::Error::other)?;
+    let scene = runtime
+        .stage(bead::wayland::UiEvent::Reload)?
+        .ok_or("view did not render")?;
+    let motion = scene.motion.ok_or("view motion")?;
+    assert_eq!(motion.id, fallback.id);
+    assert_eq!(motion.curve, fallback.curve);
+    assert_eq!(motion.duration, fallback.duration);
+    assert!(PANEL_MOTION_IDS.contains(&motion.id.as_str()));
+    // The status views need live bar services to render; their ids are in the Luau (the table checks the rest).
+    let has_id = |view: &str, id: &str| -> Result<bool> {
+        Ok(std::fs::read_to_string(root().join(view))?.contains(&format!("id=\"{id}\"")))
+    };
+    for (kind, view) in [
+        (Kind::Network, "status/network-body.luau"),
+        (Kind::Bluetooth, "status/bluetooth-body.luau"),
+        (Kind::Battery, "status/battery-body.luau"),
+        (Kind::Updates, "status/updates.luau"),
+    ] {
+        let spec = crate::popouts::status_at_root(
+            kind,
+            palette.clone(),
+            colors.clone(),
+            owner.clone(),
+            None,
+            (16., false),
+            (root(), None),
+        )?;
+        let id = spec.fallback.motion.ok_or("fallback motion")?.id;
+        assert!(PANEL_MOTION_IDS.contains(&id.as_str()), "{id}");
+        assert!(has_id(view, &id)?, "{view} lacks {id}");
+    }
+    let peek =
+        crate::popouts::status_peek(Kind::Battery, palette, colors, owner, None, 16., false)?;
+    let id = peek.fallback.motion.ok_or("fallback motion")?.id;
+    assert!(has_id("status/peek.luau", &id)?, "peek lacks {id}");
     Ok(())
 }

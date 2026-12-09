@@ -140,8 +140,9 @@ pub fn spec(
         border: None,
     }];
     if let Some(motion) = &mut fallback.motion {
-        motion.id = "tray-menu".into();
+        motion.id = "tray-panel".into();
         motion.edge = bead::core::Edge::Top;
+        crate::popouts::panel_motion(motion);
     }
     let cold = fallback.clone();
     Ok(bead::wayland::PanelSpec {

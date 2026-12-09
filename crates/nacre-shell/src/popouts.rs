@@ -8,6 +8,36 @@ use std::{
     path::PathBuf,
     sync::{Arc, OnceLock},
 };
+/// Every edge panel and bar popout, by the motion id of its view. One ease-in-out, equal open and close times (the
+/// QML 360 ms): Bead's default out-cubic open on a clock that starts at the invisible first commit made 39-96 px first
+/// steps and the in-quart .18 s close was ~1.8x faster than the open. Cold fallbacks carry the same ids.
+pub const PANEL_MOTION_IDS: [&str; 13] = [
+    "dashboard",
+    "control-center",
+    "chat",
+    "launcher",
+    "popout",
+    "collection-switcher",
+    "sound",
+    "session-popout",
+    "status-popout",
+    "updates-popout",
+    "status-peek",
+    "notification-peek",
+    "tray-panel",
+];
+pub const PANEL_MOTION_SECONDS: f64 = 0.36;
+pub fn panel_motion(motion: &mut bead::render::Motion) {
+    use bead::core::animation::Curve::EaseInOut;
+    if PANEL_MOTION_IDS.contains(&motion.id.as_str()) {
+        motion.auto_open = false;
+        motion.spring = false;
+        motion.curve = Some(EaseInOut);
+        motion.return_curve = Some(EaseInOut);
+        motion.duration = PANEL_MOTION_SECONDS;
+        motion.return_duration = Some(PANEL_MOTION_SECONDS);
+    }
+}
 pub fn calendar(
     palette: PathBuf,
     colors: Palette,
@@ -28,7 +58,7 @@ pub fn calendar(
     if let Some(motion) = &mut fallback.motion {
         motion.id = "popout".into();
         motion.edge = bead::core::Edge::Top;
-        motion.duration = bead::core::animation::panel_open_duration(312.);
+        panel_motion(motion);
         motion.fade = false;
         motion.reveal = true;
     }
@@ -89,7 +119,7 @@ pub fn collection_switcher(
     if let Some(motion) = &mut fallback.motion {
         motion.id = "collection-switcher".into();
         motion.edge = bead::core::Edge::Top;
-        motion.duration = bead::core::animation::panel_open_duration(390.);
+        panel_motion(motion);
         motion.fade = false;
         motion.reveal = true;
     }
@@ -189,9 +219,9 @@ pub(crate) fn core_sound_with_root(
         border: None,
     }];
     if let Some(motion) = &mut fallback.motion {
-        motion.id = "sound-output".into();
+        motion.id = "sound".into();
         motion.edge = bead::core::Edge::Top;
-        motion.duration = bead::core::animation::panel_open_duration(286.);
+        panel_motion(motion);
         motion.fade = false;
         motion.reveal = true;
     }
@@ -258,9 +288,9 @@ pub fn session(
         border: None,
     }];
     if let Some(motion) = &mut fallback.motion {
-        motion.id = "session".into();
+        motion.id = "session-popout".into();
         motion.edge = bead::core::Edge::Top;
-        motion.duration = bead::core::animation::panel_open_duration(height);
+        panel_motion(motion);
         motion.fade = false;
         motion.reveal = true;
     }
@@ -393,9 +423,16 @@ fn status_at_root_mode(
         border: None,
     }];
     if let Some(motion) = &mut fallback.motion {
-        motion.id = "status-popout".into();
+        motion.id = if peek {
+            "status-peek"
+        } else if matches!(kind, crate::status_views::Kind::Updates) {
+            "updates-popout"
+        } else {
+            "status-popout"
+        }
+        .into();
         motion.edge = bead::core::Edge::Top;
-        motion.duration = bead::core::animation::panel_open_duration(panel_height);
+        panel_motion(motion);
         motion.fade = false;
         motion.reveal = true;
     }
@@ -542,7 +579,7 @@ pub fn chat(
         motion.id = "chat".into();
         motion.edge = bead::core::Edge::Left;
         // Bead opens with this fallback, so it must carry the profile open time like the view.
-        motion.duration = bead::core::animation::panel_open_duration(width);
+        panel_motion(motion);
         motion.reveal = true;
         motion.fade = false;
     }
@@ -614,14 +651,16 @@ pub fn control_center(
         border: None,
     }];
     if let Some(motion) = &mut fallback.motion {
-        motion.id = "control".into();
+        motion.id = "control-center".into();
         motion.edge = bead::core::Edge::Right;
-        motion.duration = bead::core::animation::panel_open_duration(width);
+        panel_motion(motion);
         motion.slide_distance = Some(width);
         motion.fade = false;
         motion.reveal = true;
     }
     let cold = fallback.clone();
+    // The real body is as tall as the framed viewport; a 300 px card would jump at the hand-over.
+    let sized = fallback.clone();
     Ok(PanelSpec {
         position: Some(
             crate::placement::Frame::default()
@@ -635,7 +674,20 @@ pub fn control_center(
         text_focus_only: false,
         initial_open: false,
         fallback,
-        fallback_factory: None,
+        fallback_factory: Some(Arc::new(move |(_, viewport)| {
+            let height =
+                (viewport as f32 - crate::placement::Frame::current().vertical_inset()).max(240.);
+            let mut scene = sized.clone();
+            scene.bounds = Rect::new(-32., -32., width + 64., height + 64.);
+            scene.primitives = vec![Primitive::Rounded {
+                radial: None,
+                rect: Rect::new(0., 0., width, height),
+                radius: 16.,
+                fill,
+                border: None,
+            }];
+            Some(scene)
+        })),
         renderer: RendererKind::Cpu,
         factory: Arc::new(move |open| {
             let topics = crate::control_center::TOPICS
@@ -715,9 +767,14 @@ fn notification_panel(
         border: None,
     }];
     if let Some(motion) = &mut fallback.motion {
-        motion.id = "notification-peek".into();
+        motion.id = if peek {
+            "notification-peek"
+        } else {
+            "control-center"
+        }
+        .into();
         motion.edge = bead::core::Edge::Top;
-        motion.duration = bead::core::animation::panel_open_duration(height);
+        panel_motion(motion);
         motion.fade = false;
         motion.reveal = true;
     }

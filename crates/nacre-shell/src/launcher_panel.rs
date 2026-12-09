@@ -61,7 +61,7 @@ pub fn spec(
     if let Some(motion) = &mut fallback.motion {
         motion.id = "launcher".into();
         motion.edge = Edge::Bottom;
-        motion.duration = bead::core::animation::panel_open_duration(590.);
+        crate::popouts::panel_motion(motion);
         motion.fade = false;
         motion.reveal = true;
         motion.slide_distance = Some(590.);

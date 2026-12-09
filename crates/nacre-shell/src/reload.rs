@@ -5176,6 +5176,9 @@ impl Runtime {
             {
                 motion.edge = anchor.edge;
             }
+            if let Some(motion) = &mut scene.motion {
+                crate::popouts::panel_motion(motion);
+            }
             if self.launcher.is_some()
                 && !crate::placement::Frame::current().bordered
                 && let Some(motion) = &mut scene.motion
@@ -9205,10 +9208,13 @@ impl SceneSource for Runtime {
                         && values.get("cc.detail") == self.session.stores.get("cc.detail")
                     {
                         values.insert("panel.open".into(), bead::core::Value::Bool(false));
-                    } else if let Some(bead::core::Value::Number(flip)) =
-                        self.session.stores.get("cc.flip")
+                    } else if self.session.stores.get("panel.open")
+                        == Some(&bead::core::Value::Bool(true))
+                        && let Some(bead::core::Value::Number(flip)) =
+                            self.session.stores.get("cc.flip")
                     {
-                        // A page change slides the new page in (the store alternates, see `control/behavior.luau`).
+                        // A page change inside the open panel slides the new page in (the store alternates, see
+                        // `control/behavior.luau`); a pill-opened page is already in place when the panel slides.
                         values.insert("cc.flip".into(), bead::core::Value::Number(1. - flip));
                     }
                 }
