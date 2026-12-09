@@ -40,7 +40,7 @@ local function desktop(props,_settings,_data)
     local cover
     if size>=56 then
         cover=ui.Box{id="art",width=size,height=size,shrink=0,radius=sp.lg,fill=ui.alpha("outline",.5),
-            radial={L.wash("orientIce",.9,0,0,.8,.8),L.wash("orientRose",.9,1,1,.8,.8)},
+            radial={L.wash("primary",.9,0,0,.8,.8),L.wash("tertiary",.9,1,1,.8,.8)},
             ui.Box{id="inset",position="absolute",left=1.5,top=1.5,width=size-3,height=size-3,radius=sp.lg-1.5,fill="surfaceContainerHigh",L.cover(p,size-3,sp.lg-1.5)}}
     end
     local text_w=(tall or not cover) and iw or iw-size-sp.xl

@@ -8,6 +8,9 @@ local pearl=require("../../bar/pearl")
 local visual=require("../desktop-visuals")
 local T=kit.tokens
 local L={}
+-- The pearl, rim and sheen follow the wallpaper: accent roles, never the fixed orient inlay colours.
+local PEARL=ui.tint("primary",{255,255,255,255},.55)
+local PEARL_LAYERS=pearl.tinted("primary","tertiary")
 
 local function wash(role,alpha,cx,cy,rx,ry)
     return {cx=cx,cy=cy,rx=rx,ry=ry,stops={{0,ui.alpha(role,alpha)},{1,ui.alpha(role,0)}}}
@@ -23,16 +26,16 @@ end
 function L.lacquer(id,w,h,pad,children,accent,backdrop)
     local r=visual.radius
     local face={id="face",position="absolute",left=1.5,top=1.5,width=w-3,height=h-3,padding=pad-1.5,radius=r-1.5,
-        fill=ui.alpha("surface",backdrop and .66 or .80),
-        radial={wash("orientIce",.10,.05,-.15,.8,.9),wash(accent or "primary",.20,1,1.15,.7,.9)}}
+        fill=ui.alpha(ui.tint("surfaceContainer","primaryContainer",.55),backdrop and .66 or .84),
+        radial={wash(PEARL,.10,.05,-.15,.8,.9),wash(accent or "primary",.20,1,1.15,.7,.9)}}
     for _,child in children do table.insert(face,child) end
     return ui.Box{id=id,width=w,height=h,radius=r,fill=ui.alpha("outline",.38),shadow={blur=18,dy=8,alpha=.4},
-        radial={wash("orientIce",.95,0,0,.7,.7),wash("orientLilac",.8,1,0,.55,.55),wash("orientMint",.9,0,1,.65,.65),wash("orientRose",.95,1,1,.7,.7)},
+        radial={wash(PEARL,.95,0,0,.7,.7),wash("tertiary",.8,1,0,.55,.55),wash("secondary",.9,0,1,.65,.65),wash("primary",.95,1,1,.7,.7)},
         table.unpack(backdrop and {backdrop,ui.Box(face)} or {ui.Box(face)})}
 end
 -- The small drop shadow keeps a pearl readable on a light face.
 function L.pearl_dot(id,left,top,size)
-    return ui.Box{id=id,position="absolute",left=left,top=top,width=size,height=size,radius=size/2,fill="orientLilac",shadow={blur=2,dy=1,alpha=.4},radial=pearl.layers(true)}
+    return ui.Box{id=id,position="absolute",left=left,top=top,width=size,height=size,radius=size/2,fill=PEARL,shadow={blur=2,dy=1,alpha=.4},radial=PEARL_LAYERS}
 end
 -- The play knob: a pearl in a soft accent halo.
 function L.pearl_knob(id,glyph,label,action,size,halo)
@@ -40,8 +43,8 @@ function L.pearl_knob(id,glyph,label,action,size,halo)
     return ui.Box{id=id.."-halo",width=size+2*halo,height=size+2*halo,shrink=0,
         radial=live and {{cx=.5,cy=.5,rx=.5,ry=.5,stops={{0,ui.alpha("primary",.60)},{.5,ui.alpha("primary",.30)},{1,ui.alpha("primary",0)}}}} or nil,
         kit.IconButton{id=id,position="absolute",left=halo,top=halo,text=glyph,aria_label=label,width=size,height=size,padding=0,radius=T.radii.full,
-            font_size=size*.56,on_activate=action,activate_on_release=true,fill=live and "orientLilac" or ui.alpha("onSurface",.12),
-            hover_fill=live and "orientIce" or ui.alpha("onSurface",.12),radial=live and pearl.layers(true) or nil,shadow=live and {blur=4,dy=2,alpha=.45} or nil,
+            font_size=size*.56,on_activate=action,activate_on_release=true,fill=live and PEARL or ui.alpha("onSurface",.12),
+            hover_fill=live and ui.tint(PEARL,{255,255,255,255},.4) or ui.alpha("onSurface",.12),radial=live and PEARL_LAYERS or nil,shadow=live and {blur=4,dy=2,alpha=.45} or nil,
             color=live and ui.alpha("shadow",.78) or ui.alpha("onSurface",.38)}}
 end
 function L.icon_button(id,glyph,label,action,size)
@@ -63,7 +66,7 @@ function L.strand(id,width,bead,pitch,rest)
         local left=(i-1)*pitch
         table.insert(dim,ui.Box{id="d"..i,position="absolute",left=left+(bead-dot)/2,top=(bead-dot)/2,width=dot,height=dot,radius=dot/2,fill=rest or ui.alpha("onSurface",.26)})
         -- Flat beads: a full pearl recipe on every bead made the Widgets app's markup too large.
-        table.insert(lit,ui.Box{id="p"..i,position="absolute",left=left,top=0,width=bead,height=bead,radius=bead/2,fill="orientLilac",border_width=1,border_color=ui.alpha("shadow",.28)})
+        table.insert(lit,ui.Box{id="p"..i,position="absolute",left=left,top=0,width=bead,height=bead,radius=bead/2,fill=PEARL,border_width=1,border_color=ui.alpha("shadow",.28)})
     end
     return ui.Box{id=id,width=width,height=bead,shrink=0,
         ui.Row{id="thread",position="absolute",left=0,top=bead/2-1,width=width,height=2,radius=1,fill=ui.alpha("onSurface",.10),

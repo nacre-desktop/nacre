@@ -19,4 +19,13 @@ local P={
 local full={P.body,P.rim_mint,P.rim_rose,P.highlight}
 local sheen={P.highlight}
 function P.layers(body) return body and full or sheen end
+-- The desktop widgets' pearl: the same recipe pulled toward palette roles `a` (body, rose glow) and `b` (mint glow).
+-- Roles resolve at paint, so it follows the wallpaper; layers(true) above stays the bar's exact literals.
+function P.tinted(a,b)
+    local stops={}
+    for i,s in P.body.stops do stops[i]={s[1],ui.tint(s[2],a,.4)} end
+    return {{cx=.5,cy=.46,rx=.736,ry=.736,stops=stops},
+        {cx=.2,cy=.76,rx=1.1,ry=1.1,stops={{0,ui.alpha(b,.55)},{.38,ui.alpha(b,0)}}},
+        {cx=.74,cy=.8,rx=1.09,ry=1.09,stops={{0,ui.alpha(a,.85)},{.44,ui.alpha(a,0)}}},P.highlight}
+end
 return P

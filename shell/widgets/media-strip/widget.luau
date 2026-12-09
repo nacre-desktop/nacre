@@ -42,7 +42,7 @@ local function desktop(props,_settings,_data)
         local bars={id="bars",position="absolute",left=0,top=0,width=wide,height=ih}
         for n=1,BANDS do
             table.insert(bars,ui.Column{id="column-"..n,width=pitch,height=ih,shrink=0,align="center",justify="center",
-                ui.Box{id="band-"..n,width=thick,height=0,grow=ui.bind("media.spectrum."..n),radius=thick/2,fill=ui.tint("primary","orientLilac",.4)}})
+                ui.Box{id="band-"..n,width=thick,height=0,grow=ui.bind("media.spectrum."..n),radius=thick/2,fill=ui.tint("primary","tertiary",.4)}})
         end
         -- The unplayed dots step back while the bars are up; the played pearls stay as the position.
         local rest=ui.alpha("onSurface",ui.animated("media-strip.rest",ui.pick(ui.bind("media.spectrum.live"),0,.26),ui.motion.duration.fade,"out-cubic"))
