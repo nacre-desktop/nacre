@@ -937,7 +937,7 @@ return {
             {id="sample-2",index=2,label="2",occupied=true},
             {id="sample-3",index=3,label="3"}},
         ["settings.page"]="wallpaper",["settings.search"]="",["settings.nav"]={},["settings.items"]={},
-        ["settings.title"]="",["settings.description"]="",["settings.message"]="",["settings.notice"]="",
+        ["settings.title"]="",["settings.back"]="",["settings.description"]="",["settings.message"]="",["settings.notice"]="",
         ["settings.noticed"]=false,["settings.writable"]=false,["settings.readonly"]=true,
         ["settings.searching"]=false,["settings.empty"]=true,
         ["bar.height"]=50,["bar.frame"]=true,["bar.panel.open"]=false,["bar.launcher"]=true,["bar.popouts"]=true,["bar.reconnecting"]=false,

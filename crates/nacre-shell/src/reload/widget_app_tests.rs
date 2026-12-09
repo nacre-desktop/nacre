@@ -640,3 +640,22 @@ fn widget_app_stage_uses_the_presentation_poster_when_no_catalogue_thumbnail_is_
     )));
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// The app receives the Settings window's model, so it must declare every key `Settings::project`
+/// emits: an undeclared one fails its first frame ("unknown state settings.back", 2026-12-09).
+#[test]
+fn the_widgets_app_accepts_the_settings_model() {
+    let (mut harness, root) = model_harness();
+    let shell = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell");
+    let settings = crate::settings::Settings::new(None, &shell).unwrap();
+    let stores = bead::core::Stores::default()
+        .reconcile(&BTreeMap::from([(
+            "settings.page".into(),
+            Value::Text("wallpaper".into()),
+        )]))
+        .unwrap();
+    let model = settings.project(&stores);
+    assert!(model.contains_key("settings.back"), "{:?}", model.keys());
+    harness.update(model).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
