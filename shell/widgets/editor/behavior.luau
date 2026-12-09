@@ -219,6 +219,14 @@ local function handle(s,args)
     commit(s,doc,req)
 end
 
+-- The strip's visualizer bars: pixel heights computed from the 0..1 stores so Bead patches them without relayout.
+-- shortcut: MAX_HALF is half the bar area at the default strip height (88), so the bars do not scale with a resized strip; upgrade if Bead gets a scaled bind.
+-- Each half runs OVERLAP past the centre line (the widget anchors it there), so the two inner rounded ends hide inside each other and a band reads as one capsule; a band at 0 draws nothing.
+local MAX_HALF,OVERLAP=24,4
+local function spectrum_px(computed)
+    for n=1,32 do computed["media.spectrum.px."..n]=function(s) local v=(s["media.spectrum."..n] or 0)*MAX_HALF return v>0 and v+OVERLAP or 0 end end
+    return computed
+end
 return {
     stores={
         ["widgets.preview"]={},
@@ -339,7 +347,7 @@ return {
             s["calendar.year"],s["calendar.month"]=year,(month-1)%12+1
         end,
     },
-    computed={
+    computed=spectrum_px({
         ["bar.clock.text"]=function(s)
             local clock=s["bead.desktop.clock"]
             local h,m=string.match(clock,"^(%d+):(%d%d)$")
@@ -366,5 +374,5 @@ return {
             if title=="" then title=s["bead.focused_title"] end
             return title~="" and title or tr("bead.bar.desktop-title")
         end,
-    },
+    }),
 }

@@ -434,8 +434,8 @@ fn the_media_tile_labels_its_state_and_pours_the_cover_only_when_there_is_one() 
     assert!(pearls(&locked, Some(42.)).is_empty());
 }
 
-/// The strip's visualizer bars: plain borderless rounded boxes at most 10 px wide and taller
-/// than a dot (the strand's beads have a border).
+/// Small plain rounded boxes: the strand's dots and the visualizer bars, two halves per band, at most 10 px wide
+/// and visible (the strand's pearls have a border); a half at level 0 has no height and is not drawn.
 fn bars(harness: &Harness) -> Vec<Rect> {
     let mut bars: Vec<Rect> = harness
         .scene()
@@ -447,7 +447,7 @@ fn bars(harness: &Harness) -> Vec<Rect> {
                 radial: None,
                 border: None,
                 ..
-            } if rect.w <= 10.5 && rect.h > 4.5 => Some(*rect),
+            } if rect.w <= 10.5 && rect.h > 0.5 => Some(*rect),
             _ => None,
         })
         .collect();
@@ -481,36 +481,40 @@ fn the_media_strip_shows_the_player_and_stands_bars_behind_the_strand_only_while
                     "{size:?} {expected}: {shown:?}"
                 );
             }
-            // Not live: the strand alone is the position, and no bar is drawn.
-            assert!(bars(&strip).is_empty(), "{size:?}: {:?}", bars(&strip));
+            // Not live: the strand alone is the position; its dots are the only small boxes.
+            let dots = bars(&strip);
             let [thread, played] = line(&strip)[..] else {
                 panic!("{size:?}: the thread and its played part");
             };
             assert!((played.w - 0.38 * thread.w).abs() < 1.);
 
-            // Live: one bar per band, each centred on the strand and as tall as its level; the
-            // layout does not move.
+            // Live: 32 bands of two halves, standing up from and hanging down from the strand's
+            // centre; a band reaches level x MAX_HALF either side of it; the layout does not move.
             strip.update(spectrum(true)).unwrap();
-            let standing = bars(&strip);
-            assert!(
-                standing.len() >= 24 && standing.len() <= 32,
-                "{size:?}: {standing:?}"
-            );
-            // Whole pixels, so neighbours may tie.
-            assert!(
-                standing.windows(2).all(|pair| pair[1].h >= pair[0].h)
-                    && standing[standing.len() - 1].h > 3. * standing[0].h,
-                "{size:?}: {standing:?}"
-            );
+            let standing: Vec<Rect> = bars(&strip)
+                .into_iter()
+                .filter(|b| !dots.contains(b))
+                .collect();
+            assert_eq!(standing.len(), 64, "{size:?}: {standing:?}");
             let centre = thread.y + thread.h / 2.;
-            for bar in &standing {
-                assert!((bar.y + bar.h / 2. - centre).abs() < 1., "{bar:?}");
-                assert!(bar.x >= thread.x - 1. && bar.x + bar.w <= thread.x + thread.w + 1.);
+            for (band, pair) in standing.chunks(2).enumerate() {
+                let (a, b) = (pair[0], pair[1]);
+                // Each half runs 4 px past the centre line, so the pair together spans level x
+                // MAX_HALF (24 px, a literal in the behaviors) either side of the centre, and no less than
+                // the overlap itself for a band that is barely up.
+                let reach = ((band + 1) as f32 / 32. * 24.).max(4.);
+                assert!(a.x == b.x && a.w == b.w, "{size:?}: {pair:?}");
+                assert!(
+                    (a.y.min(b.y) - (centre - reach)).abs() < 1.
+                        && ((a.y + a.h).max(b.y + b.h) - (centre + reach)).abs() < 1.,
+                    "{size:?} band {band}: {pair:?}"
+                );
+                assert!(a.x >= thread.x - 1. && a.x + a.w <= thread.x + thread.w + 1.);
             }
             assert_eq!(line(&strip)[0], thread, "{size:?}");
 
             strip.update(spectrum(false)).unwrap();
-            assert!(bars(&strip).is_empty());
+            assert_eq!(bars(&strip), dots);
         }
         // No player: the calm band, no transport, no strand and no bars even if levels arrive.
         let mut idle = tile("media-strip", (1440, 88), &[], palette);

@@ -1,5 +1,13 @@
 -- SPDX-License-Identifier: GPL-3.0-only
 -- Isolated state contract for the input-empty drag overlay canvas.
+-- The strip's visualizer bars: pixel heights computed from the 0..1 stores so Bead patches them without relayout.
+-- shortcut: MAX_HALF is half the bar area at the default strip height (88), so the bars do not scale with a resized strip; upgrade if Bead gets a scaled bind.
+-- Each half runs OVERLAP past the centre line (the widget anchors it there), so the two inner rounded ends hide inside each other and a band reads as one capsule; a band at 0 draws nothing.
+local MAX_HALF,OVERLAP=24,4
+local function spectrum_px(computed)
+    for n=1,32 do computed["media.spectrum.px."..n]=function(s) local v=(s["media.spectrum."..n] or 0)*MAX_HALF return v>0 and v+OVERLAP or 0 end end
+    return computed
+end
 return {stores={
     ["widgets.layout"]={},["widgets.draft"]={},
     ["widgets.drag.layout"]={},["widgets.drag.base"]={},["widgets.drag.original"]={},
@@ -52,7 +60,7 @@ return {stores={
     ["calendar.ready"]=false,["calendar.today"]="",["calendar.initialized"]=false,["calendar.follow_today"]=false,["calendar.year"]=1970,["calendar.month"]=1,["dashboard.rows"]={},["dashboard.detail"]="",
     ["dashboard.gauges"]={},["dashboard.gauge.cpu.value"]="—",["dashboard.gauge.cpu.sweep"]=0,["dashboard.gauge.memory.value"]="—",["dashboard.gauge.memory.sweep"]=0,["dashboard.gauge.storage.value"]="—",["dashboard.gauge.storage.sweep"]=0,
     ["status.hovered"]="",["status.peek.visible"]=false,["status.peek.kind"]="",["status.panel.kind"]="",
-},computed={
+},computed=spectrum_px({
     ["bar.clock.text"]=function(s)
         local clock=s["bead.desktop.clock"]
         local hour,minute=string.match(clock,"^(%d+):(%d%d)$")
@@ -78,4 +86,4 @@ return {stores={
     ["bar.title.cue.halo"]=function(s) return .025*s["bead.edge.dwell"]*s["bead.edge.fade"] end,
     ["bar.title.cue.body"]=function(s) return (.03+.09*s["bead.edge.dwell"])*s["bead.edge.fade"] end,
     ["bar.title.cue.border"]=function(s) return (.06+.18*s["bead.edge.dwell"])*s["bead.edge.fade"] end,
-}}
+})}

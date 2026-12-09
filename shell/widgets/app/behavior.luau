@@ -881,6 +881,14 @@ local function drag(s,args)
     if phase=="retire" and tonumber(event.epoch)==tonumber(s["widgets.drag.epoch"]) then drag_clear(s) end
 end
 
+-- The strip's visualizer bars: pixel heights computed from the 0..1 stores so Bead patches them without relayout.
+-- shortcut: MAX_HALF is half the bar area at the default strip height (88), so the bars do not scale with a resized strip; upgrade if Bead gets a scaled bind.
+-- Each half runs OVERLAP past the centre line (the widget anchors it there), so the two inner rounded ends hide inside each other and a band reads as one capsule; a band at 0 draws nothing.
+local MAX_HALF,OVERLAP=24,4
+local function spectrum_px(computed)
+    for n=1,32 do computed["media.spectrum.px."..n]=function(s) local v=(s["media.spectrum."..n] or 0)*MAX_HALF return v>0 and v+OVERLAP or 0 end end
+    return computed
+end
 return {
     stores={
         ["window.floating"]=true,
@@ -983,7 +991,7 @@ return {
         ["plugins.do"]=function(_) end,
         ["widgets.edit"]=op,
     },
-    computed={
+    computed=spectrum_px({
         ["bar.clock.text"]=function(s)
             local clock=s["bead.desktop.clock"]
             local h,m=string.match(clock,"^(%d+):(%d%d)$")
@@ -1014,5 +1022,5 @@ return {
             for _,row in s["settings.items"] or {} do if row.kind=="wallpaper-scene" then return row.preview or "" end end
             return ""
         end,
-    },
+    }),
 }

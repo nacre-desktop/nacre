@@ -9,6 +9,7 @@ local sp,tx,T=kit.tokens.spacing,kit.tokens.text,kit.tokens
 local visual=require("../desktop-visuals")
 local BODY,CAPTION=tx.body*4/3,tx.caption*4/3
 local BANDS=32
+local OVERLAP=4 -- how far each bar half runs past the centre line; the behaviors' media.spectrum.px.N add the same
 local function bar(_props,_settings,_data)
     return ui.Row{id="media-strip",height=t.status_height,radius=t.status_radius,padding=0,padding_left=t.status_padding,padding_right=t.status_padding,
         fill="transparent",align="center",justify="center",c.status_glyph("glyph","music_note","media")}
@@ -34,15 +35,18 @@ local function desktop(props,_settings,_data)
         local clock_w=math.ceil(ui.text_width("00:00 / 00:00",T.fonts.sans,CAPTION))+sp.xs
         local transport=2*SIDE+KNOB+2*HALO
         local wide=math.max(0,bw-2*pad-ih-text_w-clock_w-transport-4*sp.xl)
-        -- One bar per band, each in its own fixed column: a bar's grow is its bound level (a grow
-        -- under 1 takes that share of the column), so a frame re-lays out bars and runs no Luau.
-        -- Not live, every level is 0 and no bar is drawn.
+        -- Two absolute leaf boxes per band, one standing up from the strand's centre line (bottom=)
+        -- and one hanging down from it (top=), each bound to the pixel store media.spectrum.px.N
+        -- (declared in the behaviors, each OVERLAP past the centre so the two halves read as one capsule), so a frame patches their heights without a relayout (B0496).
+        -- Not live, every level is 0 and nothing is drawn.
         local pitch=wide/BANDS
         local thick=math.clamp(pitch*.45,2,10)
         local bars={id="bars",position="absolute",left=0,top=0,width=wide,height=ih}
         for n=1,BANDS do
-            table.insert(bars,ui.Column{id="column-"..n,width=pitch,height=ih,shrink=0,align="center",justify="center",
-                ui.Box{id="band-"..n,width=thick,height=0,grow=ui.bind("media.spectrum."..n),radius=thick/2,fill=ui.tint("primary","tertiary",.4)}})
+            local x=(n-1)*pitch+(pitch-thick)/2
+            local half=ui.bind("media.spectrum.px."..n)
+            table.insert(bars,ui.Box{id="band-"..n.."-up",position="absolute",left=x,bottom=ih/2-OVERLAP,width=thick,height=half,radius=thick/2,fill=ui.tint("primary","tertiary",.4)})
+            table.insert(bars,ui.Box{id="band-"..n.."-down",position="absolute",left=x,top=ih/2-OVERLAP,width=thick,height=half,radius=thick/2,fill=ui.tint("primary","tertiary",.4)})
         end
         -- The unplayed dots step back while the bars are up; the played pearls stay as the position.
         local rest=ui.alpha("onSurface",ui.animated("media-strip.rest",ui.pick(ui.bind("media.spectrum.live"),0,.26),ui.motion.duration.fade,"out-cubic"))
