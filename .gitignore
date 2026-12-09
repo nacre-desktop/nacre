@@ -40,7 +40,7 @@ node_modules/
 
 # Reviewed public documentation screenshots.
 !/assets/screenshots/
-!/assets/screenshots/*.png
+!/assets/screenshots/*.webp
 
 # Native helper build artifacts.
 /target/

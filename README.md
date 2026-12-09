@@ -4,39 +4,22 @@
 
 <p align="center"><strong>NAY-ker</strong> · mother-of-pearl</p>
 
-<h3 align="center">Nacre is a desktop that takes its colors from your wallpaper.</h3>
+<h3 align="center">A light, fast desktop in your wallpaper's true colors.</h3>
 
 <p align="center">A Wayland desktop on <a href="https://github.com/nacre-desktop/nacre-niri">nacre-niri</a>, with a native shell built on <a href="https://github.com/nacre-desktop/bead">Bead</a> and palettes from <a href="https://github.com/nacre-desktop/orient">Orient</a>.<br>
-Pick a wallpaper and the bar, panels, apps and terminal recolor to match.</p>
+Pick a wallpaper and the bar, panels and launcher recolor to match, and your apps can follow.</p>
 
-<p align="center"><a href="https://nacre-desktop.github.io/nacre/">Website</a> · <a href="docs/installation.md">Install</a> · <a href="docs/first-boot.md">First boot</a> · <a href="#what-you-get">What you get</a> · <a href="docs/keybindings.md">Keys</a> · <a href="docs/theming.md">Theming</a> · <a href="CHANGELOG.md">Changelog</a></p>
+<p align="center"><a href="https://nacre-desktop.github.io/nacre/">Website</a> · <a href="docs/installation.md">Install</a> · <a href="docs/first-boot.md">First boot</a> · <a href="#a-tour">Tour</a> · <a href="#performance">Performance</a> · <a href="docs/keybindings.md">Keys</a> · <a href="docs/theming.md">Theming</a> · <a href="CHANGELOG.md">Changelog</a></p>
 
 <p align="center"><a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.1.0-8cc9cd?style=for-the-badge&labelColor=211d27" alt="Version 0.1.0"></a> <a href="https://github.com/nacre-desktop/nacre/stargazers"><img src="https://img.shields.io/github/stars/nacre-desktop/nacre?style=for-the-badge&label=stars&labelColor=211d27&color=e9e2ef" alt="GitHub stars"></a> <a href="https://github.com/nacre-desktop/nacre/commits/main"><img src="https://img.shields.io/github/last-commit/nacre-desktop/nacre/main?style=for-the-badge&label=last%20commit&labelColor=211d27&color=8cc9cd" alt="Last commit"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-e9e2ef?style=for-the-badge&labelColor=211d27" alt="License GPL-3.0"></a> <a href="https://github.com/nacre-desktop/bead"><img src="https://img.shields.io/badge/built%20on-Bead-8cc9cd?style=for-the-badge&labelColor=211d27" alt="Built on Bead"></a></p>
 <p align="center"><a href="docs/installation.md"><img src="https://img.shields.io/badge/Arch%20Linux%20%C2%B7%20CachyOS-8cc9cd?style=for-the-badge&logo=archlinux&logoColor=211d27" alt="Arch Linux and CachyOS"></a> <a href="docs/compatibility.md"><img src="https://img.shields.io/badge/nacre--niri%20%C2%B7%20niri%20%C2%B7%20Hyprland-e9e2ef?style=for-the-badge" alt="nacre-niri, niri and Hyprland"></a> <a href="https://nacre-desktop.github.io/nacre/"><img src="https://img.shields.io/badge/website-nacre--desktop.github.io%2Fnacre-8cc9cd?style=for-the-badge&labelColor=211d27" alt="Website"></a></p>
 
-<!-- media: media/hero.gif — pick a new wallpaper in the picker; bar, frame, launcher and terminal recolor together -->
-<p align="center"><img src="assets/screenshots/desktop.png" alt="Nacre's dashboard over an aurora wallpaper: clock, weather, calendar, system and media in the wallpaper's colors"></p>
+<p align="center"><img src="assets/screenshots/hero.webp" alt="A Nacre desktop over a red illustration of a woman aiming a rifle: the bar along the top, the clock, calendar and weather on the left, system stats and the song playing on the right, and the media strip with its visualizer along the bottom, all in the wallpaper's colors"></p>
 
 nacre-niri is Nacre's fork of the niri scrolling compositor. Stock niri and
 Hyprland work too, with fewer features (see the [compatibility table](docs/compatibility.md)).
 
 **Status: Nacre is in active daily use and has not yet been released.**
-
-## What you get
-
-- A bar with workspace "pearls", status icons, a clock and a power button.
-- One launcher (Super+Space) for apps, windows, files, clipboard, emoji, a
-  calculator, actions and web search.
-- A control center for Wi-Fi, Bluetooth, sound, brightness, power profiles and
-  notifications. A dashboard with media, weather and system pages.
-- Strand, a wallpaper picker: each pick crossfades in at once and the desktop
-  recolours with it while you browse.
-- Wallpaper-derived dark and light palettes, previewed before you apply them, and
-  pushed to GTK, Qt, Kitty, Chromium, Discord and Spotify if you want.
-- Settings with search. Changes apply as you make them.
-- Edge panels you can drag off the edge and use as windows.
-- Optional extras: an AI sidebar (Codex or Claude, your own account) and Brain, a
-  Markdown notes vault. Neither is installed unless you ask.
 
 ## Install
 
@@ -55,55 +38,80 @@ Setup asks which compositor to prepare: **nacre-niri** (everything), **niri** or
 **Hyprland** (core shell). Log out and choose the Nacre session at your login
 screen. Full steps, updates and uninstall: [docs/installation.md](docs/installation.md).
 
-## First ten minutes
+## Pick a wallpaper
+
+<p align="center"><img src="assets/screenshots/line-to-light.webp" alt="Three wallpaper picks through Strand: Kronii, a festival poster and a fisheye rooftop. Each new picture's subject is drawn in bright lines, then its colors pour in, and the bar takes on the new palette"></p>
+
+Super+W opens Strand, your wallpapers on one line. Moving along it moves only the
+strand: the desktop stays as it is until you pick. Pick one with Enter or a click and
+Line to light draws the new picture's subject in bright lines, then pours its colors
+in, while the bar, frame and panels take on the new palette.
+
+## Performance
+
+<!-- Re-measured at every release (cut step 4b). The numbers live only in this table and the line under it. -->
+| Measured | Nacre |
+| --- | ---: |
+| Memory at idle | ~150 MB |
+| Memory after opening and closing every panel | ~180 MB |
+| CPU at idle, share of one core over 30 minutes | ~0.06 % |
+| CPU while you click through the panels | ~3 % |
+| A panel opening, until it is on screen | 15–80 ms |
+
+<sub>Measured on main 7d25e34b6, before the 0.1 release, 6 December 2026: the shell and its daemon together, in a
+private nested niri session at 1920×1080 and 60 Hz on a Ryzen 5 7600 desktop, medians of three runs. Memory is PSS
+plus GPU memory. CPU is a share of one core; idle is averaged over a 30-minute cycle and is higher in the first
+minutes after login. Panel times come from a 60 Hz screen capture, from the open call to the first visible frame.
+A side-by-side comparison with Noctalia and Dux Shell follows after the release-build run.</sub>
+
+## A tour
+
+### Your wallpaper, everywhere
+
+<p align="center"><img src="assets/screenshots/tour-strand.webp" width="100%" alt="Strand open over a night sky of floating lanterns: every wallpaper on one curved line, Leaf Spirit in focus, the desktop unchanged"></p>
+
+Strand (Super+W) keeps every wallpaper on one line, pictures and videos alike. The palette Nacre makes
+from the one you pick reaches the bar, the panels, the lock screen and your terminal, and GTK and Qt
+apps, Chromium, Discord and Spotify can wear it too. Colors previews a dark and a light version in
+several styles before you apply one.
+
+<p align="center"><img src="assets/screenshots/tour-colors.webp" width="32%" alt="Nacre Colors comparing four palette styles in light mode over a pastel blossom tree"> <img src="assets/screenshots/tour-lock.webp" width="32%" alt="The Clasp lock screen in pink over a mountain silhouette: a large clock, and the password pearl filling with bullets as you type while the wallpaper sharpens"> <img src="assets/screenshots/tour-apps.webp" width="32%" alt="Kitty showing fastfetch and the terminal colors, beside the Files app, in magenta over a neon graffiti wallpaper"></p>
+<p align="center"><sub>Colors comparing palette styles, the lock screen, and kitty and Files in the wallpaper's palette.</sub></p>
+
+### Panels, one key away
+
+<p align="center"><img src="assets/screenshots/tour-dashboard.webp" width="100%" alt="The dashboard in purple over a night garden: the clock, the weather in Kyoto, the calendar, system and the song playing"></p>
+
+The dashboard (Super+D) brings the clock, calendar, weather, system and music together. The control
+center (Super+C), the launcher (Super+Space) and the overview (Super+Tab) are one key away too.
+
+<p align="center"><img src="assets/screenshots/tour-control-center.webp" width="32%" alt="The control center in a light palette over floating sky islands: Bluetooth, sound, power mode, quick actions and notifications"> <img src="assets/screenshots/tour-launcher.webp" width="32%" alt="The launcher in teal over sunken ruins, with apps and actions for a short search"> <img src="assets/screenshots/tour-overview.webp" width="32%" alt="The overview over a red and teal festival poster: each workspace with its windows"></p>
+<p align="center"><sub>The control center, the launcher and the overview.</sub></p>
+
+### Make it yours
+
+<p align="center"><img src="assets/screenshots/tour-settings.webp" width="32%" alt="Nacre Settings over an autumn gate: the sidebar of pages and the top bar's modules, each with an orange switch"> <img src="assets/screenshots/tour-widgets.webp" width="32%" alt="Pearl widgets over a leafy garden: system stats on the left, and the clock, weather, the song playing and the calendar stacked on the right"> <img src="assets/screenshots/tour-widgets-app.webp" width="32%" alt="The Nacre Widgets app over a leafy garden: every widget with a preview of its bar and desktop forms"></p>
+<p align="center"><sub>Settings at its Top bar page, Pearl widgets on the desktop, and the Widgets app.</sub></p>
+
+Settings keeps every page in one sidebar, with search. Widgets are small Luau plugins: pick them in the
+Widgets app, place them on the desktop or the bar, or write your own.
+
+## Keyboard shortcuts
 
 | Do this | Key |
 | --- | --- |
 | Open the launcher | Super+Space |
 | Open a terminal | Super+Enter |
 | Pick a wallpaper | Super+W |
+| Open the dashboard | Super+D |
+| Open the control center | Super+C |
 | Open Settings | Super+I |
-| See every shortcut | Super+K |
 | Overview of windows and workspaces | Super+Tab |
+| See every shortcut | Super+K |
 | Close a window | Super+Q |
 | Lock | Super+L |
 
 More in [First boot](docs/first-boot.md) and the [keybinding cheat sheet](docs/keybindings.md).
-
-## Screenshots
-
-<!-- media (Release lead shot list, not captured yet; add each as an image when it exists):
-     media/launcher.gif — Super+Space, type "fire", Enter; then "=2*21", then ">wall"
-     media/overview.png — Super+Tab: every workspace and window on one screen
-     media/panel-motion.gif — hover the right edge: the fill line charges, the control center slides in; click Wi-Fi, open the full panel
-     extra: media/detach.gif — Super-drag the dashboard off the top edge, use it as a window, drag it back -->
-
-The same dashboard on two other wallpapers. Each palette comes from its wallpaper, in dark or light mode.
-
-| Warm, dark | Light |
-| --- | --- |
-| ![The dashboard on a canyon sunset, in orange and mauve](assets/screenshots/colors-warm.png) | ![The dashboard in light mode on a coast photo, in blue](assets/screenshots/colors-light.png) |
-
-| Control center | Weather |
-| --- | --- |
-| ![The control center with Wi-Fi, Bluetooth, power mode and notifications](assets/screenshots/control-center.png) | ![The dashboard's weather page with the next 24 hours and a daily outlook](assets/screenshots/weather.png) |
-
-| Settings | Windows |
-| --- | --- |
-| ![Settings searching for "window" across every page](assets/screenshots/settings.png) | ![Kitty, nano and a calendar, with terminal colors from the same palette](assets/screenshots/windows.png) |
-
-## Coming from Omarchy, Noctalia or caelestia?
-
-- The shell is not Quickshell or Waybar. It is Bead: Rust for rendering and
-  input, Luau for the UI. Widgets are Luau plugins (see Bead's
-  [plugin example](https://github.com/nacre-desktop/bead/tree/main/examples/plugins/hello)).
-- Your compositor config survives. On niri, put overrides in
-  `~/.config/nacre/niri/custom.kdl`; it is included last. On Hyprland, personal
-  shortcuts live in `~/.config/nacre/shortcuts.lua`.
-- App theming works like Matugen templates. Orient renders `#{{role}}` tokens
-  and a subset of the Matugen expressions, and ships templates for Kitty, Waybar,
-  GTK, Hyprland, niri and more.
-- Read [Switching to Nacre](docs/switching.md) for the longer version.
 
 ## Documentation
 
@@ -114,17 +122,12 @@ The same dashboard on two other wallpapers. Each palette comes from its wallpape
 - [Troubleshooting](docs/troubleshooting.md), [Recovery](docs/recovery.md), [Compositor compatibility](docs/compatibility.md)
 - Developers: [architecture](docs/architecture/foundation.md), [build the shell](docs/development/product-shell-build.md), [CI](docs/development/ci.md), [specs](docs/specs/README.md)
 
-## How the family fits together
+**The family:** [nacre-niri](https://github.com/nacre-desktop/nacre-niri), the compositor (a fork of niri) ·
+[Bead](https://github.com/nacre-desktop/bead), the shell toolkit the UI is written with (Rust and Luau, MIT) ·
+[Orient](https://github.com/nacre-desktop/orient), the color engine that turns a wallpaper into a palette (MIT).
 
-```text
-nacre-niri   compositor (niri fork): windows, workspaces, collections, lock
-   ├── nacre        the desktop: bar, launcher, panels, settings, daemon, installer
-   │     ├── bead   the shell framework the UI is written with (Rust + Luau, MIT)
-   │     └── orient the colour engine that turns a wallpaper into a palette (MIT)
-   └── clasp        the login and lock screen (greetd), also built on Bead
-```
-
-## Repository layout
+<details>
+<summary>Repository layout</summary>
 
 | Path | Contents |
 | --- | --- |
@@ -136,6 +139,33 @@ nacre-niri   compositor (niri fork): windows, workspaces, collections, lock
 | `tools/`, `packaging/`, `.github/` | Development checks, installers, package recipes and CI. |
 | `deps/`, `vendor/` | Pinned Orient source and vendored dependencies. |
 | `docs/` | Guides, architecture and short evidence summaries; see [N0159](docs/specs/0159-root-tidy.md). |
+
+</details>
+
+<details>
+<summary>Wallpaper credits</summary>
+
+The wallpapers in these pictures belong to their artists and are not part of Nacre;
+Nacre's packages ship only freely licensed wallpapers.
+
+- Crimson Operator: [Hiroki Ree](https://www.pixiv.net/users/17341759)
+- Sunken Ruins: [晓風](https://www.pixiv.net/artworks/100223491)
+- Fire Lantern Festival: artist unknown, [via motionbgs](https://motionbgs.com/fire-lantern-festival)
+- Kronii, Lock and Load: [Yog](https://www.pixiv.net/en/artworks/135508854)
+- Fisheye Rooftop: [Tanaka Hirotaka](https://x.com/tanakahirotaka)
+- Night garden through the window (Genshin Impact): [Lifeline (matched by eye)](https://www.pixiv.net/en/artworks/106403528)
+- Star Trails (Frieren): [晓盆友 (渣z)](https://www.pixiv.net/en/artworks/106379857)
+- Autumn Gate Sun: [Shuu Illust](https://twitter.com/shuu_Illust/status/1876965799279366201)
+- Mirror (Green Aquarium Room): [Lifeline](https://www.pixiv.net/en/artworks/80440526)
+- Kitsune Festival Poster: [Akiakane (per wallhaven tag)](https://wallhaven.cc/w/vgvezm)
+- Neon Jinx (Arcane): artist unknown, [via motionbgs](https://motionbgs.com/neon-jinx-arcane-4k)
+- Lantern Sky: [Y_Y](https://www.pixiv.net/artworks/73634202)
+- Leaf Spirit Garden: artist unknown, [via lofter](https://bpdqhbs.lofter.com/post/309690_2b9d45feb)
+- Yae Miko: [Shade of a Cat (matched by eye)](https://www.pixiv.net/en/artworks/99049667)
+- Sky Islands: [Nintendo, Tears of the Kingdom key art](https://www.nintendo.com/us/store/products/the-legend-of-zelda-tears-of-the-kingdom-switch/)
+- Pastel Bloom Tree: [防人](https://www.pixiv.net/artworks/97312103)
+
+</details>
 
 ## License
 
