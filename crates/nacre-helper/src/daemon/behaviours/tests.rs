@@ -11,6 +11,9 @@ use std::{
 };
 use tokio::{sync::Notify, task::LocalSet};
 
+/// No `/sys/class/power_supply` entries: UPower's word stands, whatever the host's battery does.
+const NO_SUPPLY: &str = "/nonexistent/power_supply";
+
 fn strings(values: &[&str]) -> Vec<String> {
     values.iter().map(|value| (*value).to_owned()).collect()
 }
@@ -884,7 +887,7 @@ async fn power_profile_applies_once_per_source_and_setting_change() {
     let (hub, client) = (hub.clone(), client.clone());
     LocalSet::new()
         .run_until(async {
-            let task = tokio::task::spawn_local(power_profile(hub, client, None));
+            let task = tokio::task::spawn_local(power_profile(hub, client, None, NO_SUPPLY.into()));
             eventually(|| *sets.lock().unwrap() == ["balanced"]).await;
             // Unrelated bus traffic does not reapply.
             upower.set(false, 2, 70.0).await;
@@ -902,6 +905,31 @@ async fn power_profile_applies_once_per_source_and_setting_change() {
             change_power(service, "enabled", json!(false)).await;
             quiet().await;
             assert_eq!(sets.lock().unwrap().len(), 3);
+            task.abort();
+        })
+        .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn power_profile_follows_the_battery_through_a_phantom_charger() {
+    // UPower says AC (a stale UCSI source); the battery's own kernel status says discharging.
+    let Power {
+        hub, sets, client, ..
+    } = &power_fixture(
+        false,
+        json!({"version":1,"enabled":true,"ac":"balanced","battery":"power-saver"}),
+    )
+    .await;
+    let supply = tempfile::tempdir().unwrap();
+    std::fs::create_dir(supply.path().join("BAT0")).unwrap();
+    std::fs::write(supply.path().join("BAT0/type"), "Battery\n").unwrap();
+    std::fs::write(supply.path().join("BAT0/status"), "Discharging\n").unwrap();
+    let (hub, client) = (hub.clone(), client.clone());
+    LocalSet::new()
+        .run_until(async {
+            let task =
+                tokio::task::spawn_local(power_profile(hub, client, None, supply.path().into()));
+            eventually(|| *sets.lock().unwrap() == ["power-saver"]).await;
             task.abort();
         })
         .await;
@@ -929,6 +957,7 @@ async fn failed_power_profile_waits_for_an_input_change() {
                 power.hub.clone(),
                 power.client.clone(),
                 None,
+                NO_SUPPLY.into(),
             ));
             eventually(|| power.sets.lock().unwrap().len() == 1).await;
             for generation in 1..=3 {
@@ -957,7 +986,7 @@ async fn power_profile_offers_performance_when_the_daemon_has_it() {
     let (hub, client, sets) = (power.hub.clone(), power.client.clone(), power.sets.clone());
     LocalSet::new()
         .run_until(async {
-            let task = tokio::task::spawn_local(power_profile(hub, client, None));
+            let task = tokio::task::spawn_local(power_profile(hub, client, None, NO_SUPPLY.into()));
             eventually(|| *sets.lock().unwrap() == ["performance"]).await;
             task.abort();
         })
@@ -1067,6 +1096,7 @@ impl Alerts {
                 retry: Duration::from_millis(100),
                 watchdog: Duration::from_secs(2),
             },
+            NO_SUPPLY.into(),
         ))
     }
     fn bodies(&self) -> Vec<(String, u8)> {
@@ -1205,7 +1235,7 @@ async fn missing_upower_is_not_ready_and_never_notifies() {
     .await;
     let (hub, _service) = hub_with_settings(&paths).await;
     let (system, session) = (connect(&bus, None).await, connect(&bus, None).await);
-    assert!(!read_sample(&system).await.ready);
+    assert!(!read_sample(&system, Path::new(NO_SUPPLY)).await.ready);
     LocalSet::new()
         .run_until(async {
             let task = tokio::task::spawn_local(battery_alerts(
@@ -1214,6 +1244,7 @@ async fn missing_upower_is_not_ready_and_never_notifies() {
                 system,
                 session,
                 Timing::default(),
+                NO_SUPPLY.into(),
             ));
             quiet().await;
             assert!(seen.lock().unwrap().is_empty());

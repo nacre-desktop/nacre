@@ -10,6 +10,7 @@ use nacre_protocol::core_services::{
 };
 use std::{
     collections::{BTreeMap, HashMap},
+    path::Path,
     time::Duration,
 };
 use zbus::zvariant::OwnedValue;
@@ -19,6 +20,30 @@ const UPOWER_PATH: &str = "/org/freedesktop/UPower";
 const DISPLAY: &str = "/org/freedesktop/UPower/devices/DisplayDevice";
 const BATTERY: &str = "battery";
 const PROFILES: &str = "power.profiles";
+/// The kernel's power-supply class; a parameter everywhere so tests read fixtures, not the host.
+pub(super) const POWER_SUPPLY: &str = "/sys/class/power_supply";
+
+/// UPower's `OnBattery` and device `State`, cross-checked by the laptop battery's own kernel status:
+/// a stale charger (a UCSI port with no partner, owner 2026-12-10) keeps UPower on AC while the
+/// battery drains. The bar, the automatic power profiles and the battery alerts all read this.
+pub(super) fn power_truth(
+    on_battery: Option<bool>,
+    state: Option<u32>,
+    power_supply: &Path,
+) -> (Option<bool>, Option<u32>) {
+    let discharging = super::capabilities::laptop_batteries(power_supply)
+        .iter()
+        .any(|battery| {
+            std::fs::read_to_string(battery.join("status"))
+                .is_ok_and(|status| status.trim() == "Discharging")
+        });
+    if !discharging {
+        return (on_battery, state);
+    }
+    // UPower's own discharging states (empty, pending discharge) stay; anything else is discharging.
+    let state = state.filter(|s| matches!(s, 2 | 3 | 6)).unwrap_or(2);
+    (Some(true), Some(state))
+}
 
 fn unavailable_health() -> Health {
     Health {
@@ -100,7 +125,7 @@ fn take<T: TryFrom<OwnedValue>>(
         .and_then(|value| T::try_from(value).ok())
 }
 
-async fn battery(system: &zbus::Connection) -> BatteryState {
+async fn battery(system: &zbus::Connection, power_supply: &Path) -> BatteryState {
     let (mut device, mut root) = tokio::join!(
         all_properties(system, UPOWER, DISPLAY, "org.freedesktop.UPower.Device"),
         all_properties(system, UPOWER, UPOWER_PATH, UPOWER),
@@ -108,10 +133,13 @@ async fn battery(system: &zbus::Connection) -> BatteryState {
     let present: Option<bool> = take(&mut device, "IsPresent");
     let kind: Option<u32> = take(&mut device, "Type");
     let percentage: Option<f64> = take(&mut device, "Percentage");
-    let state: Option<u32> = take(&mut device, "State");
     let empty: Option<i64> = take(&mut device, "TimeToEmpty");
     let full: Option<i64> = take(&mut device, "TimeToFull");
-    let on_battery: Option<bool> = take(&mut root, "OnBattery");
+    let (on_battery, state) = power_truth(
+        take(&mut root, "OnBattery"),
+        take(&mut device, "State"),
+        power_supply,
+    );
     let charging = match state {
         Some(1) => Some(true),
         Some(2..=4) => Some(false),
@@ -215,7 +243,7 @@ fn publish(hub: &Shared, b: BatteryState, p: PowerProfilesState) -> Result<()> {
     Ok(())
 }
 
-async fn run_connection(hub: Shared, system: zbus::Connection) -> Result<()> {
+async fn run_connection(hub: Shared, system: zbus::Connection, power_supply: &Path) -> Result<()> {
     let mut events = tokio::time::timeout(
         Duration::from_secs(3),
         signals(
@@ -228,7 +256,7 @@ async fn run_connection(hub: Shared, system: zbus::Connection) -> Result<()> {
     .await??;
     hub.borrow_mut().service("system-power", "running", 0)?;
     loop {
-        let (b, p) = tokio::join!(battery(&system), profiles(&system));
+        let (b, p) = tokio::join!(battery(&system, power_supply), profiles(&system));
         publish(&hub, b, p)?;
         match futures_util::StreamExt::next(&mut events).await {
             Some(_) => {}
@@ -247,7 +275,7 @@ pub async fn run(hub: Shared) -> Result<()> {
                     continue;
                 }
             };
-        let result = run_connection(hub.clone(), system).await;
+        let result = run_connection(hub.clone(), system, Path::new(POWER_SUPPLY)).await;
         if result.is_ok() {
             return Ok(());
         }
@@ -404,6 +432,85 @@ mod tests {
         panic!("power state did not reach expected snapshot");
     }
 
+    /// A fake `/sys/class/power_supply`: (name, type, scope, status).
+    fn supplies(entries: &[(&str, &str, Option<&str>, &str)]) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, kind, scope, status) in entries {
+            let entry = dir.path().join(name);
+            std::fs::create_dir(&entry).unwrap();
+            std::fs::write(entry.join("type"), format!("{kind}\n")).unwrap();
+            std::fs::write(entry.join("status"), format!("{status}\n")).unwrap();
+            if let Some(scope) = scope {
+                std::fs::write(entry.join("scope"), format!("{scope}\n")).unwrap();
+            }
+        }
+        dir
+    }
+
+    #[test]
+    fn the_battery_kernel_status_overrides_a_phantom_charger_only() {
+        let truth = |entries: &[(&str, &str, Option<&str>, &str)], upower| {
+            power_truth(upower, Some(4), supplies(entries).path())
+        };
+        // The owner's laptop: AC0 offline, a stale UCSI source "Charging", BAT0 discharging; UPower on AC.
+        let phantom = [
+            ("AC0", "Mains", None, ""),
+            ("ucsi-source-psy-USBC000:001", "USB", None, "Charging"),
+            ("BAT0", "Battery", Some("System"), "Discharging"),
+        ];
+        assert_eq!(truth(&phantom, Some(false)), (Some(true), Some(2)));
+        // Real AC with a full battery, and real charging: UPower stands.
+        assert_eq!(
+            truth(
+                &[
+                    ("AC0", "Mains", None, ""),
+                    ("BAT0", "Battery", None, "Full")
+                ],
+                Some(false)
+            ),
+            (Some(false), Some(4))
+        );
+        assert_eq!(
+            truth(&[("BAT0", "Battery", None, "Charging")], Some(false)),
+            (Some(false), Some(4))
+        );
+        // A desktop without a battery, and a discharging mouse: UPower stands.
+        assert_eq!(
+            truth(&[("AC0", "Mains", None, "")], Some(false)),
+            (Some(false), Some(4))
+        );
+        assert_eq!(
+            truth(
+                &[("hidpp_battery_0", "Battery", Some("Device"), "Discharging")],
+                Some(false)
+            ),
+            (Some(false), Some(4))
+        );
+        // UPower's own discharging states are kept.
+        assert_eq!(
+            power_truth(Some(true), Some(3), supplies(&phantom[2..]).path()),
+            (Some(true), Some(3))
+        );
+        // Unreadable sysfs falls back to UPower, never to "on battery": a missing root, a battery whose
+        // status vanished mid-hotplug, and a status that cannot be read.
+        let missing = Path::new("/nonexistent/power_supply");
+        assert_eq!(
+            power_truth(Some(false), Some(4), missing),
+            (Some(false), Some(4))
+        );
+        let flaky = supplies(&[("BAT0", "Battery", None, "Discharging")]);
+        std::fs::remove_file(flaky.path().join("BAT0/status")).unwrap();
+        assert_eq!(
+            power_truth(Some(false), Some(4), flaky.path()),
+            (Some(false), Some(4))
+        );
+        std::fs::create_dir(flaky.path().join("BAT0/status")).unwrap();
+        assert_eq!(
+            power_truth(Some(false), Some(4), flaky.path()),
+            (Some(false), Some(4))
+        );
+    }
+
     #[tokio::test(flavor = "current_thread")]
     async fn private_bus_power_topics_start_unavailable_then_follow_properties_changed() {
         let dir = tempfile::tempdir().unwrap();
@@ -431,7 +538,8 @@ mod tests {
             .await
             .unwrap();
         LocalSet::new().run_until(async {
-            let worker = tokio::task::spawn_local(run_connection(hub.clone(), client.clone()));
+            let none = Path::new("/nonexistent/power_supply");
+            let worker = tokio::task::spawn_local(run_connection(hub.clone(), client.clone(), none));
             // Register services after monitoring starts: name-owner signals must
             // recover the initially unavailable topics without a polling timer.
             tokio::time::sleep(Duration::from_millis(100)).await;
@@ -484,10 +592,15 @@ mod tests {
             assert_eq!(p.profiles.order.len(), 3);
             // DisplayDevice exists on machines without a battery, too.
             state.lock().unwrap().0 = false;
-            assert!(!battery(&client).await.health.available);
+            assert!(!battery(&client, none).await.health.available);
             state.lock().unwrap().0 = true;
             state.lock().unwrap().1 = 0;
-            assert_eq!(battery(&client).await.charging, None);
+            assert_eq!(battery(&client, none).await.charging, None);
+            // A phantom charger: UPower says fully charged on AC, the battery itself discharges.
+            *state.lock().unwrap() = (true, 4, 100.0, 0, 0, false);
+            let phantom = supplies(&[("BAT0", "Battery", None, "Discharging"), ("ucsi-source-psy-USBC000:001", "USB", None, "Charging")]);
+            let b = battery(&client, phantom.path()).await;
+            assert_eq!((b.on_battery, b.state, b.charging), (Some(true), Some(2), Some(false)));
             upower.release_name(UPOWER).await.unwrap();
             profiles_conn.release_name(service_name).await.unwrap();
             wait_snapshot(&hub, false, None, None).await;
