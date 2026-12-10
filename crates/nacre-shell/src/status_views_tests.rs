@@ -2501,8 +2501,9 @@ fn every_panel_follows_one_motion_rule_out_of_the_frame() -> Result<()> {
 
 /// U1 (owner: "slide in with their full height, not gain like height and width both"): the full-height control centre
 /// and the dashboard posed through their opening. Their span along the edge never changes, the content's far side
-/// stays on the growing edge, and the fillets stay at their corners, never deeper than the body is open: those at the
-/// joined edge 1 px into the rim, the control centre's top and bottom ones at its leading corners (Bead B0506) too.
+/// stays on the growing edge, and the fillets stay at their corners, sharing the open depth with the body's own radius
+/// (Bead B0508): those at the joined edge 1 px into the rim, the control centre's top and bottom ones at its leading
+/// corners (Bead B0506) too.
 #[test]
 fn panels_slide_out_of_their_edge_at_full_span() -> Result<()> {
     let _live = crate::placement::LIVE_TEST
@@ -2578,10 +2579,11 @@ fn panels_slide_out_of_their_edge_at_full_span() -> Result<()> {
                     bead::ui::rect(&posed.primitives[*index]),
                     bead::ui::rect(rest),
                 );
-                // Never deeper than the body is open; full size once it is open further.
+                // B0508: until the body is open to both, the fillet and the body's own radius (the frame's rounding)
+                // share the open depth, so the fillet runs into the leading corner's arc with no cusp.
                 let depth = if along { r.h } else { r.w };
                 assert!(
-                    near(depth, open.min(n)),
+                    near(depth, n * (open / (n + Frame::DEFAULT.rounding)).min(1.)),
                     "{id} at {progress}: {r:?} from {rest:?}"
                 );
                 let at = match edge {
@@ -2613,7 +2615,8 @@ fn panels_slide_out_of_their_edge_at_full_span() -> Result<()> {
 /// C (owner: the no-border launcher's rise retired; every card on the same rule): a card (a popout with no frame) posed
 /// through its opening. Its span never changes and its content rides the growing edge. Its border pieces are the
 /// body's (Bead B0506): those on the joined side stay, those on the far side ride the growing edge, the side strips
-/// stretch, and at rest every piece is where the static card draws it.
+/// stretch. Until the card is open twice its radius they scale down with its clamped corner, and a piece with no size
+/// draws nothing (Bead B0508). At rest every piece is where the static card draws it.
 #[test]
 fn a_card_slides_out_of_its_edge_with_its_border() -> Result<()> {
     let _live = crate::placement::LIVE_TEST
@@ -2656,35 +2659,61 @@ fn a_card_slides_out_of_its_edge_with_its_border() -> Result<()> {
             .iter()
             .all(|d| d.abs() <= 0.5)
     };
-    for progress in [0.05, 0.25, 0.5, 0.75, 1.] {
+    for progress in [0., 0.05, 0.25, 0.5, 0.75, 1.] {
         let mut posed = scene.clone();
         posed.reveal(progress);
         let motion = posed.motion.as_ref().ok_or("motion")?;
         let now = motion.posed(body, progress);
-        let (lose, (dx, dy)) = (body.h - now.h, posed.content_shift());
+        let (dx, dy) = posed.content_shift();
         assert_eq!((now.x, now.w), (body.x, body.w), "span at {progress}");
         assert!(
             (body.y + body.h + dy - (now.y + now.h)).abs() <= 1. && dx == 0.,
             "content off the growing edge at {progress}: {dx},{dy}"
         );
+        // Bead B0508: until the card is open 2R deep its border scales by k on both axes, so a corner's arc is the
+        // fill's clamped corner and the corner rows meet at the midline; a strip across the middle keeps its end
+        // insets, scaled by k too.
+        let k = (now.h / (2. * r)).min(1.);
+        let (right, bottom) = (body.x + body.w, now.y + now.h);
         for (index, rest) in &pieces {
-            let drawn = if motion.parts.iter().any(|(i, _)| i == index) {
-                bead::ui::rect(&posed.primitives[*index])
+            let (drawn, opacity) = if motion.parts.iter().any(|(i, _)| i == index) {
+                let posed = &posed.primitives[*index];
+                let opacity = match posed {
+                    Primitive::Image { opacity, .. } => *opacity,
+                    _ => 1.,
+                };
+                (bead::ui::rect(posed), opacity)
             } else {
-                rest.translated(dx, dy)
+                (rest.translated(dx, dy), 1.)
             };
-            // Corners and strips are no deeper than the card is open; the far ones keep their end at the growing edge.
-            let fit = rest.h.min(now.h);
-            let expected = if rest.y + rest.h <= body.y + r + 0.01 {
-                Rect::new(rest.x, rest.y, rest.w, fit)
-            } else if rest.y >= body.y + body.h - r - 0.01 {
-                Rect::new(rest.x, rest.y + rest.h - lose - fit, rest.w, fit)
+            let (left, top) = (
+                rest.x + rest.w / 2. < body.x + body.w / 2.,
+                rest.y + rest.h / 2. < body.y + body.h / 2.,
+            );
+            let (x, w) = if rest.w > r + 0.01 {
+                let (o0, o1) = (rest.x - body.x, right - rest.x - rest.w);
+                (body.x + o0 * k, body.w - (o0 + o1) * k)
             } else {
-                Rect::new(rest.x, rest.y, rest.w, (rest.h - lose).max(0.))
+                let w = rest.w * k;
+                (if left { body.x } else { right - w }, w)
             };
+            let (y, h) = if rest.h > r + 0.01 {
+                let (o0, o1) = (rest.y - body.y, body.y + body.h - rest.y - rest.h);
+                (body.y + o0 * k, (now.h - (o0 + o1) * k).max(0.))
+            } else {
+                let h = rest.h * k;
+                (if top { body.y } else { bottom - h }, h)
+            };
+            let expected = Rect::new(x, y, w, h);
             assert!(
                 near(drawn, expected),
                 "at {progress}: border piece {rest:?} drawn at {drawn:?}, not {expected:?}"
+            );
+            // A piece with no size draws nothing: no 1 px line or tick as the card starts.
+            assert_eq!(
+                opacity == 0.,
+                w < 0.01 || h < 0.01,
+                "at {progress}: border piece {rest:?} at opacity {opacity}"
             );
         }
     }
