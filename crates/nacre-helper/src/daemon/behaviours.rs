@@ -4,7 +4,7 @@
 //! Startup authority, like managed notifications: only `nacre-helper daemon
 //! --behaviours=daemon` runs this module. The `behaviours` entry of the `daemon`
 //! topic's `services` map is the signal for UIs to stand down.
-use super::system_power::{power_truth, POWER_SUPPLY};
+use super::system_power::PowerSupply;
 use super::{
     hub::{Notice, Shared},
     menu,
@@ -712,7 +712,7 @@ pub async fn power_profile(
     hub: Shared,
     system: zbus::Connection,
     paths: Option<Paths>,
-    power_supply: PathBuf,
+    power: PowerSupply,
 ) -> Result<()> {
     let mut notices = hub.borrow().observe();
     let mut events = signals(
@@ -725,7 +725,9 @@ pub async fn power_profile(
     let (mut applied, mut previous) = (String::new(), None::<bool>);
     let mut saver_applied = None;
     loop {
-        let battery = power_truth(on_battery(&system).await, None, &power_supply)
+        let battery = power
+            .truth(on_battery(&system).await, None)
+            .await
             .0
             .unwrap_or(false);
         if previous.is_some_and(|before| before != battery) {
@@ -841,7 +843,7 @@ impl AlertPolicy {
     }
 }
 
-async fn read_sample(system: &zbus::Connection, power_supply: &Path) -> Sample {
+async fn read_sample(system: &zbus::Connection, power: &PowerSupply) -> Sample {
     let unready = Sample {
         ready: false,
         present: false,
@@ -868,7 +870,7 @@ async fn read_sample(system: &zbus::Connection, power_supply: &Path) -> Sample {
     ) else {
         return unready;
     };
-    let (battery, state) = power_truth(Some(battery), Some(state), power_supply);
+    let (battery, state) = power.truth(Some(battery), Some(state)).await;
     let (battery, state) = (battery == Some(true), state.unwrap_or(0));
     // A laptop battery is a power-supply battery device.
     let supply = device
@@ -1008,7 +1010,7 @@ pub async fn battery_alerts(
     system: zbus::Connection,
     session: zbus::Connection,
     timing: Timing,
-    power_supply: PathBuf,
+    power: PowerSupply,
 ) -> Result<()> {
     let mut events = signals(&system, &[UPOWER], None, Some(UPOWER_PATH)).await?;
     let mut notices = hub.borrow().observe();
@@ -1055,7 +1057,7 @@ pub async fn battery_alerts(
             }
         };
         if evaluate {
-            let request = policy.request(&read_sample(&system, &power_supply).await);
+            let request = policy.request(&read_sample(&system, &power).await);
             if std::mem::take(&mut policy.rearmed) {
                 failures = 0;
                 retry = None;
@@ -1098,7 +1100,7 @@ pub async fn run_rotation(hub: Shared, paths: Paths) -> Result<()> {
 }
 pub async fn run_power_profile(hub: Shared, paths: Paths) -> Result<()> {
     let system = zbus::Connection::system().await?;
-    power_profile(hub, system, Some(paths), POWER_SUPPLY.into()).await
+    power_profile(hub, system, Some(paths), PowerSupply::system()).await
 }
 pub async fn run_battery_alerts(hub: Shared, paths: Paths) -> Result<()> {
     battery_alerts(
@@ -1107,7 +1109,7 @@ pub async fn run_battery_alerts(hub: Shared, paths: Paths) -> Result<()> {
         zbus::Connection::system().await?,
         zbus::Connection::session().await?,
         Timing::default(),
-        POWER_SUPPLY.into(),
+        PowerSupply::system(),
     )
     .await
 }

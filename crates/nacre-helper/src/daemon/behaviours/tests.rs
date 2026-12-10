@@ -1,5 +1,6 @@
 //! Policy ports are checked exactly; the behaviours run against a fake engine, a fake
 //! clock and fake UPower, power-profiles-daemon and notification services on a private bus.
+use super::super::system_power::PowerSupply;
 use super::*;
 use crate::daemon::{hub::Hub, settings};
 use nacre_protocol::settings::SettingsSet;
@@ -887,7 +888,12 @@ async fn power_profile_applies_once_per_source_and_setting_change() {
     let (hub, client) = (hub.clone(), client.clone());
     LocalSet::new()
         .run_until(async {
-            let task = tokio::task::spawn_local(power_profile(hub, client, None, NO_SUPPLY.into()));
+            let task = tokio::task::spawn_local(power_profile(
+                hub,
+                client,
+                None,
+                PowerSupply::new(NO_SUPPLY),
+            ));
             eventually(|| *sets.lock().unwrap() == ["balanced"]).await;
             // Unrelated bus traffic does not reapply.
             upower.set(false, 2, 70.0).await;
@@ -911,25 +917,35 @@ async fn power_profile_applies_once_per_source_and_setting_change() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn power_profile_follows_the_battery_through_a_phantom_charger() {
-    // UPower says AC (a stale UCSI source); the battery's own kernel status says discharging.
+async fn power_profile_follows_the_mains_supply_when_upower_is_wrong() {
+    use super::super::system_power::fake_power_supply;
     let Power {
-        hub, sets, client, ..
+        hub,
+        sets,
+        client,
+        upower,
+        ..
     } = &power_fixture(
         false,
         json!({"version":1,"enabled":true,"ac":"balanced","battery":"power-saver"}),
     )
     .await;
-    let supply = tempfile::tempdir().unwrap();
-    std::fs::create_dir(supply.path().join("BAT0")).unwrap();
-    std::fs::write(supply.path().join("BAT0/type"), "Battery\n").unwrap();
-    std::fs::write(supply.path().join("BAT0/status"), "Discharging\n").unwrap();
-    let (hub, client) = (hub.clone(), client.clone());
+    // (A) UPower says AC (a phantom UCSI charger); AC0 is offline: the battery profile.
+    let battery = [("type", "Battery"), ("status", "Discharging")];
+    let supply = fake_power_supply(&[
+        ("AC0", &[("type", "Mains"), ("online", "0")]),
+        ("BAT0", &battery),
+    ]);
+    let (hub, client, root) = (hub.clone(), client.clone(), supply.path().to_owned());
     LocalSet::new()
         .run_until(async {
             let task =
-                tokio::task::spawn_local(power_profile(hub, client, None, supply.path().into()));
+                tokio::task::spawn_local(power_profile(hub, client, None, PowerSupply::new(&root)));
             eventually(|| *sets.lock().unwrap() == ["power-saver"]).await;
+            // (B) plugged in: AC0 online while UPower and the battery's status still say discharging.
+            std::fs::write(root.join("AC0/online"), "1\n").unwrap();
+            upower.set(true, 2, 70.0).await;
+            eventually(|| *sets.lock().unwrap() == ["power-saver", "balanced"]).await;
             task.abort();
         })
         .await;
@@ -957,7 +973,7 @@ async fn failed_power_profile_waits_for_an_input_change() {
                 power.hub.clone(),
                 power.client.clone(),
                 None,
-                NO_SUPPLY.into(),
+                PowerSupply::new(NO_SUPPLY),
             ));
             eventually(|| power.sets.lock().unwrap().len() == 1).await;
             for generation in 1..=3 {
@@ -986,7 +1002,12 @@ async fn power_profile_offers_performance_when_the_daemon_has_it() {
     let (hub, client, sets) = (power.hub.clone(), power.client.clone(), power.sets.clone());
     LocalSet::new()
         .run_until(async {
-            let task = tokio::task::spawn_local(power_profile(hub, client, None, NO_SUPPLY.into()));
+            let task = tokio::task::spawn_local(power_profile(
+                hub,
+                client,
+                None,
+                PowerSupply::new(NO_SUPPLY),
+            ));
             eventually(|| *sets.lock().unwrap() == ["performance"]).await;
             task.abort();
         })
@@ -1096,7 +1117,7 @@ impl Alerts {
                 retry: Duration::from_millis(100),
                 watchdog: Duration::from_secs(2),
             },
-            NO_SUPPLY.into(),
+            PowerSupply::new(NO_SUPPLY),
         ))
     }
     fn bodies(&self) -> Vec<(String, u8)> {
@@ -1235,7 +1256,11 @@ async fn missing_upower_is_not_ready_and_never_notifies() {
     .await;
     let (hub, _service) = hub_with_settings(&paths).await;
     let (system, session) = (connect(&bus, None).await, connect(&bus, None).await);
-    assert!(!read_sample(&system, Path::new(NO_SUPPLY)).await.ready);
+    assert!(
+        !read_sample(&system, &PowerSupply::new(NO_SUPPLY))
+            .await
+            .ready
+    );
     LocalSet::new()
         .run_until(async {
             let task = tokio::task::spawn_local(battery_alerts(
@@ -1244,7 +1269,7 @@ async fn missing_upower_is_not_ready_and_never_notifies() {
                 system,
                 session,
                 Timing::default(),
-                NO_SUPPLY.into(),
+                PowerSupply::new(NO_SUPPLY),
             ));
             quiet().await;
             assert!(seen.lock().unwrap().is_empty());

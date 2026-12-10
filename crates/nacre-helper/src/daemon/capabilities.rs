@@ -89,24 +89,19 @@ struct Probe {
     power_profiles: bool,
     performance_profile: bool,
 }
-/// The laptop's own batteries: power-supply devices of type `Battery` that are not a peripheral's
-/// (`scope` is `Device` for a mouse or a headset), as UPower's `isLaptopBattery` decides.
-pub(super) fn laptop_batteries(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+/// A power-supply device of type `Battery` that is not a peripheral's (`scope` is `Device` for a
+/// mouse or a headset), as UPower's `isLaptopBattery` decides.
+fn laptop_battery(dir: &std::path::Path) -> bool {
     let read = |entry: &std::path::Path, name: &str| {
         std::fs::read_to_string(entry.join(name)).map(|text| text.trim().to_owned())
     };
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return vec![];
-    };
-    entries
-        .flatten()
-        .take(64)
-        .map(|entry| entry.path())
-        .filter(|path| {
-            read(path, "type").is_ok_and(|kind| kind == "Battery")
-                && !read(path, "scope").is_ok_and(|scope| scope == "Device")
+    std::fs::read_dir(dir).is_ok_and(|entries| {
+        entries.flatten().take(64).any(|entry| {
+            let path = entry.path();
+            read(&path, "type").is_ok_and(|kind| kind == "Battery")
+                && !read(&path, "scope").is_ok_and(|scope| scope == "Device")
         })
-        .collect()
+    })
 }
 fn probe(env: &Env, profiles: Option<bool>) -> Probe {
     use std::io::Read;
@@ -136,7 +131,7 @@ fn probe(env: &Env, profiles: Option<bool>) -> Probe {
         niri_power_policy: included("niri"),
         hyprland_power_policy: included("hyprland"),
         touchpad,
-        battery: !laptop_batteries(&env.power_supply).is_empty(),
+        battery: laptop_battery(&env.power_supply),
         packages: (env.which)("pacman"),
         power_profiles,
         performance_profile,

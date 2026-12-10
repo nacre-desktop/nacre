@@ -10,8 +10,13 @@ use nacre_protocol::core_services::{
 };
 use std::{
     collections::{BTreeMap, HashMap},
-    path::Path,
-    time::Duration,
+    path::{Path, PathBuf},
+    process::Stdio,
+    sync::{
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        Arc, Mutex, OnceLock, PoisonError,
+    },
+    time::{Duration, Instant},
 };
 use zbus::zvariant::OwnedValue;
 
@@ -23,26 +28,161 @@ const PROFILES: &str = "power.profiles";
 /// The kernel's power-supply class; a parameter everywhere so tests read fixtures, not the host.
 pub(super) const POWER_SUPPLY: &str = "/sys/class/power_supply";
 
-/// UPower's `OnBattery` and device `State`, cross-checked by the laptop battery's own kernel status:
-/// a stale charger (a UCSI port with no partner, owner 2026-12-10) keeps UPower on AC while the
-/// battery drains. The bar, the automatic power profiles and the battery alerts all read this.
-pub(super) fn power_truth(
+/// What the kernel says: whether a `type=Mains` supply is online, and (only while plugged) the laptop
+/// batteries' statuses.
+#[derive(Debug)]
+struct Kernel {
+    plugged: bool,
+    status: Vec<String>,
+}
+
+/// UPower's `OnBattery` and device `State`, corrected by the kernel (owner 2026-12-10: a wedged ACPI EC
+/// left a phantom UCSI charger online and the battery's status stale both ways). The ACPI mains supply
+/// decides plugged; the battery's status only refines it while plugged. No kernel facts (no mains
+/// supply, a failed or late read) keep UPower's values.
+fn correct(
+    kernel: Option<&Kernel>,
     on_battery: Option<bool>,
     state: Option<u32>,
-    power_supply: &Path,
 ) -> (Option<bool>, Option<u32>) {
-    let discharging = super::capabilities::laptop_batteries(power_supply)
-        .iter()
-        .any(|battery| {
-            std::fs::read_to_string(battery.join("status"))
-                .is_ok_and(|status| status.trim() == "Discharging")
-        });
-    if !discharging {
+    let Some(kernel) = kernel else {
         return (on_battery, state);
+    };
+    if !kernel.plugged {
+        // Unplugged: discharging whatever the battery says; UPower's empty and pending discharge stay.
+        return (
+            Some(true),
+            Some(state.filter(|s| matches!(s, 3 | 6)).unwrap_or(2)),
+        );
     }
-    // UPower's own discharging states (empty, pending discharge) stay; anything else is discharging.
-    let state = state.filter(|s| matches!(s, 2 | 3 | 6)).unwrap_or(2);
-    (Some(true), Some(state))
+    let state = if kernel.status.iter().any(|s| s == "Charging") {
+        Some(1)
+    } else if kernel.status.iter().any(|s| s == "Full") {
+        Some(4)
+    } else if kernel.status.is_empty() || matches!(state, Some(4 | 5)) {
+        state // no laptop battery (a desktop) or no readable status; or UPower's own plugged state
+    } else {
+        Some(5) // plugged, not charging: "Not charging", or a stale "Discharging"
+    };
+    (Some(false), state)
+}
+
+/// `online` (ACPI _PSR) and `status` (_BST) are evaluated by the firmware on every read, and with a
+/// wedged EC they block in the kernel, uninterruptibly, for seconds (owner 2026-12-10: a 19 s start,
+/// then a SIGKILL that took 80 s while the writer lease stayed held). So a child `cat` reads them: it
+/// holds none of the daemon's files, and a stuck one is left behind, never waited on. `type` is static
+/// in the power-supply core (no driver call), so the plan is read here.
+async fn read_kernel(root: &Path) -> Option<Kernel> {
+    async fn cat(path: PathBuf) -> Option<String> {
+        let mut child = tokio::process::Command::new("cat");
+        child.arg(path).stdin(Stdio::null()).stderr(Stdio::null());
+        let output = child.output().await.ok()?;
+        output
+            .status
+            .success()
+            .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+    }
+    let (mut mains, mut batteries) = (vec![], vec![]);
+    for entry in std::fs::read_dir(root).ok()?.flatten().take(64) {
+        match std::fs::read_to_string(entry.path().join("type"))
+            .unwrap_or_default()
+            .trim()
+        {
+            "Mains" => mains.push(entry.path()),
+            "Battery" => batteries.push(entry.path()),
+            _ => {}
+        }
+    }
+    if mains.is_empty() {
+        return None; // USB-C-only laptops and desktops without a mains supply keep UPower's word
+    }
+    let mut plugged = false;
+    for supply in &mains {
+        plugged |= cat(supply.join("online")).await? == "1";
+    }
+    let mut status = vec![];
+    for battery in batteries.iter().filter(|_| plugged) {
+        // A peripheral's battery (a mouse, a headset) is not the laptop's.
+        if cat(battery.join("scope")).await.as_deref() != Some("Device") {
+            status.extend(cat(battery.join("status")).await);
+        }
+    }
+    Some(Kernel { plugged, status })
+}
+
+const READ_TIMEOUT: Duration = Duration::from_millis(500);
+const LAST_KNOWN: Duration = Duration::from_secs(60);
+
+/// The daemon's one reader of `/sys/class/power_supply`, shared by the battery topic, the automatic
+/// power profiles and the battery alerts: one read in flight at a time, and a caller waits at most
+/// `READ_TIMEOUT` for it. A stuck or late read falls back to the last read under `LAST_KNOWN` old,
+/// then to UPower's values.
+#[derive(Clone)]
+pub struct PowerSupply(Arc<Reader>);
+struct Reader {
+    root: PathBuf,
+    busy: AtomicBool,
+    /// When the latest read finished, and what it found.
+    last: Mutex<Option<(Instant, Option<Kernel>)>>,
+    done: tokio::sync::Notify,
+    reads: AtomicUsize,
+}
+
+impl PowerSupply {
+    pub(super) fn new(root: impl Into<PathBuf>) -> Self {
+        Self(Arc::new(Reader {
+            root: root.into(),
+            busy: AtomicBool::new(false),
+            last: Mutex::new(None),
+            done: tokio::sync::Notify::new(),
+            reads: AtomicUsize::new(0),
+        }))
+    }
+    pub(super) fn system() -> Self {
+        static SYSTEM: OnceLock<PowerSupply> = OnceLock::new();
+        SYSTEM.get_or_init(|| Self::new(POWER_SUPPLY)).clone()
+    }
+    pub(super) async fn truth(
+        &self,
+        on_battery: Option<bool>,
+        state: Option<u32>,
+    ) -> (Option<bool>, Option<u32>) {
+        let asked = Instant::now();
+        let mut done = std::pin::pin!(self.0.done.notified());
+        done.as_mut().enable();
+        if !self.0.busy.swap(true, Ordering::AcqRel) {
+            self.0.reads.fetch_add(1, Ordering::Relaxed);
+            let reader = self.0.clone();
+            tokio::spawn(async move {
+                let kernel = read_kernel(&reader.root).await;
+                *reader.last.lock().unwrap_or_else(PoisonError::into_inner) =
+                    Some((Instant::now(), kernel));
+                reader.busy.store(false, Ordering::Release);
+                reader.done.notify_waiters();
+            });
+        }
+        let _ = tokio::time::timeout(READ_TIMEOUT, done).await;
+        // A fresh read, or else the last one (a stuck read finishes late) while it is under a minute old.
+        match &*self.0.last.lock().unwrap_or_else(PoisonError::into_inner) {
+            Some((at, kernel)) if *at >= asked || at.elapsed() <= LAST_KNOWN => {
+                correct(kernel.as_ref(), on_battery, state)
+            }
+            _ => (on_battery, state),
+        }
+    }
+}
+
+/// A fake `/sys/class/power_supply` for tests: (entry, [(file, text)]).
+#[cfg(test)]
+pub(super) fn fake_power_supply(entries: &[(&str, &[(&str, &str)])]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, files) in entries {
+        std::fs::create_dir(dir.path().join(name)).unwrap();
+        for (file, text) in *files {
+            std::fs::write(dir.path().join(name).join(file), format!("{text}\n")).unwrap();
+        }
+    }
+    dir
 }
 
 fn unavailable_health() -> Health {
@@ -125,7 +265,7 @@ fn take<T: TryFrom<OwnedValue>>(
         .and_then(|value| T::try_from(value).ok())
 }
 
-async fn battery(system: &zbus::Connection, power_supply: &Path) -> BatteryState {
+async fn battery(system: &zbus::Connection, power: &PowerSupply) -> BatteryState {
     let (mut device, mut root) = tokio::join!(
         all_properties(system, UPOWER, DISPLAY, "org.freedesktop.UPower.Device"),
         all_properties(system, UPOWER, UPOWER_PATH, UPOWER),
@@ -135,11 +275,9 @@ async fn battery(system: &zbus::Connection, power_supply: &Path) -> BatteryState
     let percentage: Option<f64> = take(&mut device, "Percentage");
     let empty: Option<i64> = take(&mut device, "TimeToEmpty");
     let full: Option<i64> = take(&mut device, "TimeToFull");
-    let (on_battery, state) = power_truth(
-        take(&mut root, "OnBattery"),
-        take(&mut device, "State"),
-        power_supply,
-    );
+    let (on_battery, state) = power
+        .truth(take(&mut root, "OnBattery"), take(&mut device, "State"))
+        .await;
     let charging = match state {
         Some(1) => Some(true),
         Some(2..=4) => Some(false),
@@ -243,7 +381,7 @@ fn publish(hub: &Shared, b: BatteryState, p: PowerProfilesState) -> Result<()> {
     Ok(())
 }
 
-async fn run_connection(hub: Shared, system: zbus::Connection, power_supply: &Path) -> Result<()> {
+async fn run_connection(hub: Shared, system: zbus::Connection, power: PowerSupply) -> Result<()> {
     let mut events = tokio::time::timeout(
         Duration::from_secs(3),
         signals(
@@ -256,7 +394,7 @@ async fn run_connection(hub: Shared, system: zbus::Connection, power_supply: &Pa
     .await??;
     hub.borrow_mut().service("system-power", "running", 0)?;
     loop {
-        let (b, p) = tokio::join!(battery(&system, power_supply), profiles(&system));
+        let (b, p) = tokio::join!(battery(&system, &power), profiles(&system));
         publish(&hub, b, p)?;
         match futures_util::StreamExt::next(&mut events).await {
             Some(_) => {}
@@ -275,7 +413,7 @@ pub async fn run(hub: Shared) -> Result<()> {
                     continue;
                 }
             };
-        let result = run_connection(hub.clone(), system, Path::new(POWER_SUPPLY)).await;
+        let result = run_connection(hub.clone(), system, PowerSupply::system()).await;
         if result.is_ok() {
             return Ok(());
         }
@@ -432,83 +570,153 @@ mod tests {
         panic!("power state did not reach expected snapshot");
     }
 
-    /// A fake `/sys/class/power_supply`: (name, type, scope, status).
-    fn supplies(entries: &[(&str, &str, Option<&str>, &str)]) -> tempfile::TempDir {
-        let dir = tempfile::tempdir().unwrap();
-        for (name, kind, scope, status) in entries {
-            let entry = dir.path().join(name);
-            std::fs::create_dir(&entry).unwrap();
-            std::fs::write(entry.join("type"), format!("{kind}\n")).unwrap();
-            std::fs::write(entry.join("status"), format!("{status}\n")).unwrap();
-            if let Some(scope) = scope {
-                std::fs::write(entry.join("scope"), format!("{scope}\n")).unwrap();
-            }
+    type Entry = (&'static str, &'static [(&'static str, &'static str)]);
+    const AC_ON: Entry = ("AC0", &[("type", "Mains"), ("online", "1")]);
+    const AC_OFF: Entry = ("AC0", &[("type", "Mains"), ("online", "0")]);
+    /// The stale UCSI source on the owner's laptop: online, "Charging", 0 V, no port partner.
+    const UCSI: Entry = (
+        "ucsi-source-psy-USBC000:001",
+        &[("type", "USB"), ("online", "1"), ("status", "Charging")],
+    );
+    const DISCHARGING: Entry = ("BAT0", &[("type", "Battery"), ("status", "Discharging")]);
+    const CHARGING: Entry = ("BAT0", &[("type", "Battery"), ("status", "Charging")]);
+    const FULL: Entry = ("BAT0", &[("type", "Battery"), ("status", "Full")]);
+
+    async fn truth(
+        entries: &[Entry],
+        on_battery: Option<bool>,
+        state: Option<u32>,
+    ) -> (Option<bool>, Option<u32>) {
+        let dir = fake_power_supply(entries);
+        PowerSupply::new(dir.path()).truth(on_battery, state).await
+    }
+
+    /// A FIFO for a power-supply file: reading it blocks, as _PSR or _BST do with a wedged EC.
+    fn stuck(path: &Path) {
+        let made = std::process::Command::new("mkfifo").arg(path).status();
+        assert!(made.unwrap().success());
+    }
+    /// Feeds a blocked reader of the FIFO; never blocks itself (no reader: nothing happens).
+    fn release(path: &Path, text: &str) {
+        use std::{io::Write, os::unix::fs::OpenOptionsExt};
+        let fifo = std::fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(nix::fcntl::OFlag::O_NONBLOCK.bits())
+            .open(path);
+        if let Ok(mut fifo) = fifo {
+            let _ = fifo.write_all(text.as_bytes());
         }
-        dir
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn the_mains_supply_decides_plugged_and_the_battery_only_refines_it() {
+        // (A) unplugged: AC0 offline, the phantom UCSI online, BAT0 discharging; UPower says AC, full.
+        let a = [AC_OFF, UCSI, DISCHARGING];
+        assert_eq!(truth(&a, Some(false), Some(4)).await, (Some(true), Some(2)));
+        // (B) plugged: AC0 online, BAT0 still "Discharging" while it charges; UPower says on battery.
+        let b = [AC_ON, UCSI, DISCHARGING];
+        assert_eq!(truth(&b, Some(true), Some(2)).await, (Some(false), Some(5)));
+        // Real AC with a full battery, and real charging (even if UPower lags).
+        assert_eq!(
+            truth(&[AC_ON, FULL], Some(false), Some(4)).await,
+            (Some(false), Some(4))
+        );
+        assert_eq!(
+            truth(&[AC_ON, CHARGING], Some(true), Some(2)).await,
+            (Some(false), Some(1))
+        );
+        // Plugged and not charging while UPower is already in a plugged state (full, pending charge): it stays.
+        assert_eq!(
+            truth(&b, Some(false), Some(4)).await,
+            (Some(false), Some(4))
+        );
+        // Unplugged keeps UPower's empty state.
+        assert_eq!(truth(&a, Some(true), Some(3)).await, (Some(true), Some(3)));
+        // A USB-C-only laptop (no Mains supply): UPower stands.
+        assert_eq!(
+            truth(&[UCSI, DISCHARGING], Some(false), Some(4)).await,
+            (Some(false), Some(4))
+        );
+        // A desktop without a battery, and a discharging mouse: plugged, UPower's state stays.
+        assert_eq!(
+            truth(&[AC_ON], Some(false), None).await,
+            (Some(false), None)
+        );
+        let mouse: Entry = (
+            "hidpp_battery_0",
+            &[
+                ("type", "Battery"),
+                ("scope", "Device"),
+                ("status", "Discharging"),
+            ],
+        );
+        assert_eq!(
+            truth(&[AC_ON, mouse], Some(false), Some(4)).await,
+            (Some(false), Some(4))
+        );
+        // Read failures keep UPower: a missing root, a Mains supply whose `online` vanished or can't be read.
+        let missing = PowerSupply::new("/nonexistent/power_supply");
+        assert_eq!(
+            missing.truth(Some(false), Some(4)).await,
+            (Some(false), Some(4))
+        );
+        let flaky = fake_power_supply(&[AC_OFF, DISCHARGING]);
+        std::fs::remove_file(flaky.path().join("AC0/online")).unwrap();
+        let read = PowerSupply::new(flaky.path())
+            .truth(Some(false), Some(4))
+            .await;
+        assert_eq!(read, (Some(false), Some(4)));
+        std::fs::create_dir(flaky.path().join("AC0/online")).unwrap();
+        let read = PowerSupply::new(flaky.path())
+            .truth(Some(false), Some(4))
+            .await;
+        assert_eq!(read, (Some(false), Some(4)));
     }
 
     #[test]
-    fn the_battery_kernel_status_overrides_a_phantom_charger_only() {
-        let truth = |entries: &[(&str, &str, Option<&str>, &str)], upower| {
-            power_truth(upower, Some(4), supplies(entries).path())
-        };
-        // The owner's laptop: AC0 offline, a stale UCSI source "Charging", BAT0 discharging; UPower on AC.
-        let phantom = [
-            ("AC0", "Mains", None, ""),
-            ("ucsi-source-psy-USBC000:001", "USB", None, "Charging"),
-            ("BAT0", "Battery", Some("System"), "Discharging"),
-        ];
-        assert_eq!(truth(&phantom, Some(false)), (Some(true), Some(2)));
-        // Real AC with a full battery, and real charging: UPower stands.
-        assert_eq!(
-            truth(
-                &[
-                    ("AC0", "Mains", None, ""),
-                    ("BAT0", "Battery", None, "Full")
-                ],
-                Some(false)
-            ),
-            (Some(false), Some(4))
-        );
-        assert_eq!(
-            truth(&[("BAT0", "Battery", None, "Charging")], Some(false)),
-            (Some(false), Some(4))
-        );
-        // A desktop without a battery, and a discharging mouse: UPower stands.
-        assert_eq!(
-            truth(&[("AC0", "Mains", None, "")], Some(false)),
-            (Some(false), Some(4))
-        );
-        assert_eq!(
-            truth(
-                &[("hidpp_battery_0", "Battery", Some("Device"), "Discharging")],
-                Some(false)
-            ),
-            (Some(false), Some(4))
-        );
-        // UPower's own discharging states are kept.
-        assert_eq!(
-            power_truth(Some(true), Some(3), supplies(&phantom[2..]).path()),
-            (Some(true), Some(3))
-        );
-        // Unreadable sysfs falls back to UPower, never to "on battery": a missing root, a battery whose
-        // status vanished mid-hotplug, and a status that cannot be read.
-        let missing = Path::new("/nonexistent/power_supply");
-        assert_eq!(
-            power_truth(Some(false), Some(4), missing),
-            (Some(false), Some(4))
-        );
-        let flaky = supplies(&[("BAT0", "Battery", None, "Discharging")]);
-        std::fs::remove_file(flaky.path().join("BAT0/status")).unwrap();
-        assert_eq!(
-            power_truth(Some(false), Some(4), flaky.path()),
-            (Some(false), Some(4))
-        );
-        std::fs::create_dir(flaky.path().join("BAT0/status")).unwrap();
-        assert_eq!(
-            power_truth(Some(false), Some(4), flaky.path()),
-            (Some(false), Some(4))
-        );
+    fn a_stuck_power_supply_read_never_holds_up_the_daemon() {
+        let dir = fake_power_supply(&[("AC0", &[("type", "Mains")]), DISCHARGING]);
+        let online = dir.path().join("AC0/online");
+        stuck(&online);
+        let power = PowerSupply::new(dir.path());
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            // The read is stuck: callers get UPower's values within the timeout, and no second read starts.
+            for _ in 0..2 {
+                let asked = Instant::now();
+                assert_eq!(
+                    power.truth(Some(false), Some(4)).await,
+                    (Some(false), Some(4))
+                );
+                assert!(asked.elapsed() < Duration::from_secs(2));
+            }
+            assert_eq!(power.0.reads.load(Ordering::Relaxed), 1);
+            // It finishes late ("unplugged"); while the next read is stuck again, that is the last known.
+            release(&online, "0\n");
+            for _ in 0..500 {
+                if !power.0.busy.load(Ordering::Acquire) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            assert!(
+                !power.0.busy.load(Ordering::Acquire),
+                "the released read did not finish"
+            );
+            assert_eq!(
+                power.truth(Some(false), Some(4)).await,
+                (Some(true), Some(2))
+            );
+            assert_eq!(power.0.reads.load(Ordering::Relaxed), 2);
+        });
+        // Shutdown doesn't wait for the child still stuck on the FIFO.
+        let stopped = Instant::now();
+        drop(runtime);
+        assert!(stopped.elapsed() < Duration::from_secs(1));
+        release(&online, "1\n");
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -538,8 +746,8 @@ mod tests {
             .await
             .unwrap();
         LocalSet::new().run_until(async {
-            let none = Path::new("/nonexistent/power_supply");
-            let worker = tokio::task::spawn_local(run_connection(hub.clone(), client.clone(), none));
+            let none = PowerSupply::new("/nonexistent/power_supply");
+            let worker = tokio::task::spawn_local(run_connection(hub.clone(), client.clone(), none.clone()));
             // Register services after monitoring starts: name-owner signals must
             // recover the initially unavailable topics without a polling timer.
             tokio::time::sleep(Duration::from_millis(100)).await;
@@ -592,15 +800,28 @@ mod tests {
             assert_eq!(p.profiles.order.len(), 3);
             // DisplayDevice exists on machines without a battery, too.
             state.lock().unwrap().0 = false;
-            assert!(!battery(&client, none).await.health.available);
+            assert!(!battery(&client, &none).await.health.available);
             state.lock().unwrap().0 = true;
             state.lock().unwrap().1 = 0;
-            assert_eq!(battery(&client, none).await.charging, None);
-            // A phantom charger: UPower says fully charged on AC, the battery itself discharges.
+            assert_eq!(battery(&client, &none).await.charging, None);
+            // The wedged-EC states: (A) unplugged while UPower says AC and full; (B) plugged while UPower
+            // and the battery's status say discharging.
             *state.lock().unwrap() = (true, 4, 100.0, 0, 0, false);
-            let phantom = supplies(&[("BAT0", "Battery", None, "Discharging"), ("ucsi-source-psy-USBC000:001", "USB", None, "Charging")]);
-            let b = battery(&client, phantom.path()).await;
+            let a = fake_power_supply(&[AC_OFF, UCSI, DISCHARGING]);
+            let b = battery(&client, &PowerSupply::new(a.path())).await;
             assert_eq!((b.on_battery, b.state, b.charging), (Some(true), Some(2), Some(false)));
+            *state.lock().unwrap() = (true, 2, 40.0, 0, 0, true);
+            let plugged = fake_power_supply(&[AC_ON, UCSI, DISCHARGING]);
+            let b = battery(&client, &PowerSupply::new(plugged.path())).await;
+            assert_eq!((b.on_battery, b.state, b.charging), (Some(false), Some(5), None));
+            // A stuck read doesn't hold up the topic: UPower's values stand within the timeout.
+            let wedged = fake_power_supply(&[("AC0", &[("type", "Mains")])]);
+            stuck(&wedged.path().join("AC0/online"));
+            let started = std::time::Instant::now();
+            let b = battery(&client, &PowerSupply::new(wedged.path())).await;
+            assert!(started.elapsed() < Duration::from_secs(2));
+            assert_eq!((b.on_battery, b.state), (Some(true), Some(2)));
+            release(&wedged.path().join("AC0/online"), "1\n");
             upower.release_name(UPOWER).await.unwrap();
             profiles_conn.release_name(service_name).await.unwrap();
             wait_snapshot(&hub, false, None, None).await;
