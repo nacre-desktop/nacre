@@ -21,10 +21,22 @@ fn tile(canvas: &mut Pixels, rect: Rect, svg: &[u8], scale: f32, clip: Option<Re
             format: PixelFormat::Rgba,
         },
     )?;
-    let (left, top) = (
+    let left = (
         (rect.x * scale).round() as i32,
         (rect.y * scale).round() as i32,
     );
+    over(canvas, left, (width, height), &bytes, scale, clip);
+    Ok(())
+}
+/// Premultiplied RGBA `bytes` over `canvas` with their top left at device pixel `(left, top)`.
+fn over(
+    canvas: &mut Pixels,
+    (left, top): (i32, i32),
+    (width, height): (u32, u32),
+    bytes: &[u8],
+    scale: f32,
+    clip: Option<Rect>,
+) {
     for y in 0..height as i32 {
         for x in 0..width as i32 {
             let dx = x + left;
@@ -47,7 +59,6 @@ fn tile(canvas: &mut Pixels, rect: Rect, svg: &[u8], scale: f32, clip: Option<Re
             canvas.pixels[target + 3] = 255;
         }
     }
-    Ok(())
 }
 fn assert_interior(qml: &Pixels, bead: &Pixels, fill: [u8; 4], name: &str) -> Result<()> {
     let desktop = [0x34, 0x37, 0x3f, 255];
@@ -647,7 +658,6 @@ fn the_joined_art_leaves_the_frame_strip_rows_to_the_strip() -> Result<()> {
             &frame.material((w, h)),
             decoration.rect,
             true,
-            &[],
         )?;
         assert!(
             *decoration.svg == *frame_only.as_bytes(),
@@ -687,6 +697,197 @@ fn the_joined_art_leaves_the_frame_strip_rows_to_the_strip() -> Result<()> {
                         "scale {scale}: ({x},{y}) in tile {r:?}: composed {c:?} against the strip's {s:?}"
                     );
                 }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// R1 (owner, live: "as the control panel opens the top and bottom bar where it connects becomes like black or the line
+/// is removed"): a panel that grows out of the frame (S3) covers the frame's rim itself; the frame never cuts its rim
+/// ahead of it. Mid-morph every pixel beyond the posed body and its fillets is the idle frame's, rim included, and the
+/// posed body covers the rim where it meets the frame; at rest no rim pixel shows where it joins, fillets included.
+#[test]
+fn a_grown_panel_covers_the_frame_rim_only_where_it_reaches() -> Result<()> {
+    use bead::render::{Damage, Renderer, tree::TreeCpuRenderer};
+    let _live = crate::placement::LIVE_TEST
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell");
+    let palette = Palette::read(&root.join("palette.json"))?;
+    let frame = frame_with(|_| {});
+    let (w, h) = (OUTPUT.0 as f32, OUTPUT.1 as f32);
+    let (fill, f) = (palette.get("surface")?, frame.radius((w, h)));
+    let (width, height) = ((w * SCALE) as u32, (h * SCALE) as u32);
+    // The frame as the shell composes it (`compose`): the desktop, the bar's fill in the header and the tiles.
+    let frame_only =
+        |chrome: &Chrome, panel: Option<bead::wayland::DecorationPanel<'_>>| -> Result<Pixels> {
+            let mut pixels = Pixels {
+                width,
+                height,
+                pixels: [0x34, 0x37, 0x3f, 255].repeat(width as usize * height as usize),
+            };
+            for pixel in pixels.pixels[..(width as f32 * frame.top * SCALE) as usize * 4]
+                .as_chunks_mut::<4>()
+                .0
+            {
+                *pixel = fill;
+            }
+            for decoration in chrome
+                .tiles(frame, OUTPUT, true, panel)
+                .map_err(|e| -> Box<dyn std::error::Error> { e.into() })?
+            {
+                tile(&mut pixels, decoration.rect, &decoration.svg, SCALE, None)?;
+            }
+            Ok(pixels)
+        };
+    let rgb = |p: &Pixels, (x, y): (u32, u32)| {
+        let i = ((y * p.width + x) * 4) as usize;
+        [p.pixels[i], p.pixels[i + 1], p.pixels[i + 2]]
+    };
+    // Within 2 per channel, as the strip test above allows (an edge blended over the same fill rounds by 1).
+    let near = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 2);
+    // The device pixels whose whole square lies in `r` (output space).
+    let inside = |r: Rect| {
+        let (x0, y0) = (
+            (r.x.max(0.) * SCALE).ceil() as u32,
+            (r.y.max(0.) * SCALE).ceil() as u32,
+        );
+        let x1 = (((r.x + r.w) * SCALE).floor().max(0.) as u32).min(width);
+        let y1 = (((r.y + r.h) * SCALE).floor().max(0.) as u32).min(height);
+        (y0..y1).flat_map(move |y| (x0..x1).map(move |x| (x, y)))
+    };
+    // Across the frame's edge where `r` meets it on `side`: `depth` px from 1 px behind it, `beyond` px past its ends.
+    let across = |r: Rect, side: Edge, beyond: f32, depth: f32| match side {
+        Edge::Top => Rect::new(r.x - beyond, r.y - 1., r.w + 2. * beyond, depth),
+        Edge::Bottom => Rect::new(
+            r.x - beyond,
+            r.y + r.h + 1. - depth,
+            r.w + 2. * beyond,
+            depth,
+        ),
+        Edge::Left => Rect::new(r.x - 1., r.y - beyond, depth, r.h + 2. * beyond),
+        Edge::Right => Rect::new(
+            r.x + r.w + 1. - depth,
+            r.y - beyond,
+            depth,
+            r.h + 2. * beyond,
+        ),
+    };
+    // A status popout out of its pill, and the control centre out of its right lip (it also meets the top frame).
+    for (id, edge, attachment) in [
+        ("status-popout", Edge::Top, Attachment::Popout),
+        ("control-center", Edge::Right, Attachment::ControlCenter),
+    ] {
+        let mut chrome = Chrome::new(attachment, &palette)?;
+        (chrome.output, chrome.center) = (OUTPUT, Some(w / 2.));
+        let mut scene = crate::sound::fallback(fill);
+        let motion = scene.motion.as_mut().ok_or("motion")?;
+        (motion.id, motion.edge, motion.reveal, motion.fade) = (id.into(), edge, true, false);
+        chrome.decorate_with(frame, &mut scene)?;
+        let body = body(&scene);
+        let at = frame.panel(attachment, (w, h), (body.w, body.h), chrome.center);
+        let origin = (
+            (at.x - body.x + scene.bounds.x).round() as i32,
+            (at.y - body.y + scene.bounds.y).round() as i32,
+        );
+        let shift = (
+            origin.0 as f32 + scene.offset.0,
+            origin.1 as f32 + scene.offset.1,
+        );
+        // The trigger in scene space, as the presenter sets it: the pill's footprint on the bar's edge, or the lip.
+        let trigger = if edge == Edge::Top {
+            (Rect::new(body.x + body.w / 2. - 30., body.y, 60., 0.), 0.)
+        } else {
+            let lip = lip_at(edge, frame.right).rect((w, h));
+            (lip.translated(-shift.0, -shift.1), lip.w.min(lip.h) / 2.)
+        };
+        scene.motion.as_mut().ok_or("motion")?.origin = Some(trigger);
+        let idle = frame_only(&chrome, None)?;
+        for progress in [0.5, 1.] {
+            let mut posed = scene.clone();
+            posed.reveal(progress);
+            let mut pixels = frame_only(
+                &chrome,
+                Some(bead::wayland::DecorationPanel {
+                    scene: &posed,
+                    origin,
+                }),
+            )?;
+            // The panel's layer surface stacks above the bar's (and its tile subsurfaces).
+            let size = (
+                (posed.bounds.w * SCALE).ceil() as u32,
+                (posed.bounds.h * SCALE).ceil() as u32,
+            );
+            let mut surface = vec![0; size.0 as usize * size.1 as usize * 4];
+            let mut renderer = TreeCpuRenderer::default();
+            renderer.prepare_on_ui(&posed, SCALE)?;
+            renderer.render(
+                &posed,
+                ShmTarget {
+                    bytes: &mut surface,
+                    width: size.0,
+                    height: size.1,
+                    scale: SCALE,
+                    format: PixelFormat::Rgba,
+                },
+                Damage::full(size.0, size.1),
+            )?;
+            let left = (
+                (origin.0 as f32 * SCALE).round() as i32,
+                (origin.1 as f32 * SCALE).round() as i32,
+            );
+            over(&mut pixels, left, size, &surface, SCALE, None);
+            let now = posed
+                .motion
+                .as_ref()
+                .ok_or("motion")?
+                .posed(body, progress)
+                .translated(shift.0, shift.1);
+            if progress < 1. {
+                let reach = Rect::new(
+                    now.x - f - 2.,
+                    now.y - f - 2.,
+                    now.w + 2. * f + 4.,
+                    now.h + 2. * f + 4.,
+                );
+                let beyond = |(x, y): (u32, u32)| {
+                    let (x0, y0, x1, y1) = (
+                        x as f32 / SCALE,
+                        y as f32 / SCALE,
+                        (x + 1) as f32 / SCALE,
+                        (y + 1) as f32 / SCALE,
+                    );
+                    x1 <= reach.x
+                        || y1 <= reach.y
+                        || x0 >= reach.x + reach.w
+                        || y0 >= reach.y + reach.h
+                };
+                let ahead: Vec<_> = (0..height)
+                    .flat_map(|y| (0..width).map(move |x| (x, y)))
+                    .filter(|&p| beyond(p) && !near(rgb(&pixels, p), rgb(&idle, p)))
+                    .collect();
+                assert!(
+                    ahead.is_empty(),
+                    "{id} at {progress}: {} pixels beyond the posed body {now:?} are not the idle frame's, first {:?}",
+                    ahead.len(),
+                    ahead
+                        .first()
+                        .map(|&(x, y)| (x as f32 / SCALE, y as f32 / SCALE))
+                );
+            }
+            let fill = [fill[0], fill[1], fill[2]];
+            for side in contacts(frame, (w, h), now) {
+                // The body covers the rim where it is posed; at rest the fillets' spans are covered too.
+                let mut covered: Vec<_> = inside(across(now, side, 0., 2.)).collect();
+                if progress >= 1. {
+                    covered.extend(inside(across(now, side, f, 1.)));
+                }
+                let rim = covered.into_iter().find(|&p| !near(rgb(&pixels, p), fill));
+                assert!(
+                    rim.is_none(),
+                    "{id} at {progress}: the rim shows at {rim:?} where it joins the frame on {side:?}"
+                );
             }
         }
     }

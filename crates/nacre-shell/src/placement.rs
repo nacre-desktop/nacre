@@ -466,6 +466,7 @@ fn grows(motion: &bead::render::Motion) -> bool {
 /// for a panel `grows_from_frame` marks, morphs them out of the pill or lip that opened it. Where the body at rest
 /// also meets the frame on other sides (`also`: the full-height control centre, a popout docked at the right edge)
 /// its corners there are square too, and those sides' fillets join it when it rests open (clipped while it moves).
+/// R1: the panel, not the frame, covers the frame's rim where it meets it (`rim_band`), so the rim runs on ahead of it.
 fn grow(
     scene: &mut Scene,
     fill: [u8; 4],
@@ -491,27 +492,17 @@ fn grow(
         .iter()
         .position(|p| matches!(p, Primitive::Rounded { rect, .. } if *rect == body))
         .ok_or("Panel root background missing")?;
-    let mut rect = body;
-    for (ix, iy) in std::iter::once(edge)
-        .chain(also.iter().copied())
-        .map(Edge::inward)
-    {
-        rect = Rect::new(
-            rect.x - radius * ix.max(0.),
-            rect.y - radius * iy.max(0.),
-            rect.w + radius * ix.abs(),
-            rect.h + radius * iy.abs(),
-        );
-    }
+    let joined = || std::iter::once(edge).chain(also.iter().copied());
     scene.primitives[index] = Primitive::Rounded {
         radial: None,
-        rect,
+        rect: joined().fold(body, |r, side| behind(r, side, radius)),
         radius,
         fill,
         border: None,
     };
+    // Clipped 1 px behind its edge: as posed, the body covers the frame's rim along it (a 1 px stroke on the edge).
     let clip = scene.clips.get(&index).map_or(body, |c| c.intersect(body));
-    scene.clips.insert(index, clip);
+    scene.clips.insert(index, behind(clip, edge, 1.));
     // Right after the body, in its layer: Bead slides the content above the body's parts as one layer.
     scene
         .primitives
@@ -530,6 +521,12 @@ fn grow(
     for &side in also {
         scene.primitives.extend(fillets(body, side, radius, fill));
     }
+    // Nor the rim bands: a part keeps its offsets from the posed body, so a 1.5 px band's height is negative while the
+    // body is smaller, and Bead pins fillets to the body's edge. A morph's window hides the bands until it rests (the
+    // body's clip covers the rim along it meanwhile); a plain reveal's (the dashboard) shows them from its first pose.
+    scene
+        .primitives
+        .extend(joined().map(|side| rim_band(body, side, radius, fill)));
     let motion = scene.motion.as_mut().ok_or("motion")?;
     motion.body = Some(body);
     motion.parts = parts.into();
@@ -550,6 +547,30 @@ pub fn grow_fallback(scene: &mut Scene) {
     {
         let _ = grow(scene, fill, frame.rounding, &[]);
     }
+}
+/// `r` reaching `d` behind `side`, into the frame.
+fn behind(r: Rect, side: Edge, d: f32) -> Rect {
+    let (ix, iy) = side.inward();
+    Rect::new(
+        r.x - d * ix.max(0.),
+        r.y - d * iy.max(0.),
+        r.w + d * ix.abs(),
+        r.h + d * iy.abs(),
+    )
+}
+/// The frame's rim is a 1 px stroke centred on its edge. Where `r` meets the frame on `side`, this band in the frame's
+/// fill covers it from 1 px behind the edge (whole device pixels) to the stroke's inner edge, along `r` and its fillets
+/// of side `f` and 1 px past them (S3's frame cut, drawn by the panel that covers the rim instead).
+fn rim_band(r: Rect, side: Edge, f: f32, fill: [u8; 4]) -> bead::render::Primitive {
+    let (ix, iy) = side.inward();
+    let across =
+        |at: f32, len: f32, inward: f32| if inward > 0. { at - 1. } else { at + len - 0.5 };
+    let rect = if ix == 0. {
+        Rect::new(r.x - f - 1., across(r.y, r.h, iy), r.w + 2. * f + 2., 1.5)
+    } else {
+        Rect::new(across(r.x, r.w, ix), r.y - f - 1., 1.5, r.h + 2. * f + 2.)
+    };
+    bead::render::Primitive::rounded(rect, 0., fill)
 }
 /// bead-ui's joined-box fillets (B0499a) for a scene built here: outside the corners of `r` at `edge`, each a square of
 /// side `f` less a quarter circle, so the box's side runs into the edge as one shape.
@@ -653,7 +674,6 @@ impl Chrome {
         rectangles: &[Rect],
         crop: Rect,
         engaged: bool,
-        cut: &[Rect],
     ) -> Result<String, Box<dyn std::error::Error>> {
         let [fill, primary, secondary] = LIVE_COLORS
             .lock()
@@ -671,24 +691,8 @@ impl Chrome {
             }
         });
         let rim = if sheen() {
-            // S3: the rim stops along the bands where a panel that grows out of the frame meets it (`tiles`).
-            let (mask, attr) = if cut.is_empty() {
-                (String::new(), "")
-            } else {
-                let bands: String = cut
-                    .iter()
-                    .map(|r| format!("M{} {}h{}v{}h{}Z", r.x, r.y, r.w, r.h, -r.w))
-                    .collect();
-                let (x, y, w, h) = (crop.x, crop.y, crop.w, crop.h);
-                (
-                    format!(
-                        r#"<mask id="cut" maskUnits="userSpaceOnUse" x="{x}" y="{y}" width="{w}" height="{h}"><rect x="{x}" y="{y}" width="{w}" height="{h}" fill="white"/><path d="{bands}"/></mask>"#
-                    ),
-                    r#" mask="url(#cut)""#,
-                )
-            };
             format!(
-                r#"{mask}<path d="{}" fill="none" stroke="url(#rim)" stroke-width="1" stroke-opacity="{}" stroke-linecap="butt"{attr}/>"#,
+                r#"<path d="{}" fill="none" stroke="url(#rim)" stroke-width="1" stroke-opacity="{}" stroke-linecap="butt"/>"#,
                 contour.rim,
                 if engaged { 0.25 } else { 0.16 }
             )
@@ -938,35 +942,14 @@ impl Chrome {
             bottom,
             ..
         } = frame;
-        let (mut joined, mut cut) = (None, Vec::new());
-        if let Some(panel) = panel {
+        let mut joined = None;
+        // S3/R1: a panel that grows out of the frame draws its own join and covers the frame's rim where it meets it
+        // (`grow`), so the frame keeps its shape and rim at every pose: the tiles cut nothing ahead of the panel.
+        if let Some(panel) = panel.filter(|p| !p.scene.motion.as_ref().is_some_and(grows)) {
             let rect = body(panel.scene).translated(
                 panel.origin.0 as f32 - panel.scene.bounds.x,
                 panel.origin.1 as f32 - panel.scene.bounds.y,
             );
-            // S3: a panel that grows out of the frame draws its own join (`grow`), so the frame keeps its shape
-            // and only leaves its rim off where the panel and its fillets meet it: no straight rim crosses it.
-            if let Some(edge) = panel
-                .scene
-                .motion
-                .as_ref()
-                .filter(|m| grows(m))
-                .map(|m| m.edge)
-            {
-                let f = radius + 1.;
-                for side in contacts(frame, (w, h), rect).into_iter().chain([edge]) {
-                    cut.push(match side {
-                        Edge::Top => Rect::new(rect.x - f, rect.y - 1., rect.w + 2. * f, 2.),
-                        Edge::Bottom => {
-                            Rect::new(rect.x - f, rect.y + rect.h - 1., rect.w + 2. * f, 2.)
-                        }
-                        Edge::Left => Rect::new(rect.x - 1., rect.y - f, 2., rect.h + 2. * f),
-                        Edge::Right => {
-                            Rect::new(rect.x + rect.w - 1., rect.y - f, 2., rect.h + 2. * f)
-                        }
-                    });
-                }
-            }
             // A panel over the whole opening (Strand) lies on the frame; it does not reshape it.
             let covers = rect.x <= left + 0.5
                 && rect.y <= top + 0.5
@@ -975,7 +958,7 @@ impl Chrome {
             // The open panel's joins belong to the frame (owner 2026-11-26). Leaving out a revealing panel
             // left the frame's straight rim across every open panel's top or bottom; Bead hands the frame the
             // panel at its final place from the first frame, which is Bead's to fix for the pre-slide slivers.
-            if !covers && cut.is_empty() {
+            if !covers {
                 material.push(rect);
                 joined = Some(rect);
             }
@@ -1036,7 +1019,6 @@ impl Chrome {
                         &material[..material.len() - usize::from(inside)],
                         rect,
                         engaged,
-                        &cut,
                     )
                     .map_err(|e| e.to_string())?;
                 Ok(bead::wayland::Decoration {
@@ -1167,7 +1149,6 @@ impl Chrome {
                 body.h + 32. + top_inset,
             ),
             engaged,
-            &[],
         )?;
         let mut hash = std::collections::hash_map::DefaultHasher::new();
         svg.hash(&mut hash);
@@ -1299,7 +1280,7 @@ impl Chrome {
                     let local = |r: Rect| {
                         Rect::new(body.x + r.x - panel.x, body.y + r.y - panel.y, r.w, r.h)
                     };
-                    match chrome.svg(frame, output, &rectangles, trimmed, engaged, &[]) {
+                    match chrome.svg(frame, output, &rectangles, trimmed, engaged) {
                         Ok(svg) => (local(trimmed), Arc::from(svg.into_bytes())),
                         Err(error) => {
                             eprintln!("FRAME_REVEAL_FAILED {error}");

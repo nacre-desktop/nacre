@@ -1337,7 +1337,8 @@ fn control_center_pages_match_goldens() -> bead_test::Result<()> {
 
 /// Owner 2026-11-26: an open control centre (its scene keeps its reveal motion at rest) must not have the frame's
 /// straight rim drawn across it (leaving every revealing panel out of the tiles drew a line under the bar title over
-/// the dashboard). S3: it grows out of its lip and draws its own join, so the frame leaves its rim off there.
+/// the dashboard). S3: it grows out of its lip and draws its own join. R1: the frame keeps its rim, which the panel
+/// covers where it meets the frame (its right edge and, at rest, the top frame): none is cut ahead of the panel.
 #[test]
 fn no_frame_rim_crosses_an_open_control_centre() -> bead_test::Result<()> {
     use crate::placement::{Attachment, Chrome, Frame};
@@ -1363,12 +1364,22 @@ fn no_frame_rim_crosses_an_open_control_centre() -> bead_test::Result<()> {
     )?;
     let bare = frame.tiles(Frame::DEFAULT, output, true, None)?;
     assert!(
-        open.len() != bare.len()
-            || open
+        open.len() == bare.len()
+            && open
                 .iter()
                 .zip(&bare)
-                .any(|(tile, without)| tile.rect != without.rect || tile.svg != without.svg),
-        "the frame draws its straight rim across the open control centre"
+                .all(|(tile, without)| tile.rect == without.rect && tile.svg == without.svg),
+        "the frame changes its tiles (or cuts its rim) for the open control centre"
+    );
+    // Its rim bands (`placement::rim_band`): one along the right frame, one along the top.
+    let band = |thin: fn(&bead::render::Rect) -> f32| {
+        scene.primitives.iter().any(
+            |p| matches!(p, bead::render::Primitive::Rounded { rect, .. } if thin(rect) == 1.5),
+        )
+    };
+    assert!(
+        band(|r| r.w) && band(|r| r.h),
+        "the frame's straight rim crosses the open control centre"
     );
     Ok(())
 }

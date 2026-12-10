@@ -2286,13 +2286,19 @@ fn panels_grow_out_of_their_bar_pill_or_lip_as_one_shape_with_the_frame() -> Res
             Edge::Left => Rect::new(-r, 0., 400. + r, 286.),
             _ => Rect::new(0., -r, 400. + r, 286. + r),
         };
-        let also = if id == "control-center" { 2 } else { 0 };
-        assert_eq!(scene.primitives.len(), 3 + also, "{id}");
+        let also = if id == "control-center" { 3 } else { 0 };
+        assert_eq!(scene.primitives.len(), 4 + also, "{id}");
         assert!(
             matches!(motion.parts[0].1, Primitive::Rounded { rect, radius, .. } if rect == joined && radius == r),
             "{id}"
         );
-        assert_eq!(scene.clips.get(&motion.parts[0].0), Some(&body), "{id}");
+        // Clipped 1 px behind its edge, where it covers the frame's rim (R1).
+        let clip = match edge {
+            Edge::Top => Rect::new(0., -1., 400., 287.),
+            Edge::Left => Rect::new(-1., 0., 401., 286.),
+            _ => Rect::new(0., 0., 401., 286.),
+        };
+        assert_eq!(scene.clips.get(&motion.parts[0].0), Some(&clip), "{id}");
         // Two concave fillets of the frame's rounding outside the joined corners.
         let fillets = match edge {
             Edge::Top => [(-r, 0.), (400., 0.)],
@@ -2307,32 +2313,30 @@ fn panels_grow_out_of_their_bar_pill_or_lip_as_one_shape_with_the_frame() -> Res
                 bead::ui::rect(p)
             );
         }
-        // No tile join: the frame keeps its shape while the panel is open and only leaves its rim off where the
-        // panel meets it, so no straight rim crosses the panel (owner 2026-11-26).
+        // R1: the panel covers the frame's rim along its edge and fillets (a band, not a part), from 1 px behind the edge.
+        let band = match edge {
+            Edge::Top => Rect::new(-r - 1., -1., 402. + 2. * r, 1.5),
+            Edge::Left => Rect::new(-1., -r - 1., 1.5, 288. + 2. * r),
+            _ => Rect::new(399.5, -r - 1., 1.5, 288. + 2. * r),
+        };
+        assert!(
+            scene.primitives.iter().enumerate().any(|(i, p)| !motion
+                .parts
+                .iter()
+                .any(|(part, _)| *part == i)
+                && matches!(p, Primitive::Rounded { rect, .. } if *rect == band)),
+            "{id}: no rim band"
+        );
+        // No tile join and no cut: the frame keeps its shape and its rim while the panel is open; the panel covers the
+        // rim where it meets it, so no straight rim crosses it (owner 2026-11-26) and none goes missing ahead of it.
         let panel = bead::wayland::DecorationPanel {
             scene: &scene,
             origin: Frame::DEFAULT.positioner(attachment)(&scene, None, (1920, 1200)),
         };
-        let open = tiles(Some(panel))?;
-        assert_eq!(open.len(), idle.len(), "{id}");
-        let mut cuts = 0;
-        for (open, idle) in open.iter().zip(&idle) {
-            let open = String::from_utf8_lossy(open);
-            let shape = match (open.find("<mask"), open.find("</mask>")) {
-                (Some(a), Some(b)) => {
-                    cuts += 1;
-                    format!("{}{}", &open[..a], &open[b + "</mask>".len()..])
-                        .replace(r#" mask="url(#cut)""#, "")
-                }
-                _ => open.into_owned(),
-            };
-            assert_eq!(
-                shape,
-                String::from_utf8_lossy(idle),
-                "{id}: the frame joined the panel"
-            );
-        }
-        assert!(cuts > 0, "{id}: the frame's rim crosses the panel");
+        assert!(
+            tiles(Some(panel))? == idle,
+            "{id}: the frame changed for the panel"
+        );
         // Its cold fallback grows the same, so content-ready continues the same morph (it is not placed yet, so
         // only its own edge is square).
         crate::placement::grow_fallback(&mut fallback);
