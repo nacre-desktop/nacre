@@ -346,11 +346,11 @@ commands = [
 ]
 if ai_installed:
     commands.insert(1, ("nacre-ai", "--help"))
-for command in commands:
-    run(*command)
-    located = Path(shutil.which(command[0]))
-    installed = Path("/usr/bin") / command[0]
-    assert located.samefile(installed), (command, str(located), str(installed))
+for argv in commands:
+    run(*argv)
+    located = Path(shutil.which(argv[0]))
+    installed = Path("/usr/bin") / argv[0]
+    assert located.samefile(installed), (argv, str(located), str(installed))
 assert account.read_text() == "fresh fixture, not credentials"
 assert not (home / "Documents/Nacre-Brain").exists()
 print(
