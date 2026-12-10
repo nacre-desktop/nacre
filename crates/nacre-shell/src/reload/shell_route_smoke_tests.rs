@@ -313,6 +313,30 @@ fn nacre_reveal_attachment(route: &str) -> Option<crate::placement::Attachment> 
     }
 }
 
+/// Routes whose CPU reveal frames are references. Only the launcher keeps the frame's joined art and its
+/// compositor reveal plan; the dashboard and the control centre grow out of the frame and draw their own join (S3).
+const REFERENCE_ROUTES: [&str; 3] = ["dashboard", "launcher", "control"];
+const COMPOSITOR_ROUTES: [&str; 1] = ["launcher"];
+/// What the presenter turns a morph's empty origin into: the control centre's right lip, in its scene.
+fn lip_origin(route: &str, scene: &bead::render::Scene) -> (bead::render::Rect, f32) {
+    let config = crate::frame_config::parse(
+        include_bytes!("../../../../shell/frame/behavior.luau"),
+        std::path::Path::new("frame/behavior.luau"),
+    )
+    .expect("frame config");
+    let lip = config
+        .lips
+        .iter()
+        .find(|lip| lip.opens == "control")
+        .and_then(|lip| crate::shell_control::configured_lip(lip, crate::placement::Frame::DEFAULT))
+        .expect("control lip")
+        .rect((1920., 1200.));
+    let (x, y) = surface_global_origin(route, scene);
+    (
+        lip.translated(scene.bounds.x - x as f32, scene.bounds.y - y as f32),
+        lip.w.min(lip.h) / 2.,
+    )
+}
 fn surface_global_origin(route: &str, scene: &bead::render::Scene) -> (i32, i32) {
     crate::placement::Frame::DEFAULT
         .positioner(nacre_reveal_attachment(route).expect("target reveal route"))(
@@ -994,22 +1018,28 @@ fn real_shell_panel_routes_open_and_close_with_prepared_scenes() {
                     let reveal = scene.motion.as_ref().is_some_and(|motion| motion.reveal);
 
                     let mut renderer = TreeCpuRenderer::default();
-                    let opening = plan_with_cpu_preparation(
-                        PreparedPlanRequest {
-                            name,
-                            scene: &scene,
-                            opening: true,
-                            width,
-                            height,
-                            scale: 1.5,
-                            format: PixelFormat::Rgba,
-                        },
-                        &mut renderer,
-                    )
-                    .unwrap_or_else(|error| panic!("{name}: open plan failed: {error}"));
+                    // S3: a morph out of its trigger never takes the compositor path (Bead B0499b).
+                    let morph = scene.motion.as_ref().is_some_and(|m| m.origin.is_some());
+                    let opening = (!morph)
+                        .then(|| {
+                            plan_with_cpu_preparation(
+                                PreparedPlanRequest {
+                                    name,
+                                    scene: &scene,
+                                    opening: true,
+                                    width,
+                                    height,
+                                    scale: 1.5,
+                                    format: PixelFormat::Rgba,
+                                },
+                                &mut renderer,
+                            )
+                            .unwrap_or_else(|error| panic!("{name}: open plan failed: {error}"))
+                        })
+                        .flatten();
                     if reveal {
                         if let Some(opening) = opening {
-                            if ["dashboard", "launcher", "control"].contains(&name) {
+                            if COMPOSITOR_ROUTES.contains(&name) {
                                 verify_or_export_motion_plan(name, 1.5, &scene, &opening);
                                 reveal_timing =
                                     Some((opening.curve, opening.duration.as_secs_f64() * 1000.));
@@ -1018,7 +1048,7 @@ fn real_shell_panel_routes_open_and_close_with_prepared_scenes() {
                                 panic!("{name}: reveal plan must carry compositor contour geometry")
                             });
                             assert!(contour.valid(), "{name}: reveal descriptor validates");
-                            if ["dashboard", "launcher", "control"].contains(&name) {
+                            if COMPOSITOR_ROUTES.contains(&name) {
                                 assert_eq!(
                                     contour.corner_mode,
                                     bead::render::layer_motion::RevealCornerMode::QuadraticCut
@@ -1051,7 +1081,7 @@ fn real_shell_panel_routes_open_and_close_with_prepared_scenes() {
                             reveal_open_routes.push(name);
                         } else {
                             assert!(
-                                !["dashboard", "launcher", "control"].contains(&name),
+                                !COMPOSITOR_ROUTES.contains(&name),
                                 "{name}: required Nacre reveal should be compositor eligible"
                             );
                             reveal_open_fallback_routes.push(name);
@@ -1095,7 +1125,7 @@ fn real_shell_panel_routes_open_and_close_with_prepared_scenes() {
                         .unwrap_or_else(|error| panic!("{name}: scale-1 plan failed: {error}"))
                         .unwrap_or_else(|| panic!("{name}: scale-1 reveal plan unavailable"));
                         assert!(scale_one_plan.reveal.as_ref().is_some_and(|c| c.valid()));
-                        if ["dashboard", "launcher", "control"].contains(&name) {
+                        if COMPOSITOR_ROUTES.contains(&name) {
                             verify_or_export_motion_plan(name, 1., &scene, &scale_one_plan);
                             assert_eq!(
                                 scale_one_plan.reveal.as_ref().unwrap().animated_to,
@@ -1116,19 +1146,23 @@ fn real_shell_panel_routes_open_and_close_with_prepared_scenes() {
                     }
 
                     let mut renderer = TreeCpuRenderer::default();
-                    let closing = plan_with_cpu_preparation(
-                        PreparedPlanRequest {
-                            name,
-                            scene: &scene,
-                            opening: false,
-                            width,
-                            height,
-                            scale: 1.5,
-                            format: PixelFormat::Rgba,
-                        },
-                        &mut renderer,
-                    )
-                    .unwrap_or_else(|error| panic!("{name}: close plan failed: {error}"));
+                    let closing = (!morph)
+                        .then(|| {
+                            plan_with_cpu_preparation(
+                                PreparedPlanRequest {
+                                    name,
+                                    scene: &scene,
+                                    opening: false,
+                                    width,
+                                    height,
+                                    scale: 1.5,
+                                    format: PixelFormat::Rgba,
+                                },
+                                &mut renderer,
+                            )
+                            .unwrap_or_else(|error| panic!("{name}: close plan failed: {error}"))
+                        })
+                        .flatten();
                     if let Some(closing) = closing {
                         assert_eq!(closing.planes.len(), 1, "{name}: one close motion plane");
                         assert!(
@@ -1164,7 +1198,7 @@ fn real_shell_panel_routes_open_and_close_with_prepared_scenes() {
                         compositor_close_routes.push(name);
                     } else {
                         assert!(
-                            !["dashboard", "launcher", "control"].contains(&name),
+                            !COMPOSITOR_ROUTES.contains(&name),
                             "{name}: required Nacre close should retain compositor motion"
                         );
                     }
@@ -1179,24 +1213,42 @@ fn real_shell_panel_routes_open_and_close_with_prepared_scenes() {
                     }
                 }
                 if scene.motion.as_ref().is_some_and(|motion| motion.reveal)
-                    && ["dashboard", "launcher", "control"].contains(&name)
+                    && REFERENCE_ROUTES.contains(&name)
                 {
-                    let contour = opening_reveal_contour(&scene);
+                    // S3: the dashboard and the control centre draw their own join (no frame art or compositor plan);
+                    // the control centre grows out of its lip, which the presenter turns into the scene's origin.
+                    let crop = scene
+                        .motion
+                        .as_ref()
+                        .and_then(|m| m.art.as_ref()?.contour.as_ref())
+                        .map_or(scene.bounds, |contour| contour.crop);
+                    if scene.motion.as_ref().is_some_and(|m| m.origin.is_some()) {
+                        let origin = lip_origin(name, &scene);
+                        scene.motion.as_mut().expect("motion").origin = Some(origin);
+                    }
                     let export_directory = std::env::var_os("NACRE_REVEAL_REFERENCE_DIR")
                         .map(std::path::PathBuf::from);
                     if let Some(directory) = &export_directory {
                         std::fs::create_dir_all(directory)
                             .expect("create reveal reference directory");
                     }
-                    let (curve, duration_ms) = reveal_timing
-                        .expect("target Nacre opening stores its actual compositor timing");
+                    let planned = reveal_timing.is_some();
+                    let (curve, duration_ms) = reveal_timing.unwrap_or_else(|| {
+                        let (duration, curve) =
+                            scene.motion.as_ref().expect("motion").transition(true);
+                        (curve, duration * 1000.)
+                    });
                     let root_origin = surface_global_origin(name, &scene);
                     for scale in [1., 1.5] {
                         for timeline_t in [0., 0.25, 0.5, 0.75, 1.] {
                             let progress = curve.ease(timeline_t);
                             let (width, height, pixels) =
                                 render_legacy_reveal(&scene, progress, scale);
-                            let plan_metadata = format!("{name}-s{scale:.1}-plan.json");
+                            let plan_metadata = if planned {
+                                format!("{name}-s{scale:.1}-plan.json")
+                            } else {
+                                String::new()
+                            };
                             let reference = RevealReference {
                                 route: name,
                                 timeline_t,
@@ -1208,7 +1260,7 @@ fn real_shell_panel_routes_open_and_close_with_prepared_scenes() {
                                 logical_size: (scene.bounds.w, scene.bounds.h),
                                 scene_bounds: scene.bounds,
                                 scene_offset: scene.offset,
-                                crop: contour.crop,
+                                crop,
                                 surface_origin: root_origin,
                                 width,
                                 height,
@@ -1247,7 +1299,7 @@ fn real_shell_panel_routes_open_and_close_with_prepared_scenes() {
             );
         }
     }
-    for route in ["dashboard", "launcher", "control"] {
+    for route in COMPOSITOR_ROUTES {
         assert!(
             compositor_close_routes.contains(&route),
             "{route}: real shell route produces a compositor-driven close plan"
@@ -1260,7 +1312,7 @@ fn real_shell_panel_routes_open_and_close_with_prepared_scenes() {
     assert!(
         reveal_open_fallback_routes
             .iter()
-            .all(|route| !["dashboard", "launcher", "control"].contains(route)),
+            .all(|route| !COMPOSITOR_ROUTES.contains(route)),
         "required Nacre reveals must not retain the stock compositor fallback"
     );
     assert!(

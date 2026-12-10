@@ -1335,12 +1335,11 @@ fn control_center_pages_match_goldens() -> bead_test::Result<()> {
     Ok(())
 }
 
-/// Owner 2026-11-26: an open control centre (its scene keeps its reveal motion at rest) is joined into the frame.
-/// Leaving every revealing panel out of the tiles drew the frame's straight rim across the open panel: a line
-/// under the bar title over the dashboard, the control centre's join popping in when its slide ended, and the
-/// launcher sitting over the bottom strip instead of growing out of it.
+/// Owner 2026-11-26: an open control centre (its scene keeps its reveal motion at rest) must not have the frame's
+/// straight rim drawn across it (leaving every revealing panel out of the tiles drew a line under the bar title over
+/// the dashboard). S3: it grows out of its lip and draws its own join, so the frame leaves its rim off there.
 #[test]
-fn the_frame_joins_an_open_control_centre() -> bead_test::Result<()> {
+fn no_frame_rim_crosses_an_open_control_centre() -> bead_test::Result<()> {
     use crate::placement::{Attachment, Chrome, Frame};
     let _live = crate::placement::LIVE_TEST
         .lock()

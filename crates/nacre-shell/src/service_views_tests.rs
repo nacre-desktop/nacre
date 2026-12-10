@@ -704,12 +704,15 @@ fn real_bar_calendar_action_enqueues_a_view_and_audio_scroll_does_not_toggle_it(
     );
     runtime.stage(UiEvent::Release)?;
     runtime.commit();
-    // Owner 2026-11-14: a status click opens its section in the docked control panel.
+    // Owner 2026-11-14: a status click opens its section in the docked control panel, which grows out of the
+    // pressed pill (S3): its footprint on the bar's bottom edge.
     let received = events.lock().unwrap();
     assert!(
         matches!(received.as_slice(),
-            [UiEvent::CompanionSelect { view, toggle:false, center:None, .. }, UiEvent::CompanionModel(model)]
-                if view == "control" && model.get("cc.detail") == Some(&Value::Text("notifications".into()))),
+            [UiEvent::CompanionSelect { view, toggle:false, center:None, origin: Some((pill, 0.)), .. }, UiEvent::CompanionModel(model)]
+                if view == "control" && model.get("cc.detail") == Some(&Value::Text("notifications".into()))
+                    && pill.y == crate::placement::Frame::current().top && pill.h == 0.
+                    && pill.x < notifications.0 && notifications.0 < pill.x + pill.w),
         "{received:?} at {notification_anchor}"
     );
     drop(received);

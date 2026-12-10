@@ -1072,6 +1072,9 @@ fn start(
                 primary.renderer = renderer;
             }
         }
+        for view in views.values_mut() {
+            placement::grow_fallback(&mut view.fallback);
+        }
         // Drag guides are transient utility surfaces; keep their CPU renderer
         // even when benchmarking the content panels with GL.
         views.insert(pearls::GUIDE_VIEW.into(), pearls::guide_spec(&colors)?);

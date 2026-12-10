@@ -647,6 +647,7 @@ fn the_joined_art_leaves_the_frame_strip_rows_to_the_strip() -> Result<()> {
             &frame.material((w, h)),
             decoration.rect,
             true,
+            &[],
         )?;
         assert!(
             *decoration.svg == *frame_only.as_bytes(),

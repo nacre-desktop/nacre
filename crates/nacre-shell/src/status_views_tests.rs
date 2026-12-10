@@ -2229,3 +2229,119 @@ fn panel_motion_is_one_ease_in_out_and_fallbacks_carry_their_views_id() -> Resul
     assert!(has_id("status/peek.luau", &id)?, "peek lacks {id}");
     Ok(())
 }
+
+#[test]
+fn panels_grow_out_of_their_bar_pill_or_lip_as_one_shape_with_the_frame() -> Result<()> {
+    let _live = crate::placement::LIVE_TEST
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
+    use crate::placement::{Attachment, Chrome, Frame};
+    use crate::popouts::{PANEL_MOTION_IDS, grows_from_frame};
+    use bead::{
+        core::Edge,
+        render::{Primitive, Rect},
+    };
+    let colors = bead::render::Palette::read(&root().join("palette.json"))?;
+    let frame = Chrome::new(Attachment::Attached(Edge::Top), &colors)?;
+    let tiles = |panel: Option<bead::wayland::DecorationPanel<'_>>| -> Result<Vec<Arc<[u8]>>> {
+        let tiles = frame.tiles(Frame::DEFAULT, (1920, 1200), true, panel)?;
+        Ok(tiles.into_iter().map(|tile| tile.svg).collect())
+    };
+    let idle = tiles(None)?;
+    let (body, r) = (Rect::new(0., 0., 400., 286.), Frame::DEFAULT.rounding);
+    let geometry = |parts: &[(usize, Primitive)]| {
+        parts
+            .iter()
+            .map(|(_, p)| bead::ui::rect(p))
+            .collect::<Vec<_>>()
+    };
+    for id in PANEL_MOTION_IDS {
+        let (edge, attachment) = match id {
+            "dashboard" => (Edge::Top, Attachment::Attached(Edge::Top)),
+            "control-center" => (Edge::Right, Attachment::ControlCenter),
+            "chat" => (Edge::Left, Attachment::Attached(Edge::Left)),
+            "launcher" => (Edge::Bottom, Attachment::Attached(Edge::Bottom)),
+            _ => (Edge::Top, Attachment::Popout),
+        };
+        let chrome = Chrome::new(attachment, &colors)?;
+        let mut scene = crate::sound::fallback(colors.get("surface")?);
+        let motion = scene.motion.as_mut().ok_or("motion")?;
+        (motion.id, motion.edge, motion.reveal, motion.fade) = (id.into(), edge, true, false);
+        let mut fallback = scene.clone();
+        chrome.decorate_with(Frame::DEFAULT, &mut scene)?;
+        let motion = scene.motion.as_ref().ok_or("motion")?;
+        if id == "launcher" {
+            // The launcher keeps its bottom slide and the frame's joined art.
+            assert!(grows_from_frame(id).is_none() && motion.art.is_some());
+            continue;
+        }
+        // reveal_from="trigger" for every pill or lip panel; the dashboard grows full width out of the bar.
+        assert_eq!(motion.origin.is_some(), id != "dashboard", "{id}");
+        assert!(motion.art.is_none(), "{id}: no frame art");
+        assert_eq!(motion.body, Some(body), "{id}");
+        // The body box reaches the frame's rounding behind its edge, clipped flush there: square joined corners. The
+        // control centre also meets the top frame at rest: square there too, with that side's fillets (not parts).
+        let joined = match edge {
+            Edge::Top => Rect::new(0., -r, 400., 286. + r),
+            Edge::Left => Rect::new(-r, 0., 400. + r, 286.),
+            _ => Rect::new(0., -r, 400. + r, 286. + r),
+        };
+        let also = if id == "control-center" { 2 } else { 0 };
+        assert_eq!(scene.primitives.len(), 3 + also, "{id}");
+        assert!(
+            matches!(motion.parts[0].1, Primitive::Rounded { rect, radius, .. } if rect == joined && radius == r),
+            "{id}"
+        );
+        assert_eq!(scene.clips.get(&motion.parts[0].0), Some(&body), "{id}");
+        // Two concave fillets of the frame's rounding outside the joined corners.
+        let fillets = match edge {
+            Edge::Top => [(-r, 0.), (400., 0.)],
+            Edge::Right => [(400. - r, -r), (400. - r, 286.)],
+            _ => [(0., -r), (0., 286.)],
+        };
+        assert_eq!(motion.parts.len(), 3, "{id}");
+        for ((_, p), (x, y)) in motion.parts[1..].iter().zip(fillets) {
+            assert!(
+                matches!(p, Primitive::Polyline { rect, closed: true, fill: Some(_), .. } if *rect == Rect::new(x, y, r, r)),
+                "{id}: {:?}",
+                bead::ui::rect(p)
+            );
+        }
+        // No tile join: the frame keeps its shape while the panel is open and only leaves its rim off where the
+        // panel meets it, so no straight rim crosses the panel (owner 2026-11-26).
+        let panel = bead::wayland::DecorationPanel {
+            scene: &scene,
+            origin: Frame::DEFAULT.positioner(attachment)(&scene, None, (1920, 1200)),
+        };
+        let open = tiles(Some(panel))?;
+        assert_eq!(open.len(), idle.len(), "{id}");
+        let mut cuts = 0;
+        for (open, idle) in open.iter().zip(&idle) {
+            let open = String::from_utf8_lossy(open);
+            let shape = match (open.find("<mask"), open.find("</mask>")) {
+                (Some(a), Some(b)) => {
+                    cuts += 1;
+                    format!("{}{}", &open[..a], &open[b + "</mask>".len()..])
+                        .replace(r#" mask="url(#cut)""#, "")
+                }
+                _ => open.into_owned(),
+            };
+            assert_eq!(
+                shape,
+                String::from_utf8_lossy(idle),
+                "{id}: the frame joined the panel"
+            );
+        }
+        assert!(cuts > 0, "{id}: the frame's rim crosses the panel");
+        // Its cold fallback grows the same, so content-ready continues the same morph (it is not placed yet, so
+        // only its own edge is square).
+        crate::placement::grow_fallback(&mut fallback);
+        let cold = fallback.motion.as_ref().ok_or("fallback motion")?;
+        assert_eq!(
+            (cold.body, cold.origin, geometry(&cold.parts[1..])),
+            (motion.body, motion.origin, geometry(&motion.parts[1..])),
+            "{id}"
+        );
+    }
+    Ok(())
+}

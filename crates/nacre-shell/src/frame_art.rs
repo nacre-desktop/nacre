@@ -45,9 +45,9 @@ pub fn handle(
 /// the dwell to the open panel changes nothing but the glow. With reduced motion the charging look
 /// is static.
 ///
-/// B0279: the lip's own `surface` plate is part of the art. While a side lip's panel opens
-/// (`attach` 0 free, 1 docked) the plate fades out and the pill rides on the panel's inner edge as
-/// its tab, where the glow also answers `hovered`. The left (chat) lip's tab is drawn by the chat
+/// B0279: the lip's own `surface` plate is part of the art. While a side lip's panel grows out of the lip
+/// (`attach` 0 free, 1 docked; S3) the plate stays with the free lip and the pill alone rides on the panel's
+/// inner edge as its tab, where the glow also answers `hovered`. The left (chat) lip's tab is drawn by the chat
 /// app on its own panel (B0304 `tab_lips`).
 ///
 /// With `top_tab` the top lip draws the same picture rotated (join side up, `TOP_TAB`): at rest only
@@ -119,20 +119,10 @@ fn grabber_mode(
     };
     let cx = rest + (docked - rest) * attach;
     let (x, y) = (cx - thick / 2., (h - long) / 2.);
-    // Owner 2026-11-16: beside the panel's sheen rim a docked side plate read as a black block, so it
-    // fades out as the panel opens and the docked side tab is the pill alone.
-    let mut body = if !top {
-        if attach <= 0. {
-            plate(w, h, 0., surface)
-        } else if attach < 1. {
-            format!(
-                r#"<g opacity="{}">{}</g>"#,
-                1. - attach,
-                plate(w, h, 0., surface)
-            )
-        } else {
-            String::new()
-        }
+    // Owner 2026-11-16: a docked side plate read as a black block. S3: the panel grows out of the lip (Bead
+    // B0499b), so a plate riding beside the morphing body was a second piece: the tab is the pill alone.
+    let mut body = if !top && attach <= 0. {
+        plate(w, h, 0., surface)
     } else {
         String::new()
     };
@@ -419,14 +409,19 @@ mod tests {
         // Free: the plate is the whole lip, exactly as before.
         let free = grabber(&lip(Edge::Right), (10., 144.), idle(), A, S, false).unwrap();
         assert!(free.contains(r#"<rect width="10" height="144" fill="rgb(40,50,60)"/>"#));
-        // Half way: the whole plate at half opacity.
-        let half = at(0.5, false);
-        assert!(
-            half.contains(
-                r#"<g opacity="0.5"><rect width="10" height="144" fill="rgb(40,50,60)"/></g>"#
-            ),
-            "{half}"
-        );
+        // Riding the morph (S3): the body grows out of the lip, so no plate rides beside it as a second piece;
+        // the pill alone slides onto the join.
+        for attach in [0.001, 0.5, 0.999] {
+            let ride = at(attach, false);
+            assert!(
+                !ride.contains(r#"fill="rgb(40,50,60)""#),
+                "{attach}: {ride}"
+            );
+            assert!(
+                ride.contains(r#"width="8" height="72""#),
+                "{attach}: {ride}"
+            );
+        }
         // Docked: the swollen pill alone, no plate; hover adds the glow around it.
         let tab = at(1., false);
         assert!(
@@ -700,7 +695,8 @@ mod tests {
             ),
             "{opened}"
         );
-        assert_eq!(opened.matches("<rect").count(), 2, "{opened}");
+        // The pill alone: the rest box keeps the plate (S3).
+        assert_eq!(opened.matches("<rect").count(), 1, "{opened}");
         let rest_box = LipState { attach: 0., ..open };
         assert_eq!(
             grabber(&lip(Edge::Right), (10., 144.), rest_box, A, S, false)

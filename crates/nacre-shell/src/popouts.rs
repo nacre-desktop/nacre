@@ -27,6 +27,12 @@ pub const PANEL_MOTION_IDS: [&str; 13] = [
     "tray-panel",
 ];
 pub const PANEL_MOTION_SECONDS: f64 = 0.36;
+/// Every panel above but the launcher (its bottom slide stays) grows out of the frame as one shape with it
+/// (`placement::grow`, Bead B0499); `Some(true)` morphs it out of the pill or lip that opened it. The dashboard
+/// grows full width out of the bar. `None` keeps the frame's joined art.
+pub fn grows_from_frame(id: &str) -> Option<bool> {
+    (id != "launcher" && PANEL_MOTION_IDS.contains(&id)).then_some(id != "dashboard")
+}
 pub fn panel_motion(motion: &mut bead::render::Motion) {
     use bead::core::animation::Curve::EaseInOut;
     if PANEL_MOTION_IDS.contains(&motion.id.as_str()) {
@@ -583,6 +589,8 @@ pub fn chat(
         motion.reveal = true;
         motion.fade = false;
     }
+    // The sidebar runs in its own app, outside the shell's views (main.rs grows theirs).
+    crate::placement::grow_fallback(&mut fallback);
     let cold = fallback.clone();
     Ok(PanelSpec {
         position: Some(crate::placement::Frame::default().positioner(
@@ -686,6 +694,7 @@ pub fn control_center(
                 fill,
                 border: None,
             }];
+            crate::placement::grow_fallback(&mut scene);
             Some(scene)
         })),
         renderer: RendererKind::Cpu,
