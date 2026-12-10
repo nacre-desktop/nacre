@@ -20,6 +20,8 @@ BACKEND_FILES = {
     # The benchmark harness starts and queries its own private nested Niri.
     "tools/bench/noctalia/bench.py",
     "tools/bench/noctalia/stage.sh",
+    # The VM gate drives the Hyprland inside its own throwaway guest.
+    "packaging/arch/test-vm.py",
 }
 EXCLUDED = {
     ".git",
