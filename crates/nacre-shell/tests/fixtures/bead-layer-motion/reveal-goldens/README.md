@@ -9,12 +9,18 @@ Each route has samples at elapsed progress 0, 0.25, 0.5, 0.75, and 1 at scales 1
 1.5. PNG files contain the full layer-surface buffer canvas (origin 0,0) as
 premultiplied RGBA8 channel bytes. Each per-frame JSON also records scene bounds,
 scene offset, the layer surface's output-global origin, contour crop coordinates,
-elapsed sample time, and eased progress. Each route/scale also has
+elapsed sample time, and eased progress. The launcher's route/scale also has
 a `-plan.json` file containing the exact `LayerMotionPlan` plane tuples and
 root-local reveal descriptor sent toward Bead, plus a `-atlas.png` image of the
 plan's content atlas. Nacre-Niri uses those files and the full-root PNGs to
 compare compositor output against the existing `RevealArt.draw` result; these
 are not screenshots from a live compositor.
+
+The dashboard and the control centre grow out of the frame and draw their own
+join (S3, Bead B0499): no frame art, so no compositor plan or atlas, and their
+JSON names no plan (`crop` is the scene bounds). The control centre morphs out
+of its right lip; the test sets the lip, in its scene, as the motion's origin,
+as the presenter does.
 
 The plan's `terminal` entry refers to its existing `t1.00.png`. The route test
 independently compares Bead's setup-time terminal snapshot with a fresh legacy

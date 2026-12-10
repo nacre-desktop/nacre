@@ -1,10 +1,10 @@
 {
-  "content_atlas": "dashboard-s1.0-atlas.png",
+  "content_atlas": "",
   "crop": {
-    "height": 684.0,
+    "height": 714.0,
     "width": 1048.0,
     "x": -32.0,
-    "y": -2.0
+    "y": -32.0
   },
   "curve": "EaseInOut",
   "duration_ms": 360.0,
@@ -13,7 +13,7 @@
   "height": 714,
   "logical_height": 714.0,
   "logical_width": 1048.0,
-  "plan_metadata": "dashboard-s1.0-plan.json",
+  "plan_metadata": "",
   "route": "dashboard",
   "sample_time_ms": 0.0,
   "scale": 1.0,
