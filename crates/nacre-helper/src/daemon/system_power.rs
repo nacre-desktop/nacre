@@ -11,7 +11,6 @@ use nacre_protocol::core_services::{
 use std::{
     collections::{BTreeMap, HashMap},
     path::{Path, PathBuf},
-    process::Stdio,
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc, Mutex, OnceLock, PoisonError,
@@ -67,21 +66,13 @@ fn correct(
     (Some(false), state)
 }
 
-/// `online` (ACPI _PSR) and `status` (_BST) are evaluated by the firmware on every read, and with a
-/// wedged EC they block in the kernel, uninterruptibly, for seconds (owner 2026-12-10: a 19 s start,
-/// then a SIGKILL that took 80 s while the writer lease stayed held). So a child `cat` reads them: it
-/// holds none of the daemon's files, and a stuck one is left behind, never waited on. `type` is static
-/// in the power-supply core (no driver call), so the plan is read here.
-async fn read_kernel(root: &Path) -> Option<Kernel> {
-    async fn cat(path: PathBuf) -> Option<String> {
-        let mut child = tokio::process::Command::new("cat");
-        child.arg(path).stdin(Stdio::null()).stderr(Stdio::null());
-        let output = child.output().await.ok()?;
-        output
-            .status
-            .success()
-            .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
-    }
+/// The kernel's power-supply facts, read on an offload thread through `read_firmware_file` (`online`
+/// and `status` are ACPI _PSR and _BST, which block uninterruptibly on a wedged EC). `type` is static
+/// in the power-supply core (no driver call), so the plan is read directly. A child may take up to
+/// `LAST_KNOWN` to answer: callers stop waiting at `READ_TIMEOUT`, and a late answer becomes the last
+/// known one.
+fn read_kernel(root: &Path) -> Option<Kernel> {
+    let read = |path: PathBuf| crate::process::read_firmware_file(&path, LAST_KNOWN);
     let (mut mains, mut batteries) = (vec![], vec![]);
     for entry in std::fs::read_dir(root).ok()?.flatten().take(64) {
         match std::fs::read_to_string(entry.path().join("type"))
@@ -98,13 +89,13 @@ async fn read_kernel(root: &Path) -> Option<Kernel> {
     }
     let mut plugged = false;
     for supply in &mains {
-        plugged |= cat(supply.join("online")).await? == "1";
+        plugged |= read(supply.join("online"))? == "1";
     }
     let mut status = vec![];
     for battery in batteries.iter().filter(|_| plugged) {
         // A peripheral's battery (a mouse, a headset) is not the laptop's.
-        if cat(battery.join("scope")).await.as_deref() != Some("Device") {
-            status.extend(cat(battery.join("status")).await);
+        if read(battery.join("scope")).as_deref() != Some("Device") {
+            status.extend(read(battery.join("status")));
         }
     }
     Some(Kernel { plugged, status })
@@ -154,7 +145,11 @@ impl PowerSupply {
             self.0.reads.fetch_add(1, Ordering::Relaxed);
             let reader = self.0.clone();
             tokio::spawn(async move {
-                let kernel = read_kernel(&reader.root).await;
+                let root = reader.root.clone();
+                let kernel = crate::process::offload(move || read_kernel(&root))
+                    .await
+                    .ok()
+                    .flatten();
                 *reader.last.lock().unwrap_or_else(PoisonError::into_inner) =
                     Some((Instant::now(), kernel));
                 reader.busy.store(false, Ordering::Release);

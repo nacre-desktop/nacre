@@ -498,3 +498,121 @@ fn run_offloaded(job: Job) -> std::result::Result<(), Offloaded> {
         .map_err(|_| Offloaded)?;
     Ok(())
 }
+
+/// Paths with a firmware read in progress (`None`) or abandoned after its bound (`Some`: the child
+/// still runs; a later call reaps it).
+static FIRMWARE_READS: std::sync::Mutex<
+    std::collections::BTreeMap<std::path::PathBuf, Option<std::process::Child>>,
+> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// Reads a file that firmware serves on every read: ACPI `online` (_PSR) and `status` (_BST) of a
+/// power supply, an asus-wmi LED's `brightness`. With a wedged embedded controller such a read
+/// blocks in the kernel, uninterruptibly, and a thread stuck there keeps the whole process and its
+/// files (the daemon's writer lease) alive past SIGKILL (owner 2026-12-10). So a child `cat` reads
+/// it, holding none of our files: one child per path at a time (while one is stuck, reads of that
+/// path fail at once), a read slower than `bound` fails, and its child is never waited on.
+/// The trimmed contents; `None` when missing, unreadable, busy or late.
+pub fn read_firmware_file(path: &std::path::Path, bound: Duration) -> Option<String> {
+    let lock = || {
+        FIRMWARE_READS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    };
+    {
+        let mut reads = lock();
+        reads.retain(|_, child| match child {
+            Some(child) => !matches!(child.try_wait(), Ok(Some(_))),
+            None => true,
+        });
+        if reads.contains_key(path) {
+            return None;
+        }
+        reads.insert(path.to_path_buf(), None);
+    }
+    let child = Command::new("cat")
+        .arg(path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn();
+    let Ok(mut child) = child else {
+        lock().remove(path);
+        return None;
+    };
+    match child.wait_timeout(bound) {
+        Ok(Some(status)) => {
+            lock().remove(path);
+            let mut text = String::new();
+            let read = child.stdout.take()?.read_to_string(&mut text);
+            (status.success() && read.is_ok()).then(|| text.trim().to_owned())
+        }
+        _ => {
+            lock().insert(path.to_path_buf(), Some(child));
+            None
+        }
+    }
+}
+
+#[cfg(test)]
+mod firmware_tests {
+    use super::*;
+    use std::time::Instant;
+
+    /// Threads of this process blocked opening a FIFO: a firmware read done in-process would show here.
+    fn threads_opening_a_fifo() -> usize {
+        std::fs::read_dir("/proc/self/task")
+            .unwrap()
+            .flatten()
+            .filter(|task| {
+                std::fs::read_to_string(task.path().join("wchan")).is_ok_and(|wchan| {
+                    wchan.contains("wait_for_partner") || wchan.contains("fifo_open")
+                })
+            })
+            .count()
+    }
+
+    #[test]
+    fn a_stuck_firmware_read_fails_in_time_and_never_pins_this_process() {
+        let dir = tempfile::tempdir().unwrap();
+        let plain = dir.path().join("online");
+        std::fs::write(&plain, "1\n").unwrap();
+        let bound = Duration::from_millis(300);
+        assert_eq!(read_firmware_file(&plain, bound).as_deref(), Some("1"));
+        assert_eq!(read_firmware_file(&dir.path().join("missing"), bound), None);
+        // A FIFO stands in for _PSR on a wedged EC: the read fails within its bound...
+        let stuck = dir.path().join("status");
+        assert!(Command::new("mkfifo")
+            .arg(&stuck)
+            .status()
+            .unwrap()
+            .success());
+        let asked = Instant::now();
+        assert_eq!(read_firmware_file(&stuck, bound), None);
+        assert!(asked.elapsed() < Duration::from_secs(2));
+        // ...the waiting is the child's, not any thread of ours...
+        assert_eq!(threads_opening_a_fifo(), 0);
+        // ...and while that child is stuck, the path is not read again (no pile of children).
+        let asked = Instant::now();
+        assert_eq!(read_firmware_file(&stuck, bound), None);
+        assert!(asked.elapsed() < Duration::from_millis(200));
+        assert!(matches!(
+            FIRMWARE_READS.lock().unwrap().get(&stuck),
+            Some(Some(_))
+        ));
+        // Once the stuck child finishes, a later call reaps it.
+        use std::os::unix::fs::OpenOptionsExt;
+        let fifo = std::fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(nix::fcntl::OFlag::O_NONBLOCK.bits())
+            .open(&stuck);
+        drop(fifo.map(|mut fifo| fifo.write_all(b"Charging\n")));
+        for _ in 0..200 {
+            let _ = read_firmware_file(&plain, bound);
+            if !FIRMWARE_READS.lock().unwrap().contains_key(&stuck) {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!FIRMWARE_READS.lock().unwrap().contains_key(&stuck));
+    }
+}

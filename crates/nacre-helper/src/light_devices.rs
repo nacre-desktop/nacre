@@ -71,19 +71,14 @@ fn entries(directory: &Path) -> Vec<PathBuf> {
     }
 }
 
+/// LED and backlight attributes can be firmware-served (asus-wmi `brightness` is an ACPI WMI call):
+/// read through a child, so a wedged EC never pins the daemon's scan thread.
 fn integer(path: &Path) -> Option<i64> {
-    match fs::read_to_string(path) {
-        Ok(value) => match value.trim().parse::<i64>() {
-            Ok(value) if value >= 0 => Some(value),
-            _ => {
-                eprintln!("Light device value: invalid nonnegative integer");
-                None
-            }
-        },
-        Err(error) => {
-            if error.kind() != io::ErrorKind::NotFound {
-                eprintln!("Light device value: {error}");
-            }
+    let value = crate::process::read_firmware_file(path, std::time::Duration::from_millis(500))?;
+    match value.parse::<i64>() {
+        Ok(value) if value >= 0 => Some(value),
+        _ => {
+            eprintln!("Light device value: invalid nonnegative integer");
             None
         }
     }
@@ -537,6 +532,29 @@ mod tests {
         })?;
         assert_eq!(found["ddc"], json!([]));
         Ok(())
+    }
+
+    #[test]
+    fn a_stuck_keyboard_light_read_is_skipped_in_time() {
+        // asus-wmi's `brightness` is an ACPI call; a FIFO stands in for one stuck on a wedged EC.
+        let root = tempfile::tempdir().unwrap();
+        let led = root.path().join("class/leds/asus::kbd_backlight");
+        std::fs::create_dir_all(&led).unwrap();
+        std::fs::write(led.join("max_brightness"), "3\n").unwrap();
+        let brightness = led.join("brightness");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&brightness)
+            .status();
+        assert!(made.unwrap().success());
+        let asked = std::time::Instant::now();
+        assert_eq!(sys_device(&led, "keyboard"), None);
+        assert!(asked.elapsed() < std::time::Duration::from_secs(2));
+        use std::{io::Write, os::unix::fs::OpenOptionsExt};
+        let fifo = std::fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(nix::fcntl::OFlag::O_NONBLOCK.bits())
+            .open(&brightness);
+        drop(fifo.map(|mut fifo| fifo.write_all(b"1\n")));
     }
 
     #[test]
