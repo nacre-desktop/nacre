@@ -466,9 +466,7 @@ fn grows(motion: &bead::render::Motion) -> bool {
 /// the body at rest also meets the frame on other sides (`also`: the full-height control centre, a popout docked at
 /// the right edge) its corners there are square too, and those sides' fillets join it there (Bead B0506 poses them at
 /// its leading corners). R1: the panel (its clip and `fillets`), not the frame, covers the frame's rim where it meets it.
-/// U1 (owner: "slide in with their full height"): the one rule for every panel (`popouts::PANEL_MOTION_IDS`). It slides
-/// out of its edge at its full span there: only its depth grows (a reveal with no trigger), and its content slides
-/// with the growing edge.
+/// U1: it slides out of its edge like every panel (`slide_out`).
 fn grow(
     scene: &mut Scene,
     fill: [u8; 4],
@@ -529,17 +527,23 @@ fn grow(
         .map(|i| (i, scene.primitives[i].clone()))
         .collect();
     let motion = scene.motion.as_mut().ok_or("motion")?;
-    motion.body = Some(body);
     motion.parts = parts;
-    // The content's far side rides the growing edge: it slides the body's whole depth.
-    let depth = if edge.inward().0 == 0. {
+    slide_out(motion, body);
+    scene.prepared.clear();
+    Ok(())
+}
+/// U1 (owner: "slide in with their full height, not gain like height and width both"; C: cards too): the one opening
+/// of every panel (`popouts::PANEL_MOTION_IDS`), grown out of the frame or a card. It slides out of its edge
+/// (`motion.edge`) at its full span there: a reveal with no trigger, so only its depth grows, and its content slides the
+/// whole depth, its far side riding the growing edge.
+fn slide_out(motion: &mut bead::render::Motion, body: Rect) {
+    let depth = if motion.edge.inward().0 == 0. {
         body.h
     } else {
         body.w
     };
-    (motion.fade, motion.slide_distance) = (false, Some(depth));
-    scene.prepared.clear();
-    Ok(())
+    (motion.reveal, motion.fade, motion.origin) = (true, false, None);
+    (motion.body, motion.slide_distance) = (Some(body), Some(depth));
 }
 /// A cold fallback grows like its view, so content-ready continues the same reveal.
 /// shortcut: takes the frame at spec time; a later border toggle keeps it until the shell restarts.
@@ -1072,6 +1076,16 @@ impl Chrome {
                 Rect::new(body.x + piece.x, body.y + piece.y, piece.w, piece.h),
                 path,
             ));
+        }
+        // C: a panel as a card (a pearl, detached, or with no frame) slides out of its edge like every panel, with no
+        // fillets. Bead (B0506) poses its border pieces as the body's parts: the joined side's stay, the far side's
+        // ride the growing edge.
+        if let Some(motion) = scene
+            .motion
+            .as_mut()
+            .filter(|m| crate::popouts::PANEL_MOTION_IDS.contains(&m.id.as_str()))
+        {
+            slide_out(motion, body);
         }
         scene.prepared.clear();
         Ok(())

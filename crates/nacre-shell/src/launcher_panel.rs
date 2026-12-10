@@ -6,21 +6,8 @@ use bead::{
     wayland::PanelSpec,
 };
 use std::path::PathBuf;
-/// No border (A): the launcher rises 24 px from below with a fade (owner's pick, "rise"), never growing
-/// from an edge or the logo (180 ms out-quint; close 120 ms ease-in).
-pub fn island_motion(motion: &mut bead::render::Motion) {
-    motion.edge = Edge::Bottom;
-    motion.duration = 0.18;
-    motion.auto_open = false;
-    motion.spring = false;
-    motion.curve = Some(bead::core::animation::Curve::OutQuint);
-    motion.return_duration = Some(0.12);
-    motion.return_curve = Some(bead::core::animation::Curve::InCubic);
-    motion.fade = true;
-    motion.reveal = false;
-    motion.slide_distance = Some(24.);
-}
-/// The card's surface origin: body centred on the output, 13 px above its bottom edge.
+/// No border: the card's surface origin, body centred on the output, 13 px above its bottom edge. It slides up out of
+/// its bottom edge like every panel (`placement::slide_out`).
 fn island_origin(scene: &bead::render::Scene, output: (i32, i32)) -> (i32, i32) {
     let body = crate::placement::body(scene);
     (
@@ -83,12 +70,7 @@ pub fn spec(
         fallback_factory: None,
         renderer: bead::render::RendererKind::Cpu,
         factory: std::sync::Arc::new(move |open| {
-            let mut cold = cold.clone();
-            if !crate::placement::Frame::current().bordered
-                && let Some(motion) = &mut cold.motion
-            {
-                island_motion(motion);
-            }
+            let cold = cold.clone();
             let session = bead::ui::Session::new(
                 "shell".into(),
                 "ui/main.luau".into(),
@@ -133,7 +115,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn island_launcher_rises_at_the_bottom_centre_and_frame_keeps_the_drawer() {
+    fn island_launcher_sits_at_the_bottom_centre_and_frame_keeps_the_drawer() {
         let mut scene = bead::render::Scene::empty(1164., 654.);
         scene.bounds = Rect::new(-32., -32., 1164., 654.);
         scene.primitives = vec![Primitive::Rounded {

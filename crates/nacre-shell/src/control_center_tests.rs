@@ -1477,8 +1477,8 @@ fn sheet_pages_match_goldens() -> bead_test::Result<()> {
                 motion.reveal,
                 motion.slide_distance
             ),
-            (bead::core::Edge::Right, false, !card, Some(480.)),
-            "the card slides in its whole width, the frame drawer grows from its pill"
+            (bead::core::Edge::Right, false, true, None),
+            "card or drawer, the view authors no opening; the chrome slides it"
         );
         if card {
             golden(&format!("sheet-{name}"), &mut h, 1.)?;

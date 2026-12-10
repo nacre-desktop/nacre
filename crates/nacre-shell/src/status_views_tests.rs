@@ -2284,24 +2284,93 @@ fn every_panel_follows_one_motion_rule_out_of_the_frame() -> Result<()> {
         panel_motion(motion);
         let mut fallback = scene.clone();
         chrome.decorate_with(Frame::DEFAULT, &mut scene)?;
+        // One opening for every form of the panel: grown out of the frame, a card with no frame and, for the panels
+        // that detach, a pearl card (C). Each takes the token and slides out of its edge with no trigger: only its
+        // depth grows, its span along the edge never changes, and its content slides with the growing edge.
+        let along = edge.inward().0 == 0.;
+        let depth = if along { 286. } else { 400. };
+        let growing = |r: Rect| match edge {
+            Edge::Top => r.y + r.h,
+            Edge::Bottom => r.y,
+            Edge::Left => r.x + r.w,
+            Edge::Right => r.x,
+        };
+        let mut forms = vec![("frame", scene.clone())];
+        let mut cards = vec![(
+            "no frame",
+            Chrome::new(attachment, &colors)?,
+            Frame {
+                bordered: false,
+                ..Frame::DEFAULT
+            },
+        )];
+        if matches!(id, "chat" | "launcher" | "dashboard" | "control-center") {
+            cards.push((
+                "card",
+                Chrome::new(Attachment::Pearl, &colors)?,
+                Frame::DEFAULT,
+            ));
+        }
+        for (form, chrome, frame) in cards {
+            // Whatever the view authors (a card slid its height with a fade), the shared code sets the opening.
+            let mut card = fallback.clone();
+            let motion = card.motion.as_mut().ok_or("motion")?;
+            (motion.reveal, motion.fade, motion.slide_distance) = (false, true, Some(24.));
+            chrome.decorate_with(frame, &mut card)?;
+            forms.push((form, card));
+        }
+        for (form, scene) in &forms {
+            let motion = scene.motion.as_ref().ok_or("motion")?;
+            // One speed: the token, open and close.
+            check(
+                &mut wrong,
+                (
+                    motion.duration,
+                    motion.return_duration,
+                    motion.curve,
+                    motion.return_curve,
+                ) == (
+                    PANEL_MOTION_SECONDS,
+                    Some(PANEL_MOTION_SECONDS),
+                    Some(EaseInOut),
+                    Some(EaseInOut),
+                ),
+                format!("{id}: token ({form})"),
+            );
+            check(
+                &mut wrong,
+                motion.origin.is_none()
+                    && motion.reveal
+                    && !motion.fade
+                    && motion.slide_distance == Some(depth)
+                    && motion.body == Some(body),
+                format!("{id}: slides out of its edge ({form})"),
+            );
+            for progress in [0.05, 0.5, 0.95] {
+                let mut posed = scene.clone();
+                posed.reveal(progress);
+                let (dx, dy) = posed.content_shift();
+                let now = posed.motion.as_ref().ok_or("motion")?.posed(body, progress);
+                let span = |r: Rect| if along { (r.x, r.w) } else { (r.y, r.h) };
+                check(
+                    &mut wrong,
+                    span(now) == span(body),
+                    format!(
+                        "{id}: span {:?} along its edge at {progress} ({form})",
+                        span(now)
+                    ),
+                );
+                check(
+                    &mut wrong,
+                    (growing(body.translated(dx, dy)) - growing(now)).abs() <= 1.,
+                    format!(
+                        "{id}: content off the growing edge at {progress} by {dx},{dy} ({form})"
+                    ),
+                );
+            }
+        }
+        // Grown out of the frame: no frame art, the fillets of every side it joins as parts.
         let motion = scene.motion.as_ref().ok_or("motion")?;
-        // One speed: the token, open and close.
-        check(
-            &mut wrong,
-            (
-                motion.duration,
-                motion.return_duration,
-                motion.curve,
-                motion.return_curve,
-            ) == (
-                PANEL_MOTION_SECONDS,
-                Some(PANEL_MOTION_SECONDS),
-                Some(EaseInOut),
-                Some(EaseInOut),
-            ),
-            format!("{id}: token"),
-        );
-        // One opening: grown out of the frame (no frame art), sliding out of its edge with no trigger.
         check(
             &mut wrong,
             motion.art.is_none()
@@ -2309,40 +2378,6 @@ fn every_panel_follows_one_motion_rule_out_of_the_frame() -> Result<()> {
                 && motion.parts.len() == if id == "control-center" { 5 } else { 3 },
             format!("{id}: grows out of the frame"),
         );
-        let along = edge.inward().0 == 0.;
-        let depth = if along { 286. } else { 400. };
-        check(
-            &mut wrong,
-            motion.origin.is_none()
-                && motion.reveal
-                && !motion.fade
-                && motion.slide_distance == Some(depth),
-            format!("{id}: slides out of its edge"),
-        );
-        // Its span along the edge never changes (only its depth grows), and its content slides with the growing edge.
-        let growing = |r: Rect| match edge {
-            Edge::Top => r.y + r.h,
-            Edge::Bottom => r.y,
-            Edge::Left => r.x + r.w,
-            Edge::Right => r.x,
-        };
-        for progress in [0.05, 0.5, 0.95] {
-            let mut posed = scene.clone();
-            posed.reveal(progress);
-            let (dx, dy) = posed.content_shift();
-            let now = posed.motion.as_ref().ok_or("motion")?.posed(body, progress);
-            let span = |r: Rect| if along { (r.x, r.w) } else { (r.y, r.h) };
-            check(
-                &mut wrong,
-                span(now) == span(body),
-                format!("{id}: span {:?} along its edge at {progress}", span(now)),
-            );
-            check(
-                &mut wrong,
-                (growing(body.translated(dx, dy)) - growing(now)).abs() <= 1.,
-                format!("{id}: content off the growing edge at {progress} by {dx},{dy}"),
-            );
-        }
         if wrong.iter().any(|row| row.starts_with(&format!("{id}:"))) {
             continue;
         }
@@ -2408,7 +2443,8 @@ fn every_panel_follows_one_motion_rule_out_of_the_frame() -> Result<()> {
         );
     }
     // Every Luau panel: one of the ids above, or a class excluded with its own one timing (the OSD; Strand, the
-    // full-screen wallpaper storyboard), and none authors its own opening (no fade, a reveal, no timing or trigger).
+    // full-screen wallpaper storyboard), and none authors its own opening (a reveal that is always on, no fade, timing,
+    // slide or trigger).
     // shortcut: a text scan of the sources; load each view instead once they all render without live services.
     const EXCLUDED: [&str; 2] = ["osd", "strand"];
     let mut dirs = vec![root()];
@@ -2452,7 +2488,9 @@ fn every_panel_follows_one_motion_rule_out_of_the_frame() -> Result<()> {
                 text.contains("fade=false")
                     && text.contains("reveal=")
                     && !text.contains("duration=")
-                    && !text.contains("reveal_from"),
+                    && !text.contains("reveal_from")
+                    && !text.contains("reveal=not")
+                    && !text.contains("slide_distance"),
                 format!("{name}: authors its own opening"),
             );
         }
@@ -2567,6 +2605,87 @@ fn panels_slide_out_of_their_edge_at_full_span() -> Result<()> {
                     "{id} at {progress}: fillet {r:?} (rests at {rest:?}) off its corner of {now:?}"
                 );
             }
+        }
+    }
+    Ok(())
+}
+
+/// C (owner: the no-border launcher's rise retired; every card on the same rule): a card (a popout with no frame) posed
+/// through its opening. Its span never changes and its content rides the growing edge. Its border pieces are the
+/// body's (Bead B0506): those on the joined side stay, those on the far side ride the growing edge, the side strips
+/// stretch, and at rest every piece is where the static card draws it.
+#[test]
+fn a_card_slides_out_of_its_edge_with_its_border() -> Result<()> {
+    let _live = crate::placement::LIVE_TEST
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
+    use crate::placement::{Attachment, Chrome, Frame};
+    use bead::{
+        core::Edge,
+        render::{Primitive, Rect},
+    };
+    let colors = bead::render::Palette::read(&root().join("palette.json"))?;
+    let mut scene = crate::sound::fallback(colors.get("surface")?);
+    let motion = scene.motion.as_mut().ok_or("motion")?;
+    (motion.id, motion.edge, motion.reveal, motion.fade) =
+        ("popout".into(), Edge::Top, true, false);
+    let frame = Frame {
+        bordered: false,
+        ..Frame::DEFAULT
+    };
+    Chrome::new(Attachment::Popout, &colors)?.decorate_with(frame, &mut scene)?;
+    let body = scene.motion.as_ref().and_then(|m| m.body).ok_or("body")?;
+    let pieces: Vec<(usize, Rect)> = scene
+        .primitives
+        .iter()
+        .enumerate()
+        .filter_map(|(i, p)| match p {
+            Primitive::Image { rect, path, .. }
+                if path.to_string_lossy().starts_with("@pearl-edge-") =>
+            {
+                Some((i, *rect))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(pieces.len(), 8, "four corners and four strips");
+    // The corner pieces are the card's radius square.
+    let r = pieces.iter().map(|(_, p)| p.w.min(p.h)).fold(0., f32::max);
+    let near = |a: Rect, b: Rect| {
+        [a.x - b.x, a.y - b.y, a.w - b.w, a.h - b.h]
+            .iter()
+            .all(|d| d.abs() <= 0.5)
+    };
+    for progress in [0.05, 0.25, 0.5, 0.75, 1.] {
+        let mut posed = scene.clone();
+        posed.reveal(progress);
+        let motion = posed.motion.as_ref().ok_or("motion")?;
+        let now = motion.posed(body, progress);
+        let (lose, (dx, dy)) = (body.h - now.h, posed.content_shift());
+        assert_eq!((now.x, now.w), (body.x, body.w), "span at {progress}");
+        assert!(
+            (body.y + body.h + dy - (now.y + now.h)).abs() <= 1. && dx == 0.,
+            "content off the growing edge at {progress}: {dx},{dy}"
+        );
+        for (index, rest) in &pieces {
+            let drawn = if motion.parts.iter().any(|(i, _)| i == index) {
+                bead::ui::rect(&posed.primitives[*index])
+            } else {
+                rest.translated(dx, dy)
+            };
+            // Corners and strips are no deeper than the card is open; the far ones keep their end at the growing edge.
+            let fit = rest.h.min(now.h);
+            let expected = if rest.y + rest.h <= body.y + r + 0.01 {
+                Rect::new(rest.x, rest.y, rest.w, fit)
+            } else if rest.y >= body.y + body.h - r - 0.01 {
+                Rect::new(rest.x, rest.y + rest.h - lose - fit, rest.w, fit)
+            } else {
+                Rect::new(rest.x, rest.y, rest.w, (rest.h - lose).max(0.))
+            };
+            assert!(
+                near(drawn, expected),
+                "at {progress}: border piece {rest:?} drawn at {drawn:?}, not {expected:?}"
+            );
         }
     }
     Ok(())

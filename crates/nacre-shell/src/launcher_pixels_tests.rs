@@ -1619,10 +1619,11 @@ fn launcher_rail_hover_and_selected_goldens() -> Result<()> {
     Ok(())
 }
 
-/// No border (A): the launcher is a radius-24 card; the appear is a fade, so the mid-appear pose
-/// is the open card at half opacity. The frame (B) look is the unchanged launcher-rows goldens.
+/// No border (A): the launcher is a radius-24 card that slides up out of its bottom edge like every panel (C, the
+/// owner retired its rise): the mid-slide pose is the card half open, its content riding the growing edge. The frame
+/// (B) look is the unchanged launcher-rows goldens.
 #[test]
-fn launcher_island_open_and_mid_appear_goldens() -> Result<()> {
+fn launcher_island_open_and_mid_slide_goldens() -> Result<()> {
     use bead::render::{Damage, PixelFormat, ShmTarget};
     let h = harness("", 0.)?;
     let colors = bead::render::Palette::read(&root().join("palette.json"))?;
@@ -1636,16 +1637,12 @@ fn launcher_island_open_and_mid_appear_goldens() -> Result<()> {
         &colors,
     )?
     .decorate_with(frame, &mut card)?;
-    crate::launcher_panel::island_motion(card.motion.as_mut().expect("panel motion"));
     let motion = card.motion.as_ref().unwrap();
-    assert!(motion.fade && !motion.reveal && motion.slide_distance == Some(24.));
-    assert_eq!(
-        (motion.duration, motion.return_duration),
-        (0.18, Some(0.12))
-    );
-    for (name, opacity) in [("open", 1.), ("mid-appear", 0.5)] {
+    assert!(motion.reveal && !motion.fade && motion.origin.is_none());
+    assert_eq!(motion.slide_distance, Some(590.));
+    for (name, progress) in [("open", 1.), ("mid-slide", 0.5)] {
         let mut scene = card.clone();
-        scene.opacity = opacity;
+        scene.reveal(progress);
         let (w, hgt) = (
             (scene.bounds.w * 1.5).ceil() as u32,
             (scene.bounds.h * 1.5).ceil() as u32,

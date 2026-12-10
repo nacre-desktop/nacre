@@ -261,7 +261,7 @@ if cued("header.terminal") then tooltip("header-tooltip",terminal_label,terminal
 -- (Bead closes with its accelerate curve, at most return_duration). D16: out-quint once the kit has it.
 local card=get("view.detached")==true
 if card then add(ui.Box{id="lit-edge",position="absolute",left=T.radii.medium*.6,right=T.radii.medium*.6,top=0,height=1,fill=ui.alpha("surfaceBright",.6)}) end
-return kit.Panel{id="chat",edge=get("view.edge"),open=ui.bind("panel.open"),fade=false,reveal=not ui.resolve_for_check(ui.bind("view.detached")),
+return kit.Panel{id="chat",edge=get("view.edge"),open=ui.bind("panel.open"),fade=false,reveal=true,
     width=W,height=H,padding=0,radius=T.radii.medium+T.spacing.hairline,fill="surface",
     -- Lacquer card (locked 2026-11-17): a 1 px rim, a lit top edge and a short contact shadow; the drawer stays flush.
     border_width=card and 1 or nil,border_color=card and ui.alpha("onSurface",.05) or nil,shadow=card and {blur=4,spread=0,dy=1,alpha=.6} or nil,

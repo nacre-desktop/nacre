@@ -66,7 +66,7 @@ if has_detail then
 end
 local card=ui.resolve_for_check(ui.bind("view.detached"))==true
 local panel={edge="bottom",id="launcher",width=1100,height=590,max_width="90%",max_height="90%",
-    open=ui.bind("panel.open"),fade=false,reveal=not ui.resolve_for_check(ui.bind("view.detached")),slide_distance=590,
+    open=ui.bind("panel.open"),fade=false,reveal=true,
     -- Lacquer (locked 2026-11-17): the floating card has a 1 px rim, a lit top edge and a short contact shadow; the drawer stays flush.
     radius=12,fill="surface",border_width=card and 1 or nil,border_color=card and ui.alpha("onSurface",.05) or nil,shadow=card and {blur=4,spread=0,dy=1,alpha=.6} or nil,
     padding_left=12,padding_right=20,padding_top=16,padding_bottom=18,gap=15}

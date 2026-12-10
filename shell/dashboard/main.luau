@@ -47,7 +47,7 @@ if pearl_left then
 end
 local card=ui.resolve_for_check(ui.bind("view.detached"))==true
 -- Lacquer (locked 2026-11-17): the floating card has a 1 px rim, a lit top edge and a short contact shadow; the drawer stays flush.
-return kit.Panel{id="dashboard",edge="top",open=ui.bind("panel.open"),fade=false,reveal=not card,
+return kit.Panel{id="dashboard",edge="top",open=ui.bind("panel.open"),fade=false,reveal=true,
     width=984,height=650,padding=0,radius=18,fill="surface",
     border_width=card and 1 or nil,border_color=card and ui.alpha("onSurface",.05) or nil,shadow=card and {blur=4,spread=0,dy=1,alpha=.6} or nil,
     ui.Box{id="lit-edge",visible=card,position="absolute",left=18*.6,right=18*.6,top=0,height=1,fill=ui.alpha("surfaceBright",.6)},
