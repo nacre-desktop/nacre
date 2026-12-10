@@ -105,8 +105,6 @@ check() {{
   cd "$srcdir/nacre"
   # As Source checks: more parallel tests starve the timing-sensitive ones on CI runners.
   export RUST_TEST_THREADS=2
-  cargo fmt --all --check
-  cargo clippy --workspace --all-targets --locked -j2 -- -D warnings
   cargo test --workspace --locked -j2
   cargo test -p nacre-shell --features trace --locked -j2 memory_policy::tests::
   cargo check -p nacre-shell --no-default-features --locked -j2

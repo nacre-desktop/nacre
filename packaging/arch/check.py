@@ -77,7 +77,13 @@ def main():
     try:
         result = subprocess.run(
             ["dbus-run-session", "--", "xvfb-run", "-a", sys.argv[1], "tools/check.py"],
-            env={**os.environ, "XDG_RUNTIME_DIR": str(runtime), "CI": "1"},
+            env={
+                **os.environ,
+                "XDG_RUNTIME_DIR": str(runtime),
+                "CI": "1",
+                # Style is the Source checks' gate (pinned tools), never an install's.
+                "NACRE_SKIP_STYLE": "1",
+            },
             stdin=subprocess.DEVNULL,
         )
         return result.returncode

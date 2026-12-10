@@ -13,6 +13,10 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
+# Style (formatting and lint) belongs to the source, and the Source checks gate it with pinned tools.
+# A package build (also an AUR user's check()) sets NACRE_SKIP_STYLE=1: its distro tools are whatever
+# ships that day, and a style finding must never fail an install.
+STYLE = os.environ.get("NACRE_SKIP_STYLE") != "1"
 # Standalone helpers share the translation runtime during source-tree tooling.
 sys.path.insert(0, str(ROOT / "nacre/shell-tools"))
 RETIRED = (
@@ -177,7 +181,9 @@ def main():
     ruff = shutil.which("ruff", path=str(Path(sys.executable).parent)) or shutil.which(
         "ruff"
     )
-    if ruff:
+    if not STYLE:
+        print("Python formatting and lint skipped (NACRE_SKIP_STYLE).", flush=True)
+    elif ruff:
         run([ruff, "format", "--target-version", "py313", "--check", *python_files])
         run([ruff, "check", *python_files])
         print(f"Python formatting and lint passed ({ruff}).", flush=True)
@@ -212,12 +218,14 @@ def main():
             if path == ROOT / "nacre/shell-tools/spicetify-theme.js":
                 continue
             formatted = run([str(formatter), str(path)], stdout_only=True)
-            if formatted != path.read_text():
+            if STYLE and formatted != path.read_text():
                 raise RuntimeError(
                     "Qt source formatting differs: " + str(path.relative_to(ROOT))
                 )
         print(
-            "SDDM greeter QML/JavaScript parsed and formatted with local Qt.",
+            "SDDM greeter QML/JavaScript parsed"
+            + (" and formatted" if STYLE else "")
+            + " with local Qt.",
             flush=True,
         )
     else:
@@ -287,7 +295,9 @@ def main():
             run([*node_cmd, "--check", str(vendor_graph)])
         spotify_script = ROOT / "nacre/shell-tools/spicetify-theme.js"
         run([*node_cmd, "--check", str(spotify_script)])
-        if prettier.is_file():
+        if not STYLE:
+            print("JavaScript formatting skipped (NACRE_SKIP_STYLE).", flush=True)
+        elif prettier.is_file():
             run([*node_cmd, str(prettier), "--check", str(ROOT / "brain/web/app.js")])
             if graph_script.is_file():
                 run([*node_cmd, str(prettier), "--check", str(graph_script)])

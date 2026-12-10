@@ -89,7 +89,6 @@
       "pkgconf"
     ],
     "check": [
-      "ruff",
       "npm",
       "lua",
       "xorg-server-xvfb",
