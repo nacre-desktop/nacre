@@ -458,15 +458,17 @@ fn contacts(frame: Frame, (w, h): (f32, f32), r: Rect) -> Vec<Edge> {
 }
 /// A panel that draws its own join with the frame (`grow`); the frame tiles leave it out.
 fn grows(motion: &bead::render::Motion) -> bool {
-    motion.reveal && crate::popouts::grows_from_frame(&motion.id).is_some()
+    motion.reveal && crate::popouts::PANEL_MOTION_IDS.contains(&motion.id.as_str())
 }
 /// S3 (Bead B0499): the panel grows out of the frame as one shape with it, with no frame art or tile join. Its body
 /// box reaches `radius` behind its edge, clipped there, so its corners at the frame are square, and two concave
-/// fillets of the frame's rounding stand outside them in the frame's fill. Bead poses all three with the reveal and,
-/// for a panel `grows_from_frame` marks, morphs them out of the pill or lip that opened it. Where the body at rest
-/// also meets the frame on other sides (`also`: the full-height control centre, a popout docked at the right edge)
-/// its corners there are square too, and those sides' fillets join it when it rests open (clipped while it moves).
-/// R1: the panel, not the frame, covers the frame's rim where it meets it (`rim_band`), so the rim runs on ahead of it.
+/// fillets of the frame's rounding stand outside them in the frame's fill. Bead poses all three with the reveal. Where
+/// the body at rest also meets the frame on other sides (`also`: the full-height control centre, a popout docked at
+/// the right edge) its corners there are square too, and those sides' fillets join it there (Bead B0506 poses them at
+/// its leading corners). R1: the panel (its clip and `fillets`), not the frame, covers the frame's rim where it meets it.
+/// U1 (owner: "slide in with their full height"): the one rule for every panel (`popouts::PANEL_MOTION_IDS`). It slides
+/// out of its edge at its full span there: only its depth grows (a reveal with no trigger), and its content slides
+/// with the growing edge.
 fn grow(
     scene: &mut Scene,
     fill: [u8; 4],
@@ -477,7 +479,7 @@ fn grow(
     let Some(motion) = scene.motion.as_ref().filter(|m| m.body.is_none()) else {
         return Ok(());
     };
-    let (edge, trigger) = (motion.edge, crate::popouts::grows_from_frame(&motion.id));
+    let edge = motion.edge;
     let body = body(scene);
     // The frame casts no shadow (as with its joined art): the panel's own is left out.
     if let Some(shadow) = scene
@@ -500,14 +502,21 @@ fn grow(
         fill,
         border: None,
     };
-    // Clipped 1 px behind its edge: as posed, the body covers the frame's rim along it (a 1 px stroke on the edge).
+    // Clipped 1 px behind the sides it joins: as posed, the body covers the frame's rim along them (a 1 px stroke on the
+    // edge); its fillets cover the rest (`fillets`).
     let clip = scene.clips.get(&index).map_or(body, |c| c.intersect(body));
-    scene.clips.insert(index, behind(clip, edge, 1.));
-    // Right after the body, in its layer: Bead slides the content above the body's parts as one layer.
     scene
-        .primitives
-        .splice(index + 1..index + 1, fillets(body, edge, radius, fill));
-    let shift = |i: usize| if i > index { i + 2 } else { i };
+        .clips
+        .insert(index, joined().fold(clip, |c, side| behind(c, side, 1.)));
+    // Right after the body, in its layer: Bead slides the content above the body's parts as one layer. The fillets of
+    // every side it joins are parts: on each axis Bead keeps a part at its offset from the side it sits at, so those at
+    // the leading corners (the full-height control centre's left ones) ride the growing edge (B0506).
+    let rounding: Vec<_> = joined()
+        .flat_map(|side| fillets(body, side, radius, fill))
+        .collect();
+    let count = rounding.len();
+    scene.primitives.splice(index + 1..index + 1, rounding);
+    let shift = |i: usize| if i > index { i + count } else { i };
     scene.clips = std::mem::take(&mut scene.clips)
         .into_iter()
         .map(|(i, clip)| (shift(i), clip))
@@ -516,26 +525,23 @@ fn grow(
         layer.own = shift(layer.own.start)..shift(layer.own.end);
         layer.subtree_end = shift(layer.subtree_end);
     }
-    let parts = [index, index + 1, index + 2].map(|i| (i, scene.primitives[i].clone()));
-    // Not parts: Bead poses parts against the motion's edge. The reveal window hides them until the body rests.
-    for &side in also {
-        scene.primitives.extend(fillets(body, side, radius, fill));
-    }
-    // Nor the rim bands: a part keeps its offsets from the posed body, so a 1.5 px band's height is negative while the
-    // body is smaller, and Bead pins fillets to the body's edge. A morph's window hides the bands until it rests (the
-    // body's clip covers the rim along it meanwhile); a plain reveal's (the dashboard) shows them from its first pose.
-    scene
-        .primitives
-        .extend(joined().map(|side| rim_band(body, side, radius, fill)));
+    let parts: Vec<_> = (index..=index + count)
+        .map(|i| (i, scene.primitives[i].clone()))
+        .collect();
     let motion = scene.motion.as_mut().ok_or("motion")?;
     motion.body = Some(body);
-    motion.parts = parts.into();
-    // Luau `reveal_from="trigger"`: an empty origin the presenter replaces with the trigger every frame.
-    motion.origin = (trigger == Some(true)).then_some((Rect::new(0., 0., 0., 0.), 0.));
+    motion.parts = parts;
+    // The content's far side rides the growing edge: it slides the body's whole depth.
+    let depth = if edge.inward().0 == 0. {
+        body.h
+    } else {
+        body.w
+    };
+    (motion.fade, motion.slide_distance) = (false, Some(depth));
     scene.prepared.clear();
     Ok(())
 }
-/// A cold fallback grows like its view, so content-ready continues the same reveal or morph.
+/// A cold fallback grows like its view, so content-ready continues the same reveal.
 /// shortcut: takes the frame at spec time; a later border toggle keeps it until the shell restarts.
 pub fn grow_fallback(scene: &mut Scene) {
     let frame = Frame::current();
@@ -558,22 +564,10 @@ fn behind(r: Rect, side: Edge, d: f32) -> Rect {
         r.h + d * iy.abs(),
     )
 }
-/// The frame's rim is a 1 px stroke centred on its edge. Where `r` meets the frame on `side`, this band in the frame's
-/// fill covers it from 1 px behind the edge (whole device pixels) to the stroke's inner edge, along `r` and its fillets
-/// of side `f` and 1 px past them (S3's frame cut, drawn by the panel that covers the rim instead).
-fn rim_band(r: Rect, side: Edge, f: f32, fill: [u8; 4]) -> bead::render::Primitive {
-    let (ix, iy) = side.inward();
-    let across =
-        |at: f32, len: f32, inward: f32| if inward > 0. { at - 1. } else { at + len - 0.5 };
-    let rect = if ix == 0. {
-        Rect::new(r.x - f - 1., across(r.y, r.h, iy), r.w + 2. * f + 2., 1.5)
-    } else {
-        Rect::new(across(r.x, r.w, ix), r.y - f - 1., 1.5, r.h + 2. * f + 2.)
-    };
-    bead::render::Primitive::rounded(rect, 0., fill)
-}
 /// bead-ui's joined-box fillets (B0499a) for a scene built here: outside the corners of `r` at `edge`, each a square of
-/// side `f` less a quarter circle, so the box's side runs into the edge as one shape.
+/// side `f` less a quarter circle, so the box's side runs into the edge as one shape. R1: each also covers the frame's
+/// rim along it (a 1 px stroke centred on the edge), from 1 px behind the edge (whole device pixels) to the stroke's
+/// inner edge and 1 px past its end; Bead B0504 keeps it 1 px behind the posed edge.
 fn fillets(r: Rect, edge: Edge, f: f32, fill: [u8; 4]) -> [bead::render::Primitive; 2] {
     let b = edge.inward();
     let l = (b.1.abs(), b.0.abs());
@@ -581,23 +575,31 @@ fn fillets(r: Rect, edge: Edge, f: f32, fill: [u8; 4]) -> [bead::render::Primiti
         r.x + if b.0 < 0. { r.w } else { 0. },
         r.y + if b.1 < 0. { r.h } else { 0. },
     );
+    // `u` along the edge away from the body (0..n) and `v` across it into the opening (-1..f): an n-px square.
+    let n = f + 1.;
     [0., 1.].map(|k| {
         let a = (l.0 * (2. * k - 1.), l.1 * (2. * k - 1.));
         let c = (start.0 + k * l.0 * r.w, start.1 + k * l.1 * r.h);
-        let m = (a.0.min(b.0).min(0.), a.1.min(b.1).min(0.));
+        let low = |c: f32, a: f32, b: f32| c + (n * a).min(0.) + (-b).min(f * b);
+        let rect = Rect::new(low(c.0, a.0, b.0), low(c.1, a.1, b.1), n, n);
         let at = |u: f32, v: f32| {
             [
-                (u * a.0 + v * b.0 - m.0).clamp(0., 1.),
-                (u * a.1 + v * b.1 - m.1).clamp(0., 1.),
+                (c.0 + u * a.0 + v * b.0 - rect.x) / n,
+                (c.1 + u * a.1 + v * b.1 - rect.y) / n,
             ]
         };
+        // The quarter circle from where it leaves the rim's inner edge (v = .5) to the body's side.
+        let t0 = (1. - 0.5 / f).max(-1.).acos();
         let arc = (0..=8).map(|i| {
-            let t = i as f32 * std::f32::consts::FRAC_PI_2 / 8.;
-            at(1. - t.sin(), 1. - t.cos())
+            let t = t0 + (std::f32::consts::FRAC_PI_2 - t0) * i as f32 / 8.;
+            at(f * (1. - t.sin()), f * (1. - t.cos()))
         });
         bead::render::Primitive::Polyline {
-            rect: Rect::new(c.0 + f * m.0, c.1 + f * m.1, f, f),
-            points: std::iter::once(at(0., 0.)).chain(arc).collect(),
+            rect,
+            points: [at(0., -1.), at(n, -1.), at(n, 0.5)]
+                .into_iter()
+                .chain(arc)
+                .collect(),
             closed: true,
             stroke_width: 0.,
             color: [0; 4],

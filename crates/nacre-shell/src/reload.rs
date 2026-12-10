@@ -8080,23 +8080,11 @@ impl SceneSource for Runtime {
         // (the hover peek stays); the separate click dropdowns are gone for these kinds.
         if self.bar
             && matches!(&event, UiEvent::Click { .. } | UiEvent::Release)
-            && let Some((pill, name, bead::core::Value::Text(kind))) = &host_action
+            && let Some((_, name, bead::core::Value::Text(kind))) = &host_action
             && name == "status.pill.open"
             && let Some(page) = crate::widgets::control_page(kind)
         {
             self.actions.authorize("view.open")?;
-            // The control centre grows out of the pressed pill: its footprint on the bar's bottom edge, as Bead derives
-            // for a pill that names its view (B0499b); a status pill names none, so Bead would pick the lip.
-            let origin = self
-                .session
-                .view_nodes()
-                .iter()
-                .find(|n| n.id == *pill)
-                .map(|n| {
-                    let r = bead::ui::rect(&n.draw);
-                    let bar = crate::placement::Frame::current().top;
-                    (bead::render::Rect::new(r.x, bar, r.w, 0.), 0.)
-                });
             let wakeup = self
                 .wakeup
                 .as_ref()
@@ -8106,7 +8094,7 @@ impl SceneSource for Runtime {
                 output: self.output.clone(),
                 toggle: false,
                 center: None,
-                origin,
+                origin: None,
             });
             wakeup(UiEvent::CompanionModel(BTreeMap::from([
                 ("cc.page".into(), bead::core::Value::Text("detail".into())),

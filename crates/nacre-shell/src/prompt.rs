@@ -277,7 +277,11 @@ pub fn panel(
     if let Some(motion) = &mut fallback.motion {
         motion.id = "prompt".into();
         motion.edge = bead::core::Edge::Bottom;
+        crate::popouts::panel_motion(motion);
+        motion.fade = false;
+        motion.reveal = true;
     }
+    crate::placement::grow_fallback(&mut fallback);
     let cold = fallback.clone();
     Ok(bead::wayland::PanelSpec {
         position: Some(crate::placement::Frame::default().positioner(

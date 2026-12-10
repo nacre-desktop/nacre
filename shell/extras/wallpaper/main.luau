@@ -361,14 +361,14 @@ children[#children+1]=ui.Text{id="status",position="absolute",left=24,
   text_align="center",color=count==0 and "onSurfaceVariant" or W.ink}
 
 -- A transparent full-size root that only keeps the surface alive for the storyboard (no reveal, no fade, no
--- slide: the shared profile would fight it); a click on empty
+-- slide: the shared profile would fight it; its own id keeps the extras panels' shared motion off it); a click on empty
 -- space closes the picker like Esc (the wallpaper goes back). No open motion either (`duration=0`): Bead keeps a
 -- panel on its CPU renderer while the panel motion runs, which at full screen held the strand's first GL frame
 -- back ~200 ms behind 10-20 ms CPU frames. Strand takes every step of a landing's palette tween (its thread is the
 -- `primary` role): with only the last step it snapped ~500 ms after the bar had eased, a second colour change.
 -- The invisible edge makes the root the scene's first box, which the shell places as the panel body (otherwise the
 -- first veil band or pearl was taken for it). `view.frame=false` (behavior.luau) keeps the frame art out of Strand.
-return kit.Panel{id="extras",edge="top",open=ui.bind("panel.open"),width=width,height=height,shadow=false,reveal=false,fade=false,slide_distance=0,
+return kit.Panel{id="strand",edge="top",open=ui.bind("panel.open"),width=width,height=height,shadow=false,reveal=false,fade=false,slide_distance=0,
   duration=0,return_duration=W.close_ms/1000,key_repeat={delay=260,interval=95,min_interval=62,ramp_ms=800}, -- the held-arrow glide clock (spec v5f)
   radius=0,fill="transparent",border_width=1,border_color="transparent",padding=0,gap=0,body="body",on_activate=ui.action("close"),aria_label="Close wallpaper picker",
   ui.Box{id="body",position="absolute",left=0,top=0,width=width,height=height,fill="transparent",join_edge="top",

@@ -2230,15 +2230,20 @@ fn panel_motion_is_one_ease_in_out_and_fallbacks_carry_their_views_id() -> Resul
     Ok(())
 }
 
+/// U1 (owner: "all panels should follow the same rules ... same speed, same openings, same way content stays", and
+/// "slide in with their full height, not gain like height and width both"): one table over every panel. Each has the
+/// one timing token, grows out of the frame as one shape with it (S3, R1) and slides out of its edge at its full span
+/// there with no trigger: only its depth grows, and its content slides with the growing edge. Every Luau file that
+/// builds a panel names one of these ids or an excluded class, so a panel with its own rule fails here.
 #[test]
-fn panels_grow_out_of_their_bar_pill_or_lip_as_one_shape_with_the_frame() -> Result<()> {
+fn every_panel_follows_one_motion_rule_out_of_the_frame() -> Result<()> {
     let _live = crate::placement::LIVE_TEST
         .lock()
         .unwrap_or_else(|p| p.into_inner());
     use crate::placement::{Attachment, Chrome, Frame};
-    use crate::popouts::{PANEL_MOTION_IDS, grows_from_frame};
+    use crate::popouts::{PANEL_MOTION_IDS, PANEL_MOTION_SECONDS, panel_motion};
     use bead::{
-        core::Edge,
+        core::{Edge, animation::Curve::EaseInOut},
         render::{Primitive, Rect},
     };
     let colors = bead::render::Palette::read(&root().join("palette.json"))?;
@@ -2255,78 +2260,133 @@ fn panels_grow_out_of_their_bar_pill_or_lip_as_one_shape_with_the_frame() -> Res
             .map(|(_, p)| bead::ui::rect(p))
             .collect::<Vec<_>>()
     };
+    // Every row that breaks the rule, so a failure names them all.
+    let mut wrong = Vec::new();
+    let check = |wrong: &mut Vec<String>, ok: bool, row: String| {
+        if !ok {
+            wrong.push(row);
+        }
+    };
     for id in PANEL_MOTION_IDS {
         let (edge, attachment) = match id {
             "dashboard" => (Edge::Top, Attachment::Attached(Edge::Top)),
             "control-center" => (Edge::Right, Attachment::ControlCenter),
             "chat" => (Edge::Left, Attachment::Attached(Edge::Left)),
-            "launcher" => (Edge::Bottom, Attachment::Attached(Edge::Bottom)),
+            "launcher" | "prompt" => (Edge::Bottom, Attachment::Attached(Edge::Bottom)),
+            "extras" => (Edge::Bottom, Attachment::SceneEdge(Edge::Bottom)),
             _ => (Edge::Top, Attachment::Popout),
         };
         let chrome = Chrome::new(attachment, &colors)?;
         let mut scene = crate::sound::fallback(colors.get("surface")?);
         let motion = scene.motion.as_mut().ok_or("motion")?;
         (motion.id, motion.edge, motion.reveal, motion.fade) = (id.into(), edge, true, false);
+        // As `Runtime::finish_scene` stages every scene.
+        panel_motion(motion);
         let mut fallback = scene.clone();
         chrome.decorate_with(Frame::DEFAULT, &mut scene)?;
         let motion = scene.motion.as_ref().ok_or("motion")?;
-        if id == "launcher" {
-            // The launcher keeps its bottom slide and the frame's joined art.
-            assert!(grows_from_frame(id).is_none() && motion.art.is_some());
+        // One speed: the token, open and close.
+        check(
+            &mut wrong,
+            (
+                motion.duration,
+                motion.return_duration,
+                motion.curve,
+                motion.return_curve,
+            ) == (
+                PANEL_MOTION_SECONDS,
+                Some(PANEL_MOTION_SECONDS),
+                Some(EaseInOut),
+                Some(EaseInOut),
+            ),
+            format!("{id}: token"),
+        );
+        // One opening: grown out of the frame (no frame art), sliding out of its edge with no trigger.
+        check(
+            &mut wrong,
+            motion.art.is_none()
+                && motion.body == Some(body)
+                && motion.parts.len() == if id == "control-center" { 5 } else { 3 },
+            format!("{id}: grows out of the frame"),
+        );
+        let along = edge.inward().0 == 0.;
+        let depth = if along { 286. } else { 400. };
+        check(
+            &mut wrong,
+            motion.origin.is_none()
+                && motion.reveal
+                && !motion.fade
+                && motion.slide_distance == Some(depth),
+            format!("{id}: slides out of its edge"),
+        );
+        // Its span along the edge never changes (only its depth grows), and its content slides with the growing edge.
+        let growing = |r: Rect| match edge {
+            Edge::Top => r.y + r.h,
+            Edge::Bottom => r.y,
+            Edge::Left => r.x + r.w,
+            Edge::Right => r.x,
+        };
+        for progress in [0.05, 0.5, 0.95] {
+            let mut posed = scene.clone();
+            posed.reveal(progress);
+            let (dx, dy) = posed.content_shift();
+            let now = posed.motion.as_ref().ok_or("motion")?.posed(body, progress);
+            let span = |r: Rect| if along { (r.x, r.w) } else { (r.y, r.h) };
+            check(
+                &mut wrong,
+                span(now) == span(body),
+                format!("{id}: span {:?} along its edge at {progress}", span(now)),
+            );
+            check(
+                &mut wrong,
+                (growing(body.translated(dx, dy)) - growing(now)).abs() <= 1.,
+                format!("{id}: content off the growing edge at {progress} by {dx},{dy}"),
+            );
+        }
+        if wrong.iter().any(|row| row.starts_with(&format!("{id}:"))) {
             continue;
         }
-        // reveal_from="trigger" for every pill or lip panel; the dashboard grows full width out of the bar.
-        assert_eq!(motion.origin.is_some(), id != "dashboard", "{id}");
-        assert!(motion.art.is_none(), "{id}: no frame art");
-        assert_eq!(motion.body, Some(body), "{id}");
         // The body box reaches the frame's rounding behind its edge, clipped flush there: square joined corners. The
         // control centre also meets the top frame at rest: square there too, with that side's fillets (not parts).
         let joined = match edge {
             Edge::Top => Rect::new(0., -r, 400., 286. + r),
             Edge::Left => Rect::new(-r, 0., 400. + r, 286.),
-            _ => Rect::new(0., -r, 400. + r, 286. + r),
+            Edge::Bottom => Rect::new(0., 0., 400., 286. + r),
+            Edge::Right => Rect::new(0., -r, 400. + r, 286. + r),
         };
-        let also = if id == "control-center" { 3 } else { 0 };
-        assert_eq!(scene.primitives.len(), 4 + also, "{id}");
+        let also = if id == "control-center" { 2 } else { 0 };
+        assert_eq!(scene.primitives.len(), 3 + also, "{id}");
         assert!(
             matches!(motion.parts[0].1, Primitive::Rounded { rect, radius, .. } if rect == joined && radius == r),
             "{id}"
         );
-        // Clipped 1 px behind its edge, where it covers the frame's rim (R1).
-        let clip = match edge {
-            Edge::Top => Rect::new(0., -1., 400., 287.),
-            Edge::Left => Rect::new(-1., 0., 401., 286.),
-            _ => Rect::new(0., 0., 401., 286.),
-        };
-        assert_eq!(scene.clips.get(&motion.parts[0].0), Some(&clip), "{id}");
-        // Two concave fillets of the frame's rounding outside the joined corners.
+        // R1: clipped 1 px behind the sides it joins, where it covers the frame's rim.
+        assert_eq!(
+            scene.clips.get(&motion.parts[0].0),
+            Some(&match edge {
+                Edge::Top => Rect::new(0., -1., 400., 287.),
+                Edge::Bottom => Rect::new(0., 0., 400., 287.),
+                Edge::Left => Rect::new(-1., 0., 401., 286.),
+                Edge::Right => Rect::new(0., -1., 401., 287.),
+            }),
+            "{id}"
+        );
+        // Two concave fillets of the frame's rounding outside the joined corners, each reaching 1 px behind the edge
+        // and 1 px past its end, so it covers the frame's rim along it too (R1; Bead B0504 keeps it there).
+        let n = r + 1.;
         let fillets = match edge {
-            Edge::Top => [(-r, 0.), (400., 0.)],
-            Edge::Right => [(400. - r, -r), (400. - r, 286.)],
-            _ => [(0., -r), (0., 286.)],
+            Edge::Top => [(-n, -1.), (400., -1.)],
+            Edge::Bottom => [(-n, 286. - r), (400., 286. - r)],
+            Edge::Right => [(400. - r, -n), (400. - r, 286.)],
+            Edge::Left => [(-1., -n), (-1., 286.)],
         };
-        assert_eq!(motion.parts.len(), 3, "{id}");
         for ((_, p), (x, y)) in motion.parts[1..].iter().zip(fillets) {
             assert!(
-                matches!(p, Primitive::Polyline { rect, closed: true, fill: Some(_), .. } if *rect == Rect::new(x, y, r, r)),
+                matches!(p, Primitive::Polyline { rect, closed: true, fill: Some(_), .. } if *rect == Rect::new(x, y, n, n)),
                 "{id}: {:?}",
                 bead::ui::rect(p)
             );
         }
-        // R1: the panel covers the frame's rim along its edge and fillets (a band, not a part), from 1 px behind the edge.
-        let band = match edge {
-            Edge::Top => Rect::new(-r - 1., -1., 402. + 2. * r, 1.5),
-            Edge::Left => Rect::new(-1., -r - 1., 1.5, 288. + 2. * r),
-            _ => Rect::new(399.5, -r - 1., 1.5, 288. + 2. * r),
-        };
-        assert!(
-            scene.primitives.iter().enumerate().any(|(i, p)| !motion
-                .parts
-                .iter()
-                .any(|(part, _)| *part == i)
-                && matches!(p, Primitive::Rounded { rect, .. } if *rect == band)),
-            "{id}: no rim band"
-        );
         // No tile join and no cut: the frame keeps its shape and its rim while the panel is open; the panel covers the
         // rim where it meets it, so no straight rim crosses it (owner 2026-11-26) and none goes missing ahead of it.
         let panel = bead::wayland::DecorationPanel {
@@ -2337,15 +2397,177 @@ fn panels_grow_out_of_their_bar_pill_or_lip_as_one_shape_with_the_frame() -> Res
             tiles(Some(panel))? == idle,
             "{id}: the frame changed for the panel"
         );
-        // Its cold fallback grows the same, so content-ready continues the same morph (it is not placed yet, so
+        // Its cold fallback grows the same, so content-ready continues the same slide (it is not placed yet, so
         // only its own edge is square).
         crate::placement::grow_fallback(&mut fallback);
         let cold = fallback.motion.as_ref().ok_or("fallback motion")?;
         assert_eq!(
-            (cold.body, cold.origin, geometry(&cold.parts[1..])),
-            (motion.body, motion.origin, geometry(&motion.parts[1..])),
+            (cold.body, cold.origin, geometry(&cold.parts[1..3])),
+            (motion.body, motion.origin, geometry(&motion.parts[1..3])),
             "{id}"
         );
+    }
+    // Every Luau panel: one of the ids above, or a class excluded with its own one timing (the OSD; Strand, the
+    // full-screen wallpaper storyboard), and none authors its own opening (no fade, a reveal, no timing or trigger).
+    // shortcut: a text scan of the sources; load each view instead once they all render without live services.
+    const EXCLUDED: [&str; 2] = ["osd", "strand"];
+    let mut dirs = vec![root()];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(&dir)? {
+            let path = entry?.path();
+            let name = path.strip_prefix(root())?.to_string_lossy().into_owned();
+            if path.is_dir() {
+                if !matches!(name.as_str(), "types" | "tests") {
+                    dirs.push(path);
+                }
+                continue;
+            }
+            // The standalone sound view only tests load; the sound popout is sound/core.luau.
+            if !name.ends_with(".luau") || name == "sound/main.luau" {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path)?;
+            if !text.contains("kit.Panel") {
+                continue;
+            }
+            let ids: Vec<&str> = text
+                .match_indices("kit.Panel{id=\"")
+                .filter_map(|(at, start)| text[at + start.len()..].split('"').next())
+                .collect();
+            if EXCLUDED
+                .iter()
+                .any(|id| text.contains(&format!("id=\"{id}\"")))
+            {
+                continue;
+            }
+            for id in &ids {
+                check(
+                    &mut wrong,
+                    PANEL_MOTION_IDS.contains(id),
+                    format!("{name}: panel {id} is not in the table"),
+                );
+            }
+            check(
+                &mut wrong,
+                text.contains("fade=false")
+                    && text.contains("reveal=")
+                    && !text.contains("duration=")
+                    && !text.contains("reveal_from"),
+                format!("{name}: authors its own opening"),
+            );
+        }
+    }
+    assert!(wrong.is_empty(), "rows off the one rule: {wrong:#?}");
+    Ok(())
+}
+
+/// U1 (owner: "slide in with their full height, not gain like height and width both"): the full-height control centre
+/// and the dashboard posed through their opening. Their span along the edge never changes, the content's far side
+/// stays on the growing edge, and the fillets stay at their corners, never deeper than the body is open: those at the
+/// joined edge 1 px into the rim, the control centre's top and bottom ones at its leading corners (Bead B0506) too.
+#[test]
+fn panels_slide_out_of_their_edge_at_full_span() -> Result<()> {
+    let _live = crate::placement::LIVE_TEST
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
+    use crate::placement::{Attachment, Chrome, Frame};
+    use bead::{
+        core::Edge,
+        render::{Primitive, Rect},
+    };
+    let colors = bead::render::Palette::read(&root().join("palette.json"))?;
+    let (fill, n) = (colors.get("surface")?, Frame::DEFAULT.rounding + 1.);
+    let near = |a: f32, b: f32| (a - b).abs() <= 0.5;
+    for (id, edge, attachment, size) in [
+        (
+            "control-center",
+            Edge::Right,
+            Attachment::ControlCenter,
+            (480., 1140.),
+        ),
+        (
+            "dashboard",
+            Edge::Top,
+            Attachment::Attached(Edge::Top),
+            (984., 650.),
+        ),
+    ] {
+        let mut scene = crate::sound::fallback(fill);
+        scene.width = size.0;
+        scene.bounds = Rect::new(-32., -32., size.0 + 64., size.1 + 64.);
+        scene.primitives = vec![Primitive::rounded(
+            Rect::new(0., 0., size.0, size.1),
+            16.,
+            fill,
+        )];
+        let motion = scene.motion.as_mut().ok_or("motion")?;
+        (motion.id, motion.edge, motion.reveal, motion.fade) = (id.into(), edge, true, false);
+        crate::popouts::panel_motion(motion);
+        Chrome::new(attachment, &colors)?.decorate_with(Frame::DEFAULT, &mut scene)?;
+        let motion = scene.motion.clone().ok_or("motion")?;
+        let body = motion.body.ok_or("body")?;
+        let along = edge.inward().0 == 0.;
+        for progress in [0.02, 0.05, 0.25, 0.5, 0.75, 1.] {
+            let mut posed = scene.clone();
+            posed.reveal(progress);
+            let now = motion.posed(body, progress);
+            let (dx, dy) = posed.content_shift();
+            let content = body.translated(dx, dy);
+            // Full span along the edge, the content's far side on the growing edge.
+            let (span, far, open) = match edge {
+                Edge::Top => (
+                    (now.x, now.w),
+                    (content.y + content.h, now.y + now.h),
+                    now.h,
+                ),
+                _ => ((now.y, now.h), (content.x, now.x), now.w),
+            };
+            assert_eq!(
+                span,
+                if along {
+                    (body.x, body.w)
+                } else {
+                    (body.y, body.h)
+                },
+                "{id} at {progress}"
+            );
+            assert!(
+                near(far.0, far.1),
+                "{id} at {progress}: content {content:?} off {now:?}"
+            );
+            for (index, rest) in &motion.parts[1..] {
+                let (r, rest) = (
+                    bead::ui::rect(&posed.primitives[*index]),
+                    bead::ui::rect(rest),
+                );
+                // Never deeper than the body is open; full size once it is open further.
+                let depth = if along { r.h } else { r.w };
+                assert!(
+                    near(depth, open.min(n)),
+                    "{id} at {progress}: {r:?} from {rest:?}"
+                );
+                let at = match edge {
+                    // At the joined edge: 1 px into the top frame, along it where it rests.
+                    Edge::Top => near(r.y, body.y - 1.) && near(r.x, rest.x),
+                    // At the right side where it rests (the edge's 1 px into the right frame; the top's right fillet
+                    // beyond it), keeping its end nearest that side (Bead B0506), or at the leading (left) corners, on
+                    // the growing edge.
+                    _ if rest.x >= body.x + body.w - n => {
+                        let side = body.x + body.w;
+                        if (rest.x - side).abs() <= (rest.x + rest.w - side).abs() {
+                            near(r.x, rest.x)
+                        } else {
+                            near(r.x + r.w, rest.x + rest.w)
+                        }
+                    }
+                    _ => near(r.x + r.w, now.x) && near(r.y, rest.y),
+                };
+                assert!(
+                    at,
+                    "{id} at {progress}: fillet {r:?} (rests at {rest:?}) off its corner of {now:?}"
+                );
+            }
+        }
     }
     Ok(())
 }

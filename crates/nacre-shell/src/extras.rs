@@ -2698,6 +2698,13 @@ pub fn panel(
     if let Some(motion) = &mut cold.motion {
         motion.edge = bead::core::Edge::Bottom;
         motion.duration = bead::core::animation::panel_open_duration(690.);
+        // The extras panels grow like their views (Strand has its own fallback scene and motion).
+        if kind != Kind::Wallpaper {
+            motion.id = "extras".into();
+            crate::popouts::panel_motion(motion);
+            motion.fade = false;
+            motion.reveal = true;
+        }
     }
     Ok(bead::wayland::PanelSpec {
         position: Some(if kind == Kind::Wallpaper {

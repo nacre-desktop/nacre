@@ -1371,15 +1371,12 @@ fn no_frame_rim_crosses_an_open_control_centre() -> bead_test::Result<()> {
                 .all(|(tile, without)| tile.rect == without.rect && tile.svg == without.svg),
         "the frame changes its tiles (or cuts its rim) for the open control centre"
     );
-    // Its rim bands (`placement::rim_band`): one along the right frame, one along the top.
-    let band = |thin: fn(&bead::render::Rect) -> f32| {
-        scene.primitives.iter().any(
-            |p| matches!(p, bead::render::Primitive::Rounded { rect, .. } if thin(rect) == 1.5),
-        )
-    };
+    // Its body reaches 1 px behind the right and the top frame, over their rim (its fillets cover the rest).
+    let motion = scene.motion.as_ref().ok_or("motion")?;
+    let (body, clip) = (motion.body.ok_or("body")?, scene.clips[&motion.parts[0].0]);
     assert!(
-        band(|r| r.w) && band(|r| r.h),
-        "the frame's straight rim crosses the open control centre"
+        clip.y == body.y - 1. && clip.x + clip.w == body.x + body.w + 1.,
+        "the frame's straight rim crosses the open control centre: {clip:?} over {body:?}"
     );
     Ok(())
 }

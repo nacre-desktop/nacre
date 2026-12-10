@@ -70,19 +70,14 @@ struct Counts {
     panel_attaches: usize,
     dismiss_attaches: usize,
     prompt_controllers: usize,
-    prompt_controllers_at_done: Option<usize>,
     animate_requests: usize,
     completions: usize,
     first_panel_commit_armed: Option<bool>,
     other_attaches: usize,
     wire_events: Vec<String>,
-    prompt_attaches_at_done: Option<usize>,
     prompt_set_sizes: Vec<(u32, u32)>,
-    prompt_set_sizes_at_done: Option<usize>,
     prompt_configures: Vec<(u32, u32)>,
-    prompt_configures_at_done: Option<usize>,
     prompt_buffer_sizes: Vec<(i32, i32)>,
-    prompt_buffer_sizes_at_done: Option<usize>,
     output_resize_sent: bool,
 }
 
@@ -251,8 +246,9 @@ fn layer_motion_client_child_entry() {
 
 #[test]
 fn real_prompt_wire_sequence_and_stock_compositor_fallback() {
-    run_wire_case(true, false).expect("advertised motion wire path");
-    run_wire_case(true, true).expect("advertised motion output-resize path");
+    // U1: the prompt grows out of the frame and slides out of its edge like every panel, a reveal with no frame art that
+    // Bead draws on the client: with the protocol advertised it draws its own frames, as on a stock compositor.
+    run_wire_case(true, false).expect("advertised motion: the reveal stays client-drawn");
     run_wire_case(false, false).expect("stock Wayland fallback path");
 }
 
@@ -368,16 +364,7 @@ fn run_wire_case(
             last_prompt_progress = progress;
             quiet_since = now;
         }
-        let ready = if advertise_motion {
-            compositor.counts.completions == 1
-                && compositor
-                    .counts
-                    .prompt_controllers_at_done
-                    .is_some_and(|controllers| compositor.counts.prompt_controllers > controllers)
-                && (!resize_after_motion_done || resized_prompt_buffer_ready(&compositor.counts))
-        } else {
-            compositor.counts.animate_requests == 0 && compositor.counts.panel_attaches > 1
-        };
+        let ready = compositor.counts.animate_requests == 0 && compositor.counts.panel_attaches > 1;
         if !output_removed && ready && now.duration_since(quiet_since) >= QUIET_WINDOW {
             if let Some(output_global) = output_global.take() {
                 handle.remove_global::<Compositor>(output_global);
@@ -419,108 +406,14 @@ fn run_wire_case(
         counts.other_attaches, 0,
         "only the prompt and its dismiss surface attach buffers"
     );
-    if advertise_motion {
-        let attaches_at_done = counts
-            .prompt_attaches_at_done
-            .expect("prompt motion completed");
-        assert_eq!(
-            attaches_at_done, 1,
-            "one prompt atlas attachment for the slide"
-        );
-        if resize_after_motion_done {
-            assert!(
-                counts.output_resize_sent,
-                "mock sent the logical output resize"
-            );
-            let set_sizes_at_done = counts.prompt_set_sizes_at_done.unwrap();
-            let configures_at_done = counts.prompt_configures_at_done.unwrap();
-            let buffers_at_done = counts.prompt_buffer_sizes_at_done.unwrap();
-            let initial_size = *counts
-                .prompt_set_sizes
-                .first()
-                .expect("initial prompt size");
-            let resized_size = *counts
-                .prompt_set_sizes
-                .last()
-                .expect("prompt size after logical output resize");
-            let initial_configure = *counts
-                .prompt_configures
-                .first()
-                .expect("initial prompt configure");
-            let resized_configure = *counts
-                .prompt_configures
-                .last()
-                .expect("prompt configure after logical output resize");
-            assert!(
-                counts.prompt_set_sizes.len() > set_sizes_at_done,
-                "output resize causes a new prompt size request"
-            );
-            assert_ne!(
-                resized_size, initial_size,
-                "output resize changes the prompt layout size"
-            );
-            assert!(
-                counts.prompt_configures.len() > configures_at_done,
-                "output resize receives a prompt configure"
-            );
-            assert_ne!(
-                resized_configure, initial_configure,
-                "output resize changes the prompt configure"
-            );
-            assert!(
-                counts.panel_attaches > attaches_at_done,
-                "a replacement prompt buffer follows the viewport resize"
-            );
-            // The output resize permits one paint after its manual Configure, one
-            // after the worker applies Relayout, and one after the final requested
-            // allocation Configure. More commits would be animation-tick redraws.
-            assert!(
-                counts.panel_attaches <= attaches_at_done + 3,
-                "output resize paints only its allocation, layout, and final-size updates"
-            );
-            assert!(
-                counts.prompt_buffer_sizes.len() > buffers_at_done,
-                "output resize commits a new prompt buffer"
-            );
-            assert_eq!(
-                counts.prompt_buffer_sizes.last(),
-                Some(&(resized_configure.0 as i32, resized_configure.1 as i32)),
-                "replacement buffer matches the resized prompt allocation"
-            );
-        } else {
-            assert_eq!(
-                counts.panel_attaches, 1,
-                "unchanged viewport uses one prompt atlas attachment"
-            );
-        }
-        assert_eq!(
-            counts.animate_requests, 1,
-            "one compositor animation request"
-        );
-        assert_eq!(
-            counts.first_panel_commit_armed,
-            Some(true),
-            "animation is armed by the first prompt buffer commit"
-        );
-        assert_eq!(
-            counts.completions, 1,
-            "compositor sends one motion completion"
-        );
-        let at_done = counts.prompt_controllers_at_done.unwrap();
-        assert!(
-            counts.prompt_controllers > at_done,
-            "client receives completion and restores its reusable controller"
-        );
-    } else {
-        assert_eq!(
-            counts.animate_requests, 0,
-            "stock compositor does not receive motion requests"
-        );
-        assert!(
-            counts.panel_attaches > 1,
-            "stock compositor retains the repaint fallback"
-        );
-    }
+    assert_eq!(
+        counts.animate_requests, 0,
+        "{label}: the compositor receives no motion requests"
+    );
+    assert!(
+        counts.panel_attaches > 1,
+        "{label}: the client draws the prompt's frames"
+    );
     let stderr = fs::read_to_string(&stderr_path)?;
     assert!(
         !stderr.contains("UI_ERROR"),
@@ -542,23 +435,6 @@ fn prompt_progress(counts: &Counts) -> (usize, usize, usize, usize, usize, bool)
         counts.prompt_controllers,
         counts.output_resize_sent,
     )
-}
-
-fn resized_prompt_buffer_ready(counts: &Counts) -> bool {
-    let (Some(set_sizes_at_done), Some(configures_at_done)) = (
-        counts.prompt_set_sizes_at_done,
-        counts.prompt_configures_at_done,
-    ) else {
-        return false;
-    };
-    let Some(last_configure) = counts.prompt_configures.last() else {
-        return false;
-    };
-    counts.output_resize_sent
-        && counts.prompt_set_sizes.len() > set_sizes_at_done
-        && counts.prompt_configures.len() > configures_at_done
-        && counts.prompt_buffer_sizes.last()
-            == Some(&(last_configure.0 as i32, last_configure.1 as i32))
 }
 
 fn read_logs(stdout: &Path, stderr: &Path) -> String {
@@ -631,18 +507,6 @@ impl Compositor {
                     plane.clip_height,
                     plane.opacity,
                 );
-            }
-            if self
-                .layers
-                .get(&motion.surface_id)
-                .is_some_and(|role| role.namespace == PROMPT_NAMESPACE)
-            {
-                self.counts.prompt_controllers_at_done = Some(self.counts.prompt_controllers);
-                self.counts.prompt_attaches_at_done = Some(self.counts.panel_attaches);
-                self.counts.prompt_set_sizes_at_done = Some(self.counts.prompt_set_sizes.len());
-                self.counts.prompt_configures_at_done = Some(self.counts.prompt_configures.len());
-                self.counts.prompt_buffer_sizes_at_done =
-                    Some(self.counts.prompt_buffer_sizes.len());
             }
             self.counts.wire_events.push(format!(
                 "{:.3}ms motion_done serial={} surface={:?}",

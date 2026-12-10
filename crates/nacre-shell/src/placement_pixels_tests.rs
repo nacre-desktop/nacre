@@ -705,7 +705,7 @@ fn the_joined_art_leaves_the_frame_strip_rows_to_the_strip() -> Result<()> {
 
 /// R1 (owner, live: "as the control panel opens the top and bottom bar where it connects becomes like black or the line
 /// is removed"): a panel that grows out of the frame (S3) covers the frame's rim itself; the frame never cuts its rim
-/// ahead of it. Mid-morph every pixel beyond the posed body and its fillets is the idle frame's, rim included, and the
+/// ahead of it. Mid-motion every pixel beyond the posed body and its fillets is the idle frame's, rim included, and the
 /// posed body covers the rim where it meets the frame; at rest no rim pixel shows where it joins, fillets included.
 #[test]
 fn a_grown_panel_covers_the_frame_rim_only_where_it_reaches() -> Result<()> {
@@ -774,7 +774,8 @@ fn a_grown_panel_covers_the_frame_rim_only_where_it_reaches() -> Result<()> {
             r.h + 2. * beyond,
         ),
     };
-    // A status popout out of its pill, and the control centre out of its right lip (it also meets the top frame).
+    // A status popout under its pill, and the control centre at the right edge (it also meets the top frame): each slides
+    // out of its edge at full span (U1).
     for (id, edge, attachment) in [
         ("status-popout", Edge::Top, Attachment::Popout),
         ("control-center", Edge::Right, Attachment::ControlCenter),
@@ -795,14 +796,6 @@ fn a_grown_panel_covers_the_frame_rim_only_where_it_reaches() -> Result<()> {
             origin.0 as f32 + scene.offset.0,
             origin.1 as f32 + scene.offset.1,
         );
-        // The trigger in scene space, as the presenter sets it: the pill's footprint on the bar's edge, or the lip.
-        let trigger = if edge == Edge::Top {
-            (Rect::new(body.x + body.w / 2. - 30., body.y, 60., 0.), 0.)
-        } else {
-            let lip = lip_at(edge, frame.right).rect((w, h));
-            (lip.translated(-shift.0, -shift.1), lip.w.min(lip.h) / 2.)
-        };
-        scene.motion.as_mut().ok_or("motion")?.origin = Some(trigger);
         let idle = frame_only(&chrome, None)?;
         for progress in [0.5, 1.] {
             let mut posed = scene.clone();

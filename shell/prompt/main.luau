@@ -70,6 +70,6 @@ else
     radius=T.search.radius,font_size=T.search.font})
 end
 
-return kit.Panel{id="prompt",edge=P.edge,open=ui.bind("panel.open"),width=P.width,height=P.height,max_width="90%",max_height="90%",
+return kit.Panel{id="prompt",edge=P.edge,open=ui.bind("panel.open"),fade=false,reveal=true,width=P.width,height=P.height,max_width="90%",max_height="90%",
   radius=P.radius,fill="surface",border_width=P.border,border_color="outlineVariant",padding=0,
   table.unpack(kids)}

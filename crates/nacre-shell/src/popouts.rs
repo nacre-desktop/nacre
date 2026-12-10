@@ -11,11 +11,16 @@ use std::{
 /// Every edge panel and bar popout, by the motion id of its view. One ease-in-out, equal open and close times (the
 /// QML 360 ms): Bead's default out-cubic open on a clock that starts at the invisible first commit made 39-96 px first
 /// steps and the in-quart .18 s close was ~1.8x faster than the open. Cold fallbacks carry the same ids.
-pub const PANEL_MOTION_IDS: [&str; 13] = [
+/// U1 (owner: "all panels should follow the same rules"): each of them also grows out of the frame the same way,
+/// morphing out of its trigger with its content riding the body (`placement::grow`). Not here, each class with its own
+/// one timing: the OSD, notification toasts and Strand (the full-screen wallpaper storyboard, id `strand`).
+pub const PANEL_MOTION_IDS: [&str; 15] = [
     "dashboard",
     "control-center",
     "chat",
     "launcher",
+    "prompt",
+    "extras",
     "popout",
     "collection-switcher",
     "sound",
@@ -27,12 +32,6 @@ pub const PANEL_MOTION_IDS: [&str; 13] = [
     "tray-panel",
 ];
 pub const PANEL_MOTION_SECONDS: f64 = 0.36;
-/// Every panel above but the launcher (its bottom slide stays) grows out of the frame as one shape with it
-/// (`placement::grow`, Bead B0499); `Some(true)` morphs it out of the pill or lip that opened it. The dashboard
-/// grows full width out of the bar. `None` keeps the frame's joined art.
-pub fn grows_from_frame(id: &str) -> Option<bool> {
-    (id != "launcher" && PANEL_MOTION_IDS.contains(&id)).then_some(id != "dashboard")
-}
 pub fn panel_motion(motion: &mut bead::render::Motion) {
     use bead::core::animation::Curve::EaseInOut;
     if PANEL_MOTION_IDS.contains(&motion.id.as_str()) {

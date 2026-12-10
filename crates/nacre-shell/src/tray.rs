@@ -143,6 +143,8 @@ pub fn spec(
         motion.id = "tray-panel".into();
         motion.edge = bead::core::Edge::Top;
         crate::popouts::panel_motion(motion);
+        motion.fade = false;
+        motion.reveal = true;
     }
     let cold = fallback.clone();
     Ok(bead::wayland::PanelSpec {

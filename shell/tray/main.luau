@@ -2,7 +2,7 @@
 local ui=require("bead.ui")
 local kit=require("bead.kit")
 local height=ui.resolve_for_check(ui.bind("tray.height"))
-return kit.Panel{id="tray-panel",edge="top",open=ui.bind("panel.open"),width=300,height=height,padding=0,
+return kit.Panel{id="tray-panel",edge="top",open=ui.bind("panel.open"),fade=false,reveal=true,width=300,height=height,padding=0,
     kit.Popover{id="tray-menu",edge="top",bar_size=-8,width=300,height=height,padding=12,gap=4,
         ui.Row{height=32,width="100%",align="center",gap=4,
             kit.IconButton{id="back",text="arrow_back",aria_label=ui.tr("bead.panel.control-back"),font_size=kit.tokens.icons.medium*4/3,width=30,height=28,visible=ui.bind("tray.back"),on_activate=ui.action("services.menu.back")},
