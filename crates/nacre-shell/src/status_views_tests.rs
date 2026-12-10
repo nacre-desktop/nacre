@@ -2615,8 +2615,9 @@ fn panels_slide_out_of_their_edge_at_full_span() -> Result<()> {
 /// C (owner: the no-border launcher's rise retired; every card on the same rule): a card (a popout with no frame) posed
 /// through its opening. Its span never changes and its content rides the growing edge. Its border pieces are the
 /// body's (Bead B0506): those on the joined side stay, those on the far side ride the growing edge, the side strips
-/// stretch. Until the card is open twice its radius they scale down with its clamped corner, and a piece with no size
-/// draws nothing (Bead B0508). At rest every piece is where the static card draws it.
+/// stretch. Until the card is open twice its radius its corners scale down with its clamped corner while its edge
+/// strips keep their border thickness, and a piece with no size draws nothing (Bead B0508, B0509). At rest every piece
+/// is where the static card draws it.
 #[test]
 fn a_card_slides_out_of_its_edge_with_its_border() -> Result<()> {
     let _live = crate::placement::LIVE_TEST
@@ -2670,9 +2671,9 @@ fn a_card_slides_out_of_its_edge_with_its_border() -> Result<()> {
             (body.y + body.h + dy - (now.y + now.h)).abs() <= 1. && dx == 0.,
             "content off the growing edge at {progress}: {dx},{dy}"
         );
-        // Bead B0508: until the card is open 2R deep its border scales by k on both axes, so a corner's arc is the
-        // fill's clamped corner and the corner rows meet at the midline; a strip across the middle keeps its end
-        // insets, scaled by k too.
+        // Bead B0508, B0509: until the card is open 2R deep its corners scale by k, so a corner's arc is the fill's
+        // clamped corner and the corner rows meet at the midline; an edge strip keeps its border thickness (no deeper
+        // than the card is open) and its end insets scale by k to meet the corners.
         let k = (now.h / (2. * r)).min(1.);
         let (right, bottom) = (body.x + body.w, now.y + now.h);
         for (index, rest) in &pieces {
@@ -2690,18 +2691,19 @@ fn a_card_slides_out_of_its_edge_with_its_border() -> Result<()> {
                 rest.x + rest.w / 2. < body.x + body.w / 2.,
                 rest.y + rest.h / 2. < body.y + body.h / 2.,
             );
+            let strip = rest.w > r + 0.01 || rest.h > r + 0.01;
             let (x, w) = if rest.w > r + 0.01 {
                 let (o0, o1) = (rest.x - body.x, right - rest.x - rest.w);
                 (body.x + o0 * k, body.w - (o0 + o1) * k)
             } else {
-                let w = rest.w * k;
+                let w = if strip { rest.w } else { rest.w * k };
                 (if left { body.x } else { right - w }, w)
             };
             let (y, h) = if rest.h > r + 0.01 {
                 let (o0, o1) = (rest.y - body.y, body.y + body.h - rest.y - rest.h);
                 (body.y + o0 * k, (now.h - (o0 + o1) * k).max(0.))
             } else {
-                let h = rest.h * k;
+                let h = if strip { rest.h.min(now.h) } else { rest.h * k };
                 (if top { body.y } else { bottom - h }, h)
             };
             let expected = Rect::new(x, y, w, h);
