@@ -2534,6 +2534,7 @@ impl Runtime {
                         output: self.output.clone(),
                         toggle: false,
                         center,
+                        origin: None,
                     }
                 },
             );
@@ -4178,6 +4179,7 @@ impl Runtime {
                     output,
                     toggle: false,
                     center: None,
+                    origin: None,
                 });
             } else {
                 let values = launch.model();
@@ -4791,6 +4793,7 @@ impl Runtime {
                                 output: None,
                                 toggle: false,
                                 center: self.tray_anchor,
+                                origin: None,
                             },
                         );
                         self.wakeup
@@ -8091,6 +8094,7 @@ impl SceneSource for Runtime {
                 output: self.output.clone(),
                 toggle: false,
                 center: None,
+                origin: None,
             });
             wakeup(UiEvent::CompanionModel(BTreeMap::from([
                 ("cc.page".into(), bead::core::Value::Text("detail".into())),
@@ -8251,6 +8255,7 @@ impl SceneSource for Runtime {
                 output: None,
                 toggle: true,
                 center: self.popout_center(id, view),
+                origin: None,
             });
             return self.finish_scene(scene);
         }
@@ -9869,6 +9874,7 @@ impl SceneSource for Runtime {
                                 output: call.output.clone(),
                                 toggle: false,
                                 center: None,
+                                origin: None,
                             });
                             wakeup(UiEvent::CompanionModel(BTreeMap::from([
                                 (
@@ -9916,6 +9922,7 @@ impl SceneSource for Runtime {
                                     output: call.output.clone(),
                                     toggle: false,
                                     center: None,
+                                    origin: None,
                                 });
                             }
                             bead::services::ipc::Reply::ok(call.id, serde_json::Value::Null)

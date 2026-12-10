@@ -24,6 +24,7 @@ pub fn fallback(fill: [u8; 4]) -> Scene {
             progress: 1.,
             parts: Vec::new(),
             art: None,
+            origin: None,
         }),
         offset: (32., 32.),
         // Match the kit's 32px shadow inset so CPU startup does not allocate
