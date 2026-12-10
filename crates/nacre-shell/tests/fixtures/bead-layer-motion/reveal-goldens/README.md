@@ -9,24 +9,17 @@ Each route has samples at elapsed progress 0, 0.25, 0.5, 0.75, and 1 at scales 1
 1.5. PNG files contain the full layer-surface buffer canvas (origin 0,0) as
 premultiplied RGBA8 channel bytes. Each per-frame JSON also records scene bounds,
 scene offset, the layer surface's output-global origin, contour crop coordinates,
-elapsed sample time, and eased progress. The launcher's route/scale also has
-a `-plan.json` file containing the exact `LayerMotionPlan` plane tuples and
-root-local reveal descriptor sent toward Bead, plus a `-atlas.png` image of the
-plan's content atlas. Nacre-Niri uses those files and the full-root PNGs to
-compare compositor output against the existing `RevealArt.draw` result; these
-are not screenshots from a live compositor.
+elapsed sample time, and eased progress. These are not screenshots from a live
+compositor.
 
-The dashboard and the control centre grow out of the frame and draw their own
-join (S3, Bead B0499): no frame art, so no compositor plan or atlas, and their
-JSON names no plan (`crop` is the scene bounds). The control centre morphs out
-of its right lip; the test sets the lip, in its scene, as the motion's origin,
-as the presenter does.
-
-The plan's `terminal` entry refers to its existing `t1.00.png`. The route test
-independently compares Bead's setup-time terminal snapshot with a fresh legacy
-endpoint render byte-for-byte. Niri uses those immutable pixels at completion,
-preserving legacy per-primitive blending without a client refresh paint.
-The one-channel-value compositor tolerance is retained.
+Every panel grows out of the frame and draws its own join (S3, U1; Bead B0499):
+no frame art, so no compositor plan or atlas, and the JSON names no plan (`crop`
+is the scene bounds). Each slides out of its joined edge at its full span there
+with no trigger: only its depth grows, and its content slides with the growing
+edge (`slide_distance` is the body's depth). Its fillets keep their offset from
+the body side they sit at, so the control centre's leading ones ride the growing
+edge (Bead B0506), and content not yet slid out stays behind the joined edge,
+off the bar (Bead B0507).
 
 The route smoke pins text rendering to Bead's `bead-test/fonts/IBMPlexSans.ttf`
 and `FixtureSymbols.ttf`, mapping Symbols families to `Bead Test Symbols` and
