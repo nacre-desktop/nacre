@@ -172,11 +172,15 @@ def main():
             )
         ):
             run(["bash", "-n", str(path)])
-    ruff = shutil.which("ruff")
+    # The pinned Ruff sits next to the check environment's interpreter; a system one
+    # (CI's pacman package is unpinned) is only the fallback.
+    ruff = shutil.which("ruff", path=str(Path(sys.executable).parent)) or shutil.which(
+        "ruff"
+    )
     if ruff:
         run([ruff, "format", "--target-version", "py313", "--check", *python_files])
         run([ruff, "check", *python_files])
-        print("Python formatting and lint passed.", flush=True)
+        print(f"Python formatting and lint passed ({ruff}).", flush=True)
     elif os.environ.get("CI"):
         raise RuntimeError("CI requires the pinned Ruff formatter and linter")
     else:
