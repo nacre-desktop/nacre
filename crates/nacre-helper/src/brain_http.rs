@@ -546,7 +546,13 @@ mod tests {
         assert!(!replaced(Path::new("/proc/self/exe")));
         let dir = tempfile::tempdir().unwrap();
         let copy = dir.path().join("sleeper");
-        std::fs::copy("/bin/sleep", &copy).unwrap();
+        // `cp` writes the copy in its own process: a test thread forking while this process held the
+        // writable fd passed it to a child that had not exec'd yet, and the spawn below failed with ETXTBSY.
+        let copied = std::process::Command::new("cp")
+            .arg("/bin/sleep")
+            .arg(&copy)
+            .status();
+        assert!(copied.unwrap().success());
         let mut child = std::process::Command::new(&copy).arg("30").spawn().unwrap();
         let link = format!("/proc/{}/exe", child.id());
         assert!(!replaced(Path::new(&link)));
