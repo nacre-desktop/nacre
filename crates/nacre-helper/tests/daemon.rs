@@ -3678,3 +3678,87 @@ fn calendar_fifo_never_blocks_daemon_ready() -> Result<()> {
     }
     Ok(())
 }
+
+/// Owner 2026-12-10: a restart 2 s after start, with a firmware read stuck (asus-wmi on a wedged EC),
+/// left the daemon alive seconds after "Daemon stopped". A FIFO keyboard-LED `brightness` stands in
+/// for that read; the daemon must still exit within a second of SIGTERM.
+#[test]
+fn a_firmware_read_in_flight_never_delays_daemon_exit() -> Result<()> {
+    let home = tempfile::Builder::new().prefix("nd-").tempdir()?;
+    fs::set_permissions(home.path(), fs::Permissions::from_mode(0o700))?;
+    let source_path = home.path().join("niri.sock");
+    let _source = Source::new(source_path.clone())?;
+    let folder = home.path().join("private");
+    fs::create_dir(&folder)?;
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o700))?;
+    let endpoint = folder.join("daemon.sock");
+    let notify = home.path().join("notify.sock");
+    let notifications = UnixDatagram::bind(&notify)?;
+    notifications.set_read_timeout(Some(Duration::from_secs(10)))?;
+    let led = home.path().join("sys/class/leds/asus::kbd_backlight");
+    fs::create_dir_all(&led)?;
+    fs::write(led.join("max_brightness"), "3\n")?;
+    let brightness = led.join("brightness");
+    assert!(Command::new("mkfifo").arg(&brightness).status()?.success());
+    let log = home.path().join("daemon.log");
+    let mut child = command(home.path(), &source_path, &endpoint);
+    child
+        .arg("daemon")
+        .env("NOTIFY_SOCKET", &notify)
+        .env("NACRE_SYS_ROOT", home.path().join("sys"))
+        .env("PATH", "/usr/bin:/bin")
+        .stdout(Stdio::null())
+        .stderr(fs::File::create(&log)?);
+    let mut child = Process(child.spawn()?);
+    let mut packet = [0; 256];
+    let size = recv(&notifications, &mut packet)?;
+    assert!(std::str::from_utf8(&packet[..size])?.contains("READY=1"));
+    // The startup light scan's read is now stuck on the FIFO, in a child `cat`.
+    thread::sleep(Duration::from_secs(2));
+    let reading_the_fifo = fs::read_dir("/proc")?.flatten().any(|process| {
+        fs::read(process.path().join("cmdline")).is_ok_and(|cmdline| {
+            cmdline.starts_with(b"cat\0")
+                && cmdline.ends_with(format!("{}\0", brightness.display()).as_bytes())
+        })
+    });
+    assert!(
+        reading_the_fifo,
+        "no child `cat` is reading the stand-in firmware file"
+    );
+    let pid = child.0.id();
+    let stop = Instant::now();
+    nix::sys::signal::kill(
+        nix::unistd::Pid::from_raw(pid as i32),
+        nix::sys::signal::Signal::SIGTERM,
+    )?;
+    let mut threads = String::new();
+    let exited = loop {
+        if let Some(status) = child.0.wait_timeout(Duration::from_millis(50))? {
+            break Some(status);
+        }
+        if stop.elapsed() > Duration::from_millis(1200) && threads.is_empty() {
+            for task in fs::read_dir(format!("/proc/{pid}/task"))?.flatten() {
+                let read =
+                    |name: &str| fs::read_to_string(task.path().join(name)).unwrap_or_default();
+                threads += &format!("{} {}\n", read("comm").trim(), read("wchan").trim());
+            }
+        }
+        if stop.elapsed() > Duration::from_secs(10) {
+            break None;
+        }
+    };
+    let waited = stop.elapsed();
+    // Let the stuck `cat` finish.
+    use std::os::unix::fs::OpenOptionsExt;
+    let fifo = fs::OpenOptions::new()
+        .write(true)
+        .custom_flags(nix::fcntl::OFlag::O_NONBLOCK.bits())
+        .open(&brightness);
+    drop(fifo.map(|mut fifo| fifo.write_all(b"1\n")));
+    assert!(
+        exited.is_some() && waited < Duration::from_secs(1),
+        "the daemon took {waited:?} to exit after SIGTERM; its threads (comm wchan):\n{threads}\nlog tail:\n{}",
+        fs::read_to_string(&log).unwrap_or_default().lines().rev().take(8).collect::<Vec<_>>().join("\n")
+    );
+    Ok(())
+}
