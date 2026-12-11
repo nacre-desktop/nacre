@@ -1,5 +1,6 @@
 {
   "modules": [
-    "status/body.luau"
+    "status/body.luau",
+    "status/open-control.luau"
   ]
 }

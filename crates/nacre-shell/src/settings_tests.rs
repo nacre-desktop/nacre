@@ -694,15 +694,15 @@ async fn store_read_write_round_trip_over_the_wire_and_live_updates() {
         settings.project(&wallpaper_page);
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    // D4: the bar shows every module while none is stored, so switching one off writes the other ten.
+    // D4: the bar shows every module while none is stored, so switching one off writes the other eleven.
     settings.act("set:panels/top-bar.panel.modules|flip:0", "", wake());
     assert_eq!(
         tokio::time::timeout(Duration::from_secs(3), calls.recv())
             .await
             .unwrap()
             .unwrap(),
-        json!({"store":"desktop","key":["modules"],"value":["workspaces","title","updates","sound",
-            "wifi","bluetooth","battery","notifications","clock","power"],"rev":4})
+        json!({"store":"desktop","key":["modules"],"value":["workspaces","title","recorder","updates",
+            "sound","wifi","bluetooth","battery","notifications","clock","power"],"rev":4})
     );
     for _ in 0..10 {
         settings.project(&stores("panels/top-bar", ""));
@@ -892,16 +892,19 @@ fn panels_windows_date_and_lock_pages_follow_the_registry() {
         "toggle"
     );
     let top = items(&settings.project(&stores("top-bar", "")));
-    // The bar shows every module while none is stored: eleven rows, all on, in the bar's order.
+    // The bar shows every module while none is stored: twelve rows, all on, in the bar's order,
+    // and (D.1) each one moves.
     let modules = row(&top, "panels/top-bar.panel.modules");
     assert_eq!(
         (&modules["kind"], &modules["reorder"]),
-        (&json!("switches"), &json!(false))
+        (&json!("switches"), &json!(true))
     );
     let listed = modules["items"].as_array().unwrap();
-    assert_eq!(listed.len(), 11);
+    assert_eq!(listed.len(), 12);
     assert!(listed.iter().all(|m| m["on"] == true && m["flip"] != ""));
     assert_eq!(listed[2]["label"], "Window title");
+    assert_eq!(listed[3]["label"], "Recorder");
+    assert!(listed[1..].iter().all(|m| m["up"] != ""));
     // D2 (spec 0237): the stack style is a two-option segment, Pearls by default.
     let stack = row(&top, "panels/top-bar.panel.stackStyle");
     assert_eq!(stack["kind"], "choice");

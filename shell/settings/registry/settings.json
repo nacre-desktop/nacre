@@ -3336,6 +3336,10 @@
           "labelId": "settings.registry.panels.top-bar.modules.title"
         },
         {
+          "value": "recorder",
+          "labelId": "settings.registry.panels.top-bar.modules.recorder"
+        },
+        {
           "value": "updates",
           "labelId": "settings.registry.panels.top-bar.modules.updates"
         },

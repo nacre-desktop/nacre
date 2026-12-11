@@ -3,88 +3,79 @@
 local function instance(iid,widget,host,region,start,settings)
     return {iid=iid,widget=widget,host=host,slot={region=region,start=start,span=1},settings=settings or {}}
 end
-return function(width, selected_modules, source_document)
-    local tiles=math.max(6,math.floor((width or 1920)/32+.5))
-    local pill=instance("status-pill","pill","top_bar","right",0)
-    local children={
-        instance("updates","updates","status-pill","left",0),
-        instance("sound","sound","status-pill","centre",0),
-        instance("wifi","wifi","status-pill","centre",1),
-        instance("bluetooth","bluetooth","status-pill","centre",2),
-        instance("battery","battery","status-pill","centre",3),
-        instance("notifications","notifications","status-pill","centre",4),
-        instance("clock","clock","status-pill","right",0),
-    }
-    pill.children=children
-    local defaults={
+-- Panel-apps D.1 (owner 2026-12-11): every status button is its own module. Neighbours share one pill when drawn
+-- (registry.luau), so the default is today's bar: the status pill at the right, then power (D1, spec 0237). Saved
+-- layouts holding the old pill container are split on load (widgets.rs).
+local function stock()
+    return {
         instance("launcher","launcher","top_bar","left",0,{icon="nacre",custom_path="",action="launcher",route=""}),
         instance("workspaces","workspaces","top_bar","left",1),
         instance("title","title","top_bar","centre",0),
+        instance("recorder","recorder","top_bar","right",0),
+        instance("updates","updates","top_bar","right",1),
+        instance("sound","sound","top_bar","right",2),
+        instance("wifi","wifi","top_bar","right",3),
+        instance("bluetooth","bluetooth","top_bar","right",4),
+        instance("battery","battery","top_bar","right",5),
+        instance("notifications","notifications","top_bar","right",6),
+        instance("clock","clock","top_bar","right",7),
+        instance("power","power","top_bar","right",8),
     }
-    -- D1 (spec 0237): the power button sits outside the pill, after it.
-    local power=instance("power","power","top_bar","right",1)
-    local default_instances=table.clone(defaults)
-    table.insert(default_instances,pill)
-    table.insert(default_instances,power)
-    local document=source_document or {version=1,preset="Nacre default",hosts={top_bar={tiles=tiles,mode="content",regions={left={start=0,span=tiles},centre={start=0,span=tiles},right={start=0,span=tiles}},instances=default_instances}}}
-    -- D1 migration: a saved layout's stock power button leaves the pill and follows it (its own
-    -- settings travel with it). Shallow copies only (store tables cannot be table.clone'd); the
-    -- saved document is never mutated.
+end
+return function(width, selected_modules, source_document)
+    local tiles=math.max(6,math.floor((width or 1920)/32+.5))
+    local document=source_document or {version=1,preset="Nacre default",hosts={top_bar={tiles=tiles,mode="content",regions={left={start=0,span=tiles},centre={start=0,span=tiles},right={start=0,span=tiles}},instances=stock()}}}
+    if type(selected_modules)~="table" or #selected_modules==0 then
+        return document
+    end
+    -- Settings > Top bar: the list shows the stock modules. Once it is reordered it places them too: those before
+    -- the window title sit left of it, the rest right of it (without the title each keeps its side). A list in the
+    -- stock order only hides, so saved places (a drag's offset) stay. Other saved widgets keep their places, and the
+    -- bar packs everything in order (registry.normalise).
+    local home,rank={},{}
+    for index,item in stock() do home[item.iid]=item.slot.region; rank[item.iid]=index end
+    local order,reordered,last={},false,0
+    for index,item in ipairs(selected_modules) do
+        if type(item)=="table" and type(item.id)=="string" and rank[item.id] then
+            order[item.id]=index
+            reordered=reordered or rank[item.id]<last
+            last=rank[item.id]
+        end
+    end
+    local function shown(item) return not home[item.iid] or order[item.iid]~=nil end
+    -- Shallow copies only (store tables cannot be table.clone'd); the saved document is never mutated.
     local function copy(source)
         local out={}
         for key,value in source do out[key]=value end
         return out
     end
-    for i,item in ipairs(document.hosts.top_bar.instances) do
-        if item.iid==pill.iid and type(item.children)=="table" then
-            for at,child in ipairs(item.children) do
-                if child.iid==power.iid then
-                    document=copy(document)
-                    document.hosts=copy(document.hosts)
-                    document.hosts.top_bar=copy(document.hosts.top_bar)
-                    local instances=copy(document.hosts.top_bar.instances)
-                    local moved=copy(child)
-                    moved.host="top_bar"
-                    moved.slot={region="right",start=1,span=1}
-                    local stripped=copy(item)
-                    stripped.children=copy(item.children)
-                    table.remove(stripped.children,at)
-                    instances[i]=stripped
-                    table.insert(instances,moved)
-                    document.hosts.top_bar.instances=instances
-                    break
-                end
-            end
-        end
-    end
-    if type(selected_modules)~="table" or #selected_modules==0 then
-        return document
-    end
-    local selected={}
-    for _,item in ipairs(selected_modules) do
-        if type(item)=="table" and type(item.id)=="string" then selected[item.id]=true end
-    end
-    local known={}
-    for _,item in ipairs(defaults) do known[item.iid]=true end
-    known[pill.iid]=true
-    known[power.iid]=true
-    for _,item in ipairs(children) do known[item.iid]=true end
-    local copy=table.clone(document)
-    copy.hosts=table.clone(document.hosts)
-    local host=table.clone(document.hosts.top_bar)
-    copy.hosts.top_bar=host
+    local result=copy(document)
+    result.hosts=copy(document.hosts)
+    local host=copy(document.hosts.top_bar)
+    result.hosts.top_bar=host
     host.instances={}
     for _,item in ipairs(document.hosts.top_bar.instances) do
-        if item.iid==pill.iid then
-            local cloned=table.clone(item)
-            cloned.children={}
-            for _,child in ipairs(item.children or {}) do
-                if not known[child.iid] or selected[child.iid] then table.insert(cloned.children,child) end
+        if home[item.iid] then
+            if order[item.iid] and not reordered then
+                table.insert(host.instances,item)
+            elseif order[item.iid] then
+                local placed=copy(item)
+                local region=item.iid=="title" and "centre"
+                    or order.title and (order[item.iid]<order.title and "left" or "right")
+                    or home[item.iid]
+                placed.slot={region=region,start=order[item.iid],span=1}
+                table.insert(host.instances,placed)
             end
-            if #cloned.children>0 then table.insert(host.instances,cloned) end
-        elseif not known[item.iid] or selected[item.iid] then
+        elseif type(item.children)=="table" and #item.children>0 then
+            local kept=copy(item)
+            kept.children={}
+            for _,child in ipairs(item.children) do
+                if shown(child) then table.insert(kept.children,child) end
+            end
+            if #kept.children>0 then table.insert(host.instances,kept) end
+        else
             table.insert(host.instances,item)
         end
     end
-    return copy
+    return result
 end

@@ -807,7 +807,13 @@ fn start(
         calendar_peek.engages_decorations = false;
         let mut views = std::collections::BTreeMap::from([
             ("launcher".into(), launcher),
-            ("sound".into(), core_sound.ok_or("sound view missing")?),
+            (
+                "sound".into(),
+                widgets::status_quick::focused(
+                    core_sound.ok_or("sound view missing")?,
+                    widgets::status_quick::FOCUS_SOUND,
+                ),
+            ),
             ("calendar".into(), calendar),
             ("peek-calendar".into(), calendar_peek),
         ]);
@@ -871,19 +877,32 @@ fn start(
         let status_radius = status_scale["radii"]["medium"]
             .as_f64()
             .ok_or("status radius missing from shared scale")? as f32;
+        // D.1: the status buttons' quick dropdowns (`widgets::status_quick`).
         for kind in status_views::Kind::ALL {
-            views.insert(
-                kind.name().into(),
-                popouts::status(
-                    kind,
+            let spec = if matches!(kind, status_views::Kind::Battery) {
+                widgets::status_quick::power(
                     status_palette.clone(),
                     status_colors.clone(),
                     desktop_owner.clone(),
                     _ui_provider.clone(),
                     status_radius,
                     panel_trace,
-                )?,
-            );
+                )?
+            } else {
+                widgets::status_quick::focused(
+                    popouts::status(
+                        kind,
+                        status_palette.clone(),
+                        status_colors.clone(),
+                        desktop_owner.clone(),
+                        _ui_provider.clone(),
+                        status_radius,
+                        panel_trace,
+                    )?,
+                    widgets::status_quick::FOCUS_STATUS,
+                )
+            };
+            views.insert(kind.name().into(), spec);
         }
         for kind in [
             status_views::Kind::Network,

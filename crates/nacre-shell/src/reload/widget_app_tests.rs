@@ -336,8 +336,9 @@ fn real_widgets_gallery_shows_descriptions_and_a_persistent_colour_role_control(
         draft[0]["widgets"]["clock"]["settings"]["colour_role"],
         "secondary"
     );
+    // D.1: the clock is a top-bar module of its own (index 10 of the default).
     assert_eq!(
-        draft[0]["hosts"]["top_bar"]["instances"][3]["children"][6]["settings"]["colour_role"],
+        draft[0]["hosts"]["top_bar"]["instances"][10]["settings"]["colour_role"],
         "secondary"
     );
     // B0198b: the style cards (drag sources) sit at the top of the page, no scroll needed.
@@ -378,7 +379,7 @@ fn real_widgets_gallery_shows_descriptions_and_a_persistent_colour_role_control(
         panic!("draft missing after style selection")
     };
     assert_eq!(
-        draft[0]["hosts"]["top_bar"]["instances"][3]["children"][6]["style"],
+        draft[0]["hosts"]["top_bar"]["instances"][10]["style"],
         "seconds"
     );
 }
@@ -481,7 +482,7 @@ fn pill_detail_builds_with_two_pill_copies_on_the_bar() {
         .unwrap()
         .push(
             json!({"iid":"pill-2","widget":"pill","group":"pill-2","host":"top_bar","style":"pill",
-            "slot":{"region":"right","start":1,"span":1},"children":[]}),
+            "slot":{"region":"right","start":9,"span":1},"children":[]}),
         );
     let mut stores = crate::desktop::values(&Default::default(), "");
     stores.insert("widgets.selected".into(), Value::Text("pill".into()));
@@ -505,10 +506,11 @@ fn pill_detail_builds_with_two_pill_copies_on_the_bar() {
         .map(|node| node.id.as_str())
         .filter(|id| id.contains("instance-options.instance-"))
         .collect();
+    // D.1: the status pill is drawn from adjacent modules, not placed; the detail lists the pill
+    // the user placed.
     assert!(
-        ids.iter().any(|id| id.ends_with("instance-status-pill"))
-            && ids.iter().any(|id| id.ends_with("instance-pill-2")),
-        "the detail lists both pill copies: {ids:?}"
+        ids.iter().any(|id| id.ends_with("instance-pill-2")),
+        "the detail lists the placed pill: {ids:?}"
     );
 }
 

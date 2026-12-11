@@ -704,12 +704,12 @@ fn real_bar_calendar_action_enqueues_a_view_and_audio_scroll_does_not_toggle_it(
     );
     runtime.stage(UiEvent::Release)?;
     runtime.commit();
-    // Owner 2026-11-14: a status click opens its section in the docked control panel.
+    // D.1 (owner 2026-12-11): a status click opens its own dropdown under the button.
     let received = events.lock().unwrap();
     assert!(
         matches!(received.as_slice(),
-            [UiEvent::CompanionSelect { view, toggle:false, center:None, .. }, UiEvent::CompanionModel(model)]
-                if view == "control" && model.get("cc.detail") == Some(&Value::Text("notifications".into()))),
+            [UiEvent::CompanionSelect { view, toggle:false, center:Some(center), .. }]
+                if view == "notifications" && *center == notification_anchor),
         "{received:?} at {notification_anchor}"
     );
     drop(received);
@@ -1212,6 +1212,189 @@ fn bar_counts_share_icon_hit_areas_and_centered_line_boxes() -> Result<()> {
         "the frame bar keeps its one full-width input rect"
     );
     bar_golden(&light.pose((0., 0.), 1.)?, "bar-parity-light-1")
+}
+
+/// The status pills of a bar: their backgrounds, left to right.
+fn status_pills(h: &Harness) -> Vec<bead::render::Rect> {
+    let mut pills: Vec<_> = h
+        .scene()
+        .layers
+        .iter()
+        .filter(|layer| layer.id.ends_with("system-pill"))
+        .filter_map(|layer| {
+            h.scene().primitives[layer.own.clone()]
+                .iter()
+                .find_map(|p| match p {
+                    bead::render::Primitive::Rounded { rect, .. } => Some(*rect),
+                    _ => None,
+                })
+        })
+        .collect();
+    pills.sort_by(|a, b| a.x.total_cmp(&b.x));
+    pills
+}
+
+/// D.1: today's saved layout (one status pill holding power, as before D1) split on load by
+/// `widgets::values` draws the new default bar exactly: its modules share one pill again.
+#[test]
+fn a_saved_status_pill_split_on_load_draws_todays_bar() -> Result<()> {
+    use bead::core::source::Source;
+    let item = |iid: &str, host: &str, region: &str, start: u32| serde_json::json!({"iid":iid,"widget":iid,"host":host,"slot":{"region":region,"start":start,"span":1},"settings":{}});
+    let mut pill = item("status-pill", "top_bar", "right", 0);
+    pill["widget"] = "pill".into();
+    pill["children"] = serde_json::json!([
+        item("updates", "status-pill", "left", 0),
+        item("sound", "status-pill", "centre", 0),
+        item("wifi", "status-pill", "centre", 1),
+        item("bluetooth", "status-pill", "centre", 2),
+        item("battery", "status-pill", "centre", 3),
+        item("notifications", "status-pill", "centre", 4),
+        item("clock", "status-pill", "right", 0),
+        item("power", "status-pill", "right", 1),
+    ]);
+    let mut launcher = item("launcher", "top_bar", "left", 0);
+    launcher["settings"] =
+        serde_json::json!({"icon":"nacre","custom_path":"","action":"launcher","route":""});
+    let saved = serde_json::json!({"version":1,"preset":"Nacre default","hosts":{"top_bar":{"tiles":60,"mode":"content",
+        "regions":{"left":{"start":0,"span":60},"centre":{"start":0,"span":60},"right":{"start":0,"span":60}},
+        "instances":[launcher,item("workspaces","top_bar","left",1),item("title","top_bar","centre",0),pill]}}});
+    let source = bead_test::source::FakeSource::new(
+        serde_json::json!({"store":"widgets","rev":2,"data":{"layout":saved},"error":null}),
+    )?;
+    let split = crate::widgets::values(&source.snapshot());
+    let bar = |layout: Option<Value>| -> Result<Harness> {
+        let mut values = super::initial_models()?;
+        values.extend(parity_models());
+        if let Some(layout) = layout {
+            values.insert("widgets.layout".into(), layout);
+        }
+        let mut h = Harness::load(
+            &root(),
+            Path::new("bar/main.luau"),
+            &root().join("palette.json"),
+            values,
+            Config {
+                width: 1920,
+                height: 50,
+                scale: 1.,
+            },
+        )?;
+        settle_harness_animations(&mut h)?;
+        Ok(h)
+    };
+    let split = bar(Some(split["widgets.layout"].clone()))?;
+    let mut default = bar(None)?;
+    assert_eq!(status_pills(&default).len(), 1, "one status pill");
+    assert_eq!(
+        serde_json::to_value(&split.scene().primitives)?,
+        serde_json::to_value(&default.scene().primitives)?,
+        "the split layout draws the default bar"
+    );
+    // The default is today's bar: the D1 golden (bar-parity-1) is unchanged.
+    bar_golden(&default.pose((0., 0.), 1.)?, "bar-parity-1")
+}
+
+/// D.1 (owner pick "share pill"): status modules side by side share one pill wherever they stand.
+/// Moved before the window title in Settings > Top bar, Wi-Fi and sound share a pill of their own
+/// on the left; the rest keep theirs, and power (not a status module) stays outside both. A status
+/// module standing alone, here the clock at the left edge, gets its own small pill.
+#[test]
+fn moved_status_modules_share_a_pill_where_they_stand() -> Result<()> {
+    let modules = |order: &[&str]| {
+        Value::list(
+            order
+                .iter()
+                .map(|id| serde_json::json!({ "id": id }))
+                .collect(),
+        )
+    };
+    let mut values = super::initial_models()?;
+    values.extend(parity_models());
+    values.insert(
+        "bar.modules".into(),
+        modules(&[
+            "launcher",
+            "workspaces",
+            "sound",
+            "wifi",
+            "title",
+            "recorder",
+            "updates",
+            "bluetooth",
+            "battery",
+            "notifications",
+            "clock",
+            "power",
+        ]),
+    );
+    let mut h = Harness::load(
+        &root(),
+        Path::new("bar/main.luau"),
+        &root().join("palette.json"),
+        values,
+        Config {
+            width: 1920,
+            height: 50,
+            scale: 1.,
+        },
+    )?;
+    settle_harness_animations(&mut h)?;
+    let target = |h: &Harness, label: &str| -> Result<bead::render::Rect> {
+        h.session
+            .view_nodes()
+            .iter()
+            .find(|node| node.label == label && node.action.is_some())
+            .map(|node| bead::ui::rect(&node.draw))
+            .ok_or_else(|| format!("{label} missing").into())
+    };
+    let inside = |r: bead::render::Rect, pill: bead::render::Rect| {
+        r.x >= pill.x - 0.01 && r.x + r.w <= pill.x + pill.w + 0.01
+    };
+    let pills = status_pills(&h);
+    assert_eq!(pills.len(), 2, "{pills:?}");
+    assert!(
+        pills[0].x + pills[0].w < 960.,
+        "the moved pair sits left of the title"
+    );
+    for label in ["Open sound panel", "Open network status"] {
+        assert!(inside(target(&h, label)?, pills[0]), "{label} in {pills:?}");
+    }
+    for label in [
+        "Open Bluetooth status",
+        "Open battery status",
+        "Open notifications",
+    ] {
+        assert!(inside(target(&h, label)?, pills[1]), "{label} in {pills:?}");
+    }
+    let power = target(&h, "Open session menu")?;
+    assert!(!inside(power, pills[0]) && !inside(power, pills[1]));
+    bar_golden(&h.pose((0., 0.), 1.)?, "bar-status-moved-1")?;
+    // Moving the clock to the far left regroups at once: it stands alone in a small pill of its own.
+    h.update(BTreeMap::from([(
+        "bar.modules".into(),
+        modules(&[
+            "clock",
+            "launcher",
+            "workspaces",
+            "sound",
+            "wifi",
+            "title",
+            "recorder",
+            "updates",
+            "bluetooth",
+            "battery",
+            "notifications",
+            "power",
+        ]),
+    )]))?;
+    settle_harness_animations(&mut h)?;
+    let pills = status_pills(&h);
+    assert_eq!(pills.len(), 3, "{pills:?}");
+    assert!(
+        pills[0].w < 120.,
+        "the lone clock's pill is small: {pills:?}"
+    );
+    Ok(())
 }
 
 /// The first item can draw nothing (updates off): the first VISIBLE item takes the pill's end pad, so its hover
@@ -2072,10 +2255,10 @@ fn a_growing_title_keeps_its_label_while_the_island_moves() -> Result<()> {
     Ok(())
 }
 
-/// The daemon's `recorder` topic reaches the bar: with the status pill placed at an offset (the owner's layout),
-/// the indicator stands in its own slot left of the pill instead of at the right edge on top of it.
+/// The daemon's `recorder` topic reaches the bar: with the status modules placed at an offset (the owner's layout,
+/// split from its old pill), the indicator leads their shared pill instead of standing at the right edge on top of it.
 #[test]
-fn recording_indicator_has_its_own_slot_beside_a_placed_status_pill() -> Result<()> {
+fn recording_indicator_leads_a_placed_status_pill() -> Result<()> {
     let topic = bead::core::source::Snapshot {
         epoch: "test".into(),
         revision: 1,
@@ -2085,7 +2268,10 @@ fn recording_indicator_has_its_own_slot_beside_a_placed_status_pill() -> Result<
     assert!(crate::bar_recording::recording(&topic));
     let mut document: serde_json::Value =
         serde_json::from_str(include_str!("../tests/widgets-default.json"))?;
-    document["hosts"]["top_bar"]["instances"][3]["slot"]["offset"] = 58.into();
+    // The recorder through the clock (3..=10), as `widgets::values` splits a pill placed at 58.
+    for at in 3..=10 {
+        document["hosts"]["top_bar"]["instances"][at]["slot"]["offset"] = 58.into();
+    }
     let mut values = super::initial_models()?;
     values.extend(parity_models());
     values.extend(crate::bar_recording::values(true, 42));
@@ -3256,17 +3442,18 @@ fn status_pill_click_routes_switch_escape_and_reopen() -> Result<()> {
     }
     runtime.stage(UiEvent::Release)?;
     runtime.commit();
-    // Owner 2026-11-14: each status click opens that section of the docked control panel.
-    let opens = |page: &str| {
+    // D.1 (owner 2026-12-11): each status click opens its own dropdown under its button, the one
+    // popout of the moment; nothing else is closed or opened.
+    let drops = |view: &str, center: f32| {
         let events = events.lock().unwrap();
         assert!(
             matches!(events.as_slice(),
-                [UiEvent::CompanionSelect { view, toggle:false, center:None, .. }, UiEvent::CompanionModel(model)]
-                    if view == "control" && model.get("cc.detail") == Some(&Value::Text(page.into()))),
-            "{page}: {events:?}"
+                [UiEvent::CompanionSelect { view: opened, toggle:false, center:Some(at), .. }]
+                    if opened == view && *at == center),
+            "{view}: {events:?}"
         );
     };
-    opens("network");
+    drops("network", network.0);
     events.lock().unwrap().clear();
     runtime.stage(UiEvent::Click {
         x: bluetooth.0,
@@ -3282,7 +3469,16 @@ fn status_pill_click_routes_switch_escape_and_reopen() -> Result<()> {
     }
     runtime.stage(UiEvent::Release)?;
     runtime.commit();
-    opens("bluetooth");
+    drops("bluetooth", bluetooth.0);
+    events.lock().unwrap().clear();
+    runtime.stage(UiEvent::Command {
+        command: "escape".into(),
+        shift: false,
+    })?;
+    assert!(matches!(
+        events.lock().unwrap().as_slice(),
+        [UiEvent::CompanionVisibility(false)]
+    ));
     events.lock().unwrap().clear();
     runtime.stage(UiEvent::Click {
         x: network.0,
@@ -3291,8 +3487,13 @@ fn status_pill_click_routes_switch_escape_and_reopen() -> Result<()> {
     runtime.commit();
     runtime.stage(UiEvent::Release)?;
     runtime.commit();
-    opens("network");
-    // The power button opens the Session page of the same panel.
+    drops("network", network.0);
+    // The power button still opens the control centre's Session page (with the dropdown closed:
+    // a click outside an open dropdown only closes it).
+    runtime.stage(UiEvent::Command {
+        command: "escape".into(),
+        shift: false,
+    })?;
     events.lock().unwrap().clear();
     runtime.stage(UiEvent::Click {
         x: power.0,
@@ -3301,7 +3502,14 @@ fn status_pill_click_routes_switch_escape_and_reopen() -> Result<()> {
     runtime.commit();
     runtime.stage(UiEvent::Release)?;
     runtime.commit();
-    opens("session");
+    {
+        let events = events.lock().unwrap();
+        assert!(
+            events.iter().any(|event| matches!(event,
+                UiEvent::CompanionModel(model) if model.get("cc.detail") == Some(&Value::Text("session".into())))),
+            "session: {events:?}"
+        );
+    }
     host.stop();
     Ok(())
 }
@@ -3959,10 +4167,9 @@ fn widget_preset_roundtrip_live_move_unknown_preservation_and_atomic_rejection()
     let instances = edited["hosts"]["top_bar"]["instances"]
         .as_array_mut()
         .unwrap();
-    let mut clock = instances[3]["children"].as_array_mut().unwrap().remove(6);
-    clock["host"] = "top_bar".into();
-    clock["slot"] = json!({"region":"left","start":2,"span":1});
-    instances.push(clock);
+    // D.1: the clock is a module of its own; it moves to the left region.
+    assert_eq!(instances[10]["iid"], "clock");
+    instances[10]["slot"] = json!({"region":"left","start":2,"span":1});
     instances.push(json!({"iid":"future","widget":"future-package","host":"top_bar","slot":{"region":"right","start":3,"span":1},"settings":{"opaque":[1,{"x":true}]}}));
     h.update(apply(edited.clone()))?;
     let moved_clock = h
@@ -4084,7 +4291,13 @@ fn widget_launcher_settings_select_dashboard_and_custom_view_routes() -> Result<
 #[test]
 fn widget_editor_transactions_keep_pills_unknown_data_and_cancel_is_not_a_write() -> Result<()> {
     use serde_json::{Value as Json, json};
-    let preset: Json = serde_json::from_str(include_str!("../tests/widgets-default.json"))?;
+    let mut preset: Json = serde_json::from_str(include_str!("../tests/widgets-default.json"))?;
+    // D.1: the default has no pill container any more; a user's own pill takes widgets in.
+    preset["hosts"]["top_bar"]["instances"]
+        .as_array_mut()
+        .ok_or("instances")?
+        .push(json!({"iid":"status-pill","widget":"pill","host":"top_bar",
+            "slot":{"region":"right","start":9,"span":1},"settings":{},"children":[]}));
     let mut h = Harness::load(
         &root(),
         Path::new("widgets/editor/main.luau"),
@@ -4400,7 +4613,7 @@ fn configured_form_styles_are_validated_and_seconds_demand_follows_the_visible_h
 {
     use serde_json::{Value as Json, json};
     fn clock_style(document: &mut Json, style: &str) {
-        document["hosts"]["top_bar"]["instances"][3]["children"][6]["style"] = style.into();
+        document["hosts"]["top_bar"]["instances"][10]["style"] = style.into();
     }
     fn seconds(h: &Harness) -> bool {
         h.session.view_nodes().iter().any(|node| {
@@ -4706,9 +4919,9 @@ fn title_width_reservation_uses_configured_instance_settings() -> Result<()> {
 fn status_value_styles_keep_icons_and_values_on_the_same_bar_line() -> Result<()> {
     let mut document: serde_json::Value =
         serde_json::from_str(include_str!("../tests/widgets-default.json"))?;
-    for index in [1, 2, 3] {
-        document["hosts"]["top_bar"]["instances"][3]["children"][index]["style"] =
-            "icon+value".into();
+    // Sound, Wi-Fi and Bluetooth.
+    for index in [5, 6, 7] {
+        document["hosts"]["top_bar"]["instances"][index]["style"] = "icon+value".into();
     }
     let mut values = super::initial_models()?;
     values.extend(BTreeMap::from([

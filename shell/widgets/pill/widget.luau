@@ -29,6 +29,8 @@ return {id="pill",title="Pill",icon="pill",category="containers",data={topics={}
         nodes[item]=node or false
         if node and not (node.props and node.props.visible==false) then table.insert(shown,item) end
     end
+    -- D.1: a status group draws nothing while none of its modules shows (a lone recorder at rest).
+    if props.instance.status_group and #shown==0 then return nil end
     for _,item in shown do reach(nodes[item],item==shown[1],item==shown[#shown]) end
     local function render(item) return nodes[item] or nil end
     return kit.Pill(c.island{id="system-pill",height=t.pill_height,gap=gap,shrink=0,padding_left=0,padding_right=0,align="center",fill=c.base,radius=t.pill_radius,clip_children=true,

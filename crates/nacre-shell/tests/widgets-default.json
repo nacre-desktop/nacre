@@ -59,105 +59,103 @@
           "settings": {}
         },
         {
-          "iid": "status-pill",
-          "widget": "pill",
+          "iid": "recorder",
+          "widget": "recorder",
           "host": "top_bar",
           "slot": {
             "region": "right",
             "start": 0,
             "span": 1
           },
-          "settings": {},
-          "children": [
-            {
-              "iid": "updates",
-              "widget": "updates",
-              "host": "status-pill",
-              "slot": {
-                "region": "left",
-                "start": 0,
-                "span": 1
-              },
-              "settings": {}
-            },
-            {
-              "iid": "sound",
-              "widget": "sound",
-              "host": "status-pill",
-              "slot": {
-                "region": "centre",
-                "start": 0,
-                "span": 1
-              },
-              "settings": {}
-            },
-            {
-              "iid": "wifi",
-              "widget": "wifi",
-              "host": "status-pill",
-              "slot": {
-                "region": "centre",
-                "start": 1,
-                "span": 1
-              },
-              "settings": {}
-            },
-            {
-              "iid": "bluetooth",
-              "widget": "bluetooth",
-              "host": "status-pill",
-              "slot": {
-                "region": "centre",
-                "start": 2,
-                "span": 1
-              },
-              "settings": {}
-            },
-            {
-              "iid": "battery",
-              "widget": "battery",
-              "host": "status-pill",
-              "slot": {
-                "region": "centre",
-                "start": 3,
-                "span": 1
-              },
-              "settings": {}
-            },
-            {
-              "iid": "notifications",
-              "widget": "notifications",
-              "host": "status-pill",
-              "slot": {
-                "region": "centre",
-                "start": 4,
-                "span": 1
-              },
-              "settings": {}
-            },
-            {
-              "iid": "clock",
-              "widget": "clock",
-              "host": "status-pill",
-              "slot": {
-                "region": "right",
-                "start": 0,
-                "span": 1
-              },
-              "settings": {}
-            },
-            {
-              "iid": "power",
-              "widget": "power",
-              "host": "status-pill",
-              "slot": {
-                "region": "right",
-                "start": 1,
-                "span": 1
-              },
-              "settings": {}
-            }
-          ]
+          "settings": {}
+        },
+        {
+          "iid": "updates",
+          "widget": "updates",
+          "host": "top_bar",
+          "slot": {
+            "region": "right",
+            "start": 1,
+            "span": 1
+          },
+          "settings": {}
+        },
+        {
+          "iid": "sound",
+          "widget": "sound",
+          "host": "top_bar",
+          "slot": {
+            "region": "right",
+            "start": 2,
+            "span": 1
+          },
+          "settings": {}
+        },
+        {
+          "iid": "wifi",
+          "widget": "wifi",
+          "host": "top_bar",
+          "slot": {
+            "region": "right",
+            "start": 3,
+            "span": 1
+          },
+          "settings": {}
+        },
+        {
+          "iid": "bluetooth",
+          "widget": "bluetooth",
+          "host": "top_bar",
+          "slot": {
+            "region": "right",
+            "start": 4,
+            "span": 1
+          },
+          "settings": {}
+        },
+        {
+          "iid": "battery",
+          "widget": "battery",
+          "host": "top_bar",
+          "slot": {
+            "region": "right",
+            "start": 5,
+            "span": 1
+          },
+          "settings": {}
+        },
+        {
+          "iid": "notifications",
+          "widget": "notifications",
+          "host": "top_bar",
+          "slot": {
+            "region": "right",
+            "start": 6,
+            "span": 1
+          },
+          "settings": {}
+        },
+        {
+          "iid": "clock",
+          "widget": "clock",
+          "host": "top_bar",
+          "slot": {
+            "region": "right",
+            "start": 7,
+            "span": 1
+          },
+          "settings": {}
+        },
+        {
+          "iid": "power",
+          "widget": "power",
+          "host": "top_bar",
+          "slot": {
+            "region": "right",
+            "start": 8,
+            "span": 1
+          },
+          "settings": {}
         }
       ]
     }

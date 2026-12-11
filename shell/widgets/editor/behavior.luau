@@ -267,6 +267,7 @@ return {
         ["view.width"]=0,["view.height"]=0,
         -- Bar defaults needed by widgets/context during catalogue live previews.
         ["bar.height"]=50,["bar.frame"]=true,["bar.panel.open"]=false,["bar.launcher"]=false,["bar.popouts"]=false,["bar.reconnecting"]=false,
+        ["bar.recording"]=false,["bar.recording.elapsed"]="",["bar.recording.shape"]="",
         ["bar.workspace.enabled"]=true,["bar.tray.enabled"]=true,["bar.window.focus.enabled"]=true,
         ["bar.workspace.origins"]={},["bar.dashboard.enabled"]=true,["bar.tray.visible"]=false,
         ["bar.collections"]={},["bar.collection.current"]="",["bar.collection.output"]="",["bar.stack.fan"]=0,

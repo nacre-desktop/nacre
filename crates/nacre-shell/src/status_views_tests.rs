@@ -412,6 +412,193 @@ fn controlled_bluetooth_template_omits_unavailable_switch_action() -> Result<()>
     assert!(h.scene().primitives.iter().any(|primitive| matches!(primitive, bead::render::Primitive::Rounded { rect, .. } if (rect.w - 38.).abs() < 0.1 && (rect.h - 22.).abs() < 0.1)), "the unavailable switch remains visible");
     Ok(())
 }
+/// D.1 (owner pick "own dropdowns"): each status button's dropdown keeps its one-tap switch and its
+/// short list, and ends in "Open control centre" (`control.open` with its kind), which
+/// `status_quick` routes to the control centre's tab. Docked, the bodies show no such row.
+#[test]
+fn quick_dropdowns_end_in_open_control_centre_after_their_switch() -> Result<()> {
+    let common = |mut stores: BTreeMap<String, Value>| {
+        stores.extend([
+            ("view.edge".into(), Value::Text("top".into())),
+            ("view.width".into(), Value::Number(382.)),
+            ("panel.open".into(), Value::Bool(true)),
+            ("status.ready".into(), Value::Bool(true)),
+            ("status.active".into(), Value::Bool(true)),
+            ("status.heading".into(), Value::Text("Status".into())),
+            ("status.icon".into(), Value::Text("info".into())),
+            ("status.primary".into(), Value::Text("83%".into())),
+            ("status.secondary".into(), Value::Text("2 h left".into())),
+            ("status.detail".into(), Value::Text(String::new())),
+        ]);
+        stores
+    };
+    let network = with_flow_stores(common(BTreeMap::from([
+        ("network.wifi_checked".into(), Value::Bool(true)),
+        ("network.wifi_enabled".into(), Value::Bool(true)),
+        ("network.wifi_busy".into(), Value::Bool(false)),
+        ("network.wifi_message".into(), Value::Text(String::new())),
+        (
+            "network.rows".into(),
+            Value::list(vec![
+                serde_json::json!({"id":"ap:0","label":"Home","group":"connected",
+                "strength":90,"action":"Disconnect","active":true,"secured":true,"enabled":true}),
+            ]),
+        ),
+        ("network.height".into(), Value::Number(262.)),
+        ("network.link_visible".into(), Value::Bool(false)),
+        ("network.link_message".into(), Value::Text(String::new())),
+    ])));
+    let bluetooth = common(BTreeMap::from([
+        ("bluetooth.power_visible".into(), Value::Bool(true)),
+        ("bluetooth.power_checked".into(), Value::Bool(true)),
+        ("bluetooth.power_enabled".into(), Value::Bool(true)),
+        ("bluetooth.power_busy".into(), Value::Bool(false)),
+        ("bluetooth.power_message".into(), Value::Text(String::new())),
+        ("bluetooth.view".into(), Value::Text("list".into())),
+        (
+            "bluetooth.devices".into(),
+            Value::list(vec![
+                serde_json::json!({"id":"buds","label":"Buds","icon":"headphones",
+                "caption":"Connected","battery":"","action":"Disconnect","kind":"link","active":true,"enabled":true}),
+            ]),
+        ),
+        ("bluetooth.list_message".into(), Value::Text(String::new())),
+        (
+            "bluetooth.scan_label".into(),
+            Value::Text("Find devices".into()),
+        ),
+        ("bluetooth.scan_enabled".into(), Value::Bool(true)),
+        ("bluetooth.scanning".into(), Value::Bool(false)),
+        ("bluetooth.empty_text".into(), Value::Text(String::new())),
+    ]));
+    let mut battery = common(BTreeMap::from([(
+        "cc.src".into(),
+        Value::list(vec![
+            serde_json::json!({"id":"power.profile","status":"Balanced","note":"",
+                "choices":[{"id":"balanced","name":"Balanced","active":true},{"id":"power-saver","name":"Power saver","active":false}]}),
+            serde_json::json!({"id":"stay-awake.state","on":false,"toggle":true,"status":"Off"}),
+        ]),
+    )]));
+    battery.insert("view.width".into(), Value::Number(230.));
+    let sound = BTreeMap::from([
+        ("panel.open".into(), Value::Bool(true)),
+        ("status.device".into(), Value::Text("Speakers".into())),
+        (
+            "audio.input_device".into(),
+            Value::Text("Microphone".into()),
+        ),
+        (
+            "cc.src".into(),
+            Value::list(vec![
+                serde_json::json!({"id":"audio.output","available":true,"on":false,
+                "value":40.0,"status":"40%","toggle":true,"set":true}),
+            ]),
+        ),
+        (
+            "cc.audio_devices".into(),
+            Value::list(vec![
+                serde_json::json!({"id":"speakers","kind":"output","label":"Speakers",
+                "selected":true,"enabled":true}),
+            ]),
+        ),
+    ]);
+    let action = |h: &Harness, id: &str| {
+        h.session
+            .view_nodes()
+            .iter()
+            .find(|node| node.id == id)
+            .map(|node| (node.action.clone(), node.action_arg.clone()))
+    };
+    let text = |arg: &str| Some(Value::Text(arg.into()));
+    for (file, stores, panel, kind, switch, toggle) in [
+        (
+            "status/network.luau",
+            network,
+            "status-popout",
+            "network",
+            "status-popout.wifi-row.wifi-radio",
+            ("network.toggle_wifi", None),
+        ),
+        (
+            "status/bluetooth.luau",
+            bluetooth,
+            "status-popout",
+            "bluetooth",
+            "status-popout.bluetooth-row.bluetooth-power",
+            ("bluetooth.toggle_power", None),
+        ),
+        (
+            "status/battery.luau",
+            battery,
+            "status-popout",
+            "battery",
+            "status-popout.awake.awake-switch",
+            ("cc.do", text("toggle:stay-awake.state")),
+        ),
+        (
+            "sound/core.luau",
+            sound,
+            "sound",
+            "audio",
+            "sound.output.audio.output.mute",
+            ("cc.do", text("toggle:audio.output")),
+        ),
+    ] {
+        let h = Harness::load(
+            &root(),
+            Path::new(file),
+            &root().join("palette.json"),
+            stores,
+            Config {
+                width: 440,
+                height: 900,
+                scale: 1.,
+            },
+        )?;
+        let row = format!("{panel}.open-control.row");
+        // The row the dropdown opens focused on.
+        assert!(
+            [
+                crate::widgets::status_quick::FOCUS_STATUS,
+                crate::widgets::status_quick::FOCUS_SOUND
+            ]
+            .contains(&row.as_str())
+        );
+        assert_eq!(
+            action(&h, &row),
+            Some((Some("control.open".into()), text(kind))),
+            "{file}"
+        );
+        let (name, argument) = action(&h, switch).ok_or(format!("{file}: no {switch}"))?;
+        assert_eq!(name.as_deref(), Some(toggle.0), "{file}");
+        if toggle.1.is_some() {
+            assert_eq!(argument, toggle.1, "{file}");
+        }
+        // The row is the dropdown's last control.
+        let nodes = h.session.view_nodes();
+        let last = nodes
+            .iter()
+            .find(|node| node.id == row)
+            .map(|node| bead::ui::rect(&node.draw))
+            .ok_or("row")?;
+        assert!(
+            nodes
+                .iter()
+                .filter(|node| node.action.is_some() && node.id != row)
+                .all(|node| {
+                    let r = bead::ui::rect(&node.draw);
+                    r.y + r.h <= last.y + 0.1
+                }),
+            "{file}: the row ends the dropdown"
+        );
+        assert!(
+            crate::widgets::status_quick::open_control(kind, None).is_some(),
+            "{kind} routes"
+        );
+    }
+    Ok(())
+}
+
 #[test]
 fn read_only_status_popouts_have_populated_goldens_at_both_scales() -> Result<()> {
     for kind in Kind::ALL {

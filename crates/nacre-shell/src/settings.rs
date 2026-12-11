@@ -334,14 +334,15 @@ mod startup_choice_tests {
             "settings.store.desktop".into(),
             "settings.store.launcher-layout".into(),
         ]);
-        // The only module left cannot go (an empty list means all of them); another joins it.
+        // The only module left (first: the list is ordered) cannot go, as an empty list means all of
+        // them; another joins it at the end.
         let modules = settings
             .registry
             .setting("panels/top-bar.panel.modules")
             .unwrap();
-        assert!(settings.switch_op(modules, "flip:9").is_none());
+        assert!(settings.switch_op(modules, "flip:0").is_none());
         assert_eq!(
-            settings.switch_op(modules, "flip:0").unwrap().1,
+            settings.switch_op(modules, "flip:1").unwrap().1,
             json!(["clock", "launcher"])
         );
         // Showing a hidden category writes the hidden list; a move writes the order; Home stays.
@@ -359,6 +360,44 @@ mod startup_choice_tests {
         );
         assert!(settings.switch_op(order, "up:1").is_none());
         assert!(settings.switch_op(order, "flip:0").is_none());
+    }
+
+    /// D.1: the top bar's module list orders the bar too; the first move writes every module, here
+    /// Wi-Fi before sound.
+    #[test]
+    fn top_bar_modules_move_and_write_the_whole_order() {
+        use bead::core::source::Source;
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell");
+        let doc = json!({"store": "desktop", "rev": 1, "data": {}});
+        let settings = super::Settings::new(None, &root).unwrap().with_sources(
+            std::collections::BTreeMap::from([(
+                "settings.store.desktop".to_owned(),
+                std::sync::Arc::new(bead_test::source::FakeSource::new(doc).unwrap())
+                    as std::sync::Arc<dyn Source>,
+            )]),
+        );
+        settings.retain(&["settings.store.desktop".into()]);
+        let modules = settings
+            .registry
+            .setting("panels/top-bar.panel.modules")
+            .unwrap();
+        assert_eq!(
+            settings.switch_op(modules, "up:6").unwrap().1,
+            json!([
+                "launcher",
+                "workspaces",
+                "title",
+                "recorder",
+                "updates",
+                "wifi",
+                "sound",
+                "bluetooth",
+                "battery",
+                "notifications",
+                "clock",
+                "power"
+            ])
+        );
     }
 
     /// The module switches are the bar's own default widgets: one added there needs a choice here.
@@ -1224,7 +1263,7 @@ impl Settings {
         }
         if marked.is_none() {
             if !ordered {
-                // Order means nothing to the reader of this list (the top bar): rows keep their place.
+                // Order means nothing to the reader of an unordered list: rows keep their place.
                 rows.sort_by_key(|r| known.iter().position(|k| k["value"] == r.value));
             }
             // An empty list would mean the defaults again, so the last one stays on.

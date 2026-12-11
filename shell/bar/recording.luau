@@ -2,9 +2,9 @@
 -- Recording indicator (B0199), QML's `nacreStatusRecording`: a red stop button with the elapsed time while a
 -- recording runs; clicking it stops the recording. It only exists while `bar.recording` is true (the daemon's
 -- `controls.recorder.recording`), so an idle bar pays nothing for it.
-local ui=require("bead.ui")
-local kit=require("bead.kit")
-local t=require("../widgets/context").t
+-- The widgets context's ui reads the Widgets app's preview samples (D.1: the recorder is a bar module).
+local c=require("../widgets/context")
+local ui,kit,t=c.ui,c.kit,c.t
 -- `shape` is the elapsed time with every digit 0 (`bar.recording.shape`): the time box is as wide as the time, so the
 -- button sits beside the status icons with the normal gap instead of reserving room for hours it rarely shows.
 return function(shape) return {kit.Button{id="recording",visible=ui.bind("bar.recording"),direction="row",padding=0,fill="transparent",

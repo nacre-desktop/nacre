@@ -26,8 +26,10 @@ needs data. Sizes and colours come from `shell/bar/tokens.luau` and palette role
 - Clock: a 1 px `outlineVariant` separator (16 px tall), then the time in `onSurface` 15 px 500,
   the only text in the pill. The calendar glyph is gone; the time opens the calendar.
 - Power: a 34 px round button after the pill (12 px gap), `onSurfaceVariant` at rest,
-  `error` glyph on hover, so the bar has no permanent red. `widgets/default.luau` places it in
-  `top_bar/right/1` and migrates a saved layout's stock power child out of the pill (copies only).
+  `error` glyph on hover, so the bar has no permanent red. `widgets/default.luau` places it after
+  the status modules. Since panel-apps D.1 (2026-12-11) the status buttons are separate modules
+  the bar draws in shared pills; `widgets.rs` splits a saved layout's stock pill on load and puts
+  a power child it held after them.
 - Icon family (Rust `reload/bar_daemon.rs`, `desktop.rs`): battery `battery_android_bolt`
   (charging) / `battery_android_alert` (<= 20 %, percent shown) / `battery_android_0` (<= 8 %,
   percent shown) / `battery_android_full` / `battery_unknown` (unavailable); network

@@ -1686,6 +1686,7 @@
   "settings.registry.panels.top-bar.modules.launcher": "Settings registry/prototype; portable schema label or description.",
   "settings.registry.panels.top-bar.modules.notifications": "Settings registry/prototype; portable schema label or description.",
   "settings.registry.panels.top-bar.modules.power": "Settings registry/prototype; portable schema label or description.",
+  "settings.registry.panels.top-bar.modules.recorder": "Settings registry/prototype; portable schema label or description.",
   "settings.registry.panels.top-bar.modules.sound": "Settings registry/prototype; portable schema label or description.",
   "settings.registry.panels.top-bar.modules.title": "Settings registry/prototype; portable schema label or description.",
   "settings.registry.panels.top-bar.modules.updates": "Settings registry/prototype; portable schema label or description.",

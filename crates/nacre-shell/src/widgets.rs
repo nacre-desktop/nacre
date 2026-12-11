@@ -54,6 +54,9 @@ fn presentation_wallpaper_path_from(state: &std::path::Path) -> Option<String> {
 #[path = "widget_drag.rs"]
 pub mod widget_drag;
 
+#[path = "status_quick.rs"]
+pub mod status_quick;
+
 /// A debounced writer of the last window size, shared by the Widgets and Brain windows.
 pub(crate) fn window_size_saver(
     path: std::path::PathBuf,
@@ -212,19 +215,11 @@ pub fn dropdown_view(argument: &Value) -> Option<&str> {
         _ => None,
     }
 }
-/// The docked control panel page a status icon's click opens (owner 2026-11-14), if it has one.
+/// The docked control panel page a bar click opens, if it has one: only the power button's Session
+/// page. The status icons open their own quick dropdowns (panel-apps D.1, owner 2026-12-11), whose
+/// "Open control centre" row routes on (`status_quick`).
 pub fn control_page(kind: &str) -> Option<&'static str> {
-    match kind {
-        "network" => Some("network"),
-        "bluetooth" => Some("bluetooth"),
-        "audio" | "sound" => Some("audio"),
-        "battery" => Some("battery"),
-        "notifications" => Some("notifications"),
-        "updates" => Some("updates"),
-        // The power button's Session page.
-        "session" => Some("session"),
-        _ => None,
-    }
+    (kind == "session").then_some("session")
 }
 pub fn dropdown_hover(argument: &Value) -> bool {
     match argument {
@@ -249,7 +244,9 @@ pub fn values(snapshot: &Snapshot) -> BTreeMap<String, Value> {
     let documents = if layout.is_null() {
         Vec::new()
     } else if layout.is_object() {
-        vec![layout.clone()]
+        let mut layout = layout.clone();
+        split_status_pill(&mut layout);
+        vec![layout]
     } else {
         eprintln!(
             "WIDGET_LAYOUT_ERROR file=settings.store.widgets line=1 message=layout must be an object"
@@ -263,6 +260,92 @@ pub fn values(snapshot: &Snapshot) -> BTreeMap<String, Value> {
             Value::Number(snapshot.data["rev"].as_u64().unwrap_or(0) as f64),
         ),
     ])
+}
+
+/// Panel-apps D.1 (owner 2026-12-11): a saved layout's stock status pill becomes its modules, in the
+/// order it showed them, where it stood (a drag's offset goes to each of them, and the bar draws
+/// status modules sharing a side or an offset in one pill again, `widgets/registry.luau`). The
+/// recorder, a bar extra until now, joins at the front; a power button the pill held follows in
+/// the packed row (D1). The first edit saves the split layout; other pills stay containers.
+fn split_status_pill(layout: &mut serde_json::Value) {
+    use serde_json::Value as Json;
+    let Some(items) = layout
+        .pointer_mut("/hosts/top_bar/instances")
+        .and_then(Json::as_array_mut)
+    else {
+        return;
+    };
+    let Some(at) = items
+        .iter()
+        .position(|item| item["iid"] == "status-pill" && item["widget"] == "pill")
+    else {
+        return;
+    };
+    let pill = items.remove(at);
+    let order = |item: &Json| {
+        let region = ["left", "centre", "right"]
+            .iter()
+            .position(|region| item["slot"]["region"] == *region)
+            .unwrap_or(1);
+        (region, item["slot"]["start"].as_f64().unwrap_or(0.))
+    };
+    let mut children = pill["children"].as_array().cloned().unwrap_or_default();
+    // Stable sorts: equal slots keep their saved order, and power goes last.
+    children.sort_by(|a, b| {
+        order(a)
+            .partial_cmp(&order(b))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    children.sort_by_key(|child| child["iid"] == "power");
+    let recorded = |item: &Json| item["widget"] == "recorder" || item["iid"] == "recorder";
+    if !items.iter().chain(&children).any(|item| {
+        recorded(item)
+            || item["children"]
+                .as_array()
+                .is_some_and(|nested| nested.iter().any(recorded))
+    }) {
+        children.insert(
+            0,
+            serde_json::json!({"iid":"recorder","widget":"recorder","settings":{}}),
+        );
+    }
+    let region = pill["slot"]["region"].clone();
+    let offset = pill["slot"]["offset"].clone();
+    for child in &mut children {
+        let span = child["slot"]["span"].as_u64().unwrap_or(1);
+        child["host"] = "top_bar".into();
+        child["slot"] = serde_json::json!({"region": region, "start": 0, "span": span});
+        if offset.is_number() && child["iid"] != "power" {
+            child["slot"]["offset"] = offset.clone();
+        }
+    }
+    let start = pill["slot"]["start"].as_f64().unwrap_or(0.);
+    let mut region_items: Vec<Json> = Vec::new();
+    let mut index = 0;
+    while index < items.len() {
+        if items[index]["slot"]["region"] == region {
+            region_items.push(items.remove(index));
+        } else {
+            index += 1;
+        }
+    }
+    region_items.sort_by(|a, b| {
+        order(a)
+            .partial_cmp(&order(b))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let before = region_items
+        .iter()
+        .take_while(|item| order(item).1 < start)
+        .count();
+    region_items.splice(before..before, children);
+    // Contiguous starts in the new order (the bar repacks them by content anyway).
+    let mut cursor = 0;
+    for item in &mut region_items {
+        item["slot"]["start"] = cursor.into();
+        cursor += item["slot"]["span"].as_u64().unwrap_or(1);
+    }
+    items.extend(region_items);
 }
 
 #[cfg(test)]
@@ -283,6 +366,86 @@ mod tests {
         assert_eq!(projected["widgets.layout"], Value::list(vec![doc]));
         snapshot.connected = false;
         assert!(values(&snapshot).is_empty());
+    }
+
+    /// D.1: a saved stock status pill (here still holding power, as before D1) becomes its modules
+    /// in the order it drew them, where it stood, after the recorder and before power; later
+    /// widgets follow. A pill a drag stood at an offset hands it to each module but power.
+    #[test]
+    fn a_saved_status_pill_splits_into_its_modules_in_order() {
+        let item = |iid: &str, host: &str, region: &str, start: u32| json!({"iid":iid,"widget":iid,"host":host,"slot":{"region":region,"start":start,"span":1},"settings":{"k":iid}});
+        let mut pill = item("status-pill", "top_bar", "right", 0);
+        pill["widget"] = "pill".into();
+        pill["children"] = json!([
+            item("clock", "status-pill", "right", 0),
+            item("power", "status-pill", "right", 1),
+            item("sound", "status-pill", "centre", 0),
+            item("updates", "status-pill", "left", 0),
+            item("wifi", "status-pill", "centre", 1),
+        ]);
+        let saved = |instances: Vec<serde_json::Value>| json!({"version":1,"hosts":{"top_bar":{"tiles":60,"instances":instances}}});
+        let split = |pill: serde_json::Value| {
+            let doc = saved(vec![
+                item("title", "top_bar", "centre", 0),
+                pill,
+                item("weather", "top_bar", "right", 1),
+            ]);
+            let source = FakeSource::new(
+                json!({"store":"widgets","rev":3,"data":{"layout":doc},"error":null}),
+            )
+            .unwrap();
+            values(&source.snapshot())["widgets.layout"].clone()
+        };
+        let mut recorder = item("recorder", "top_bar", "right", 0);
+        recorder["settings"] = json!({});
+        let mut expected = saved(vec![
+            item("title", "top_bar", "centre", 0),
+            recorder,
+            item("updates", "top_bar", "right", 1),
+            item("sound", "top_bar", "right", 2),
+            item("wifi", "top_bar", "right", 3),
+            item("clock", "top_bar", "right", 4),
+            item("power", "top_bar", "right", 5),
+            item("weather", "top_bar", "right", 6),
+        ]);
+        assert_eq!(split(pill.clone()), Value::list(vec![expected.clone()]));
+        // A layout without the stock pill (or an already split one) passes unchanged.
+        let source = FakeSource::new(
+            json!({"store":"widgets","rev":4,"data":{"layout":expected},"error":null}),
+        )
+        .unwrap();
+        assert_eq!(
+            values(&source.snapshot())["widgets.layout"],
+            Value::list(vec![expected.clone()])
+        );
+        pill["slot"]["offset"] = 58.into();
+        for at in 1..=5 {
+            expected["hosts"]["top_bar"]["instances"][at]["slot"]["offset"] = 58.into();
+        }
+        assert_eq!(split(pill), Value::list(vec![expected]));
+    }
+
+    #[test]
+    fn an_old_layout_split_on_load_keeps_a_recorder_it_already_has() {
+        let item = |iid: &str, host: &str| json!({"iid":iid,"widget":iid,"host":host,"slot":{"region":"right","start":0,"span":1}});
+        let mut pill = item("status-pill", "top_bar");
+        pill["widget"] = "pill".into();
+        pill["slot"]["start"] = 1.into();
+        pill["children"] = json!([item("wifi", "status-pill")]);
+        let doc = json!({"version":1,"hosts":{"top_bar":{"instances":[item("recorder","top_bar"),pill]}}});
+        let source =
+            FakeSource::new(json!({"store":"widgets","rev":1,"data":{"layout":doc},"error":null}))
+                .unwrap();
+        let Value::List(docs) = &values(&source.snapshot())["widgets.layout"] else {
+            panic!("no layout");
+        };
+        let iids: Vec<_> = docs[0]["hosts"]["top_bar"]["instances"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["iid"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(iids, ["recorder", "wifi"]);
     }
 }
 
@@ -320,10 +483,13 @@ pub fn file_values(path: &std::path::Path) -> BTreeMap<String, Value> {
             path.display()
         );
     }) {
-        Ok((doc, revision)) => BTreeMap::from([
-            ("widgets.layout".into(), Value::list(vec![doc])),
-            ("widgets.rev".into(), Value::Number(revision as f64)),
-        ]),
+        Ok((mut doc, revision)) => {
+            split_status_pill(&mut doc);
+            BTreeMap::from([
+                ("widgets.layout".into(), Value::list(vec![doc])),
+                ("widgets.rev".into(), Value::Number(revision as f64)),
+            ])
+        }
         Err(error) => {
             if path.exists() {
                 let error = widget_store_error(error);

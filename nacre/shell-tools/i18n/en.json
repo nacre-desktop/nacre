@@ -1635,6 +1635,7 @@
   "settings.registry.panels.top-bar.modules.launcher": "Launcher",
   "settings.registry.panels.top-bar.modules.notifications": "Notifications",
   "settings.registry.panels.top-bar.modules.power": "Power",
+  "settings.registry.panels.top-bar.modules.recorder": "Recorder",
   "settings.registry.panels.top-bar.modules.sound": "Sound",
   "settings.registry.panels.top-bar.modules.title": "Window title",
   "settings.registry.panels.top-bar.modules.updates": "Updates",

@@ -91,7 +91,11 @@ local output_height=HEAD+T.spacing.xs+devices_height(output_count)+ROW
 local input_height=HEAD+T.spacing.xs+devices_height(input_count)+ROW+T.spacing.xs+LEVEL_ROW
 local stream_height=#streams==0 and 36 or #streams*64+(#streams-1)*T.spacing.xs
 local apps_height=HEAD+T.spacing.xs+stream_height
-local height=padding*2+output_height+input_height+apps_height+T.spacing.md*2
+-- D.1: the bar's quick dropdown ends in "Open control centre" (docked, the control centre is around it; read-only,
+-- without the daemon, there is no control centre).
+local open,open_height
+if not embedded and #sources>0 then open,open_height=require("../status/open-control")(content_width,"audio") end
+local height=padding*2+output_height+input_height+apps_height+T.spacing.md*2+(open and T.spacing.md+open_height or 0)
 return panel(embedded,{id="sound",edge="top",open=ui.bind("panel.open"),width=width,height=height,padding=padding,gap=T.spacing.md,
  ui.Column{id="output",width=content_width,height=output_height,gap=T.spacing.xs,
   ui.Text{id="output-heading",text=ui.tr("bead.dashboard.audio-output"),width=content_width,height=HEAD,font_size=T.text.body*4/3,font_weight=500,color="onSurface"},
@@ -116,5 +120,6 @@ return panel(embedded,{id="sound",edge="top",open=ui.bind("panel.open"),width=wi
   else
    ui.Column{id="apps",width=content_width,gap=T.spacing.xs,table.unpack(app_cards)}
  },
+ open,
 })
 end

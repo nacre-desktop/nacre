@@ -29,6 +29,7 @@
   "panels/dashboard/extras.editor.enabled",
   "panels/dashboard/extras.editor.order",
   "launcher.sidebar.order",
+  "panels/top-bar.panel.modules",
   "apps.defaults.browser",
   "apps.defaults.terminal",
   "apps.defaults.files",

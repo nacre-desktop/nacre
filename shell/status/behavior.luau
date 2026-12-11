@@ -18,6 +18,8 @@ return {stores={
     ["cc.do"]=function(_) end,
     ["updates.refresh"]=function(_) end,
     ["updates.open"]=function(_) end,
+    -- D.1: "Open control centre" in a quick dropdown; the host routes it to the control centre's tab.
+    ["control.open"]=function(_) end,
     close=function(s) s["panel.open"]=false;s["network.secret"]="";s["bluetooth.secret"]="" end,
     -- The controlled Runtime authorizes and handles this host action.
     ["network.toggle_wifi"]=function(_) end,

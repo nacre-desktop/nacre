@@ -17,6 +17,7 @@
     "widgets/notifications/widget.luau",
     "widgets/pill/widget.luau",
     "widgets/power/widget.luau",
+    "widgets/recorder/widget.luau",
     "widgets/registry.luau",
     "widgets/sound/widget.luau",
     "widgets/title/widget.luau",

@@ -22,15 +22,15 @@ local render=widgets.renderer(document)
 local layout=document.hosts.top_bar
 local regions=widgets.bar_regions(layout)
 local flow,placed,extras_right=widgets.bar_layout(layout,render,width)
--- The recording stop button (only while recording) and the tray come before the right strip. When the right-hand
--- widgets are placed (they stand at an offset, so the packed row cannot sit beside them) they get their own slot,
--- left of the placed widgets with the normal gap, instead of the right edge where they would cover them.
-local extras=require("./recording")(ui.resolve_for_check(ui.bind("bar.recording.shape")) or "")
+-- The tray comes before the right strip (the recording stop button is a status module since D.1). When the
+-- right-hand widgets are placed (they stand at an offset, so the packed row cannot sit beside them) it gets its own
+-- slot, left of the placed widgets with the normal gap, instead of the right edge where it would cover them.
+local extras={}
 for _,node in require("../widgets/tray") do table.insert(extras,node) end
 if c.islands then
-    -- No border: the tray and the recording indicator share one small island, only while something shows in it.
+    -- No border: the tray and the reconnecting note share one small island, only while something shows in it.
     local kids=extras
-    local shown=ui.resolve_for_check(ui.bind("bar.recording"))==true or ui.resolve_for_check(ui.bind("bar.reconnecting"))==true
+    local shown=ui.resolve_for_check(ui.bind("bar.reconnecting"))==true
         or (ui.resolve_for_check(ui.bind("bar.tray.visible"))==true and #(ui.resolve_for_check(ui.bind("bead.desktop.tray")) or {})>0)
     extras={}
     if shown then extras[1]=ui.Row(c.island{id="status-extras-island",height=c.t.pill_height,radius=c.t.pill_radius,gap=4,padding_left=8,padding_right=8,align="center",shrink=0,table.unpack(kids)}) end

@@ -3,7 +3,7 @@
 local registry={}
 local context=require("context")
 local ui,kit=context.ui,context.kit
-local ids={"launcher","workspaces","title","pill","sound","wifi","bluetooth","battery","notifications","clock","power","media","media-strip","weather","calendar","system"}
+local ids={"launcher","workspaces","title","pill","recorder","sound","wifi","bluetooth","battery","notifications","clock","power","media","media-strip","weather","calendar","system"}
 local function integer(n,lo,hi)
     return type(n)=="number" and n%1==0 and n>=lo and n<=hi
 end
@@ -39,6 +39,7 @@ local translations={
     notifications={title="bead.widgets.notifications-title",description="bead.widgets.notifications-description"},
     pill={title="bead.widgets.pill-title",description="bead.widgets.pill-description"},
     power={title="bead.widgets.power-title",description="bead.widgets.power-description"},
+    recorder={title="bead.widgets.recorder-title",description="bead.widgets.recorder-description"},
     sound={title="bead.widgets.sound-title",description="bead.widgets.sound-description"},
     system={title="bead.widgets.system-title",description="bead.widgets.system-description"},
     title={title="bead.widgets.window-title",description="bead.widgets.window-title-description"},
@@ -306,6 +307,30 @@ local function title_reserve(item)
     for key,value in item.settings or {} do settings[key]=value end
     return style and style.reserve_width and style.reserve_width(settings) or 0
 end
+-- Panel-apps D.1 (owner pick 2026-12-11, "share pill"): status modules next to each other on the bar share one pill,
+-- and one on its own gets its own small pill; placed ones share it when they stand at the same offset. Only the
+-- drawing groups them (the layout keeps the modules), so a moved module regroups at once. Others never join.
+local status_modules={recorder=true,updates=true,sound=true,wifi=true,bluetooth=true,battery=true,notifications=true,clock=true}
+local function grouped(items,together,count)
+    local out,run={},nil
+    for _,item in items do
+        if status_modules[item.widget] and item.host=="top_bar" then
+            if not (run and together(run.children[#run.children],item)) then
+                count[1]+=1
+                run={iid=count[1]==1 and "status-pill" or "status-pill-"..item.iid,widget="pill",host="top_bar",
+                    slot=item.slot,settings={},children={},status_group=true}
+                table.insert(out,run)
+            end
+            table.insert(run.children,item)
+        else
+            run=nil
+            table.insert(out,item)
+        end
+    end
+    return out
+end
+local function same_side(a,b) return a.slot.region==b.slot.region end
+local function same_place(a,b) return a.slot.region==b.slot.region and a.slot.offset==b.slot.offset end
 -- Splits `layout.instances` into the Host's packed rows and absolutely placed nodes.
 function M.bar_layout(layout,render,width)
     local gap=context.t.status_gap or 12
@@ -320,6 +345,11 @@ function M.bar_layout(layout,render,width)
             table.insert(title and item.slot.start<title.slot.start and before or after,item)
         else table.insert(flow,item) end
     end
+    local count={0}
+    flow=grouped(flow,same_side,count)
+    placed=grouped(placed,same_place,count)
+    before=grouped(before,same_side,count)
+    after=grouped(after,same_side,count)
     local nodes={}
     local room=math.huge
     local right_edge -- far edge (px from the right) of the placed right-hand widgets, for the status extras' own slot
@@ -382,7 +412,9 @@ function M.renderer(document)
             local_layout=item.host=="top_bar" and (item.slot.offset~=nil or item.slot.region=="centre" and item.widget~="title"),
             available_width=item.widget=="title" and bar_layout and bar_layout.title_room or nil},values,{})
         if not node then return nil end
-        node=require("dragging").attach(document,item,node)
+        -- A status group's pill is drawing only: its modules drag and edit on their own.
+        local group=item.status_group==true
+        if not group then node=require("dragging").attach(document,item,node) end
         if item.widget=="pill" and item.host=="top_bar" and host and node.props then
             local props=node.props
             -- An empty pill stays a visible drop target as wide as it is tall.
@@ -411,7 +443,7 @@ function M.renderer(document)
             for _,nested in child.children or {} do own(nested) end
         end
         if item.widget~="pill" then own(node) end
-        if editing then node=require("editing").decorate(document,item,node) end
+        if editing and not group then node=require("editing").decorate(document,item,node) end
         -- Preserve historic IDs for the first copy; additional copies get stable scopes.
         if copies[item.widget] then node.scope="widget."..item.iid.."." end
         copies[item.widget]=true

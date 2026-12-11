@@ -2724,10 +2724,10 @@ fn native_status_release_opens_once_and_clears_press_but_drag_does_not_open() {
         click.session.stores.get("bead.pressed"),
         Some(&Value::Bool(false))
     );
-    // Owner 2026-11-14: a status click opens its section of the docked control panel, once.
+    // D.1 (owner 2026-12-11): a status click opens its own dropdown, once.
     assert!(
-        click.status_pill.panel().is_none(),
-        "a status click no longer opens a dropdown"
+        click.status_pill.panel().is_some(),
+        "a status click opens its dropdown"
     );
     assert_eq!(
         click_routes
@@ -2735,11 +2735,11 @@ fn native_status_release_opens_once_and_clears_press_but_drag_does_not_open() {
             .unwrap()
             .iter()
             .filter(
-                |event| matches!(event, UiEvent::CompanionSelect { view, .. } if view == "control")
+                |event| matches!(event, UiEvent::CompanionSelect { view, .. } if view != "control")
             )
             .count(),
         1,
-        "the click requests the control dock once"
+        "the click requests its dropdown once"
     );
 
     let (mut drag, _) = real_bar_runtime_with_popouts(dir.join("drag-widgets.json"));
