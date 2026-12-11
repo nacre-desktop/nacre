@@ -1091,6 +1091,9 @@ fn start(
         // B0052: Settings and the AI sidebar are separate on-demand processes.
         if let Some(socket) = &options.command_socket {
             app::configure(socket, daemon_socket.clone(), palette.clone());
+            if let Some(client) = &_ui_provider {
+                app::park_chat(client.clone());
+            }
         }
     }
     let notification_owner = std::sync::Arc::new(std::sync::OnceLock::new());

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! On-demand app mode (B0052, ADR 0005). The same binary runs as `nacre-shell --app NAME [ARG]`:
 //! one window or one edge panel, its own daemon connection as a plain client (never a second UI
-//! provider), no bar and no primary surface. The process ends when its window or panel closes.
+//! provider), no bar and no primary surface. The process ends when its window or panel closes,
+//! except the parked AI sidebar ([`park_chat`]), which stays until AI is turned off.
 //!
 //! Two halves share this file: [`Host`] runs in the always-on shell (find the running app and
 //! forward the request, or start it) and [`run`] is the app process. The shell holds no app
@@ -11,6 +12,7 @@ use crate::{
     widgets,
 };
 use bead::{
+    core::source::Snapshot,
     render::Palette,
     services::ipc::{self, Call, Reply},
     wayland::{Options, Panels},
@@ -518,6 +520,34 @@ fn wait_panel_ready(socket: &Path) -> bool {
     false
 }
 
+/// P1: the shell parks the AI sidebar this long after it starts, once its panel prewarm (10-16 s) is done.
+const PARK_AFTER: Duration = Duration::from_secs(20);
+/// P1 (owner: "Keep it running"): once the shell has settled, start the AI sidebar parked (running and closed, so
+/// its first open is warm) when the profile has the `ai` component, and ask it to quit when that is turned off.
+/// One-shot: nothing restarts it; a real open starts the sidebar as before.
+// shortcut: the gate is the `ai` flag alone: `ai.accounts` always lists a default account per provider and only an
+// `ai.accounts.refresh` tells whether a provider is installed; gate on an installed provider once one is published.
+pub fn park_chat(client: crate::nacre_source::Client) {
+    let Some(host) = HOST.get() else { return };
+    let _ = std::thread::Builder::new()
+        .name("chat-park".into())
+        .stack_size(256 * 1024)
+        .spawn(move || {
+            std::thread::sleep(PARK_AFTER);
+            let Ok(capabilities) = client.view_topic("capabilities") else {
+                return;
+            };
+            let (wake, woken) = std::sync::mpsc::channel();
+            let Ok(_subscription) = capabilities.subscribe(Arc::new(move |_| {
+                let _ = wake.send(());
+            })) else {
+                return;
+            };
+            let mut started = false;
+            while woken.recv().is_ok() && host.park_step(&mut started, &capabilities.snapshot()) {}
+        });
+}
+
 /// The selector prompt route (`menuPrompt open|cancel ID`).
 pub fn prompt(id: u64, method: &str, ident: &str) -> Reply {
     match HOST.get() {
@@ -714,6 +744,44 @@ impl Host {
             .map(|_| ())
             .map_err(|e| e.to_string())
     }
+    /// One look at the AI gate for the parked sidebar; false once there is nothing more to watch.
+    fn park_step(&self, started: &mut bool, capabilities: &Snapshot) -> bool {
+        // Until the topic has arrived from the daemon there is nothing to decide.
+        if !capabilities.connected {
+            return true;
+        }
+        match (capabilities.data["flags"]["ai"] == true, *started) {
+            (true, true) => true,
+            (true, false) => {
+                let state = Call {
+                    version: 1,
+                    id: 1,
+                    target: "bead.panel".into(),
+                    method: "state".into(),
+                    args: vec![],
+                    output: None,
+                };
+                // A sidebar already running (opened early, or parked by the shell before a restart) is
+                // watched as it is, unless it is closed and a deploy replaced its binary: that one quits.
+                let reply = ipc::call(&self.socket("chat"), &state, Duration::from_millis(300));
+                let shown = reply.as_ref().ok().and_then(|reply| reply.result.as_ref());
+                let open = shown.is_some_and(|state| state["target_open"] == true);
+                *started = if reply.is_ok() && (open || !self.replace_stale("chat")) {
+                    true
+                } else {
+                    eprintln!("CHAT_PARK start");
+                    self.spawn("chat", &[json!("--parked")], None).is_ok()
+                };
+                *started
+            }
+            (false, true) => {
+                eprintln!("CHAT_PARK quit");
+                quit_window(&self.socket("chat"), "chat", 20);
+                false
+            }
+            (false, false) => false,
+        }
+    }
 }
 
 /// Asks a window app to quit through `bead.window close`, the path its own window close takes (it saves what it saves
@@ -892,6 +960,7 @@ pub fn run(cli: &[String]) -> Result<(), Box<dyn Error>> {
     let mut palette_explicit = false;
     let mut output = None;
     let mut hover_open = false;
+    let mut parked = false;
     let mut rest = cli[1..].iter();
     while let Some(arg) = rest.next() {
         let mut value = |what: &str| rest.next().cloned().ok_or(format!("{arg} needs {what}"));
@@ -906,6 +975,7 @@ pub fn run(cli: &[String]) -> Result<(), Box<dyn Error>> {
             }
             "--output" => output = Some(value("a name")?),
             "--hover-open" => hover_open = true,
+            "--parked" if name == "chat" => parked = true,
             flag if flag.starts_with("--") => {
                 return Err(format!("unknown argument: {flag}").into());
             }
@@ -1035,6 +1105,8 @@ pub fn run(cli: &[String]) -> Result<(), Box<dyn Error>> {
         && std::env::var("BEAD_TRACE_STATE").is_ok_and(|value| value == "1");
     options.app = Some(args.clone());
     options.app_as_pearl = pearl;
+    // B0512: prepared at start, no surface; it stays built and running while closed (`park_chat`).
+    options.app_parked = parked;
     let fill = colors.get("surface")?;
     // B0068: the live palette at start and on every change (the file above only covers a start
     // after the shell saw the first palette).
@@ -1637,6 +1709,120 @@ mod tests {
             *seen.lock().unwrap(),
             [("bead.panel".to_string(), "toggle".to_string())]
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+    fn topic(data: Value) -> Snapshot {
+        Snapshot {
+            epoch: "test".into(),
+            revision: 1,
+            data: Arc::new(data),
+            connected: true,
+        }
+    }
+    fn ai(on: bool) -> Snapshot {
+        topic(json!({"flags": {"ai": on}}))
+    }
+    /// A host whose app start writes the app's arguments to the returned file.
+    fn recording_host(dir: &Path) -> (Host, PathBuf) {
+        let out = dir.join("argv.txt");
+        let script = dir.join("fake-app.sh");
+        std::fs::write(
+            &script,
+            format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > {}\n", out.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+        (host(dir, &script), out)
+    }
+    #[test]
+    fn the_sidebar_parks_once_opens_warm_and_quits_when_ai_is_turned_off() {
+        let dir = private_dir("park");
+        let (host, out) = recording_host(&dir);
+        let socket = dir.join("app-chat.sock");
+        let mut started = false;
+        // Nothing is decided before the topic has arrived.
+        let pending = Snapshot {
+            connected: false,
+            ..ai(true)
+        };
+        assert!(host.park_step(&mut started, &pending));
+        assert!(!started && !out.exists());
+        assert!(host.park_step(&mut started, &ai(true)));
+        assert!(started);
+        let begun = std::time::Instant::now();
+        while !out.exists() && begun.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        let argv = std::fs::read_to_string(&out).unwrap();
+        let lines: Vec<_> = argv.lines().collect();
+        assert_eq!(
+            &lines[..5],
+            [
+                "--app",
+                "chat",
+                "--parked",
+                "--command-socket",
+                socket.to_str().unwrap()
+            ]
+        );
+        assert!(!lines.contains(&"--output") && !lines.contains(&"--hover-open"));
+        std::fs::remove_file(&out).unwrap();
+        // The parked child answers on its socket (the reaper's state polls are not what is checked).
+        let (tx, rx) = std::sync::mpsc::channel();
+        let server = ipc::Server::bind(socket, move |call| {
+            if call.method != "state" {
+                let _ = tx.send((call.target.clone(), call.method.clone()));
+            }
+            Reply::ok(call.id, Value::Null)
+        })
+        .unwrap();
+        // Still on (a capabilities update): no second start.
+        assert!(host.park_step(&mut started, &ai(true)));
+        // The first open is a call to the running child, not a start.
+        assert!(host.route(5, "chat", "toggle", &[]).error.is_none());
+        let call = rx.recv_timeout(Duration::from_secs(1)).unwrap();
+        assert_eq!(call, ("bead.panel".into(), "toggle".into()));
+        // AI turned off: the child is asked to quit the way a stale window app is, and the watch ends.
+        std::thread::scope(|scope| {
+            let quitting = scope.spawn(|| host.park_step(&mut started, &ai(false)));
+            let call = rx.recv_timeout(Duration::from_secs(1)).unwrap();
+            assert_eq!(call, ("bead.window".into(), "close".into()));
+            drop(server);
+            assert!(!quitting.join().unwrap());
+        });
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(!out.exists(), "nothing else was started");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+    #[test]
+    fn nothing_parks_without_ai_and_a_running_sidebar_is_watched_not_restarted() {
+        let dir = private_dir("park-off");
+        let (host, out) = recording_host(&dir);
+        let gate_off = [
+            ai(false),
+            topic(json!({})),
+            topic(json!({"flags": {"ai": "yes"}})),
+        ];
+        for capabilities in gate_off {
+            let mut started = false;
+            assert!(!host.park_step(&mut started, &capabilities));
+            assert!(!started);
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _server = ipc::Server::bind(dir.join("app-chat.sock"), move |call| {
+            let _ = tx.send(call.method.clone());
+            Reply::ok(call.id, Value::Null)
+        })
+        .unwrap();
+        // Opened before the shell settled, or parked by the shell before a restart: it is watched
+        // (a later AI-off quits it), and nothing new is started beside it.
+        let mut started = false;
+        assert!(host.park_step(&mut started, &ai(true)));
+        assert!(started);
+        assert_eq!(rx.try_iter().collect::<Vec<_>>(), ["state"]);
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!out.exists(), "nothing was started");
         let _ = std::fs::remove_dir_all(dir);
     }
 }
