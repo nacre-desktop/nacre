@@ -1,7 +1,7 @@
 {
   "content_atlas": "",
   "crop": {
-    "height": 1204.0,
+    "height": 644.0,
     "width": 488.0,
     "x": -32.0,
     "y": -32.0
@@ -10,15 +10,15 @@
   "duration_ms": 360.0,
   "eased_progress": 0.6072202920913696,
   "format": "RGBA8",
-  "height": 1806,
-  "logical_height": 1204.0,
+  "height": 966,
+  "logical_height": 644.0,
   "logical_width": 488.0,
   "plan_metadata": "",
   "route": "control",
   "sample_time_ms": 90.0,
   "scale": 1.5,
   "scene_bounds": {
-    "h": 1204.0,
+    "h": 644.0,
     "w": 488.0,
     "x": -32.0,
     "y": -32.0

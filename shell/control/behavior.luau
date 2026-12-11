@@ -10,7 +10,8 @@ local function store(order) local out={} for i,id in ipairs(order) do out[i]={id
 local function edit(s,order) s["cc.order"]=store(order) s["cc.edited"]=true end
 local behavior={stores={
     ["view.detached"]=false,["panel.open"]=true,["view.edge"]="right",
-    ["cc.back_focus"]="control-center.detail.header.back",["cc.detail_focus_prefix"]="control-center.detail.",
+    -- The tabbed layout's children are the panel's own, so a Wi-Fi form field is `control-center.status-popout.<field>`.
+    ["cc.back_focus"]="control-center.status.edit",["cc.detail_focus_prefix"]="control-center.",["view.form"]="docked",
     ["cc.page"]="home",["cc.detail"]="",["cc.scroll"]=0,["cc.max_height"]=800,["cc.flip"]=0,["cc.sheet"]=false,
     -- The Session page's menu (the host's session-menu handler fills these in).
     ["session.enabled"]=false,["session.busy"]=false,["session.confirm"]="",["session.confirm_action"]="",["session.message"]="",

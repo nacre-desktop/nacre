@@ -4,6 +4,7 @@
 local ui=require("bead.ui")
 local kit=require("bead.kit")
 local reg=require("./tiles")
+local pearl=require("../bar/pearl")
 local T=kit.tokens
 local function get(name) return ui.resolve_for_check(ui.bind(name)) end
 local popup=get("view.edge")=="top"
@@ -20,6 +21,20 @@ local HEAD=T.spacing.huge
 local TOP,HEADER,STATUS_GAP,HEADER_GAP=popup and 15 or T.spacing.lg,T.spacing.huge+T.spacing.xs,3,5
 local ROW=T.spacing.huge+T.spacing.md
 local page=get("cc.page")
+local detail_id=get("cc.detail")
+-- The tabs and the detail page each hosts (a status click or route opens `cc.detail`; the host projects that
+-- page's data). A tab id as `cc.detail` (what an "Open control centre" row routes to) selects the tab too.
+local TAB_OF={network="connect",bluetooth="connect",vpn="connect",audio="sound",battery="system",notifications="alerts",dnd="alerts",
+    connect="connect",sound="sound",system="system",alerts="alerts"}
+local TAB_PAGE={connect="network",sound="audio",system="battery",alerts="notifications"}
+local HOME_TAB="alerts" -- the overview shows the tab that needs no status page data until the host opens on a page
+local window=get("view.form")=="window"
+local tabbed=not popup and (page=="home" or (page=="detail" and detail_id~="session" and detail_id~="updates"))
+local tab=tabbed and (page=="detail" and TAB_OF[detail_id] or HOME_TAB) or nil
+-- The dock is as tall as its content (about 580 px) and no taller than the frame; a window takes the tile's height.
+local max=get("cc.max_height")
+local view_height=get("view.height")
+local DOCK_H=window and type(view_height)=="number" and view_height>0 and view_height or math.min(max,580)
 local src,views={},{}
 for _,s in ipairs(get("cc.src")) do src[s.id]=s end
 for _,v in ipairs(get("cc.views")) do views[v.id]=true end
@@ -288,25 +303,64 @@ local function notices(limit,page)
     end
     return items
 end
--- Chips wrap into lines by their measured widths.
-local function chip_lines(nodes)
-    local lines,line,used={},nil,0
-    for _,c in ipairs(nodes) do
-        if not line or used+TILE_GAP+c[2]>INNER then line={} table.insert(lines,line) used=c[2] else used=used+TILE_GAP+c[2] end
-        table.insert(line,c[1])
+-- A tile as a hairline row (sliders and the section rows); one that is supported but not available keeps its place under a veil.
+local function tile_row(t,w,embedded)
+    local node=build_tile(t,w,ROW,embedded)
+    local h=ROW+1
+    if t.kind=="slider" then
+        node=ui.Column{id="row-"..t.id,width=w,height=h,gap=0,shrink=0,node,ui.Box{id="rule",width=w,height=1,shrink=0,fill=RULE}}
     end
-    local rows={}
-    for i,l in ipairs(lines) do rows[i]={ui.Row(table.move(l,1,#l,1,{id="line-"..i,width=INNER,height=CHIP_H,gap=TILE_GAP})),CHIP_H} end
-    return rows
+    if not usable(t) then
+        node=ui.Box{id="dim-"..t.id,width=w,height=h,node,
+            ui.Box{id="veil",position="absolute",left=0,top=0,width=w,height=h,fill=ui.alpha("surface",0.6)}}
+    end
+    return {node,h}
 end
-local function home()
+local function tile_rows(ids_,w)
+    local out={}
+    for _,id in ipairs(ids_) do
+        local t=reg.by_id[id]
+        if t and supported(t) then table.insert(out,tile_row(t,w,true)) end
+    end
+    return out
+end
+-- Only plain toggles sit in the quick row (VPN opens its tab instead).
+local function quick_ok(t) return t.kind=="toggle" and not t.navigate end
+local QUICK_MAX=4
+local QUICK_H=48+6+18+16
+-- Round toggles under the sliders: the first four usable quick tiles in the user's order.
+local function quick_row()
+    local list={}
+    for _,id in ipairs(order) do
+        local t=reg.by_id[id]
+        if t and quick_ok(t) and supported(t) and usable(t) and #list<QUICK_MAX then table.insert(list,t) end
+    end
+    if #list==0 then return nil end
+    local slot=INNER/QUICK_MAX
+    local row={id="quick",width=INNER,height=QUICK_H,align="start",justify="center"}
+    for _,t in ipairs(list) do
+        local s=src[t.source] or {}
+        local on=s.on==true
+        local label=ui.tr(t.label)
+        local opener=t.dock and ui.action("detail",t.dock) or t.page and ui.action("detail",t.page) or nil
+        row[#row+1]=ui.Column{id="quick-"..t.id,width=slot,height=QUICK_H,gap=0,align="center",shrink=0,
+            kit.IconButton{id="button",text=s.icon or t.icon,aria_label=label,width=48,height=48,padding=0,radius=T.radii.full,
+                font_size=22,fill=on and "primaryVivid" or "surfaceContainerHigh",hover_fill=on and "primaryVivid" or "surfaceContainerHighest",
+                color=on and "onPrimaryVivid" or "onSurface",on_activate=s.toggle and act(t,"toggle") or opener},
+            ui.Box{id="gap",width=slot,height=6},
+            ui.Text{id="label",text=label,width=slot,height=18,text_align="center",font_size=CAPTION,font_weight=500,color="onSurface"},
+            ui.Text{id="state",text=s.status or "",width=slot,height=16,text_align="center",font_size=(T.text.caption-1)*4/3,color="onSurfaceVariant"}}
+    end
+    return {ui.Row(row),QUICK_H}
+end
+local function status_row()
     local status_w=INNER-3*HEAD-3*STATUS_GAP
     local estimate=get("cc.battery_estimate")
     -- QML: glyph 15 pt, percentage 10 pt medium, estimate 9 pt muted, 5 px apart
     local percent=get("cc.battery")
     local pct,note=T.text.caption*4/3,(T.text.caption-1)*4/3
     local pct_w=textw(percent,pct)
-    local status={id="status",width=INNER,height=HEAD,gap=STATUS_GAP,align="center",
+    return {ui.Row{id="status",width=INNER,height=HEAD,gap=STATUS_GAP,align="center",
         kit.Button{id="battery-status",width=status_w,height=HEAD,padding=0,fill="transparent",hover_fill="transparent",
             aria_label=ui.tr("bead.panel.control-battery-details"),on_activate=views.battery and ui.action("detail","battery") or nil,
             ui.Row{id="battery-row",width=status_w,height=HEAD,gap=5,align="center",
@@ -315,57 +369,145 @@ local function home()
                 estimate~="" and ui.Text{id="battery-estimate",text=estimate,width=status_w-27-pct_w-5,height=24,font_size=note,color="onSurfaceVariant"} or nil}},
         tool("edit","edit",ui.tr("bead.panel.control-edit"),ui.action("begin",table.concat(order,",")),page=="edit"),
         tool("settings","settings",ui.tr("bead.panel.control-settings"),ui.action("cc.do","open:settings")),
-        tool("power","power_settings_new",ui.tr("bead.panel.control-power"),views.session and ui.action("view.open","session") or nil,false)}
-    -- Supported but temporarily unavailable controls keep their place under a veil.
-    local function veiled(t,w,h,node,radius)
-        if usable(t) then return node end
-        return ui.Box{id="dim-"..t.id,width=w,height=h,node,
-            ui.Box{id="veil",position="absolute",left=0,top=0,width=w,height=h,radius=radius or T.radii.medium,fill=ui.alpha("surface",0.6)}}
+        tool("power","power_settings_new",ui.tr("bead.panel.control-power"),views.session and ui.action("view.open","session") or nil,false)},HEAD}
+end
+-- The tab strip in the dashboard's pearl style: the label, accent when selected, and the pearl under it.
+local TABS={{id="connect",label="bead.panel.control-tab-connect"},{id="sound",label="bead.panel.control-tab-sound"},
+    {id="system",label="bead.panel.control-group-system"},{id="alerts",label="bead.panel.control-tab-alerts"}}
+local TAB_H=40
+local function tab_strip()
+    local count=get("cc.notice_count")
+    local widths,total={},0
+    for i,t in ipairs(TABS) do
+        t.text=ui.tr(t.label)
+        t.badge=t.id=="alerts" and type(count)=="number" and count>0 and tostring(count) or nil
+        widths[i]=math.ceil(ui.text_width(t.text,T.fonts.sans,CAPTION,500))+2+(t.badge and 21 or 0)
+        total+=widths[i]
     end
-    -- Four sections (spacing and hairlines, no boxes): each tile belongs to the group the registry names, in the
-    -- user's order. Wallpaper's two actions share one row of buttons that links to Strand.
-    local sections={conn={},sound={},wall={},system={}}
-    local wall_chips
-    for _,id in ipairs(order) do
+    local spare=(INNER-total)/#TABS
+    local row={id="tabs",width=INNER,height=TAB_H,align="center"}
+    local x,pearl_x=0,0
+    for i,t in ipairs(TABS) do
+        local slot=widths[i]+spare
+        local selected=t.id==tab
+        local label_w=widths[i]-(t.badge and 21 or 0)
+        row[#row+1]=kit.Button{id="tab-"..t.id,width=slot,height=TAB_H,padding=0,radius=12,fill="transparent",hover_fill=ui.alpha("onSurface",.06),
+            aria_label=t.text,on_activate=ui.action("detail",TAB_PAGE[t.id]),
+            ui.Row{id="face",position="absolute",left=0,top=4,width=slot,height=22,gap=5,align="center",justify="center",
+                ui.Text{id="label",text=t.text,width=label_w,height=20,font_size=CAPTION,font_weight=500,text_align="center",
+                    color=selected and "onSurface" or "onSurfaceVariant"},
+                t.badge and ui.Box{id="badge",width=16,height=15,radius=T.radii.full,fill="primaryVivid",shrink=0,
+                    ui.Text{id="count",text=t.badge,width=16,height=15,text_align="center",font_size=T.text.caption,font_weight=600,color="onPrimaryVivid"}} or nil}}
+        if selected then pearl_x=x+slot/2-6-(t.badge and 10 or 0) end
+        x+=slot
+    end
+    row[#row+1]=ui.Box{id="tab-halo",position="absolute",left=pearl_x,top=27,width=12,height=12,radius=6,fill=ui.alpha("primaryVivid",.12),
+        ui.Box{id="tab-pearl",position="absolute",left=2,top=2,width=8,height=8,radius=4,fill="primaryVivid",radial=T.gradients and pearl.layers(false) or nil}}
+    return {ui.Column{id="tab-strip",width=INNER,height=TAB_H+1,gap=0,ui.Row(row),ui.Box{id="rule",width=INNER,height=1,fill=RULE}},TAB_H+1}
+end
+-- A status body reads stores the host projects with its page; a tab id routed before that page is projected
+-- renders nothing until the next projection instead of failing the whole panel.
+local function embedded_body(path,w)
+    local ok,node,h=pcall(function() return require(path)({width=w}) end)
+    if ok then return node,h end
+    return ui.Box{id="pending",width=w,height=1},1
+end
+-- Connect: a Wi-Fi / Bluetooth / VPN switch (and Airplane) over the chosen list.
+local function connect_body(w)
+    local kind=(detail_id=="bluetooth" or detail_id=="vpn") and detail_id or "network"
+    local options={{id="network",label=ui.tr("bead.panel.control-network")},{id="bluetooth",label=ui.tr("bead.panel.control-bluetooth")}}
+    if supported(reg.by_id.vpn) then table.insert(options,{id="vpn",label=ui.tr("bead.panel.control-vpn")}) end
+    local seg_h=T.spacing.huge+T.spacing.hairline
+    local head={id="kinds",width=w,height=seg_h,gap=T.spacing.sm,align="center",justify="space-between",
+        kit.Segment{id="kind",value=kind,on_change="detail",aria_label=ui.tr("bead.panel.control-group-connectivity"),options=options}}
+    local air=reg.by_id.airplane
+    if supported(air) and usable(air) then
+        head[#head+1]=(chip("tile-airplane",ui.tr(air.label),air.icon,act(air,"toggle"),src[air.source].on==true,nil,34))
+    end
+    local body={network="../status/network-body",bluetooth="../status/bluetooth-body",vpn="./vpn-body"}
+    local node,h=embedded_body(body[kind],w)
+    return {{ui.Row(head),seg_h},{node,h}}
+end
+-- Sound & display: the devices body, then the microphone and keyboard light, Appearance and Displays.
+local function sound_body(w)
+    local node,h=embedded_body("../sound/body",w)
+    local items={{node,h}}
+    for _,row in ipairs(tile_rows({"mic-volume","keyboard","appearance","displays"},w)) do table.insert(items,row) end
+    return items
+end
+-- System: power mode, Stay awake, the tools, Updates and the wallpaper chips.
+local function system_body(w)
+    local node,h=embedded_body("../status/battery-body",w)
+    local items={{node,h}}
+    for _,row in ipairs(tile_rows({"awake"},w)) do table.insert(items,row) end
+    local tools={}
+    for _,id in ipairs({"screenshot","record","picker","clipboard"}) do
+        if supported(reg.by_id[id]) then table.insert(tools,reg.by_id[id]) end
+    end
+    if #tools>0 then
+        local slot=w/#tools
+        local row={id="tools",width=w,height=62,align="start"}
+        for _,t in ipairs(tools) do
+            local s=t.source and src[t.source] or {}
+            local on=s.on==true
+            local action=t.open and ui.action("cc.do","open:"..t.open) or s.press and act(t,"press") or s.toggle and act(t,"toggle") or nil
+            local label=ui.tr(t.label)
+            row[#row+1]=ui.Column{id="tool-"..t.id,width=slot,height=62,gap=4,align="center",shrink=0,
+                kit.IconButton{id="button",text=t.icon,aria_label=label,width=40,height=40,padding=0,radius=T.radii.full,font_size=20,
+                    fill=on and "primaryVivid" or "surfaceContainerHigh",hover_fill=on and "primaryVivid" or "surfaceContainerHighest",
+                    color=on and "onPrimaryVivid" or "onSurface",focus_ring=false,on_activate=usable(t) and action or nil},
+                ui.Text{id="label",text=label,width=slot,height=18,text_align="center",font_size=CAPTION,color="onSurfaceVariant"}}
+        end
+        table.insert(items,{ui.Row(row),62})
+    end
+    for _,row in ipairs(tile_rows({"updates"},w)) do table.insert(items,row) end
+    local chips={}
+    for _,id in ipairs({"wallpaper","next-wallpaper"}) do
         local t=reg.by_id[id]
-        if t and supported(t) then
-            local list=sections[t.group or "system"]
-            if t.group=="wall" then
-                wall_chips=wall_chips or {}
-                local node,w=chip("tile-"..t.id,ui.tr(t.label),t.icon,t.open and ui.action("cc.do","open:"..t.open) or src[t.source] and src[t.source].press and act(t,"press") or nil,false,nil,CHIP_H)
-                table.insert(wall_chips,usable(t) and node or ui.Box{id="dim-"..t.id,width=w,height=CHIP_H,node,
-                    ui.Box{id="veil",position="absolute",left=0,top=0,width=w,height=CHIP_H,radius=T.radii.full,fill=ui.alpha("surface",0.6)}})
-            elseif t.kind=="slider" then
-                table.insert(list,{ui.Column{id="row-"..t.id,width=INNER,height=ROW+1,gap=0,shrink=0,veiled(t,INNER,ROW,build_tile(t,INNER,ROW)),
-                    ui.Box{id="rule",width=INNER,height=1,shrink=0,fill=RULE}},ROW+1})
-            elseif t.kind=="segmented" or t.kind=="button" or t.kind=="toggle" then
-                table.insert(list,{veiled(t,INNER,ROW+1,build_tile(t,INNER,ROW),0),ROW+1})
-            end
+        if supported(t) then
+            table.insert(chips,(chip("tile-"..t.id,ui.tr(t.label),t.icon,usable(t) and (t.open and ui.action("cc.do","open:"..t.open) or act(t,"press")) or nil,false,nil,CHIP_H)))
         end
     end
-    local items={{ui.Row(status),HEAD}}
-    local any=false
-    for _,g in ipairs({{"conn","bead.panel.control-group-connectivity"},{"sound","bead.panel.control-group-sound"},
-        {"wall","bead.panel.control-group-wallpaper"},{"system","bead.panel.control-group-system"}}) do
-        local list=sections[g[1]]
-        if g[1]=="wall" and wall_chips then
-            local row_h=CHIP_H+T.spacing.sm
-            list={{ui.Row(table.move(wall_chips,1,#wall_chips,1,{id="wall-actions",width=INNER,height=row_h,gap=T.spacing.sm,align="center"})),row_h}}
-        end
-        if #list>0 then
-            any=true
-            local pad=#items==1 and T.spacing.md or T.spacing.xl
-            table.insert(items,{ui.Box{id="group-"..g[1],width=INNER,height=pad+22,padding_top=pad,shrink=0,
-                ui.Text{id="title",text=ui.tr(g[2]),width=INNER,height=22,font_size=CAPTION,font_weight=600,color="onSurfaceVariant"}},pad+22})
+    if #chips>0 then table.insert(items,{ui.Row(table.move(chips,1,#chips,1,{id="wall-actions",width=w,height=CHIP_H,gap=T.spacing.sm,align="center"})),CHIP_H}) end
+    return items
+end
+-- Alerts: the DND and Clear chips, then the notification history in a virtual list that fills the body.
+local function alerts_body(h)
+    local group,group_height=stack("notices",notices(0,true),T.spacing.md)
+    return require("bead.widgets.kit.virtual-list"){id="history-scroll",scroll=ui.bind("cc.scroll"),
+        width=INNER,height=h,model=ui.bind("cc.notices"),key="id",row_height=NOTICE_H,gap=T.spacing.md,
+        before=group,before_height=group_height,before_gap=#get("cc.notices")>0 and T.spacing.md or 0,render=notice_row}
+end
+-- The tabbed layout, as the panel's own children: the status row, the volume and brightness sliders, the quick toggles,
+-- the tab strip, then the tab's body in what remains of `height`. A body that fits is spliced in unwrapped (its ids are
+-- what the host's Wi-Fi form focus names); a longer one scrolls.
+local function tab_layout(height)
+    local items={status_row()}
+    for _,id in ipairs({"volume","brightness"}) do
+        local t=reg.by_id[id]
+        if supported(t) then table.insert(items,tile_row(t,INNER,false)) end
+    end
+    local quick=quick_row()
+    if quick then table.insert(items,quick) end
+    table.insert(items,tab_strip())
+    local used=TOP+PAD
+    for _,item in ipairs(items) do used+=item[2]+GAP end
+    local h=math.max(120,height-used)
+    if tab=="alerts" then table.insert(items,{alerts_body(h),h})
+    else
+        local list=(tab=="sound" and sound_body or tab=="system" and system_body or connect_body)(INNER)
+        local content=-GAP
+        for _,item in ipairs(list) do content+=item[2]+GAP end
+        if content>h then
+            local col=stack("tab-"..tab,list,GAP)
+            table.insert(items,{ui.Scroll{id="body-scroll",scrollbar=false,scroll=ui.bind("cc.scroll"),width=INNER,height=h,col},h})
+        else
             for _,item in ipairs(list) do table.insert(items,item) end
         end
     end
-    if not any then
-        table.insert(items,{ui.Text{id="empty",text=ui.tr("bead.panel.control-empty"),width=INNER,height=CAPTION*3,font_size=CAPTION,color="onSurfaceVariant"},CAPTION*3})
-    end
-    table.insert(items,{ui.Box{id="notices-gap",width=INNER,height=T.spacing.lg,shrink=0},T.spacing.lg})
-    table.insert(items,{stack("notices",notices(2,false),TILE_GAP)})
-    return stack("home",items,0)
+    local children={}
+    for i,item in ipairs(items) do children[i]=item[1] end
+    return children
 end
 local function row_button(id,icon,label,detail,action,sub)
     local ink=sub and "onSurfaceVariant" or "onSurface"
@@ -381,7 +523,7 @@ local function edit()
     local visible={}
     for _,id in ipairs(order) do
         local t=reg.by_id[id]
-        if t and supported(t) then table.insert(visible,{id=id,label=ui.tr(t.label),icon=t.icon}) end
+        if t and quick_ok(t) and supported(t) then table.insert(visible,{id=id,label=ui.tr(t.label),icon=t.icon}) end
     end
     for _,item in ipairs(visible) do
         item.build=function(w,h)
@@ -412,7 +554,7 @@ local function catalog()
     local inside=present(order)
     local ready,waiting={},{}
     for _,t in ipairs(reg.tiles) do
-        if not inside[t.id] then table.insert(usable(t) and ready or waiting,t) end
+        if quick_ok(t) and not inside[t.id] then table.insert(usable(t) and ready or waiting,t) end
     end
     local items={header(ui.tr("bead.panel.control-add"),ui.action("page","edit"),nil,true)}
     for _,t in ipairs(ready) do
@@ -426,17 +568,6 @@ local function catalog()
         end
     end
     return stack("catalog",items)
-end
-local function notifications_page()
-    local group,group_height=stack("notices",notices(0,true),T.spacing.md)
-    local prefix,prefix_height=stack("detail",{
-        header(ui.tr("bead.panel.control-notifications"),ui.action("page","home")),
-        {group,group_height}},T.spacing.lg)
-    local height=math.max(1,get("cc.max_height")-TOP-PAD)
-    local list=require("bead.widgets.kit.virtual-list"){id="history-scroll",scroll=ui.bind("cc.scroll"),
-        width=INNER,height=height,model=ui.bind("cc.notices"),key="id",row_height=NOTICE_H,gap=T.spacing.md,
-        before=prefix,before_height=prefix_height,before_gap=#get("cc.notices")>0 and T.spacing.md or 0,render=notice_row}
-    return list,height
 end
 -- The power button's page: the session menu's actions (inline confirmation for restart, log out and power
 -- off, like the power dropdown) and the power mode tile.
@@ -477,24 +608,6 @@ end
 local function detail()
     local id=get("cc.detail")
     if id=="session" then return session_page() end
-    local dock={network={function() return require("../status/network-body")({width=INNER}) end,"bead.panel.control-network"},
-        bluetooth={function() return require("../status/bluetooth-body")({width=INNER}) end,"bead.panel.control-bluetooth"},
-        battery={function() return require("../status/battery-body")({width=INNER}) end,"bead.panel.control-power-brightness"},
-        audio={function() return require("../sound/body")({width=INNER}) end,"bead.panel.control-sound"},
-        vpn={function() return require("./vpn-body")({width=INNER}) end,"bead.panel.control-vpn"}}
-    if dock[id] then
-        local node,height=dock[id][1]()
-        local items={header(ui.tr(dock[id][2]),ui.action("page","home")),{node,height}}
-        if id=="battery" then
-            for _,tile in ipairs({reg.by_id.brightness,reg.by_id.keyboard}) do
-                if supported(tile) then
-                    table.insert(items,{build_tile(tile,INNER,reg.layout.sizes.full.height,true),reg.layout.sizes.full.height})
-                end
-            end
-        end
-        return stack("detail",items,T.spacing.lg)
-    end
-    if id=="notifications" or id=="dnd" then return notifications_page() end
     if id=="updates" then
         -- The status popout's data (`cc.updates_*`): summary, checked line, health note and the package list.
         local items={header(ui.tr("bead.panel.control-updates"),ui.action("page","home")),
@@ -518,7 +631,7 @@ local function detail()
             local row_h,gap=ROW,T.spacing.xs
             local used=TOP+PAD+(#items+3)*GAP+buttons[2]+system[2]
             for _,item in ipairs(items) do used=used+item[2] end
-            local fit=get("cc.max_height")-used
+            local fit=DOCK_H-used
             local list_h=math.min(count*(row_h+gap)-gap,math.max(row_h,fit))
             table.insert(items,{require("bead.widgets.kit.virtual-list"){id="updates-packages",model=model,key="id",scroll=ui.bind("cc.updates_scroll"),
                 width=INNER,height=list_h,row_height=row_h,gap=gap,render=function(item)
@@ -532,10 +645,10 @@ local function detail()
         table.insert(items,system)
         return stack("detail",items)
     end
-    -- 0280: an unknown or empty id (a remembered or routed page) is the overview, never a bare back row.
-    return home()
+    -- The tabbed layout shows every other id; this page only builds the Session and Updates pages.
+    return session_page()
 end
-local body,content
+local body,content,children
 if popup then
     local items=notices(0,false)
     local heading=table.remove(items,1)
@@ -544,37 +657,42 @@ if popup then
     local prefix_gap=prefix_height>0 and count>0 and GAP or 0
     local list_height=prefix_height+prefix_gap+math.max(0,count*(NOTICE_H+GAP)-GAP)
     -- Keep DND/Clear visible; construct only the viewport's retained cards.
-    local available=math.max(0,math.min(10*ROW,get("cc.max_height")-TOP-PAD-heading[2]-GAP))
+    local available=math.max(0,math.min(10*ROW,max-TOP-PAD-heading[2]-GAP))
     local visible=math.min(available,list_height)
     local list=require("bead.widgets.kit.virtual-list"){id="scroll",scroll=ui.bind("cc.scroll"),
         width=INNER,height=visible,model=ui.bind("cc.notices"),key="id",row_height=NOTICE_H,gap=GAP,
         before=prefix,before_height=prefix_height,before_gap=prefix_gap,render=notice_row}
     body,content=stack("history-content",{heading,{list,visible}},GAP)
+elseif tabbed then children=tab_layout(DOCK_H)
 elseif page=="edit" then body,content=edit()
 elseif page=="catalog" then body,content=catalog()
-elseif page=="detail" then body,content=detail()
-else body,content=home() end
-local max=get("cc.max_height")
+else body,content=detail() end
 -- D16: "ease" is the kit's EaseOut, the closest curve to the review's out-cubic open / in-cubic close until the
 -- named easing tokens land (Bead B0263); D5 retargets the peek into this surface.
--- 0280: the dock keeps the frame height on every page. Its body is its hit region, so a body that shrank under
+-- 0280: the dock keeps one height on every page. Its body is its hit region, so a body that shrank under
 -- the pointer handed it to the click-outside catcher and the hover close fired. Long pages scroll inside.
-local height=popup and math.min(max,content+TOP+PAD) or max
-local inner,inner_height=body,content
-if content+TOP+PAD>max then
-    inner_height=height-TOP-PAD
-    inner=ui.Scroll{id="scroll",scrollbar=false,scroll=ui.bind("cc.scroll"),width=INNER,height=inner_height,body}
-end
-if wide then
-    -- A page change (every one alternates `cc.flip`) slides the new page in from the right: 28 px over 220 ms.
-    local flip=get("cc.flip")
-    local offset=math.floor(28*math.abs(flip-ui.animate("cc.slide",flip,.22,"out-cubic"))+.5)
-    if offset>0 then inner=ui.Column{id="slide",width=INNER,height=inner_height,padding_left=offset,shrink=0,inner} end
+local height=popup and math.min(max,content+TOP+PAD) or DOCK_H
+if not tabbed then
+    local inner,inner_height=body,content
+    if content+TOP+PAD>height then
+        inner_height=height-TOP-PAD
+        inner=ui.Scroll{id="scroll",scrollbar=false,scroll=ui.bind("cc.scroll"),width=INNER,height=inner_height,body}
+    end
+    if wide then
+        -- A page change (every one alternates `cc.flip`) slides the new page in from the right: 28 px over 220 ms.
+        local flip=get("cc.flip")
+        local offset=math.floor(28*math.abs(flip-ui.animate("cc.slide",flip,.22,"out-cubic"))+.5)
+        if offset>0 then inner=ui.Column{id="slide",width=INNER,height=inner_height,padding_left=offset,shrink=0,inner} end
+    end
+    children={inner}
 end
 -- The sheet slides in its whole width from the right edge, no fade (the AI sidebar's card, and the cold fallback it replaces mid-slide); the duration is the panel profile's, panel views author none.
-return kit.Panel{id="control-center",edge=get("view.edge"),open=ui.bind("panel.open"),fade=false,reveal=true,
+-- Docked: the frame drawer (fillets come from the chrome); window: flush and square, the compositor draws the border.
+local panel={id="control-center",edge=get("view.edge"),open=ui.bind("panel.open"),fade=false,reveal=true,
     width=W,height=height,padding=PAD,padding_top=TOP,
-    gap=GAP,radius=T.radii.medium,fill="surface",
+    gap=GAP,radius=window and 0 or T.radii.medium,fill="surface",
     -- Lacquer sheet (locked 2026-11-17): a 1 px rim, a lit top edge and a short contact shadow on the floating card.
-    border_width=sheet and 1 or nil,border_color=sheet and ui.alpha("onSurface",.05) or nil,shadow=sheet and {blur=4,spread=0,dy=1,alpha=.6} or nil,
-    inner,sheet and ui.Box{id="lit-edge",position="absolute",left=T.radii.medium*.6,right=T.radii.medium*.6,top=0,height=1,fill=ui.alpha("surfaceBright",.6)} or nil}
+    border_width=sheet and 1 or nil,border_color=sheet and ui.alpha("onSurface",.05) or nil,shadow=sheet and {blur=4,spread=0,dy=1,alpha=.6} or nil}
+for _,child in ipairs(children) do table.insert(panel,child) end
+if sheet then table.insert(panel,ui.Box{id="lit-edge",position="absolute",left=T.radii.medium*.6,right=T.radii.medium*.6,top=0,height=1,fill=ui.alpha("surfaceBright",.6)}) end
+return kit.Panel(panel)

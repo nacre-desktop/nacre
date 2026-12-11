@@ -519,7 +519,7 @@ fn a_parked_control_centre_reopens_on_its_overview_without_a_factory_call() {
     let mut lab = rt.block_on(lab(&[]));
     let mut host = control(lab.client.clone());
     let edit = crate::i18n::tr("bead.panel.control-edit-title", &[]);
-    let overview = crate::i18n::tr("bead.panel.control-notifications", &[]);
+    let overview = crate::i18n::tr("bead.panel.control-tab-alerts", &[]);
     let opened = host.shown.clone().expect("an open frame");
     assert!(shows(&opened, &overview), "{:?}", texts(&opened));
     host.stage(UiEvent::Model(BTreeMap::from([(
