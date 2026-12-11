@@ -6,9 +6,9 @@
     "x": -32.0,
     "y": -32.0
   },
-  "curve": "EaseInOut",
+  "curve": "Standard",
   "duration_ms": 360.0,
-  "eased_progress": 0.9375,
+  "eased_progress": 0.9754801988601685,
   "format": "RGBA8",
   "height": 1806,
   "logical_height": 1204.0,

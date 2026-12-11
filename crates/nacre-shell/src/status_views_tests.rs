@@ -2160,16 +2160,16 @@ fn sound_streams_and_network_scan_have_goldens_at_both_scales() -> Result<()> {
 }
 
 #[test]
-fn panel_motion_is_one_ease_in_out_and_fallbacks_carry_their_views_id() -> Result<()> {
+fn panel_motion_is_one_standard_curve_and_fallbacks_carry_their_views_id() -> Result<()> {
     use crate::popouts::{PANEL_MOTION_IDS, PANEL_MOTION_SECONDS, panel_motion};
-    use bead::core::animation::Curve::EaseInOut;
+    use bead::core::animation::Curve::Standard;
     // Every panel id resolves to the same curve and equal open and close times; others keep their own motion.
     for id in PANEL_MOTION_IDS {
         let mut motion = crate::sound::fallback([0; 4]).motion.ok_or("motion")?;
         motion.id = id.into();
         panel_motion(&mut motion);
-        assert_eq!(motion.curve, Some(EaseInOut), "{id}");
-        assert_eq!(motion.return_curve, Some(EaseInOut), "{id}");
+        assert_eq!(motion.curve, Some(Standard), "{id}");
+        assert_eq!(motion.return_curve, Some(Standard), "{id}");
         assert_eq!(motion.duration, PANEL_MOTION_SECONDS, "{id}");
         assert_eq!(motion.return_duration, Some(PANEL_MOTION_SECONDS), "{id}");
         assert!(!motion.auto_open && !motion.spring, "{id}");
@@ -2243,7 +2243,7 @@ fn every_panel_follows_one_motion_rule_out_of_the_frame() -> Result<()> {
     use crate::placement::{Attachment, Chrome, Frame};
     use crate::popouts::{PANEL_MOTION_IDS, PANEL_MOTION_SECONDS, panel_motion};
     use bead::{
-        core::{Edge, animation::Curve::EaseInOut},
+        core::{Edge, animation::Curve::Standard},
         render::{Primitive, Rect},
     };
     let colors = bead::render::Palette::read(&root().join("palette.json"))?;
@@ -2332,8 +2332,8 @@ fn every_panel_follows_one_motion_rule_out_of_the_frame() -> Result<()> {
                 ) == (
                     PANEL_MOTION_SECONDS,
                     Some(PANEL_MOTION_SECONDS),
-                    Some(EaseInOut),
-                    Some(EaseInOut),
+                    Some(Standard),
+                    Some(Standard),
                 ),
                 format!("{id}: token ({form})"),
             );

@@ -8,9 +8,11 @@ use std::{
     path::PathBuf,
     sync::{Arc, OnceLock},
 };
-/// Every edge panel and bar popout, by the motion id of its view. One ease-in-out, equal open and close times (the
-/// QML 360 ms): Bead's default out-cubic open on a clock that starts at the invisible first commit made 39-96 px first
-/// steps and the in-quart .18 s close was ~1.8x faster than the open. Cold fallbacks carry the same ids.
+/// Every edge panel and bar popout, by the motion id of its view. One standard curve (Bead's cubic-bezier(0.2,0,0,1); the
+/// owner's pick, 2026-12-11: the first pixel of motion ~5.5 ms after the key vs ~29 with in-out-cubic, no jump, same
+/// arrival), equal open and close times (the QML 360 ms): Bead's default out-cubic open on a clock that starts at the
+/// invisible first commit made 39-96 px first steps and the in-quart .18 s close was ~1.8x faster than the open.
+/// Cold fallbacks carry the same ids.
 /// U1 (owner: "all panels should follow the same rules"): each of them also grows out of the frame the same way,
 /// morphing out of its trigger with its content riding the body (`placement::grow`). Not here, each class with its own
 /// one timing: the OSD, notification toasts and Strand (the full-screen wallpaper storyboard, id `strand`).
@@ -33,12 +35,12 @@ pub const PANEL_MOTION_IDS: [&str; 15] = [
 ];
 pub const PANEL_MOTION_SECONDS: f64 = 0.36;
 pub fn panel_motion(motion: &mut bead::render::Motion) {
-    use bead::core::animation::Curve::EaseInOut;
+    use bead::core::animation::Curve::Standard;
     if PANEL_MOTION_IDS.contains(&motion.id.as_str()) {
         motion.auto_open = false;
         motion.spring = false;
-        motion.curve = Some(EaseInOut);
-        motion.return_curve = Some(EaseInOut);
+        motion.curve = Some(Standard);
+        motion.return_curve = Some(Standard);
         motion.duration = PANEL_MOTION_SECONDS;
         motion.return_duration = Some(PANEL_MOTION_SECONDS);
     }

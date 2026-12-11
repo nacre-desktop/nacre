@@ -6,7 +6,7 @@
     "x": -32.0,
     "y": -32.0
   },
-  "curve": "EaseInOut",
+  "curve": "Standard",
   "duration_ms": 360.0,
   "eased_progress": 0.0,
   "format": "RGBA8",
