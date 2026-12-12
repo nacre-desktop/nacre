@@ -1146,5 +1146,8 @@
   "bead.extras.title-default": "Extras",
   "bead.extras.search-windows": "Search windows or applications",
   "bead.extras.search-commands": "Actions, apps, windows, or brain: something",
-  "bead.extras.search-shortcuts": "Search a shortcut or action"
+  "bead.extras.search-shortcuts": "Search a shortcut or action",
+  "bead.extras.title-wallpapers": "Wallpapers",
+  "bead.extras.search-wallpapers": "Search wallpapers",
+  "bead.extras.search-default": "Search"
 }

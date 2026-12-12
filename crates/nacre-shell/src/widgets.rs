@@ -705,6 +705,7 @@ fn inputs(stores: &bead::core::Stores) -> [Option<u64>; 5] {
     .map(|key| stores.version(key))
 }
 type Wakeup = std::sync::Arc<dyn Fn(bead::wayland::UiEvent) + Send + Sync>;
+const RETRY_CONFIGURE: std::time::Duration = std::time::Duration::from_secs(10);
 /// The `audio.spectrum` lease, held only while a strip's visualizer shows playing media.
 struct Spectrum {
     topic: std::sync::Arc<dyn bead::core::source::Source>,
@@ -714,18 +715,24 @@ struct Spectrum {
     want: u8,
     rate: std::sync::Arc<std::sync::atomic::AtomicU8>,
     /// Held until sent: dropping a queued ticket cancels its call.
-    call: Option<(crate::nacre_source::CallTicket, u8)>,
+    call: Option<(crate::nacre_source::CallTicket, u8, usize)>,
+    /// Counts link drops: a reply for a call sent before a drop says nothing about the new link.
+    epoch: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    /// After a refused configure, no new try before this.
+    retry_at: Option<std::time::Instant>,
 }
 impl Spectrum {
     fn lease(client: &crate::nacre_source::Client, wakeup: &Wakeup) -> Option<Self> {
         let topic = client.view_topic("audio.spectrum").ok()?;
         let rate = std::sync::Arc::new(std::sync::atomic::AtomicU8::new(0));
-        let (reset, wakeup) = (rate.clone(), wakeup.clone());
+        let epoch = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (reset, dropped, wakeup) = (rate.clone(), epoch.clone(), wakeup.clone());
         // An empty model: the worker folds a burst of frames into one staging.
         let subscription = topic
             .subscribe(std::sync::Arc::new(move |snapshot| {
                 if !snapshot.connected {
                     reset.store(0, std::sync::atomic::Ordering::Release);
+                    dropped.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
                 }
                 wakeup(bead::wayland::UiEvent::Model(BTreeMap::new()));
             }))
@@ -736,6 +743,8 @@ impl Spectrum {
             want: 0,
             rate,
             call: None,
+            epoch,
+            retry_at: None,
         })
     }
     /// Once per subscription and rate, after the daemon's first frame: it refuses a configure
@@ -743,16 +752,28 @@ impl Spectrum {
     fn configure(&mut self, client: &crate::nacre_source::Client) {
         use std::sync::atomic::Ordering;
         // The rate counts as set only when the daemon said yes; a failed call is sent again.
-        if let Some((ticket, rate)) = &mut self.call {
+        let epoch = self.epoch.load(Ordering::Acquire);
+        if let Some((ticket, rate, sent_at)) = &mut self.call {
             let Some(reply) = ticket.try_take() else {
                 return;
             };
-            if reply.is_ok() {
-                self.rate.store(*rate, Ordering::Release);
+            // A reply from before a link drop is not about this subscription.
+            if *sent_at == epoch {
+                match reply {
+                    Ok(_) => self.rate.store(*rate, Ordering::Release),
+                    Err(_) => {
+                        self.retry_at = Some(std::time::Instant::now() + RETRY_CONFIGURE);
+                    }
+                }
             }
             self.call = None;
         }
-        if self.rate.load(Ordering::Acquire) == self.want || !self.topic.snapshot().connected {
+        if self.rate.load(Ordering::Acquire) == self.want
+            || !self.topic.snapshot().connected
+            || self
+                .retry_at
+                .is_some_and(|at| at > std::time::Instant::now())
+        {
             return;
         }
         let Some(boot) = client.status().boot.clone() else {
@@ -767,7 +788,7 @@ impl Spectrum {
                 None,
             )
             .ok()
-            .map(|ticket| (ticket, self.want));
+            .map(|ticket| (ticket, self.want, epoch));
     }
     /// The 32 band bytes, low to high, when they arrive from a connected, available topic.
     fn bands(&self) -> Option<Vec<u8>> {

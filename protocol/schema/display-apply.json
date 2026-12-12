@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "DisplayApply",
-  "description": "Either an arrangement (`arrangement`, with `output` the primary display) or an edit of one\noutput (`scale`, and optionally `mode`, with `output` the target). Exactly one of the two.",
+  "description": "Either an arrangement (`arrangement`, with `output` the primary display) or an edit of one\noutput (`scale` and/or `mode`, with `output` the target; a mode alone keeps its scale). Exactly one of the two.",
   "type": "object",
   "properties": {
     "output": {

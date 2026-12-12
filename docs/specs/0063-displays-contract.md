@@ -82,8 +82,8 @@ backend's `monitors` (QML ignored them too), so `enabled` is true in practice; i
 ### Methods
 
 * `display.apply {output, arrangement? | scale?, mode?}` -> `{pending {seconds, deadline_ms}}`. Exactly one of `arrangement`
-  (`extend-right|extend-left|mirror`, `output` = the primary) or `scale` (one of `scales`; `output` = the target, optional `mode`
-  from its `modes`). It is the controller's `display` / `display-edit` and therefore **always** a transaction: it returns with the
+  (`extend-right|extend-left|mirror`, `output` = the primary) or an edit: `scale` (one of `scales`) and/or `mode` (from its
+  `modes`), `output` = the target. A `mode` without `scale` keeps the output's current scale, which may be none of `scales`. It is the controller's `display` / `display-edit` and therefore **always** a transaction: it returns with the
   new layout applied and persisted and the rollback armed. Unless `display.confirm` arrives within 20 s the unit reverts it.
 * `display.confirm {}` -> `{changed}`: keep the pending layout (`changed:false` when nothing was pending).
 * `display.revert {}` -> `{changed}`: revert now (QML "Revert").

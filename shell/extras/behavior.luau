@@ -241,12 +241,12 @@ local exports = {
       return s["extras.message"] ~= "" or s["extras.available"] == false
     end,
     ["extras.title"] = function(s)
-      local titles = {overview="bead.extras.title-windows", palette="bead.extras.title-commands", keybindings="bead.extras.title-shortcuts", wallpaper="bead.dashboard.wallpapers"}
+      local titles = {overview="bead.extras.title-windows", palette="bead.extras.title-commands", keybindings="bead.extras.title-shortcuts", wallpaper="bead.extras.title-wallpapers"}
       return tr(titles[s["extras.kind"]] or "bead.extras.title-default")
     end,
     ["extras.placeholder"] = function(s)
-      local holders = {overview="bead.extras.search-windows", palette="bead.extras.search-commands", keybindings="bead.extras.search-shortcuts", wallpaper="bead.settings.wallpaper-pick"}
-      return tr(holders[s["extras.kind"]] or "bead.brain.search")
+      local holders = {overview="bead.extras.search-windows", palette="bead.extras.search-commands", keybindings="bead.extras.search-shortcuts", wallpaper="bead.extras.search-wallpapers"}
+      return tr(holders[s["extras.kind"]] or "bead.extras.search-default")
     end,
   },
   actions = {

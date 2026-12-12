@@ -1470,6 +1470,43 @@ async fn network_page_joins_open_and_secured_networks_and_forgets_saved_ones() {
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn a_failed_bluetooth_connect_names_its_row_and_the_next_press_clears_it() {
+    let speaker = json!({"adapter": "hci0", "name": "Speaker", "connected": false, "paired": true,
+        "trusted": true, "pairing": false});
+    let mut l = lab(
+        vec![
+            ("bluetooth", json!({"health": health(),
+                "adapters": {"order": ["hci0"], "items": {"hci0": {"name": "Laptop", "powered": true, "discovering": false}}},
+                "devices": {"order": ["dev_2"], "items": {"dev_2": speaker}}})),
+            ("bluetooth.pairing", json!({"health": health()})),
+            ("settings.store.desktop", desktop()),
+        ],
+        &["bluetooth.connect"],
+    )
+    .await;
+    let settings = Settings::new(Some(l.client.clone()), &root()).unwrap();
+    let at = stores("bluetooth");
+    until(&settings, &at, has("btdev:dev_2")).await;
+    l.fail
+        .lock()
+        .unwrap()
+        .insert("bluetooth.connect".into(), ErrorCode::Validation);
+    settings.act("do:bt-connect|dev_2", "", wake());
+    assert_eq!(l.call().await.0, "bluetooth.connect");
+    until(&settings, &at, |m| {
+        items(m)
+            .iter()
+            .any(|r| r["id"] == "btdev:dev_2" && r["error"].is_string())
+    })
+    .await;
+    l.fail.lock().unwrap().clear();
+    settings.act("do:bt-connect|dev_2", "", wake());
+    let model = settings.project(&at);
+    assert!(row(&items(&model), "btdev:dev_2")["error"].is_null());
+    assert_eq!(l.call().await.0, "bluetooth.connect");
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn bluetooth_page_powers_scans_pairs_connects_and_forgets_known_devices_only() {
     let device = |name: &str, connected: bool, paired: bool| {
         json!({"adapter": "hci0", "name": name, "connected": connected, "paired": paired,
@@ -2216,6 +2253,25 @@ async fn displays_page_has_the_night_light_switch_of_the_control_centre() {
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn a_mode_change_on_an_unlisted_scale_omits_the_scale() {
+    let mut topic = displays_topic(false, None);
+    topic["outputs"][0]["scale"] = json!(1.2);
+    let mut l = lab(
+        vec![("displays", topic), ("settings.store.desktop", desktop())],
+        &DISPLAY_METHODS,
+    )
+    .await;
+    let settings = Settings::new(Some(l.client.clone()), &root()).unwrap();
+    let at = stores("displays");
+    until(&settings, &at, has("displays.arrange")).await;
+    settings.act("do:disp-mode|DP-1|1", "", wake());
+    assert_eq!(
+        l.call().await.1,
+        json!({"output": "DP-1", "mode": "1920x1080@144.000Hz"})
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn displays_page_sends_the_exact_contract_calls_and_nothing_unpublished() {
     let mut l = lab(
         vec![
@@ -2245,14 +2301,14 @@ async fn displays_page_sends_the_exact_contract_calls_and_nothing_unpublished() 
         json!({"output": "HDMI-A-1", "arrangement": "extend-right"})
     );
     settle_calls(&settings, &at).await;
-    // Scale keeps the mode; a mode keeps the output's scale (QML `edit`).
+    // Scale keeps the mode; a mode keeps the output's scale (QML `edit`), sent while it is a listed one.
     settings.act("do:disp-scale|DP-1|1.5", "", wake());
     assert_eq!(l.call().await.1, json!({"output": "DP-1", "scale": 1.5}));
     settle_calls(&settings, &at).await;
     settings.act("do:disp-mode|DP-1|1", "", wake());
     assert_eq!(
         l.call().await.1,
-        json!({"output": "DP-1", "mode": "1920x1080@144.000Hz"})
+        json!({"output": "DP-1", "scale": 1.0, "mode": "1920x1080@144.000Hz"})
     );
     settle_calls(&settings, &at).await;
     // Nothing the topic does not list reaches the wire: mirror (niri), unknown output, scale,

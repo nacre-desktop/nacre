@@ -1125,5 +1125,8 @@
   "bead.extras.title-default": "Extras panel: fallback title when no kind is chosen.",
   "bead.extras.search-windows": "Extras panel, window overview: placeholder of the search field.",
   "bead.extras.search-commands": "Extras panel, command palette: placeholder of the search field; the text after the colon is an example query.",
-  "bead.extras.search-shortcuts": "Extras panel, keyboard shortcuts: placeholder of the search field."
+  "bead.extras.search-shortcuts": "Extras panel, keyboard shortcuts: placeholder of the search field.",
+  "bead.extras.title-wallpapers": "Extras panel: title of the wallpaper picker.",
+  "bead.extras.search-wallpapers": "Extras panel, wallpaper picker: placeholder of the search field.",
+  "bead.extras.search-default": "Extras panel: fallback placeholder of the search field when no kind is chosen."
 }

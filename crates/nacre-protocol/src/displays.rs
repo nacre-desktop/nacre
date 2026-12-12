@@ -86,7 +86,7 @@ pub struct DisplaysState {
     pub pending: Option<DisplayPending>,
 }
 /// Either an arrangement (`arrangement`, with `output` the primary display) or an edit of one
-/// output (`scale`, and optionally `mode`, with `output` the target). Exactly one of the two.
+/// output (`scale` and/or `mode`, with `output` the target; a mode alone keeps its scale). Exactly one of the two.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DisplayApply {

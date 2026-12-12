@@ -694,6 +694,9 @@ impl<R: Runtime> Settings<R> {
                         .map(str::parse::<f64>)
                         .transpose()?;
                     let mode = argument(2)?;
+                    if scale.is_none() && mode.is_empty() {
+                        return Err("Nothing to change on the display".into());
+                    }
                     if scale.is_some_and(|s| ![1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0].contains(&s)) {
                         return Err("Unsupported display scale".into());
                     }

@@ -262,12 +262,13 @@ impl Settings {
                 let mode =
                     output(a).and_then(|o| Some((o, o.modes.get(b.parse::<usize>().ok()?)?)));
                 if let Some((target, mode)) = mode {
-                    self.call(
-                        "display.apply",
-                        json!({"output": target.name, "mode": mode}),
-                        wake,
-                        "",
-                    );
+                    // The scale goes along while it is a listed one: a daemon from before mode-only
+                    // edits refuses a request without it. An unlisted scale is kept by omission.
+                    let mut params = json!({"output": target.name, "mode": mode});
+                    if display.scales.contains(&target.scale) {
+                        params["scale"] = json!(target.scale);
+                    }
+                    self.call("display.apply", params, wake, "");
                 }
             }
             "disp-keep" if display.pending.is_some() => {

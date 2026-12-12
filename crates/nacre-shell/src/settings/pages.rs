@@ -1919,10 +1919,11 @@ impl Settings {
                 state.pair_reply = None;
             }
             let mut links = std::mem::take(&mut state.bt_links);
+            // A failure is said on the Bluetooth page only; elsewhere it would read as unrelated.
+            let on_page = state.page == "bluetooth";
             links.retain_mut(|(id, ticket)| match ticket.try_take() {
                 None => true,
-                Some(Ok(_)) => false,
-                Some(Err(e)) => {
+                Some(Err(e)) if on_page => {
                     state.failed = format!("btdev:{id}");
                     let reason = short(&e.message, 160);
                     state.message = if reason.is_empty() {
@@ -1932,6 +1933,7 @@ impl Settings {
                     };
                     false
                 }
+                Some(_) => false,
             });
             state.bt_links = links;
             let State {
@@ -2413,7 +2415,12 @@ impl Settings {
                 let linking = self.state.borrow().bt_links.iter().any(|(id, _)| id == a);
                 if !linking {
                     match self.begin_read(method, json!({"device": a})) {
-                        Some(ticket) => self.state.borrow_mut().bt_links.push((a.into(), ticket)),
+                        Some(ticket) => {
+                            let mut state = self.state.borrow_mut();
+                            state.message.clear();
+                            state.failed.clear();
+                            state.bt_links.push((a.into(), ticket));
+                        }
                         None => self.say("bead.settings.unavailable-now"),
                     }
                 }
