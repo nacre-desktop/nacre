@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import fcntl
 import os
 import shutil
@@ -17,6 +18,11 @@ spec = importlib.util.spec_from_file_location(
 )
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
+
+
+def _installed_package(is_file):
+    """The package marker exists; every other path answers for itself."""
+    return lambda path: path.name == "package.json.installed" or is_file(path)
 
 
 class ReleaseTests(unittest.TestCase):
@@ -686,6 +692,47 @@ class ReleaseTests(unittest.TestCase):
                 m.main()
             self.assertIn("Nothing to roll back", str(raised.exception.code))
             restore.assert_not_called()
+
+    def test_broken_setup_gets_one_line_and_a_failing_exit_not_a_traceback(self):
+        import package_hyprland
+        import package_sessions
+
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            state = home / "releases"
+            state.mkdir()
+            hyprland = SimpleNamespace(
+                supported=lambda root: True,
+                session=lambda: package_hyprland.session(home),
+            )
+            for argv, record, expected in (
+                (["session", "refresh"], None, "Run nacre setup"),
+                (["session", "hyprland"], None, "Run nacre setup --compositor"),
+                (["doctor"], None, "nacre-helper is missing"),
+                (["rollback"], {"release": str(state / "pruned")}, "pruned is missing"),
+                (["rollback"], {"restoredFrom": "r1"}, "already rolled back"),
+            ):
+                if record:
+                    (state / "current.json").write_text(json.dumps(record))
+                with (
+                    self.subTest(argv=argv, record=record),
+                    patch.object(m, "HOME", home),
+                    patch.object(m, "STATE", state),
+                    patch.object(m, "packaged", return_value=False),
+                    patch.object(Path, "is_file", _installed_package(Path.is_file)),
+                    patch.object(
+                        package_sessions, "integration", return_value=hyprland
+                    ),
+                    patch.object(m.subprocess, "call", side_effect=FileNotFoundError),
+                    patch.object(m._writer, "writer_lease", return_value=nullcontext()),
+                    patch.object(m, "restore") as restore,
+                    patch.object(sys, "argv", ["nacre", *argv]),
+                    self.assertRaises(SystemExit) as raised,
+                ):
+                    m.main()
+                # A message as the exit code is exit status 1: a greeter returns.
+                self.assertIn(expected, str(raised.exception.code))
+                restore.assert_not_called()
 
     def test_doctor_forwards_export_mode_without_an_extra_json_prefix(self):
         import io

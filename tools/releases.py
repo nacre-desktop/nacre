@@ -474,10 +474,13 @@ def refresh_session(installed):
     """Regenerate, validate, and reload the already-prepared private Niri session."""
     session = HOME / ".local/share/nacre/niri-on-pc/session"
     if not (session / "source-revision").is_file():
-        raise RuntimeError("No prepared Niri-on-PC session is available to refresh")
+        raise RuntimeError(
+            "No prepared Niri session to refresh (only a source deploy has one)."
+            " Run nacre setup to prepare or repair a package install."
+        )
     helper = HOME / ".local/share/nacre/shell/tools/nacre-helper"
     if not helper.is_file():
-        raise RuntimeError("The installed Nacre helper is unavailable")
+        raise RuntimeError("The Nacre helper is missing. Run nacre setup first.")
     from niri_session_refresh import backend_root, refresh
 
     package_root = installed if packaged(installed) else None
@@ -934,10 +937,13 @@ def main():
     if len(sys.argv) > 1 and sys.argv[1] == "session":
         installed = Path("/usr/share/nacre")
         session = session_parser().parse_args(sys.argv[2:])
-        if session.command == "refresh":
-            refresh_session(installed)
-        else:
-            start_session(installed, session.command)
+        try:
+            if session.command == "refresh":
+                refresh_session(installed)
+            else:
+                start_session(installed, session.command)
+        except RuntimeError as error:  # Not set up yet: one line, still non-zero.
+            raise SystemExit("nacre session: " + str(error)) from error
         return
     if sys.argv[1:2] in (["module"], ["uninstall"]) or sys.argv[1:3] == [
         "status",
@@ -1005,8 +1011,8 @@ def main():
         helper = HOME / ".local/share/nacre/shell/tools/nacre-helper"
         if not helper.is_file():  # Before the first successful setup.
             helper = Path("/usr/lib/nacre/nacre-helper")
-        raise SystemExit(
-            subprocess.call(
+        try:
+            code = subprocess.call(
                 [
                     str(helper),
                     "maintenance",
@@ -1014,7 +1020,11 @@ def main():
                     *(["--report"] if a.report else ["--json"] if a.json else []),
                 ]
             )
-        )
+        except FileNotFoundError as error:  # A source checkout that was never deployed.
+            raise SystemExit(
+                f"{helper} is missing. Install the nacre package or deploy first."
+            ) from error
+        raise SystemExit(code)
     if a.action == "deploy":
         print(
             json.dumps(
@@ -1041,6 +1051,16 @@ def main():
             current = _state.read_json_file(STATE / "current.json")
             try:
                 with _writer.writer_lease(HOME / ".config/nacre") as lease:
+                    if "release" not in current:  # What a rollback leaves behind.
+                        raise SystemExit(
+                            "Nothing to roll back: Nacre is already rolled back."
+                            " Run nacre setup to prepare it again."
+                        )
+                    if not (Path(current["release"]) / "release.json").is_file():
+                        raise SystemExit(
+                            f"The recorded release {current['release']} is missing;"
+                            " run nacre setup to repair."
+                        )
                     restored = restore(Path(current["release"]), lease=lease)
             except _writer.WriterLeaseError as error:
                 # The running shell and daemon hold Nacre's files.
