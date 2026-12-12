@@ -46,7 +46,6 @@ class PublicNamesTests(unittest.TestCase):
                     "https://github.com/" + "siver" + "teh/siver" + "teh-os", ""
                 )
             if name in (
-                "packaging/arch/PKGBUILD",
                 "packaging/arch/recipe.py",
                 "packaging/arch/niri/recipe.py",
             ):

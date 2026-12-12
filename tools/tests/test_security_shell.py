@@ -24,11 +24,6 @@ class ShellPackagingTests(unittest.TestCase):
             0
         ]
         self.assertIn("'jq'", core.split("depends=", 1)[1].splitlines()[0])
-        checked_in = (ROOT / "packaging/arch/PKGBUILD").read_text()
-        core = checked_in.split("package_nacre() {", 1)[1].split(
-            "package_nacre-ai()", 1
-        )[0]
-        self.assertIn("'jq'", core.split("depends=", 1)[1].splitlines()[0])
 
     def test_core_package_keeps_local_edits_of_the_upower_backstop(self):
         spec = importlib.util.spec_from_file_location(
@@ -37,14 +32,11 @@ class ShellPackagingTests(unittest.TestCase):
         recipe = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(recipe)
         line = "backup=('etc/UPower/UPower.conf.d/60-nacre-critical.conf')"
-        for text in (
-            recipe.render(ROOT, "fixture-revision"),
-            (ROOT / "packaging/arch/PKGBUILD").read_text(),
-        ):
-            core = text.split("package_nacre() {", 1)[1].split("package_nacre-ai()", 1)[
-                0
-            ]
-            self.assertIn(line, core)
+        text = recipe.render(ROOT, "fixture-revision")
+        core = text.split("package_nacre() {", 1)[1].split("package_nacre-ai()", 1)[0]
+        self.assertIn(line, core)
+        # UPower reads the drop-in; without upower the battery alerts and the backstop are inert.
+        self.assertIn("'upower'", core.split("depends=", 1)[1].splitlines()[0])
 
 
 class PrivateCodexTests(unittest.TestCase):

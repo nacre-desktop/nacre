@@ -163,9 +163,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--revision", default="HEAD")
     parser.add_argument("--source-root", type=Path, default=ROOT)
-    parser.add_argument(
-        "--output", type=Path, default=Path(__file__).with_name("PKGBUILD")
-    )
+    parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     revision = subprocess.check_output(
         ["git", "-C", str(args.source_root), "rev-parse", args.revision], text=True

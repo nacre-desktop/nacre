@@ -19,7 +19,9 @@ putting distro-specific transactions into session integration code.
 edit the mapping, regenerate and review the recipe rather than maintaining
 several lists. Native integrations are compiled by `build.py`, using Arch
 compiler/linker flags. Fonts are pinned makepkg sources with checksums and
-license notices. `stage.py` installs only below `$pkgdir/usr`; no package hook
+license notices. `stage.py` installs below `$pkgdir/usr`, plus one `/etc` file:
+UPower's critical-battery drop-in (a `backup=` file, so local edits survive). There
+is no checked-in PKGBUILD; render one with `recipe.py --output`. No package hook
 writes to a user's home, starts services or downloads accounts/models.
 
 The core build also compiles `nacre-shell`, `bead-wallpaper-video` and

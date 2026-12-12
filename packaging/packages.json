@@ -10,6 +10,7 @@
       "wl-clipboard",
       "libnotify",
       "brightnessctl",
+      "upower",
       "fontconfig",
       "freetype2",
       "libraqm",
