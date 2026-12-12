@@ -4335,6 +4335,63 @@ async fn the_docked_width_follows_the_output_and_a_frame_settings_change() -> be
     Ok(())
 }
 
+/// Rule 3 for the control centre. Platform's soak on main 48ea7a415 pressed the desktop at (1700, 980) on a
+/// 1920x1080 output and the centre stayed open (3/3): main's dock is as tall as the frame (0280), so that press
+/// landed on the centre's own body, its hit region, and never reached the catcher. The right-middle dock ends
+/// above it. Nothing else exempts it: its spec asks for the keyboard and the outside catcher like every panel
+/// app, it is an app group, and its view lets the press dismiss it however it was opened (key or lip hover)
+/// and on whichever page it shows.
+#[tokio::test]
+async fn an_outside_press_may_close_the_control_centre() -> bead_test::Result<()> {
+    use bead::wayland::{SceneSource, UiEvent};
+    let methods = ALL.to_vec();
+    let lab = lab(&methods).await;
+    let palette = root().join("palette.json");
+    let colors = bead::render::Palette::read(&palette)?;
+    let spec =
+        crate::popouts::control_center(lab.client.clone(), palette, colors, Vec::new(), false)?;
+    assert!(spec.keyboard_focus && !spec.passive && !spec.text_focus_only && !spec.overlay);
+    assert_eq!(crate::popouts::panel_app("control"), Some("control"));
+    let mut centre = lab_view(&lab, "control/main.luau", Some(control_for(&lab).await))?;
+    centre.isolate_state(&lab.dir.join("outside-press"));
+    centre.services(Box::new(|_| {}));
+    centre.viewport(1920, 1080);
+    let scene = centre.stage(UiEvent::Reload)?.ok_or("no scene")?;
+    centre.commit();
+    let body = crate::placement::body(&scene);
+    let docked = crate::placement::Frame::DEFAULT.panel(
+        crate::placement::Attachment::Attached(bead::core::Edge::Right),
+        (1920., 1080.),
+        (body.w, body.h),
+        None,
+    );
+    assert!(
+        body.h >= 500.
+            && docked.x < 1700.
+            && docked.x + docked.w > 1700.
+            && docked.y + docked.h < 980.,
+        "the soak's desktop press lands on the docked centre {docked:?}"
+    );
+    assert!(centre.outside_dismiss(), "opened by its key");
+    for opened in [true, false] {
+        centre.stage(UiEvent::PanelHover {
+            opened: Some(opened),
+            anchor: opened,
+        })?;
+        centre.commit();
+        assert!(centre.outside_dismiss(), "hover-opened: {opened}");
+    }
+    let detail = BTreeMap::from([
+        ("cc.page".into(), Value::Text("detail".into())),
+        ("cc.detail".into(), Value::Text("connect".into())),
+    ]);
+    centre.stage(UiEvent::Model(detail))?;
+    centre.commit();
+    assert!(centre.outside_dismiss(), "on a tab");
+    drop(lab);
+    Ok(())
+}
+
 /// Owner 2026-11-25: Esc closes the dock on the page it shows. Bead closes the panel (PanelVisibility(false)) and
 /// then hands the view the key; neither may swap a status variant or a sub-page for the overview during the
 /// slide-out. The next plain open shows the overview, the next status click its own section.
