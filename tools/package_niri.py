@@ -349,7 +349,9 @@ def files(root, home, profile, keyboard, destination, common, *, validate_config
         + "}\n"
         'spawn-at-startup "systemctl" "--user" "start" "nacre-niri-startup.service"\n'
         'spawn-at-startup "/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1"\n'
-        'spawn-at-startup "wl-paste" "--watch" "nacre-desktop-extras" "store"\n'
+        + 'spawn-at-startup "wl-paste" "--watch" '
+        + json.dumps(str(home / ".local/bin/nacre-desktop-extras"))
+        + ' "store"\n'
     )
     # Same session helpers as hypr/conf/autostart.lua (tools/tests/test_session_startup.py
     # keeps the two sets equal). startup-apps skips apps that already have a window

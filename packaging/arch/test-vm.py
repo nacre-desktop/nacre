@@ -645,6 +645,12 @@ systemctl --user is-active nacre-shell.service
             ).split()
             if sources in ([], ["u", "0"]):
                 raise RuntimeError("The ScreenCast portal offers no sources")
+        if not restart:  # an upgraded session still runs the old autostart (below)
+            # Super+V history: the session's own `wl-paste --watch ... store` must have run.
+            guest(
+                ENVIRONMENT + "echo clip-$$ | wl-copy; for _ in $(seq 20); do"
+                " cliphist list | grep -q clip-$$ && exit 0; sleep 1; done; exit 1"
+            )
         # An upgraded session (restart) still runs the old session files until `nacre update`.
         if args.tier in ("nacre-niri", "hyprland") and not restart:
             # Session lock, on the VM keyboard: Super+L locks even with this harness's older

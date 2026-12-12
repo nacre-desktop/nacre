@@ -528,7 +528,10 @@ window-rule {
         fs::read(source_config.join("niri/workspace-visitors.kdl"))?,
     )?;
     text.push_str("include \"workspaces.kdl\"\ninclude \"monitor-workspace-actions.kdl\"\ninclude \"workspace-visitors.kdl\"\n");
-    text.push_str("spawn-at-startup \"wl-paste\" \"--watch\" \"nacre-desktop-extras\" \"store\"\n");
+    text.push_str(&format!(
+        "spawn-at-startup \"wl-paste\" \"--watch\" \"{}\" \"store\"\n",
+        paths.home.join(".local/bin/nacre-desktop-extras").display()
+    ));
     // Mirror hypr/conf/autostart.lua; startup-apps and nacre-welcome --login
     // already deduplicate (window check, show-once claim).
     let helper = paths
@@ -1274,9 +1277,10 @@ mod tests {
             assert!(!generated.contains("opacity 0.0"));
         }
         assert!(root.contains("include \"workspaces.kdl\""));
-        assert!(root.contains(
-            "spawn-at-startup \"wl-paste\" \"--watch\" \"nacre-desktop-extras\" \"store\""
-        ));
+        assert!(root.contains(&format!(
+            "spawn-at-startup \"wl-paste\" \"--watch\" \"{}\" \"store\"",
+            paths.home.join(".local/bin/nacre-desktop-extras").display()
+        )));
         for line in [
             "spawn-at-startup \"uwsm\" \"app\" \"-t\" \"scope\" \"--\" \"/usr/lib/pam_kwallet_init\"",
             "\"startup-apps\"\n",

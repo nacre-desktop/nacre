@@ -1321,7 +1321,9 @@ class PackageSetupTests(unittest.TestCase):
                     config.read_text(),
                 )
                 self.assertIn(
-                    'spawn-at-startup "wl-paste" "--watch" "nacre-desktop-extras" "store"',
+                    'spawn-at-startup "wl-paste" "--watch" '
+                    + json.dumps(str(home / ".local/bin/nacre-desktop-extras"))
+                    + ' "store"',
                     config.read_text(),
                 )
                 niri = [

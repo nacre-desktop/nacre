@@ -56,7 +56,7 @@ callback()
                     "--",
                     "wl-paste",
                     "--watch",
-                    "nacre-desktop-extras",
+                    "/home/example/.local/bin/nacre-desktop-extras",
                     "store",
                 ],
                 [
