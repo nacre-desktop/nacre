@@ -9,14 +9,10 @@ local overview = kind == "overview"
 local shortcuts = kind == "keybindings"
 local screen_w = ui.resolve_for_check(ui.bind("bead.viewport.width")) or T.panel.overview_width
 local screen_h = ui.resolve_for_check(ui.bind("bead.viewport.height")) or T.panel.default_screen_height
--- A window's given size (D1 section 5): the overview fills it down to one workspace card, the palette and keybindings
--- keep their size; below that the panel's scroll stage shows the minimum. Docked, the overview follows the output.
+-- The panel apps' shared root (no window form for the extras: a given size only stages or centres this layout).
 local Panel = require("../ui/components/panel")
-local given_w, given_h = Panel.given("width"), Panel.given("height")
-local width = overview and (given_w and math.clamp(given_w, T.overview.workspace_width+T.panel.horizontal_inset*2, T.panel.overview_width)
-  or math.min(T.panel.overview_width, screen_w*T.panel.max_width_fraction)) or T.panel.search_width
-local configured_body = overview and (given_h and math.max(given_h-T.panel.search_chrome, T.overview.workspace_height+T.panel.body_internal_loss)
-  or math.min(T.panel.overview_body_max, math.max(T.panel.body_min, screen_h-T.panel.overview_body_reserve))) or T.panel.search_body_height
+local width = overview and math.min(T.panel.overview_width, screen_w*T.panel.max_width_fraction) or T.panel.search_width
+local configured_body = overview and math.min(T.panel.overview_body_max, math.max(T.panel.body_min, screen_h-T.panel.overview_body_reserve)) or T.panel.search_body_height
 -- SearchSurface has 26px of vertical padding/gaps inside its nominal body height.
 local body_height = configured_body-T.panel.body_internal_loss
 local panel_height = configured_body+T.panel.search_chrome

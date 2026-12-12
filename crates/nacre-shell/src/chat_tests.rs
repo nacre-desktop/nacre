@@ -1802,11 +1802,13 @@ fn chat_window_keeps_its_layout_in_a_scroll_stage_below_its_minimum() -> bead_te
         (WIDTH as f32, WINDOW_MIN_HEIGHT as f32),
         |size| {
             let given = f64::from(size.1);
-            let out = chat.project(&stores(&[("view.height", Value::Number(given))]));
+            let mut out = chat.project(&stores(&[("view.height", Value::Number(given))]));
             assert_eq!(
                 out["chat.height"],
                 Value::Number(given.max(WINDOW_MIN_HEIGHT))
             );
+            // A window draws no floating-card chrome, even when the host also says detached.
+            out.insert("view.detached".into(), Value::Bool(true));
             out
         },
         &BTreeMap::new(),

@@ -65,7 +65,12 @@ fn launcher_window_keeps_its_layout_in_a_scroll_stage_below_its_minimum() -> Res
         "ui/main.luau",
         "launcher",
         (720., 480.),
-        |_| model("", 0.),
+        |_| {
+            let mut out = model("", 0.);
+            // A window draws no floating-card chrome, even when the host also says detached.
+            out.insert("view.detached".into(), Value::Bool(true));
+            out
+        },
         &BTreeMap::from([("fixture".into(), root().join("tests/icon.svg"))]),
     )
 }

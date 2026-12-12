@@ -28,11 +28,11 @@ pub(crate) fn check(
     icons: &BTreeMap<String, PathBuf>,
 ) -> Result<()> {
     crate::i18n::init();
-    let load = |size: (f32, f32), palette: &str| -> Result<Harness> {
-        let mut stores = model(size);
+    let load = |given: (f64, f64), palette: &str| -> Result<Harness> {
+        let mut stores = model((given.0 as f32, given.1 as f32));
         stores.insert("view.form".into(), Value::Text("window".into()));
-        stores.insert("view.width".into(), Value::Number(f64::from(size.0)));
-        stores.insert("view.height".into(), Value::Number(f64::from(size.1)));
+        stores.insert("view.width".into(), Value::Number(given.0));
+        stores.insert("view.height".into(), Value::Number(given.1));
         // The panel's scene keeps Bead's 32 px surface margin on each side, as the docked card goldens do.
         Harness::load_with_icons(
             &root(),
@@ -40,19 +40,29 @@ pub(crate) fn check(
             &root().join(palette),
             stores,
             Config {
-                width: size.0 as u32 + 64,
-                height: size.1 as u32 + 64,
+                width: given.0 as u32 + 64,
+                height: given.1 as u32 + 64,
                 scale: 1.,
             },
             icons.clone(),
         )
     };
-    let at_min = load(min, "palette.json")?;
+    let exact = |size: (f32, f32)| (f64::from(size.0), f64::from(size.1));
+    let at_min = load(exact(min), "palette.json")?;
     let body = fits(&at_min, panel, min)?;
     assert!(
         stages(&at_min, panel).is_empty(),
         "{name}: a stage at its minimum"
     );
+    // Within half a pixel is the minimum: an f32 metric's 1e-5 either way builds no stage.
+    for nudge in [-1e-5, 1e-5] {
+        let near = load((exact(min).0 + nudge, exact(min).1 - nudge), "palette.json")?;
+        fits(&near, panel, min)?;
+        assert!(
+            stages(&near, panel).is_empty(),
+            "{name}: a stage at its minimum {nudge:+}"
+        );
+    }
     let controls = whole(&at_min, panel, body);
     assert!(!controls.is_empty(), "{name}: no controls");
     for factor in [0.9_f32, 0.6] {
@@ -61,7 +71,7 @@ pub(crate) fn check(
             ("dark", "palette.json"),
             ("light", "tests/fixtures/palette-light.json"),
         ] {
-            let mut h = load(size, palette)?;
+            let mut h = load(exact(size), palette)?;
             let body = fits(&h, panel, size)?;
             golden(&format!("{name}-{factor}-{mode}"), &mut h)?;
             if mode == "dark" {

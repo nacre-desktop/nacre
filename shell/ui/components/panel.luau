@@ -14,12 +14,15 @@ function P.given(axis)
     return type(v)=="number" and v>0 and v or nil
 end
 -- What the panel lays its children out with; a stage hands it to the layout box.
-local LAYOUT={"padding","padding_left","padding_right","padding_top","padding_bottom","gap","gap_x","gap_y","align","justify","direction"}
+local LAYOUT={"padding","padding_left","padding_right","padding_top","padding_bottom","gap","align","justify"}
 -- `kit.Panel` for a panel app, with `p` at its layout size.
 function P.Panel(p)
     -- A window is flush and square, with no rim or shadow (a Panel's default): the compositor draws its border (D1 section 5).
     if get("view.form")=="window" then p.radius,p.border_width,p.border_color,p.shadow=0,nil,nil,false end
     local w,h=P.given("width") or p.width,P.given("height") or p.height
+    -- Within half a pixel is the layout's own size (an f32 metric such as the chat's width can miss it by 1e-5).
+    if math.abs(w-p.width)<=.5 then w=p.width end
+    if math.abs(h-p.height)<=.5 then h=p.height end
     if w==p.width and h==p.height then return kit.Panel(p) end
     -- The layout box has no id, so the children keep their ids (only a stage Scroll adds `stage-y.`/`stage-x.`).
     -- shortcut: a child of auto height grows in a Panel but not here; no panel app has one at its root, give it grow=1 if one does.

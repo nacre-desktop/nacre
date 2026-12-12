@@ -45,7 +45,8 @@ if pearl_left then
         -- The shared pearl recipe (bar/pearl.luau): the highlight over the accent fill marks the selected page.
         ui.Box{id="tab-pearl",position="absolute",left=2,top=2,width=8,height=8,radius=4,fill="primaryVivid",radial=T.gradients and pearl.layers(false) or nil}}
 end
-local card=ui.resolve_for_check(ui.bind("view.detached"))==true
+-- The floating card's chrome is never a window's.
+local card=ui.resolve_for_check(ui.bind("view.detached"))==true and ui.resolve_for_check(ui.bind("view.form"))~="window"
 -- Lacquer (locked 2026-11-17): the floating card has a 1 px rim, a lit top edge and a short contact shadow; the drawer stays flush.
 return require("../../ui/components/panel").Panel{id="dashboard",edge="top",open=ui.bind("panel.open"),fade=false,reveal=true,
     width=984,height=650,padding=0,radius=18,fill="surface",

@@ -259,7 +259,7 @@ end
 if cued("header.terminal") then tooltip("header-tooltip",terminal_label,terminal_left,header_centre) end
 -- Motion (design review "Timings for 120 Hz", edge slide): open 240 ms ease-out, close 160 ms
 -- (Bead closes with its accelerate curve, at most return_duration). D16: out-quint once the kit has it.
-local card=get("view.detached")==true
+local card=get("view.detached")==true and get("view.form")~="window" -- the floating card's chrome is never a window's
 if card then add(ui.Box{id="lit-edge",position="absolute",left=T.radii.medium*.6,right=T.radii.medium*.6,top=0,height=1,fill=ui.alpha("surfaceBright",.6)}) end
 -- A window's height is `chat.height` too (`chat.rs`, at least the minimum); its width stays W.
 return require("../ui/components/panel").Panel{id="chat",edge=get("view.edge"),open=ui.bind("panel.open"),fade=false,reveal=true,

@@ -1201,7 +1201,9 @@ fn dashboard_light_card_matches_golden() -> Result<()> {
 /// D1 Addendum B: the dashboard as a window at its 984 x 650 minimum and at 0.9 and 0.6 of it.
 #[test]
 fn dashboard_window_keeps_its_layout_in_a_scroll_stage_below_its_minimum() -> Result<()> {
-    let model = view(Page::System, fixture("system"), Some(fixture("updates"))).project();
+    let mut model = view(Page::System, fixture("system"), Some(fixture("updates"))).project();
+    // A window draws no floating-card chrome, even when the host also says detached.
+    model.insert("view.detached".into(), Value::Bool(true));
     crate::headless::panel_stage_tests::check(
         "dashboard",
         "dashboard/system/main.luau",

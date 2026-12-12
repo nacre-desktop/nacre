@@ -66,7 +66,8 @@ if has_detail then
         ui.Text{id="engine-guidance",text=message,visible=message~="" and ui.resolve_for_check(ui.bind("launcher.result_count"))==0,font_size=13.333,height=40,color="onSurfaceVariant"},
     }
 end
-local card=ui.resolve_for_check(ui.bind("view.detached"))==true
+-- The floating card's chrome is never a window's.
+local card=ui.resolve_for_check(ui.bind("view.detached"))==true and ui.resolve_for_check(ui.bind("view.form"))~="window"
 -- A window fills its given size down to the minimum; the 474 px quick card needs the docked height.
 local given_w,given_h=Panel.given("width"),Panel.given("height")
 local panel={edge="bottom",id="launcher",width=given_w and M.width(given_w) or 1100,height=given_h and math.max(given_h,show_quick and 590 or M.min_height) or 590,
