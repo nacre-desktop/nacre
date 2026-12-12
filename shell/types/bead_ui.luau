@@ -48,6 +48,7 @@ export type Props = {
     scroll:any?,
     scroll_steps:any?,
     overscan:any?,
+    scoped:any?,
     ready:any?,
     axis:any?,
     on_settle:any?,
