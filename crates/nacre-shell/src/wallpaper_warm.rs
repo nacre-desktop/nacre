@@ -203,6 +203,11 @@ fn wait(retry: bool, failures: u32, warm: bool) -> Option<Duration> {
         warm.then_some(Duration::from_secs(90))
     }
 }
+/// Whether a warm that built nothing retries on the timer. A valid but empty catalogue does not: only
+/// wallpapers appearing can change it, and the catalogue store pokes the warmer then.
+fn retry_unbuilt(catalogue: &[Json]) -> bool {
+    !catalogue.is_empty()
+}
 
 pub(crate) struct Warmer {
     outputs: Arc<Outputs>,
@@ -326,7 +331,7 @@ impl Warmer {
                         };
                         let Some(mut result) = warm(&catalogue) else {
                             warmed = None;
-                            retry = true;
+                            retry = retry_unbuilt(&catalogue);
                             continue;
                         };
                         if !result.hydrate_ids.is_empty() {
@@ -462,8 +467,8 @@ fn warm_catalogue(
 ) -> Option<WarmResult> {
     let selectable: Vec<_> = entries.iter().collect();
     if selectable.is_empty() {
-        // Catalogue can be valid but empty during daemon startup. Do not mark
-        // this identity warm: no topic signals when catalogue indexing ends.
+        // Catalogue can be valid but empty during daemon startup. Do not mark this identity warm:
+        // the catalogue store's poke wakes the warmer when wallpapers appear (`retry_unbuilt`).
         bead::core::vprintln!("WALLPAPER_WARM waiting_catalogue entries={}", entries.len());
         return None;
     }
@@ -705,6 +710,9 @@ mod tests {
         assert_eq!(wait(true, 0, false), Some(Duration::from_secs(2)));
         assert_eq!(wait(true, 2, true), Some(Duration::from_secs(8)));
         assert_eq!(wait(true, 99, false), Some(Duration::from_secs(64)));
+        // An empty catalogue is not a failure: no timed wake until its store pokes.
+        assert_eq!(wait(retry_unbuilt(&[]), 0, false), None);
+        assert!(retry_unbuilt(&[json!({"id": "a"})]));
     }
 
     #[test]
