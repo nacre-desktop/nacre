@@ -292,6 +292,15 @@ def stage(root, destination, component, build):
             )
         for name in ("dolphin-style", "thunar-style"):
             copy(build / "native" / name, destination / "usr/lib/nacre" / name)
+        # UPower's backstop while Nacre is not running: a clean power-off at 3 %,
+        # never a suspend that dies asleep (Nacre warns and powers off at 5 % first).
+        upower = destination / "etc/UPower/UPower.conf.d/60-nacre-critical.conf"
+        upower.parent.mkdir(parents=True)
+        upower.write_text(
+            "[UPower]\nCriticalPowerAction=PowerOff\n"
+            "PercentageLow=10\nPercentageCritical=5\nPercentageAction=3\n"
+        )
+        upower.chmod(0o644)
         for source in (build / "fonts").glob("*.ttf"):
             copy(source, destination / "usr/share/fonts/nacre" / source.name)
         for source in (build / "fonts").glob("*.txt"):

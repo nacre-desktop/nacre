@@ -684,6 +684,8 @@ struct Battery {
     on_battery: bool,
     state: u32,
     percentage: f64,
+    /// A desktop's display device: no battery present.
+    absent: bool,
 }
 struct Upower(Arc<Mutex<Battery>>);
 #[zbus::interface(name = "org.freedesktop.UPower")]
@@ -710,7 +712,7 @@ impl Device {
     }
     #[zbus(property)]
     fn is_present(&self) -> bool {
-        true
+        !self.0.lock().unwrap().absent
     }
     #[zbus(property)]
     fn power_supply(&self) -> bool {
@@ -727,6 +729,7 @@ impl FakeUpower {
             on_battery,
             state,
             percentage,
+            absent: false,
         }));
         let connection = zbus::connection::Builder::address(bus.1.as_str())
             .unwrap()
@@ -747,6 +750,7 @@ impl FakeUpower {
             on_battery,
             state,
             percentage,
+            absent: false,
         };
         let server = self.connection.object_server();
         let root = server.interface::<_, Upower>(UPOWER_PATH).await.unwrap();
@@ -1014,8 +1018,8 @@ async fn power_profile_offers_performance_when_the_daemon_has_it() {
         .await;
 }
 
-/// App, icon, summary, body and urgency of every notice the fake service received.
-type Seen = Arc<Mutex<Vec<(String, String, String, String, u8)>>>;
+/// App, icon, summary, body, urgency and replaced id of every notice the fake service received.
+type Seen = Arc<Mutex<Vec<(String, String, String, String, u8, u32)>>>;
 struct Notifier {
     seen: Seen,
     failures: Arc<Mutex<usize>>,
@@ -1026,7 +1030,7 @@ impl Notifier {
     fn notify(
         &self,
         app: String,
-        _replaces: u32,
+        replaces: u32,
         icon: String,
         summary: String,
         body: String,
@@ -1041,7 +1045,7 @@ impl Notifier {
         self.seen
             .lock()
             .unwrap()
-            .push((app, icon, summary, body, urgency));
+            .push((app, icon, summary, body, urgency, replaces));
         let mut failures = self.failures.lock().unwrap();
         if *failures > 0 {
             *failures -= 1;
@@ -1050,6 +1054,23 @@ impl Notifier {
         Ok(1)
     }
 }
+
+/// logind's PowerOff on the private bus: the `interactive` flag of every call.
+struct Login1 {
+    calls: Arc<Mutex<Vec<bool>>>,
+    fail: bool,
+}
+#[zbus::interface(name = "org.freedesktop.login1.Manager")]
+impl Login1 {
+    fn power_off(&self, interactive: bool) -> zbus::fdo::Result<()> {
+        self.calls.lock().unwrap().push(interactive);
+        if self.fail {
+            return Err(zbus::fdo::Error::AccessDenied("fixture failure".into()));
+        }
+        Ok(())
+    }
+}
+const LOGIN1: (&str, &str) = ("org.freedesktop.login1", "/org/freedesktop/login1");
 
 struct Alerts {
     _home: tempfile::TempDir,
@@ -1060,6 +1081,8 @@ struct Alerts {
     upower: FakeUpower,
     seen: Seen,
     _server: zbus::Connection,
+    power_offs: Arc<Mutex<Vec<bool>>>,
+    login1: zbus::Connection,
     system: zbus::Connection,
     session: zbus::Connection,
 }
@@ -1092,6 +1115,12 @@ impl Alerts {
             },
         )
         .await;
+        let power_offs = Arc::new(Mutex::new(Vec::new()));
+        let login1 = Login1 {
+            calls: power_offs.clone(),
+            fail: false,
+        };
+        let login1 = connect_with(&bus, LOGIN1, login1).await;
         let (system, session) = (connect(&bus, None).await, connect(&bus, None).await);
         Self {
             _home: home,
@@ -1102,11 +1131,17 @@ impl Alerts {
             upower,
             seen,
             _server: server,
+            power_offs,
+            login1,
             system,
             session,
         }
     }
     fn start(&self) -> tokio::task::JoinHandle<Result<()>> {
+        self.start_with(Duration::from_millis(10))
+    }
+    /// `second` is one second of the critical-battery countdown.
+    fn start_with(&self, second: Duration) -> tokio::task::JoinHandle<Result<()>> {
         tokio::task::spawn_local(battery_alerts(
             self.hub.clone(),
             self.paths.clone(),
@@ -1116,17 +1151,33 @@ impl Alerts {
                 settle: Duration::from_millis(20),
                 retry: Duration::from_millis(100),
                 watchdog: Duration::from_secs(2),
+                second,
             },
             PowerSupply::new(NO_SUPPLY),
         ))
     }
+    /// The 20 %/15 % notices: body and urgency.
     fn bodies(&self) -> Vec<(String, u8)> {
+        self.notices("Battery Low")
+            .into_iter()
+            .map(|(body, urgency, _)| (body, urgency))
+            .collect()
+    }
+    /// The critical-battery notice: body, urgency and the id it replaced.
+    fn critical(&self) -> Vec<(String, u8, u32)> {
+        self.notices("Battery Critical")
+    }
+    fn notices(&self, summary: &str) -> Vec<(String, u8, u32)> {
         self.seen
             .lock()
             .unwrap()
             .iter()
-            .map(|n| (n.3.clone(), n.4))
+            .filter(|n| n.2 == summary)
+            .map(|n| (n.3.clone(), n.4, n.5))
             .collect()
+    }
+    fn power_offs(&self) -> Vec<bool> {
+        self.power_offs.lock().unwrap().clone()
     }
     async fn wait_ledger(&self, expected: u64) {
         for _ in 0..250 {
@@ -1273,6 +1324,115 @@ async fn missing_upower_is_not_ready_and_never_notifies() {
             ));
             quiet().await;
             assert!(seen.lock().unwrap().is_empty());
+            task.abort();
+        })
+        .await;
+}
+
+// ---------------------------------------------------------- critical battery
+
+const COUNTING: &str = "Battery at 5% — plug in a charger. Shutting down in ";
+
+#[tokio::test(flavor = "current_thread")]
+async fn critical_battery_counts_down_then_powers_off_once() {
+    let alerts = Alerts::new(None, 0, true, 2, 50.0).await;
+    LocalSet::new()
+        .run_until(async {
+            let task = alerts.start_with(Duration::from_millis(20));
+            alerts.upower.set(true, 2, 5.0).await;
+            eventually(|| !alerts.critical().is_empty()).await;
+            assert_eq!(alerts.critical()[0], (format!("{COUNTING}60 s"), 2, 0));
+            eventually(|| !alerts.power_offs().is_empty()).await;
+            quiet().await;
+            assert_eq!(alerts.power_offs(), [false], "one non-interactive PowerOff");
+            // One urgent notice, replaced as it counts down; nothing after the power-off.
+            let critical = alerts.critical();
+            let seconds: Vec<u64> = critical
+                .iter()
+                .map(|(body, urgency, _)| {
+                    assert_eq!(*urgency, 2);
+                    let left = body
+                        .strip_prefix(COUNTING)
+                        .and_then(|t| t.strip_suffix(" s"));
+                    left.unwrap().parse().unwrap()
+                })
+                .collect();
+            assert!(
+                seconds.windows(2).all(|pair| pair[0] > pair[1]),
+                "{seconds:?}"
+            );
+            assert!(critical[1..].iter().all(|n| n.2 == 1), "replaced in place");
+            task.abort();
+        })
+        .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_charger_cancels_the_countdown_and_unplugging_rearms_it() {
+    let alerts = Alerts::new(None, 0, true, 2, 50.0).await;
+    LocalSet::new()
+        .run_until(async {
+            // A 6 s grace period: no step of this test comes near it.
+            let task = alerts.start_with(Duration::from_millis(100));
+            alerts.upower.set(true, 2, 4.0).await;
+            eventually(|| !alerts.critical().is_empty()).await;
+            alerts.upower.set(false, 1, 4.0).await;
+            let cancelled = "Charger connected — shutdown cancelled";
+            eventually(|| alerts.critical().last().is_some_and(|n| n.0 == cancelled)).await;
+            let shown = alerts.critical().len();
+            assert_eq!(alerts.critical()[shown - 1], (cancelled.to_owned(), 1, 1));
+            quiet().await;
+            assert_eq!(alerts.critical().len(), shown, "the countdown stopped");
+            // Unplugged again below the threshold: a fresh, full grace period.
+            alerts.upower.set(true, 2, 4.0).await;
+            eventually(|| alerts.critical().len() > shown).await;
+            assert_eq!(alerts.critical()[shown].0, format!("{COUNTING}60 s"));
+            task.abort();
+            assert!(alerts.power_offs().is_empty());
+        })
+        .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn critical_battery_needs_a_battery_and_no_charger() {
+    // On AC; and a desktop, whose display device has no battery.
+    for (on_battery, state, absent) in [(false, 1, false), (true, 2, true)] {
+        let alerts = Alerts::new(None, 0, on_battery, state, 3.0).await;
+        alerts.upower.state.lock().unwrap().absent = absent;
+        LocalSet::new()
+            .run_until(async {
+                let task = alerts.start_with(Duration::from_millis(5));
+                quiet().await;
+                task.abort();
+            })
+            .await;
+        assert!(alerts.critical().is_empty(), "on battery {on_battery}");
+        assert!(alerts.power_offs().is_empty());
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_failed_power_off_is_shown_and_never_retried() {
+    let alerts = Alerts::new(None, 0, true, 2, 5.0).await;
+    let login1 = alerts.login1.object_server();
+    login1
+        .interface::<_, Login1>(LOGIN1.1)
+        .await
+        .unwrap()
+        .get_mut()
+        .await
+        .fail = true;
+    let failed = "Battery at 5% — the shutdown failed. Plug in a charger or save your work now.";
+    LocalSet::new()
+        .run_until(async {
+            let task = alerts.start_with(Duration::from_millis(5));
+            eventually(|| alerts.critical().last().is_some_and(|n| n.0 == failed)).await;
+            quiet().await;
+            assert_eq!(alerts.power_offs().len(), 1);
+            assert_eq!(
+                alerts.critical().last().unwrap(),
+                &(failed.to_owned(), 2, 1)
+            );
             task.abort();
         })
         .await;

@@ -207,6 +207,14 @@ pub fn power_idle_valid(data: &Value) -> bool {
     dim == 0 || sleep == 0 || dim < sleep
 }
 
+/// The critical-battery threshold (percent) and grace (seconds), None when switched off.
+/// Missing keys read as the registry defaults (on, 5 %, 60 s); its ranges keep the rest in bounds.
+pub fn power_critical(data: &Value) -> Option<(u32, u32)> {
+    let critical = &data["critical"];
+    let number = |key: &str, default: f64| critical[key].as_f64().unwrap_or(default) as u32;
+    (critical["enabled"] != false).then(|| (number("percent", 5.0), number("grace", 60.0)))
+}
+
 fn document_with_developer(store: &str, data: &Value, developer: bool) -> bool {
     if store == "power" && !power_idle_valid(data) {
         return false;
@@ -700,5 +708,45 @@ mod tests {
         assert!(!power_idle_valid(
             &json!({"idle":{"dim":30.0,"sleep":30.0}})
         ));
+    }
+
+    #[test]
+    fn critical_battery_keys_default_on_and_stay_in_bounds() {
+        assert_eq!(power_critical(&json!({})), Some((5, 60)));
+        assert_eq!(power_critical(&Value::Null), Some((5, 60)));
+        assert_eq!(
+            power_critical(&json!({"critical":{"percent":10,"grace":120.0}})),
+            Some((10, 120))
+        );
+        assert_eq!(power_critical(&json!({"critical":{"enabled":false}})), None);
+        for (key, default) in [
+            ("enabled", json!(true)),
+            ("percent", json!(5)),
+            ("grace", json!(60)),
+        ] {
+            let setting = descriptor("power", &["critical".into(), key.into()]).unwrap();
+            assert_eq!(setting["default"], default, "{key}");
+        }
+        for (critical, valid) in [
+            (json!({"enabled":true,"percent":2,"grace":15}), true),
+            (json!({"percent":15,"grace":300}), true),
+            (json!({"percent":1}), false),
+            (json!({"percent":16}), false),
+            (json!({"percent":5.5}), false),
+            (json!({"grace":10}), false),
+            (json!({"grace":305}), false),
+            (json!({"enabled":"yes"}), false),
+        ] {
+            let document = json!({"critical": critical});
+            assert_eq!(
+                document_with_developer("power", &document, false),
+                valid,
+                "{critical}"
+            );
+        }
+        // An RPC set checks the one key against the same registry range.
+        let grace = descriptor("power", &["critical".into(), "grace".into()]).unwrap();
+        assert!(valid_value(grace, &json!(300)));
+        assert!(!valid_value(grace, &json!(301)) && !valid_value(grace, &json!(14)));
     }
 }

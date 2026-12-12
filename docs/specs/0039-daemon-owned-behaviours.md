@@ -50,6 +50,17 @@ the owning server (QML shell, or the daemon's managed N0017 producer) applies it
 inhibition rules. The daemon never claims the name for this, so N0017 ownership rules are untouched
 and there is no second notification path.
 
+**Critical battery** (owner 2026-12-12). Same loop and sample. Present, discharging and at or below
+`power.critical.percent` (default 5, 2-15) while `power.critical.enabled` (default on): one urgent,
+non-expiring notice "Battery at {percent}% — plug in a charger. Shutting down in {seconds} s",
+replaced each second (rereading the battery each time) for `power.critical.grace` seconds
+(default 60, 15-300), then exactly one logind `PowerOff(false)`; a failure is logged and shown,
+never retried. Any ready sample that is no longer critical (a charger, the switch off) cancels it
+and replaces the notice ("Charger connected — shutdown cancelled"); the next critical sample starts
+a full grace period again. Once logind accepted the power-off nothing cancels it. The package's
+`/etc/UPower/UPower.conf.d/60-nacre-critical.conf` makes UPower power off at 3 % (instead of
+suspending) when Nacre is not running.
+
 ## Ownership switch (one, no double firing)
 
 Startup authority, parallel to `--notifications`: `nacre-helper daemon --behaviours=legacy|daemon`

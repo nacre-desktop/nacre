@@ -1763,6 +1763,89 @@
       "unavailableId": "settings.registry.power.alerts.unavailable"
     },
     {
+      "id": "power.hardware.critical",
+      "page": "power",
+      "section": "power.hardware",
+      "key": "critical",
+      "labelId": "settings.registry.power.hardware.critical.label",
+      "descriptionId": "settings.registry.power.hardware.critical.description",
+      "type": "boolean",
+      "store": {
+        "id": "power",
+        "key": [
+          "critical",
+          "enabled"
+        ]
+      },
+      "default": true,
+      "apply": "instant",
+      "synonyms": [
+        "critical battery",
+        "shutdown"
+      ],
+      "visibleWhen": {
+        "capability": "battery"
+      }
+    },
+    {
+      "id": "power.hardware.criticalPercent",
+      "page": "power",
+      "section": "power.hardware",
+      "key": "criticalPercent",
+      "labelId": "settings.registry.power.hardware.criticalPercent.label",
+      "descriptionId": "settings.registry.power.hardware.criticalPercent.description",
+      "type": "integer",
+      "store": {
+        "id": "power",
+        "key": [
+          "critical",
+          "percent"
+        ]
+      },
+      "default": 5,
+      "apply": "instant",
+      "synonyms": [],
+      "range": {
+        "min": 2,
+        "max": 15,
+        "step": 1
+      },
+      "unit": "%",
+      "visibleWhen": {
+        "capability": "battery"
+      },
+      "dependsOn": "power.hardware.critical"
+    },
+    {
+      "id": "power.hardware.criticalGrace",
+      "page": "power",
+      "section": "power.hardware",
+      "key": "criticalGrace",
+      "labelId": "settings.registry.power.hardware.criticalGrace.label",
+      "descriptionId": "settings.registry.power.hardware.criticalGrace.description",
+      "type": "integer",
+      "store": {
+        "id": "power",
+        "key": [
+          "critical",
+          "grace"
+        ]
+      },
+      "default": 60,
+      "apply": "instant",
+      "synonyms": [],
+      "range": {
+        "min": 15,
+        "max": 300,
+        "step": 5
+      },
+      "unit": "s",
+      "visibleWhen": {
+        "capability": "battery"
+      },
+      "dependsOn": "power.hardware.critical"
+    },
+    {
       "id": "wallpaper.collection.folder",
       "page": "wallpaper",
       "section": "wallpaper.rotation",

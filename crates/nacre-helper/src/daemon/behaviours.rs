@@ -843,13 +843,14 @@ impl AlertPolicy {
     }
 }
 
+const UNREADY: Sample = Sample {
+    ready: false,
+    present: false,
+    discharging: false,
+    fraction: f64::NAN,
+};
+
 async fn read_sample(system: &zbus::Connection, power: &PowerSupply) -> Sample {
-    let unready = Sample {
-        ready: false,
-        present: false,
-        discharging: false,
-        fraction: f64::NAN,
-    };
     let (Some(battery), Ok(device)) = (
         on_battery(system).await,
         proxy(
@@ -860,7 +861,7 @@ async fn read_sample(system: &zbus::Connection, power: &PowerSupply) -> Sample {
         )
         .await,
     ) else {
-        return unready;
+        return UNREADY;
     };
     let (Ok(kind), Ok(state), Ok(percentage), Ok(is_present)) = (
         device.get_property::<u32>("Type").await,
@@ -868,7 +869,7 @@ async fn read_sample(system: &zbus::Connection, power: &PowerSupply) -> Sample {
         device.get_property::<f64>("Percentage").await,
         device.get_property::<bool>("IsPresent").await,
     ) else {
-        return unready;
+        return UNREADY;
     };
     let (battery, state) = power.truth(Some(battery), Some(state)).await;
     let (battery, state) = (battery == Some(true), state.unwrap_or(0));
@@ -891,6 +892,8 @@ pub struct Timing {
     pub settle: Duration,
     pub retry: Duration,
     pub watchdog: Duration,
+    /// One second of the critical-battery countdown.
+    pub second: Duration,
 }
 impl Default for Timing {
     fn default() -> Self {
@@ -898,6 +901,7 @@ impl Default for Timing {
             settle: Duration::from_millis(150),
             retry: Duration::from_secs(10),
             watchdog: Duration::from_secs(5),
+            second: Duration::from_secs(1),
         }
     }
 }
@@ -970,40 +974,103 @@ async fn post_notice(
         "Remaining: {percent}%",
         &json!({"percent": request.percent}),
     );
-    let Ok(service) = proxy(
+    let urgency = if request.level == 2 { 2 } else { 1 };
+    notify(session, 0, &title, &body, urgency, -1)
+        .await
+        .is_some()
+}
+
+/// One "Nacre Battery" notice, replacing `replaces` when that is still shown; its id.
+async fn notify(
+    session: &zbus::Connection,
+    replaces: u32,
+    title: &str,
+    body: &str,
+    urgency: u8,
+    timeout: i32,
+) -> Option<u32> {
+    let service = proxy(
         session,
         NOTIFICATIONS,
         "/org/freedesktop/Notifications",
         NOTIFICATIONS,
     )
     .await
-    else {
-        return false;
-    };
-    let urgency = if request.level == 2 { 2u8 } else { 1u8 };
+    .ok()?;
     let hints = HashMap::from([("urgency", Variant::U8(urgency))]);
     service
-        .call::<_, _, u32>(
+        .call(
             "Notify",
             &(
                 "Nacre Battery",
-                0u32,
+                replaces,
                 "nacre-notifications",
                 title,
                 body,
                 Vec::<&str>::new(),
                 hints,
-                -1i32,
+                timeout,
             ),
         )
         .await
-        .is_ok()
+        .ok()
+}
+
+/// The critical-battery countdown: when it ends, the next notice update (None once PowerOff was
+/// called: a single shot), the notice it keeps replacing and the threshold it names. Once logind
+/// accepted the power-off nothing cancels it.
+struct Countdown {
+    deadline: Instant,
+    tick: Option<Instant>,
+    powering_off: bool,
+    notice: u32,
+    percent: u32,
+    language: String,
+    messages: Value,
+}
+impl Countdown {
+    fn text(&self, id: &str, fallback: &str, seconds: u64) -> String {
+        let args = json!({"percent": self.percent, "seconds": seconds});
+        nacre_i18n::translate(&self.messages, &self.language, id, fallback, &args)
+    }
+    /// Urgent and kept on screen while it counts; a normal notice once cancelled.
+    async fn show(
+        &mut self,
+        session: &zbus::Connection,
+        watchdog: Duration,
+        body: &str,
+        urgent: bool,
+    ) {
+        let title = self.text("battery.critical.title", "Battery Critical", 0);
+        let (urgency, timeout) = if urgent { (2, 0) } else { (1, -1) };
+        let shown = notify(session, self.notice, &title, body, urgency, timeout);
+        if let Ok(Some(id)) = tokio::time::timeout(watchdog, shown).await {
+            self.notice = id;
+        }
+    }
+}
+
+/// logind's clean power-off; the active local session's polkit default allows it without asking.
+async fn power_off(system: &zbus::Connection) -> zbus::Result<()> {
+    proxy(
+        system,
+        "org.freedesktop.login1",
+        "/org/freedesktop/login1",
+        "org.freedesktop.login1.Manager",
+    )
+    .await?
+    .call("PowerOff", &(false,))
+    .await
 }
 
 /// QML `NacreBatteryAlerts`: evaluate 150 ms after the latest battery change; a
 /// failed delivery is retried every 10 s up to three failures; a delivery that
 /// was overtaken by a reset does not count. The severity ledger is the
 /// `battery-alerts` store the QML already wrote through the daemon.
+///
+/// Critical battery (owner 2026-12-12): at the Power page's threshold on battery, one urgent
+/// notice counts down the grace period, rereading the battery each second, then logind powers
+/// off once. A charger cancels it; unplugging again below the threshold re-arms a full period.
 pub async fn battery_alerts(
     hub: Shared,
     paths: Paths,
@@ -1020,8 +1087,10 @@ pub async fn battery_alerts(
     let mut settle = Some(Instant::now() + timing.settle);
     let mut retry: Option<Instant> = None;
     let mut sending: Option<(Request, LocalBoxFuture<'static, bool>)> = None;
+    let mut countdown: Option<Countdown> = None;
     loop {
-        let timer = settle.into_iter().chain(retry).min();
+        let tick = countdown.as_ref().and_then(|c| c.tick);
+        let timer = settle.into_iter().chain(retry).chain(tick).min();
         let evaluate = tokio::select! {
             event = events.next() => {
                 event.ok_or("System bus event stream ended")?;
@@ -1035,9 +1104,8 @@ pub async fn battery_alerts(
             }
             () = async { tokio::time::sleep_until(timer.expect("timer")).await }, if timer.is_some() => {
                 let now = Instant::now();
-                if settle.is_some_and(|at| at <= now) { settle = None; }
-                if retry.is_some_and(|at| at <= now) { retry = None; }
-                true
+                let due = |at: &mut Option<Instant>| at.take_if(|at| *at <= now).is_some();
+                due(&mut settle) | due(&mut retry)
             }
             success = async { sending.as_mut().expect("send").1.as_mut().await }, if sending.is_some() => {
                 let (request, _) = sending.take().expect("send");
@@ -1056,8 +1124,14 @@ pub async fn battery_alerts(
                 false
             }
         };
+        let ticked = tick.is_some_and(|at| at <= Instant::now());
+        let sample = if evaluate || ticked {
+            read_sample(&system, &power).await
+        } else {
+            UNREADY
+        };
         if evaluate {
-            let request = policy.request(&read_sample(&system, &power).await);
+            let request = policy.request(&sample);
             if std::mem::take(&mut policy.rearmed) {
                 failures = 0;
                 retry = None;
@@ -1088,6 +1162,78 @@ pub async fn battery_alerts(
         if policy.severity != saved {
             saved = policy.severity;
             ledger_save(&hub, saved).await;
+        }
+        let low = if sample.ready && sample.present && sample.discharging {
+            let data = settings_data(&hub, "power").await.unwrap_or_default();
+            super::settings_validation::power_critical(&data).filter(|(percent, _)| {
+                (0.0..=f64::from(*percent)).contains(&(sample.fraction * 100.0))
+            })
+        } else {
+            None
+        };
+        if let (true, Some((percent, grace))) = (countdown.is_none(), low) {
+            let desktop = settings_data(&hub, "desktop").await.unwrap_or(json!({}));
+            let language = menu::message_language(&desktop);
+            countdown = Some(Countdown {
+                deadline: Instant::now() + timing.second * grace,
+                tick: Some(Instant::now()),
+                powering_off: false,
+                notice: 0,
+                percent,
+                messages: menu::translations(&paths, &language).unwrap_or(json!({})),
+                language,
+            });
+        } else if sample.ready && low.is_none() {
+            if let Some(mut cancelled) = countdown.take_if(|c| !c.powering_off) {
+                let body = if sample.present && !sample.discharging {
+                    cancelled.text(
+                        "battery.critical.charging",
+                        "Charger connected — shutdown cancelled",
+                        0,
+                    )
+                } else {
+                    cancelled.text("battery.critical.cancelled", "Shutdown cancelled", 0)
+                };
+                cancelled
+                    .show(&session, timing.watchdog, &body, false)
+                    .await;
+            }
+        }
+        let Some(counting) = countdown
+            .as_mut()
+            .filter(|c| c.tick.is_some_and(|at| at <= Instant::now()))
+        else {
+            continue;
+        };
+        let left = counting.deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            // A single shot: a failure is shown and logged, never retried.
+            counting.tick = None;
+            tracing::warn!(percent = counting.percent, "Critical battery: powering off");
+            let error = match tokio::time::timeout(timing.watchdog, power_off(&system)).await {
+                Ok(Ok(())) => {
+                    counting.powering_off = true;
+                    continue;
+                }
+                Ok(Err(error)) => error.to_string(),
+                Err(_) => "timed out".into(),
+            };
+            tracing::error!(%error, "Critical battery: logind PowerOff failed");
+            let body = counting.text(
+                "battery.critical.failed",
+                "Battery at {percent}% — the shutdown failed. Plug in a charger or save your work now.",
+                0,
+            );
+            counting.show(&session, timing.watchdog, &body, true).await;
+        } else {
+            let seconds = left.as_nanos().div_ceil(timing.second.as_nanos()) as u64;
+            let body = counting.text(
+                "battery.critical.body",
+                "Battery at {percent}% — plug in a charger. Shutting down in {seconds} s",
+                seconds,
+            );
+            counting.show(&session, timing.watchdog, &body, true).await;
+            counting.tick = Some((Instant::now() + timing.second).min(counting.deadline));
         }
     }
 }

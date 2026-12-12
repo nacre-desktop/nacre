@@ -2208,6 +2208,8 @@ class ArchPackageLayoutTests(unittest.TestCase):
                     path.chmod(0o755)
             owned = set()
             deployment_owned = set()
+            # The one system file: UPower's critical-battery backstop.
+            upower = Path("etc/UPower/UPower.conf.d/60-nacre-critical.conf")
             for component in (
                 "core",
                 "ai",
@@ -2242,7 +2244,9 @@ class ArchPackageLayoutTests(unittest.TestCase):
                 self.assertFalse(
                     owned & files, f"Split file collision: {owned & files}"
                 )
-                self.assertTrue(all(path.parts[0] == "usr" for path in files))
+                self.assertTrue(
+                    all(path.parts[0] == "usr" or path == upower for path in files)
+                )
                 for path in destination.rglob("*"):
                     if path.is_file() and not path.is_symlink():
                         self.assertEqual(path.stat().st_mode & 0o044, 0o044, str(path))
@@ -2264,6 +2268,11 @@ class ArchPackageLayoutTests(unittest.TestCase):
             )
             self.assertIn(
                 Path("usr/lib/nacre/thunar-style/nacre-thunar-theme.so"), owned
+            )
+            self.assertEqual(
+                (base / "core" / upower).read_text(),
+                "[UPower]\nCriticalPowerAction=PowerOff\nPercentageLow=10\n"
+                "PercentageCritical=5\nPercentageAction=3\n",
             )
             self.assertNotIn(Path("usr/bin/orient"), owned)
             self.assertIn(Path("usr/bin/nacre_shell"), owned)
