@@ -19,15 +19,14 @@ pub const FOCUS_SOUND: &str = "sound.open-control.row";
 
 /// "Open control centre" in a status kind's dropdown (`control.open`, argument the kind): the control
 /// centre on that kind's tab, with the same select and model the status routes and `nacre controls`
-/// send (the CC takes a tab id as its detail page).
-// The reload.rs `control.open` handler (S-A's hook, panel-apps D.1) calls this; until it lands only tests do.
-#[cfg_attr(not(test), allow(dead_code))]
+/// send (the CC takes a tab id as its detail page). The bar's power button opens its Session page the same way.
 pub fn open_control(kind: &str, output: Option<String>) -> Option<[UiEvent; 2]> {
     let tab = match kind {
         "network" | "bluetooth" => "connect",
         "audio" | "sound" => "sound",
         "battery" | "updates" => "system",
         "notifications" => "alerts",
+        "session" => "session",
         _ => return None,
     };
     Some([
@@ -135,6 +134,7 @@ mod tests {
             ("battery", "system"),
             ("updates", "system"),
             ("notifications", "alerts"),
+            ("session", "session"),
         ] {
             let [select, model] = open_control(kind, Some("eDP-1".into())).expect(kind);
             assert!(
@@ -148,7 +148,7 @@ mod tests {
             assert_eq!(model["cc.page"], Value::Text("detail".into()));
             assert_eq!(model["cc.detail"], Value::Text(tab.into()));
         }
-        assert!(open_control("session", None).is_none());
+        assert!(open_control("calendar", None).is_none());
     }
 
     /// The sound dropdown (the real spec and view) opens with focus on its Open control centre

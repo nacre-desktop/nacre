@@ -4078,6 +4078,152 @@ async fn a_closed_dock_reopens_on_the_overview_after_a_status_click() -> bead_te
     Ok(())
 }
 
+/// The docked control centre (with `control`) or a status dropdown over the lab, built as its spec builds it
+/// (`popouts`, `status_quick::power`). Boxed and built here: two runtimes overflow an async test's stack.
+fn lab_view(
+    lab: &Lab,
+    entry: &str,
+    control: Option<ControlCenter>,
+) -> bead_test::Result<Box<crate::reload::Runtime>> {
+    let palette_path = root().join("palette.json");
+    let colors = bead::render::Palette::read(&palette_path)?;
+    let cold = crate::sound::fallback(colors.get("surface")?);
+    let view = crate::reload::Runtime::new(bead::ui::Session::new(
+        root(),
+        entry.into(),
+        palette_path,
+        colors,
+        cold,
+    ));
+    let client = lab.client.clone();
+    let lease = |topic: &str| -> bead_test::Result<Arc<dyn bead::core::source::Source>> {
+        Ok(Arc::new(client.lease_topic(topic)?))
+    };
+    if let Some(control) = control {
+        return Ok(Box::new(
+            view.with_control_center(control)?
+                .with_docked_details(client.clone())?,
+        ));
+    }
+    let view = view
+        .with_view_edge("top")?
+        .with_panel_geometry(382., 286.)?;
+    Ok(Box::new(match entry {
+        "status/network.luau" => {
+            view.with_core_network_control(lease("network")?, client.clone())?
+        }
+        "status/bluetooth.luau" => {
+            view.with_core_bluetooth_control(lease("bluetooth")?, client.clone())?
+        }
+        "status/battery.luau" => view
+            .with_core_battery_status(lease("battery")?)?
+            .with_status_controls(
+                Some(client.clone()),
+                vec![
+                    ("power.profiles", lease("power.profiles")?),
+                    ("controls", client.view_topic("controls")?),
+                ],
+            )?,
+        _ => {
+            let audio = lease("audio")?;
+            view.with_core_audio_status(audio.clone(), Some(client.clone()))?
+                .with_status_controls(Some(client.clone()), vec![("audio", audio)])?
+        }
+    }))
+}
+
+/// D.1: a click on a quick dropdown's "Open control centre" row sends the control centre its select and the
+/// kind's tab; the centre opens there with the tab's data, and the same row again closes it (0280).
+#[tokio::test]
+async fn open_control_centre_rows_open_their_tab_and_a_second_click_closes() -> bead_test::Result<()>
+{
+    use bead::wayland::{SceneSource, UiEvent};
+    let mut methods = ALL.to_vec();
+    methods.push("power.set_profile");
+    let lab = lab(&methods).await;
+    let mut centre = lab_view(&lab, "control/main.luau", Some(control_for(&lab).await))?;
+    centre.isolate_state(&lab.dir.join("open-control"));
+    centre.services(Box::new(|_| {}));
+    centre.stage(UiEvent::Reload)?;
+    centre.commit();
+    for (entry, kind, tab) in [
+        ("status/network.luau", "network", "connect"),
+        ("status/bluetooth.luau", "bluetooth", "connect"),
+        ("status/battery.luau", "battery", "system"),
+        ("sound/core.luau", "audio", "sound"),
+    ] {
+        let mut dropdown = lab_view(&lab, entry, None)?;
+        dropdown.isolate_state(&lab.dir.join(format!("open-control-{kind}")));
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let events = sent.clone();
+        dropdown.services(Box::new(move |event| events.lock().unwrap().push(event)));
+        dropdown.stage(UiEvent::Reload)?;
+        dropdown.commit();
+        for _ in 0..500 {
+            let nodes = dropdown.session.view_nodes();
+            if nodes.iter().any(|n| n.id.ends_with("open-control.row")) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            dropdown.stage(UiEvent::Model(BTreeMap::new()))?;
+            dropdown.commit();
+        }
+        // One click (press and release) is one select and one model.
+        let mut click = || -> bead_test::Result<BTreeMap<String, Value>> {
+            sent.lock().unwrap().clear();
+            click_node(&mut dropdown, "open-control.row")?;
+            let mut routed = sent.lock().unwrap().drain(..).collect::<Vec<_>>();
+            routed.retain(|event| {
+                matches!(
+                    event,
+                    UiEvent::CompanionSelect { .. } | UiEvent::CompanionModel(_)
+                )
+            });
+            let [
+                UiEvent::CompanionSelect {
+                    view,
+                    toggle: false,
+                    ..
+                },
+                UiEvent::CompanionModel(model),
+            ] = routed.as_slice()
+            else {
+                return Err(format!("{kind}: routed {} events", routed.len()).into());
+            };
+            assert_eq!(view, "control", "{kind}");
+            Ok(model.clone())
+        };
+        // The centre is closed: the select opens it, then the model picks the tab.
+        let model = click()?;
+        centre.stage(UiEvent::PanelVisibility(false))?;
+        centre.commit();
+        centre.stage(UiEvent::PanelVisibility(true))?;
+        centre.stage(UiEvent::Model(model))?;
+        centre.commit();
+        let stores = &centre.session.stores;
+        assert_eq!(stores.get("panel.open"), Some(&Value::Bool(true)), "{kind}");
+        assert_eq!(
+            stores.get("cc.detail"),
+            Some(&Value::Text(tab.into())),
+            "{kind}"
+        );
+        assert!(
+            centre.active_status().is_some(),
+            "{kind}: {tab} has its data"
+        );
+        // The same row again: the section is on screen, so the centre closes.
+        centre.stage(UiEvent::Model(click()?))?;
+        centre.commit();
+        assert_eq!(
+            centre.session.stores.get("panel.open"),
+            Some(&Value::Bool(false)),
+            "{kind}"
+        );
+    }
+    drop(lab);
+    Ok(())
+}
+
 /// Owner 2026-11-25: Esc closes the dock on the page it shows. Bead closes the panel (PanelVisibility(false)) and
 /// then hands the view the key; neither may swap a status variant or a sub-page for the overview during the
 /// slide-out. The next plain open shows the overview, the next status click its own section.

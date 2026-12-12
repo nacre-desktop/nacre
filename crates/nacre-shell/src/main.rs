@@ -805,11 +805,20 @@ fn start(
         let mut calendar_peek = calendar.clone();
         calendar_peek.keyboard_focus = false;
         calendar_peek.engages_decorations = false;
+        // A dropdown ends in its "Open control centre" row only with the daemon; without it there is no row to focus.
+        let daemon = _ui_provider.is_some();
+        let focused = |spec, row| {
+            if daemon {
+                widgets::status_quick::focused(spec, row)
+            } else {
+                spec
+            }
+        };
         let mut views = std::collections::BTreeMap::from([
             ("launcher".into(), launcher),
             (
                 "sound".into(),
-                widgets::status_quick::focused(
+                focused(
                     core_sound.ok_or("sound view missing")?,
                     widgets::status_quick::FOCUS_SOUND,
                 ),
@@ -889,7 +898,7 @@ fn start(
                     panel_trace,
                 )?
             } else {
-                widgets::status_quick::focused(
+                focused(
                     popouts::status(
                         kind,
                         status_palette.clone(),

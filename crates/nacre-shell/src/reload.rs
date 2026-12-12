@@ -4073,6 +4073,9 @@ impl Runtime {
             }
             Ok(projector.project())
         }));
+        // A status dropdown's "Open control centre" row; the docked pages build several projectors.
+        let _ = self.actions.register("control.open", "ui.popouts");
+        self.actions.grant("ui.popouts");
         self.status = Some(status);
         Ok(self)
     }
@@ -8104,35 +8107,33 @@ impl SceneSource for Runtime {
         {
             return Ok(None);
         }
-        // Owner 2026-11-14: clicking a status icon opens its section in the docked control panel
-        // (the hover peek stays); the separate click dropdowns are gone for these kinds.
-        if self.bar
-            && matches!(&event, UiEvent::Click { .. } | UiEvent::Release)
-            && let Some((_, name, bead::core::Value::Text(kind))) = &host_action
-            && name == "status.pill.open"
-            && let Some(page) = crate::widgets::control_page(kind)
+        // The control centre on one section, from the bar's power button (its Session page, owner
+        // 2026-11-14) or a quick dropdown's "Open control centre" row (`control.open`, D.1).
+        let pressed = matches!(&event, UiEvent::Click { .. } | UiEvent::Release);
+        if let Some((_, name, bead::core::Value::Text(kind))) = &host_action
+            && let Some(grant) = match name.as_str() {
+                "control.open"
+                    if pressed
+                        || matches!(&event, UiEvent::Command { command, .. } if command == "enter") =>
+                {
+                    Some("control.open")
+                }
+                "status.pill.open"
+                    if self.bar && pressed && crate::widgets::control_page(kind).is_some() =>
+                {
+                    Some("view.open")
+                }
+                _ => None,
+            }
+            && let Some(events) =
+                crate::widgets::status_quick::open_control(kind, self.output.clone())
         {
-            self.actions.authorize("view.open")?;
+            self.actions.authorize(grant)?;
             let wakeup = self
                 .wakeup
                 .as_ref()
                 .ok_or("control event channel unavailable")?;
-            wakeup(UiEvent::CompanionSelect {
-                view: "control".into(),
-                output: self.output.clone(),
-                toggle: false,
-                center: None,
-                origin: None,
-            });
-            wakeup(UiEvent::CompanionModel(BTreeMap::from([
-                ("cc.page".into(), bead::core::Value::Text("detail".into())),
-                ("cc.detail".into(), bead::core::Value::Text(page.into())),
-                ("cc.scroll".into(), bead::core::Value::Number(0.)),
-                (
-                    "bead.focused".into(),
-                    bead::core::Value::Text(String::new()),
-                ),
-            ])));
+            events.into_iter().for_each(|event| wakeup(event));
             // The press/release feedback still renders; only the dropdown route is dropped.
             host_action = None;
         }
