@@ -51,8 +51,8 @@ contain paths.
    nacre session nacre-niri     # or: nacre session niri / nacre session hyprland
    ```
 
-   `nacre session refresh` regenerates and validates the prepared niri session
-   without starting it.
+   On a source install (`nacre/shell-tools/install.py`), `nacre session refresh`
+   regenerates and validates its prepared niri session without starting it.
 
 ## A setting change broke something
 
