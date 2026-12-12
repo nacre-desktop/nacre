@@ -8,7 +8,7 @@ local pearl=require("../bar/pearl")
 local T=kit.tokens
 local function get(name) return ui.resolve_for_check(ui.bind(name)) end
 local popup=get("view.edge")=="top"
--- The design's control centre: the host gives its width (480 px) and, without a frame, `cc.sheet` for the floating card's chrome.
+-- The design's control centre: the host gives its width (`Frame::side_width`, 380..520 px) and, without a frame, `cc.sheet` for the floating card's chrome.
 local sheet=not popup and get("cc.sheet")
 local width=get("view.width")
 local wide=not popup and type(width)=="number" and width>0 and width
@@ -21,13 +21,14 @@ local HEAD=T.spacing.huge
 local TOP,HEADER,STATUS_GAP,HEADER_GAP=popup and 15 or T.spacing.lg,T.spacing.huge+T.spacing.xs,3,5
 local ROW=T.spacing.huge+T.spacing.md
 local page=get("cc.page")
-local detail_id=get("cc.detail")
+-- `cc.detail` outlives a page change (Edit keeps it to return to its tab), so it only counts on the detail page.
+local detail_id=page=="detail" and get("cc.detail") or ""
 -- The tabs and the detail page each hosts (a status click or route opens `cc.detail`; the host projects that
 -- page's data). A tab id as `cc.detail` (what an "Open control centre" row routes to) selects the tab too.
-local TAB_OF={network="connect",bluetooth="connect",vpn="connect",audio="sound",battery="system",notifications="alerts",dnd="alerts",
+local TAB_OF={network="connect",bluetooth="connect",vpn="connect",audio="sound",battery="system",notifications="alerts",
     connect="connect",sound="sound",system="system",alerts="alerts"}
 local TAB_PAGE={connect="network",sound="audio",system="battery",alerts="notifications"}
-local HOME_TAB="connect" -- the overview tab; the host opens the dock on `cc.detail=network`, which feeds it
+local HOME_TAB="connect" -- the overview (`home`, where the dock opens) is the Connect tab; the host feeds it the network page's data
 local window=get("view.form")=="window"
 local tabbed=not popup and (page=="home" or (page=="detail" and detail_id~="session" and detail_id~="updates"))
 local tab=tabbed and (page=="detail" and TAB_OF[detail_id] or HOME_TAB) or nil
@@ -85,6 +86,15 @@ local function textw(text,size)
         else em=em+.55 end
     end
     return math.ceil(em*size)+2
+end
+-- `text` cut with an ellipsis to fit `w` px at `size`.
+local function fit(text,w,size)
+    if textw(text,size)<=w then return text end
+    for n=(utf8.len(text) or #text)-1,1,-1 do
+        local cut=string.sub(text,1,(utf8.offset(text,n+1) or #text+1)-1).."…"
+        if textw(cut,size)<=w then return cut end
+    end
+    return text
 end
 -- A QML `NacreControlButton`: a 32 px circle, glyph at 17 pt, no fill until hovered; `selected` fills it. It takes no
 -- focus ring (QML shows none for a page opened without the keyboard).
@@ -348,7 +358,7 @@ local function quick_row()
                 font_size=22,fill=on and "primaryVivid" or "surfaceContainerHigh",hover_fill=on and "primaryVivid" or "surfaceContainerHighest",
                 color=on and "onPrimaryVivid" or "onSurface",on_activate=s.toggle and act(t,"toggle") or opener},
             ui.Box{id="gap",width=slot,height=6},
-            ui.Text{id="label",text=label,width=slot,height=18,text_align="center",font_size=CAPTION,font_weight=500,color="onSurface"},
+            ui.Text{id="label",text=fit(label,slot,CAPTION),width=slot,height=18,text_align="center",font_size=CAPTION,font_weight=500,color="onSurface"},
             ui.Text{id="state",text=s.status or "",width=slot,height=16,text_align="center",font_size=(T.text.caption-1)*4/3,color="onSurfaceVariant"}}
     end
     return {ui.Row(row),QUICK_H}
@@ -373,7 +383,7 @@ local function status_row()
 end
 -- The tab strip in the dashboard's pearl style: the label, accent when selected, and the pearl under it.
 local TABS={{id="connect",label="bead.panel.control-tab-connect"},{id="sound",label="bead.panel.control-tab-sound"},
-    {id="system",label="bead.panel.control-group-system"},{id="alerts",label="bead.panel.control-tab-alerts"}}
+    {id="system",label="bead.panel.control-tab-system"},{id="alerts",label="bead.panel.control-tab-alerts"}}
 local TAB_H=40
 local function tab_strip()
     local count=get("cc.notice_count")
@@ -406,10 +416,11 @@ local function tab_strip()
     return {ui.Column{id="tab-strip",width=INNER,height=TAB_H+1,gap=0,ui.Row(row),ui.Box{id="rule",width=INNER,height=1,fill=RULE}},TAB_H+1}
 end
 -- A status body reads stores the host projects with its page; a tab id routed before that page is projected
--- renders nothing until the next projection instead of failing the whole panel.
+-- renders nothing until the next projection instead of failing the whole panel (the error is logged).
 local function embedded_body(path,w)
     local ok,node,h=pcall(function() return require(path)({width=w}) end)
     if ok then return node,h end
+    print("CONTROL_BODY_ERROR "..path.." "..tostring(node))
     return ui.Box{id="pending",width=w,height=1},1
 end
 -- Connect: a Wi-Fi / Bluetooth / VPN switch (and Airplane) over the chosen list.
@@ -419,7 +430,7 @@ local function connect_body(w)
     if supported(reg.by_id.vpn) then table.insert(options,{id="vpn",label=ui.tr("bead.panel.control-vpn")}) end
     local seg_h=T.spacing.huge+T.spacing.hairline
     local head={id="kinds",width=w,height=seg_h,gap=T.spacing.sm,align="center",justify="space-between",
-        kit.Segment{id="kind",value=kind,on_change="detail",aria_label=ui.tr("bead.panel.control-group-connectivity"),options=options}}
+        kit.Segment{id="kind",value=kind,on_change="detail",aria_label=ui.tr("bead.panel.control-connect-switch"),options=options}}
     local air=reg.by_id.airplane
     if supported(air) and usable(air) then
         head[#head+1]=(chip("tile-airplane",ui.tr(air.label),air.icon,act(air,"toggle"),src[air.source].on==true,nil,34))
@@ -479,8 +490,8 @@ local function alerts_body(h)
         before=group,before_height=group_height,before_gap=#get("cc.notices")>0 and T.spacing.md or 0,render=notice_row}
 end
 -- The tabbed layout, as the panel's own children: the status row, the volume and brightness sliders, the quick toggles,
--- the tab strip, then the tab's body in what remains of `height`. A body that fits is spliced in unwrapped (its ids are
--- what the host's Wi-Fi form focus names); a longer one scrolls.
+-- the tab strip, then the tab's body in what remains of `height`, always inside `body-scroll` (one id shape, which the
+-- host's Wi-Fi form focus names: `cc.detail_focus_prefix`); a body longer than that space scrolls.
 local function tab_layout(height)
     local items={status_row()}
     for _,id in ipairs({"volume","brightness"}) do
@@ -496,14 +507,8 @@ local function tab_layout(height)
     if tab=="alerts" then table.insert(items,{alerts_body(h),h})
     else
         local list=(tab=="sound" and sound_body or tab=="system" and system_body or connect_body)(INNER)
-        local content=-GAP
-        for _,item in ipairs(list) do content+=item[2]+GAP end
-        if content>h then
-            local col=stack("tab-"..tab,list,GAP)
-            table.insert(items,{ui.Scroll{id="body-scroll",scrollbar=false,scroll=ui.bind("cc.scroll"),width=INNER,height=h,col},h})
-        else
-            for _,item in ipairs(list) do table.insert(items,item) end
-        end
+        local col=stack("tab-"..tab,list,GAP)
+        table.insert(items,{ui.Scroll{id="body-scroll",scrollbar=false,scroll=ui.bind("cc.scroll"),width=INNER,height=h,col},h})
     end
     local children={}
     for i,item in ipairs(items) do children[i]=item[1] end
@@ -532,7 +537,9 @@ local function edit()
                 ui.Text{id="label",text=item.label,width=w-h-T.spacing.md*2-2*(T.icons.large*4/3+2)-T.spacing.md*2,height=22,font_size=BODY,color="onSurface"}}
         end
     end
-    local items={header(ui.tr("bead.panel.control-edit-title"),ui.action("page","home"),{
+    -- Back returns to the tab the editor was opened from (`cc.detail` survives the page change); the overview otherwise.
+    local from=get("cc.detail")
+    local items={header(ui.tr("bead.panel.control-edit-title"),from~="" and ui.action("detail",from) or ui.action("page","home"),{
         kit.Button{id="reset",width=HEAD*2,height=HEAD,padding=0,radius=T.radii.full,fill="surfaceContainer",
             aria_label=ui.tr("bead.panel.control-reset"),on_activate=ui.action("reset",table.concat(defaults,",")),
             ui.Row{id="reset-row",width=HEAD*2,height=HEAD,align="center",justify="center",
@@ -578,7 +585,8 @@ local function session_page()
         {"suspend","bead.panel.session-suspend","bedtime"},{"reboot","bead.panel.session-reboot","restart_alt"},
         {"shutdown","bead.panel.session-shutdown","power_settings_new"}}
     local tile_h=T.spacing.huge+T.spacing.sm
-    local items={header(ui.tr("bead.panel.control-power-title"),ui.action("page","home"))}
+    -- Back returns to the last tab shown (`cc.back_tab`).
+    local items={header(ui.tr("bead.panel.control-power-title"),ui.action("detail",get("cc.back_tab")))}
     for _,entry in ipairs(entries) do
         local key,label=entry[1],ui.tr(entry[2])
         table.insert(items,{kit.ToggleTile{id="act-"..key,width=INNER,height=tile_h,icon=entry[3],label=label,on=asking==key,
@@ -610,7 +618,8 @@ local function detail()
     if id=="session" then return session_page() end
     if id=="updates" then
         -- The status popout's data (`cc.updates_*`): summary, checked line, health note and the package list.
-        local items={header(ui.tr("bead.panel.control-updates"),ui.action("page","home")),
+        -- Updates belongs to the System tab.
+        local items={header(ui.tr("bead.panel.control-updates"),ui.action("detail","battery")),
             {ui.Text{id="updates-summary",text=ui.bind("cc.updates_summary"),width=INNER,height=BODY*1.5,font_size=BODY,color="onSurface"},BODY*1.5},
             {ui.Text{id="updates-checked",text=ui.bind("cc.updates_checked"),width=INNER,height=CAPTION*1.5,font_size=CAPTION,color="onSurfaceVariant"},CAPTION*1.5}}
         local health=get("cc.updates_health")

@@ -48,6 +48,15 @@ fn dock_status_page<'a>(
         _ => None,
     }
 }
+type DockPage<'a> = (Option<&'a bead::core::Value>, Option<&'a bead::core::Value>);
+/// Whether two (`cc.page`, `cc.detail`) pairs show the same section: the overview is the Connect tab, so it equals the
+/// network page and a tab id equals its page; any other pair must match exactly.
+fn same_dock_section(a: DockPage, b: DockPage) -> bool {
+    match (dock_status_page(a.0, a.1), dock_status_page(b.0, b.1)) {
+        (Some(a), Some(b)) => a == b,
+        _ => a == b,
+    }
+}
 fn scope_recovery(session: &mut bead::ui::Session, output: Option<&str>) {
     if let Ok(path) = crate::state::File::path()
         && let Some(parent) = path.parent()
@@ -3906,23 +3915,6 @@ impl Runtime {
                         .and_then(|page| pages.get(page))
             {
                 values.extend(status.project());
-                let focused = match stores.get("bead.focused") {
-                    Some(bead::core::Value::Text(id)) => id.as_str(),
-                    _ => "",
-                };
-                // (a detail page pulls focus in; the overview's Connect tab leaves it where it is)
-                if stores.get("cc.page") == Some(&bead::core::Value::Text("detail".into()))
-                    && let (
-                        Some(bead::core::Value::Text(prefix)),
-                        Some(bead::core::Value::Text(back)),
-                    ) = (
-                        stores.get("cc.detail_focus_prefix"),
-                        stores.get("cc.back_focus"),
-                    )
-                    && !focused.starts_with(prefix)
-                {
-                    values.insert("bead.focused".into(), bead::core::Value::Text(back.clone()));
-                }
                 // A Wi-Fi prompt or form that just opened (a tap, or a refused password) takes
                 // the keys: its first field is focused, so typing and Enter work at once.
                 if let Some(bead::core::Value::Text(view)) = values.get("network.view")
@@ -9245,8 +9237,13 @@ impl SceneSource for Runtime {
                     // 0280: the status icon of the section already on screen closes the panel
                     // (the bar cannot see the dock's page, so the second click is judged here).
                     if self.session.stores.get("panel.open") == Some(&bead::core::Value::Bool(true))
-                        && values.get("cc.page") == self.session.stores.get("cc.page")
-                        && values.get("cc.detail") == self.session.stores.get("cc.detail")
+                        && same_dock_section(
+                            (values.get("cc.page"), values.get("cc.detail")),
+                            (
+                                self.session.stores.get("cc.page"),
+                                self.session.stores.get("cc.detail"),
+                            ),
+                        )
                     {
                         values.insert("panel.open".into(), bead::core::Value::Bool(false));
                     } else if self.session.stores.get("panel.open")

@@ -1347,7 +1347,13 @@ impl Frame {
     /// Width of a docked side panel (the control centre; the chat later): it meets the 984 px dashboard
     /// edge to edge inside the frame, within 380..=520 (design.md C.1).
     pub fn side_width(self, output_width: f32) -> f32 {
-        ((output_width - self.left - self.right - 984.) / 2.).clamp(380., 520.)
+        // The same side insets `panel` uses: the no-border card floats `CARD_INSET` off each side.
+        let (left, right) = if self.bordered {
+            (self.left, self.right)
+        } else {
+            (CARD_INSET, CARD_INSET)
+        };
+        ((output_width - left - right - 984.) / 2.).clamp(380., 520.)
     }
     pub fn panel(
         self,
@@ -1421,6 +1427,21 @@ mod tests {
     fn side_width_meets_the_dashboard_edge_to_edge_within_380_and_520() {
         for (output, side) in [(1920., 458.), (2560., 520.), (1366., 380.)] {
             assert_eq!(Frame::DEFAULT.side_width(output), side, "{output}");
+        }
+        // No border: the card floats CARD_INSET off each side, like `Frame::panel`.
+        let card = Frame {
+            bordered: false,
+            ..Frame::DEFAULT
+        };
+        assert_eq!(card.side_width(1920.), 455.);
+        for frame in [Frame::DEFAULT, card] {
+            let side = (frame.side_width(1920.), 500.);
+            let at =
+                |edge, size| frame.panel(Attachment::Attached(edge), (1920., 1200.), size, None);
+            let (left, right) = (at(Edge::Left, side), at(Edge::Right, side));
+            let dashboard = at(Edge::Top, (984., 650.));
+            assert_eq!(left.x + side.0, dashboard.x, "{frame:?}");
+            assert_eq!(dashboard.x + 984., right.x, "{frame:?}");
         }
     }
     #[test]

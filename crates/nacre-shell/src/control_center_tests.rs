@@ -1262,7 +1262,7 @@ fn an_on_chip_fills_with_the_vivid_accent() -> bead_test::Result<()> {
     let path = std::env::temp_dir().join(format!("vivid-control-{}.json", std::process::id()));
     std::fs::write(&path, palette.to_string())?;
     let mut out = base();
-    out.insert("cc.detail".into(), Value::Text("dnd".into()));
+    out.insert("cc.detail".into(), Value::Text("notifications".into()));
     let Value::List(items) = out["cc.src"].clone() else {
         panic!()
     };
@@ -1304,7 +1304,7 @@ fn control_center_pages_match_goldens() -> bead_test::Result<()> {
     for scale in [1., 1.5] {
         for (name, page, detail) in [
             ("overview", "home", ""),
-            ("detail", "detail", "dnd"),
+            ("detail", "detail", "notifications"),
             ("edit", "edit", ""),
             ("catalog", "catalog", ""),
         ] {
@@ -1362,11 +1362,12 @@ async fn every_tab_matches_goldens_dark_and_light_at_three_widths() -> bead_test
     runtime.stage(UiEvent::Reload)?;
     runtime.commit();
     // A route to a tab id (what "Open control centre" rows send) projects that tab's status page data.
+    // (Connect last: a route to the section already on screen closes the panel.)
     for (tab, data) in [
-        ("connect", true),
         ("sound", true),
         ("system", true),
         ("alerts", false),
+        ("connect", true),
     ] {
         runtime.stage(UiEvent::Model(BTreeMap::from([
             ("cc.page".into(), Value::Text("detail".into())),
@@ -1431,7 +1432,6 @@ fn routes_select_their_tab_and_the_overview_shows_connect() -> bead_test::Result
         ("battery", "tool-clipboard"),
         ("system", "tool-clipboard"),
         ("notifications", "history-scroll"),
-        ("dnd", "history-scroll"),
         ("alerts", "history-scroll"),
     ] {
         assert!(
@@ -1463,6 +1463,65 @@ fn routes_select_their_tab_and_the_overview_shows_connect() -> bead_test::Result
         h.session.stores.get("cc.detail"),
         Some(&Value::Text("bluetooth".into()))
     );
+    Ok(())
+}
+
+/// Back from Edit, Updates and Session returns to the tab they came from, not always to Connect.
+#[test]
+fn back_returns_to_the_originating_tab() -> bead_test::Result<()> {
+    let back = |detail: &str, back_tab: &str, page: &str| -> bead_test::Result<(Value, Value)> {
+        let mut out = base();
+        out.insert("cc.detail".into(), Value::Text(detail.into()));
+        out.insert("cc.back_tab".into(), Value::Text(back_tab.into()));
+        let mut h = harness(out, page, 1.)?;
+        let (x, y) = centre(&h, "header.back");
+        h.script([Input::Click { x, y }, Input::Release])?;
+        Ok((
+            h.session.stores.get("cc.page").unwrap().clone(),
+            h.session.stores.get("cc.detail").unwrap().clone(),
+        ))
+    };
+    let text = |s: &str| Value::Text(s.into());
+    // Edit opened from the Sound tab returns to it; from the overview, to the overview.
+    assert_eq!(
+        back("audio", "audio", "edit")?,
+        (text("detail"), text("audio"))
+    );
+    assert_eq!(back("", "network", "edit")?, (text("home"), text("")));
+    // Updates is a System page; Session returns to the last tab shown.
+    assert_eq!(
+        back("updates", "audio", "detail")?,
+        (text("detail"), text("battery"))
+    );
+    assert_eq!(
+        back("session", "audio", "detail")?,
+        (text("detail"), text("audio"))
+    );
+    Ok(())
+}
+
+/// A `cc.detail` left over from another page (Edit keeps it) never picks the body on the overview: Bluetooth's body
+/// would show while the host projects the network page.
+#[tokio::test(flavor = "current_thread")]
+async fn a_stale_detail_does_not_pick_the_overviews_body() -> bead_test::Result<()> {
+    use bead::wayland::{SceneSource, UiEvent};
+    let (lab, mut runtime) = wifi_dock("dock-stale-detail").await?;
+    for (page, detail) in [("detail", "audio"), ("home", "bluetooth")] {
+        runtime.stage(UiEvent::Model(BTreeMap::from([
+            ("cc.page".into(), Value::Text(page.into())),
+            ("cc.detail".into(), Value::Text(detail.into())),
+        ])))?;
+        runtime.commit();
+    }
+    assert!(
+        runtime
+            .session
+            .view_nodes()
+            .iter()
+            .any(|n| n.id.ends_with("available-action")),
+        "the overview shows the Wi-Fi list the host projects"
+    );
+    drop(lab);
     Ok(())
 }
 
@@ -1593,8 +1652,8 @@ fn session_page_matches_goldens() -> bead_test::Result<()> {
 fn sheet_pages_match_goldens() -> bead_test::Result<()> {
     for (name, page, detail, card) in [
         ("overview", "home", "", true),
-        ("notifications", "detail", "dnd", true),
-        ("notifications", "detail", "dnd", false),
+        ("notifications", "detail", "notifications", true),
+        ("notifications", "detail", "notifications", false),
     ] {
         let mut out = base();
         out.insert("cc.detail".into(), Value::Text(detail.into()));
@@ -2156,9 +2215,8 @@ async fn audio_picker_rechecks_device_kind_and_uses_the_published_node_id() {
     );
 }
 
-/// VM rig 2026-12-07: the docked Wi-Fi page's password prompt takes the keys as soon as it opens.
-#[tokio::test(flavor = "current_thread")]
-async fn docked_wifi_prompt_takes_the_keys_at_once() -> bead_test::Result<()> {
+/// The dock opened on Wi-Fi over a lab with one secured network, its list shown (`dir` isolates the saved state).
+async fn wifi_dock(dir: &str) -> bead_test::Result<(Lab, crate::reload::Runtime)> {
     use bead::wayland::{SceneSource, UiEvent};
     let network = json!({"health": {"available": true, "stale": false}, "wireless_enabled": true,
         "devices": {"order": ["wifi0"], "items": {"wifi0": {"name": "Wi-Fi", "kind": "wifi", "connected": false}}},
@@ -2182,17 +2240,17 @@ async fn docked_wifi_prompt_takes_the_keys_at_once() -> bead_test::Result<()> {
     let mut runtime = crate::reload::Runtime::new(session)
         .with_control_center(control)?
         .with_docked_details(lab.client.clone())?;
-    runtime.isolate_state(&lab.dir.join("dock-prompt"));
+    runtime.isolate_state(&lab.dir.join(dir));
     runtime.services(Box::new(|_| {}));
     runtime.stage(UiEvent::Reload)?;
     runtime.commit();
+    // A status click on a closed dock: it opens, then its model picks the Wi-Fi section.
+    runtime.stage(UiEvent::PanelVisibility(false))?;
+    runtime.commit();
+    runtime.stage(UiEvent::PanelVisibility(true))?;
     runtime.stage(UiEvent::Model(BTreeMap::from([
         ("cc.page".into(), Value::Text("detail".into())),
         ("cc.detail".into(), Value::Text("network".into())),
-        (
-            "bead.focused".into(),
-            Value::Text("control-center.status.edit".into()),
-        ),
     ])))?;
     runtime.commit();
     for _ in 0..500 {
@@ -2204,26 +2262,129 @@ async fn docked_wifi_prompt_takes_the_keys_at_once() -> bead_test::Result<()> {
         runtime.stage(UiEvent::Model(BTreeMap::new()))?;
         runtime.commit();
     }
+    Ok((lab, runtime))
+}
+
+/// A click on the first node whose id ends with `suffix`.
+fn click_node(runtime: &mut crate::reload::Runtime, suffix: &str) -> bead_test::Result<()> {
+    use bead::wayland::{SceneSource, UiEvent};
     let nodes = runtime.session.view_nodes();
-    let row = nodes
+    let node = nodes
         .iter()
-        .find(|node| node.id.ends_with("available-action"))
+        .find(|node| node.id.ends_with(suffix))
         .unwrap_or_else(|| {
             panic!(
-                "no row to join: {:?}",
-                nodes.iter().map(|n| (&n.id, &n.action)).collect::<Vec<_>>()
+                "no node {suffix}: {:?}",
+                nodes.iter().map(|n| &n.id).collect::<Vec<_>>()
             )
         });
-    let rect = bead::ui::rect(&row.draw);
+    let rect = bead::ui::rect(&node.draw);
     runtime.stage(UiEvent::Click {
         x: rect.x + rect.w / 2.,
         y: rect.y + rect.h / 2.,
     })?;
     runtime.commit();
+    runtime.stage(UiEvent::Release)?;
+    runtime.commit();
+    Ok(())
+}
+
+/// The focused field is a node of the scene (so typing reaches it), whatever the body's wrapping.
+fn focused_field(runtime: &crate::reload::Runtime) -> String {
+    let Some(Value::Text(focused)) = runtime.session.stores.get("bead.focused") else {
+        panic!("nothing focused")
+    };
+    assert!(
+        runtime
+            .session
+            .view_nodes()
+            .iter()
+            .any(|n| &n.id == focused),
+        "focus {focused:?} is no node: {:?}",
+        runtime
+            .session
+            .view_nodes()
+            .iter()
+            .filter(|n| n.id.contains("status-popout"))
+            .map(|n| &n.id)
+            .collect::<Vec<_>>()
+    );
+    focused.clone()
+}
+
+/// The routed open leaves focus alone: it never lands on the Edit pencil, where Enter would open the editor.
+#[tokio::test(flavor = "current_thread")]
+async fn a_routed_open_does_not_focus_the_edit_pencil() -> bead_test::Result<()> {
+    let (lab, runtime) = wifi_dock("dock-no-pull").await?;
+    assert_ne!(
+        runtime.session.stores.get("bead.focused"),
+        Some(&Value::Text("control-center.status.edit".into()))
+    );
+    drop(lab);
+    Ok(())
+}
+
+/// The hidden-network form always scrolls (it is taller than the body): its SSID field still takes the keys.
+#[tokio::test(flavor = "current_thread")]
+async fn docked_hidden_network_form_takes_the_keys_at_once() -> bead_test::Result<()> {
+    use bead::wayland::{SceneSource, UiEvent};
+    let (lab, mut runtime) = wifi_dock("dock-hidden").await?;
+    // The footer with the form's opener sits below the visible body: scroll it into view.
+    runtime.stage(UiEvent::Model(BTreeMap::from([(
+        "cc.scroll".into(),
+        Value::Number(10_000.),
+    )])))?;
+    runtime.commit();
+    click_node(&mut runtime, ".hidden")?;
+    // The adapter opens the form on its next projection.
+    for _ in 0..200 {
+        if runtime.session.stores.get("network.view") == Some(&Value::Text("hidden".into())) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        runtime.stage(UiEvent::Model(BTreeMap::new()))?;
+        runtime.commit();
+    }
+    assert_eq!(
+        runtime.session.stores.get("network.view"),
+        Some(&Value::Text("hidden".into())),
+        "can_hidden {:?}, nodes {:?}",
+        runtime.session.stores.get("network.can_hidden"),
+        runtime
+            .session
+            .view_nodes()
+            .iter()
+            .filter(|n| n.id.contains("hidden") || n.id.contains("more"))
+            .map(|n| (&n.id, &n.action))
+            .collect::<Vec<_>>()
+    );
+    assert!(focused_field(&runtime).ends_with("status-popout.ssid"));
+    for ch in "xyz".chars() {
+        runtime.stage(UiEvent::Key {
+            text: ch.to_string(),
+            backspace: false,
+        })?;
+        runtime.commit();
+    }
+    assert_eq!(
+        runtime.session.stores.get("network.hidden_ssid"),
+        Some(&Value::Text("xyz".into()))
+    );
+    drop(lab);
+    Ok(())
+}
+
+/// VM rig 2026-12-07: the docked Wi-Fi page's password prompt takes the keys as soon as it opens.
+#[tokio::test(flavor = "current_thread")]
+async fn docked_wifi_prompt_takes_the_keys_at_once() -> bead_test::Result<()> {
+    use bead::wayland::{SceneSource, UiEvent};
+    let (lab, mut runtime) = wifi_dock("dock-prompt").await?;
+    click_node(&mut runtime, "available-action")?;
     assert_eq!(
         runtime.session.stores.get("network.view"),
         Some(&Value::Text("prompt".into()))
     );
+    assert!(focused_field(&runtime).ends_with("status-popout.secret.field"));
     for ch in "abc".chars() {
         runtime.stage(UiEvent::Key {
             text: ch.to_string(),
@@ -2244,6 +2405,7 @@ async fn docked_wifi_prompt_takes_the_keys_at_once() -> bead_test::Result<()> {
             .map(|n| &n.id)
             .collect::<Vec<_>>()
     );
+    drop(lab);
     Ok(())
 }
 
@@ -2274,8 +2436,8 @@ async fn docked_pages_keep_the_surface_route_actions() -> bead_test::Result<()> 
     runtime.commit();
     for (page, part, action, arg) in [
         // The overview row's switch turns Wi-Fi and Bluetooth on and off; their pages have none (owner 2026-11-25).
-        ("network", "wifi-radio", "", ""),
         ("bluetooth", "bluetooth-power", "", ""),
+        ("network", "wifi-radio", "", ""),
         (
             "battery",
             "profiles.power-saver",
@@ -3852,7 +4014,9 @@ async fn a_closed_dock_reopens_on_the_overview_after_a_status_click() -> bead_te
         runtime.session.stores.get("view.width"),
         Some(&Value::Number(458.))
     );
-    // The status click: the dock opens, then its model picks the Wi-Fi section.
+    // The status click on a closed dock: it opens, then its model picks the Wi-Fi section.
+    runtime.stage(UiEvent::PanelVisibility(false))?;
+    runtime.commit();
     runtime.stage(UiEvent::PanelVisibility(true))?;
     runtime.stage(UiEvent::Model(BTreeMap::from([
         ("cc.page".into(), Value::Text("detail".into())),
@@ -3887,6 +4051,16 @@ async fn a_closed_dock_reopens_on_the_overview_after_a_status_click() -> bead_te
         nodes.iter().any(|node| node.id.contains("tab-strip"))
             && nodes.iter().any(|node| node.id.contains("kind.option")),
         "the lip reopened on Connect"
+    );
+    // 0280: the Wi-Fi status click (or `controls connect`) on that Connect tab is the same section: it closes.
+    runtime.stage(UiEvent::Model(BTreeMap::from([
+        ("cc.page".into(), Value::Text("detail".into())),
+        ("cc.detail".into(), Value::Text("network".into())),
+    ])))?;
+    runtime.commit();
+    assert_eq!(
+        runtime.session.stores.get("panel.open"),
+        Some(&Value::Bool(false))
     );
     // A status click whose model lands before the open keeps its section.
     runtime.stage(UiEvent::PanelVisibility(false))?;
@@ -3983,9 +4157,9 @@ async fn escape_closes_the_dock_on_the_page_it_shows() -> bead_test::Result<()> 
         section(""),
         "a plain open lands on Connect"
     );
-    runtime.stage(pick("network"))?;
+    runtime.stage(pick("battery"))?;
     runtime.commit();
-    close(&mut runtime, &section("network"))?;
+    close(&mut runtime, &section("battery"))?;
     runtime.stage(UiEvent::PanelVisibility(true))?;
     runtime.commit();
     assert_eq!(
