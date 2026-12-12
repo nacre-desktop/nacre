@@ -13,8 +13,16 @@ STUBS = {
     # A real clasp lock child keeps the journal stream as its stderr.
     "clasp": 'echo "clasp-stderr" >&2; exit "${CLASP_EXIT:-0}"',
     "hyprlock": "exit 0",
-    # Exit 0 only for this user's exact process names listed in RUNNING.
-    "pgrep": '[ "$1 $2 $3" = "-u $(id -u) -x" ] && case " $RUNNING " in *" $4 "*) exit 0 ;; esac; exit 1',
+    # Like pgrep -u UID -x NAME [--env VAR=VALUE]: RUNNING lists this user's lockers as
+    # name:WAYLAND_DISPLAY:XDG_RUNTIME_DIR; print the matching ones' indexes as PIDs.
+    "pgrep": '[ "$1 $2 $3" = "-u $(id -u) -x" ] || exit 2\n'
+    "n=0 found=1\n"
+    "for entry in $RUNNING; do\n"
+    "    n=$((n + 1)) name=${entry%%:*} rest=${entry#*:}\n"
+    '    [ "$name" = "$4" ] || continue\n'
+    '    case "${6-any}" in any | "WAYLAND_DISPLAY=${rest%%:*}" | "XDG_RUNTIME_DIR=${rest#*:}")'
+    ' echo "$n"; found=0 ;; esac\n'
+    'done\nexit "$found"',
     "systemd-cat": '[ "$1 $2" = "-t clasp" ] || exit 2; shift 2; exec "$@" 2>>"$LOG.journal"',
     # Runs the command after its options, as `--scope` does, unless the scope cannot start.
     "systemd-run": '[ "${SCOPE_EXIT:-0}" = 0 ] || exit "$SCOPE_EXIT"\n'
@@ -33,6 +41,7 @@ class LockCommandTests(unittest.TestCase):
         still="still",
         manager=False,
         scope_exit=0,
+        display="wayland-1",
     ):
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         home, bin = folder / "home", folder / "bin"
@@ -67,17 +76,28 @@ class LockCommandTests(unittest.TestCase):
         palette = home / ".local/state/nacre/presentation.json"
         palette.parent.mkdir(parents=True)
         palette.write_text("{}")
+
+        def locker(spec):
+            # "name" runs in this session; "name/vt2" on another display; "name/nested" in a
+            # nested compositor with its own runtime dir and the same display name.
+            name, _, where = spec.partition("/")
+            other = folder / "nested" if where == "nested" else runtime
+            return f"{name}:{'wayland-2' if where == 'vt2' else 'wayland-1'}:{other}"
+
+        env = {
+            "HOME": str(home),
+            "PATH": str(bin),
+            "LOG": str(log),
+            "CLASP_EXIT": str(clasp_exit),
+            "RUNNING": " ".join(map(locker, running.split())),
+            "XDG_RUNTIME_DIR": str(runtime),
+            "SCOPE_EXIT": str(scope_exit),
+        }
+        if display:
+            env["WAYLAND_DISPLAY"] = display
         result = subprocess.run(
             ["/bin/sh", str(SCRIPT), *args],
-            env={
-                "HOME": str(home),
-                "PATH": str(bin),
-                "LOG": str(log),
-                "CLASP_EXIT": str(clasp_exit),
-                "RUNNING": running,
-                "XDG_RUNTIME_DIR": str(runtime),
-                "SCOPE_EXIT": str(scope_exit),
-            },
+            env=env,
             capture_output=True,
             text=True,
             timeout=10,
@@ -130,6 +150,20 @@ class LockCommandTests(unittest.TestCase):
         self.assertFalse(
             any(call.startswith(("clasp", "hyprlock", "systemd-cat")) for call in calls)
         )
+
+    def test_another_session_of_this_user_never_stands_in_for_this_lock(self):
+        # A second VT, or a nested compositor with its own runtime dir and the same display name.
+        for other in ("hyprlock/vt2", "hyprlock/nested", "clasp/vt2", "clasp/nested"):
+            with self.subTest(other=other):
+                result, calls, *_ = self.run_lock(running=other)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue(any(c.startswith("clasp lock") for c in calls), calls)
+                # Clasp failed: that other Clasp does not keep hyprlock away either.
+                result, calls, *_ = self.run_lock(running=other, clasp_exit=1)
+                self.assertEqual(calls[-1], "hyprlock ")
+        # Without WAYLAND_DISPLAY no running locker proves a lock: lock anyway.
+        result, calls, *_ = self.run_lock(running="hyprlock clasp", display=None)
+        self.assertTrue(any(c.startswith("clasp lock") for c in calls), calls)
 
     def test_each_locker_runs_in_its_own_scope_while_the_user_manager_is_up(self):
         # A restart of the caller (hypridle, the daemon) stops only the caller's cgroup.

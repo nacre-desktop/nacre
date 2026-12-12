@@ -5,7 +5,18 @@
 # one, and fails only before that, so hyprlock never stacks over a lock Clasp holds.
 set -u
 uid=$(id -u)
-pgrep -u "$uid" -x hyprlock >/dev/null && exit 0
+# Only a locker of THIS session proves it is locked: another session of the same user (a second VT, a
+# nested compositor) runs its own. pgrep keeps only its last --env, hence two queries. An environment it
+# cannot read never matches, and no WAYLAND_DISPLAY proves nothing: both fail closed (lock anyway).
+held() {
+    [ -n "${WAYLAND_DISPLAY:-}" ] || return 1
+    here=$(pgrep -u "$uid" -x "$1" --env "WAYLAND_DISPLAY=$WAYLAND_DISPLAY") || return 1
+    for pid in $(pgrep -u "$uid" -x "$1" --env "XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-}"); do
+        for mine in $here; do [ "$pid" = "$mine" ] && return 0; done
+    done
+    return 1
+}
+held hyprlock && exit 0
 # Each locker runs in its own transient scope. Restarting a caller (hypridle, the daemon) stops its
 # cgroup, and the session menu's timeout kills its child: neither may take the lock screen down
 # and leave the compositor's bare "locked" screen. Without a user manager: the caller's, as before.
@@ -32,10 +43,10 @@ clasp_lock() {
 }
 if command -v clasp >/dev/null 2>&1; then
     clasp_lock && exit 0
-    # Per user: another account's Clasp must not stop this session from locking.
-    pgrep -u "$uid" -x clasp >/dev/null && exit 0
+    # This session's Clasp holds the lock (another caller's): never stack hyprlock over it.
+    held clasp && exit 0
 fi
 scoped hyprlock hyprlock "$@" && exit 0
 # The scope could not start (or hyprlock died): lock directly, failing closed.
-pgrep -u "$uid" -x hyprlock >/dev/null && exit 0
+held hyprlock && exit 0
 exec hyprlock "$@"

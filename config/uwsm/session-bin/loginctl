@@ -5,10 +5,8 @@
 lock=$HOME/.local/share/nacre/shell/tools/lock.sh
 if [ "$#" = 1 ] && [ "$1" = lock-session ]; then
     [ -x "$lock" ] && exec "$lock"
-    # A partial install without lock.sh still locks (hypridle's lock_cmd names lock.sh too).
-    if [ -x /usr/bin/hyprlock ]; then
-        pgrep -u "$(id -u)" -x hyprlock >/dev/null && exit 0
-        exec /usr/bin/hyprlock
-    fi
+    # A partial install without lock.sh still locks (hypridle's lock_cmd names lock.sh too). No "already
+    # locked" check: a hyprlock of another session must not stand in, and the compositor refuses a second lock.
+    [ -x /usr/bin/hyprlock ] && exec /usr/bin/hyprlock
 fi
 exec /usr/bin/loginctl "$@"
