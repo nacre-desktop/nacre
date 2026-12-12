@@ -264,7 +264,7 @@ impl Settings {
                 if let Some((target, mode)) = mode {
                     self.call(
                         "display.apply",
-                        json!({"output": target.name, "scale": target.scale, "mode": mode}),
+                        json!({"output": target.name, "mode": mode}),
                         wake,
                         "",
                     );

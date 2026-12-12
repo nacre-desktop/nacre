@@ -168,6 +168,13 @@ fn requests_map_onto_the_controller_arguments_the_qml_page_used() {
         ),
         ["display-edit", "DP-2", "2", "1920x1080@60.000Hz"]
     );
+    assert_eq!(
+        args(
+            "display.apply",
+            json!({"output":"DP-2","mode":"1920x1080@60.000Hz"})
+        ),
+        ["display-edit", "DP-2", "", "1920x1080@60.000Hz"]
+    );
     assert_eq!(args("display.confirm", json!({})), ["confirm"]);
     assert_eq!(args("display.revert", json!({})), ["revert"]);
     for (method, params) in [

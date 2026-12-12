@@ -130,6 +130,8 @@ impl DisplayApply {
         let shape = match (self.arrangement, self.scale) {
             (Some(_), None) => self.mode.is_none(),
             (None, Some(scale)) => SCALES.contains(&scale),
+            // A mode-only edit keeps the output's current scale (it may not be a listed one).
+            (None, None) => self.mode.is_some(),
             _ => false,
         };
         (output_name_valid(&self.output) && shape && self.mode.as_deref().is_none_or(mode_valid))
@@ -283,8 +285,10 @@ mod tests {
         assert!(apply(json!({"output":"DP-1","arrangement":"mirror"})).is_ok());
         assert!(apply(json!({"output":"DP-1","scale":1.25})).is_ok());
         assert!(apply(json!({"output":"DP-1","scale":2,"mode":"3840x2160@59.940Hz"})).is_ok());
+        assert!(apply(json!({"output":"DP-1","mode":"1920x1080@60.000Hz"})).is_ok());
         for bad in [
             json!({"output":"DP-1"}),
+            json!({"output":"DP-1","mode":"1920x1080"}),
             json!({"output":"DP-1","arrangement":"mirror","scale":1}),
             json!({"output":"DP-1","arrangement":"mirror","mode":"1x1@1Hz"}),
             json!({"output":"DP-1","arrangement":"stack"}),

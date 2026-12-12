@@ -688,9 +688,13 @@ impl<R: Runtime> Settings<R> {
                     display_plan(monitors.as_array().unwrap(), primary, mode)?
                 } else {
                     let name = argument(0)?;
-                    let scale = argument(1)?.parse::<f64>()?;
+                    // An empty scale is a mode-only edit: the output keeps the scale it has.
+                    let scale = Some(argument(1)?)
+                        .filter(|scale| !scale.is_empty())
+                        .map(str::parse::<f64>)
+                        .transpose()?;
                     let mode = argument(2)?;
-                    if ![1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0].contains(&scale) {
+                    if scale.is_some_and(|s| ![1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0].contains(&s)) {
                         return Err("Unsupported display scale".into());
                     }
                     let mut plan = monitors.clone();
@@ -714,7 +718,9 @@ impl<R: Runtime> Settings<R> {
                         selected["height"] = json!(parts[2].parse::<u64>()?);
                         selected["refreshRate"] = json!(parts[3].parse::<f64>()?);
                     }
-                    selected["scale"] = json!(scale);
+                    if let Some(scale) = scale {
+                        selected["scale"] = json!(scale);
+                    }
                     plan
                 };
                 let token = self.runtime.token();
