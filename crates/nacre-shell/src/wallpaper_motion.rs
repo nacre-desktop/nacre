@@ -33,7 +33,9 @@ const RENDERER: &str = "bead-wallpaper-video";
 static PICKER_OPEN: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn set_picker_open(open: bool) {
-    PICKER_OPEN.store(open, Ordering::Release);
+    if PICKER_OPEN.swap(open, Ordering::AcqRel) && !open {
+        crate::wallpaper_warm::poke();
+    }
 }
 pub(crate) fn picker_open() -> bool {
     PICKER_OPEN.load(Ordering::Acquire)

@@ -184,6 +184,26 @@ fn notify(wake: &SyncSender<()>) {
     }
 }
 
+static WAKE: std::sync::Mutex<Option<SyncSender<()>>> = std::sync::Mutex::new(None);
+
+/// Wakes the warmer for the two events it cannot subscribe to: the picker closing and the catalogue snapshot landing.
+pub(crate) fn poke() {
+    if let Some(wake) = WAKE.lock().unwrap_or_else(|p| p.into_inner()).as_ref() {
+        notify(wake);
+    }
+}
+
+/// How long the warmer sleeps. Every early exit that only an event can change (no geometry, no `boot`, no
+/// catalogue snapshot, picker open) sleeps until that event; a failed warm retries 2 s, 4 s ... 64 s later
+/// (it may never succeed); a finished warm only polls Bead's eviction count, which has no event.
+fn wait(retry: bool, failures: u32, warm: bool) -> Option<Duration> {
+    if retry {
+        Some(Duration::from_secs(2 << failures.min(5)))
+    } else {
+        warm.then_some(Duration::from_secs(90))
+    }
+}
+
 pub(crate) struct Warmer {
     outputs: Arc<Outputs>,
     stop: Arc<AtomicBool>,
@@ -202,6 +222,7 @@ impl Warmer {
         let outputs = Arc::new(Outputs::default());
         let stop = Arc::new(AtomicBool::new(false));
         let (wake, receiver) = mpsc::sync_channel(1);
+        *WAKE.lock().unwrap_or_else(|p| p.into_inner()) = Some(wake.clone());
         let join = thread::Builder::new()
             .name("bead-wallpaper-warm".into())
             .spawn({
@@ -239,17 +260,23 @@ impl Warmer {
                     // The identity last warmed and Bead's large-image eviction count after it (B0440).
                     let mut warmed: Option<(WarmIdentity, u64)> = None;
                     let mut deferred = false;
+                    let mut retry = false;
+                    let mut failures = 0u32;
                     while !stop.load(Ordering::Relaxed) {
-                        // Warmed: the 90 s wait only polls the eviction count; nothing re-warms without an eviction.
-                        let timeout = if warmed.is_some() && !deferred {
-                            Duration::from_secs(90)
-                        } else {
-                            Duration::from_secs(2)
-                        };
-                        match receiver.recv_timeout(timeout) {
-                            Ok(()) | Err(mpsc::RecvTimeoutError::Timeout) => {}
-                            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                        match wait(retry, failures, warmed.is_some() && !deferred) {
+                            Some(timeout) => match receiver.recv_timeout(timeout) {
+                                Ok(()) => failures = 0,
+                                Err(mpsc::RecvTimeoutError::Timeout) => failures += retry as u32,
+                                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                            },
+                            None => {
+                                if receiver.recv().is_err() {
+                                    break;
+                                }
+                                failures = 0;
+                            }
                         }
+                        retry = false;
                         while receiver.try_recv().is_ok() {}
                         if stop.load(Ordering::Relaxed) {
                             break;
@@ -299,6 +326,7 @@ impl Warmer {
                         };
                         let Some(mut result) = warm(&catalogue) else {
                             warmed = None;
+                            retry = true;
                             continue;
                         };
                         if !result.hydrate_ids.is_empty() {
@@ -314,10 +342,12 @@ impl Warmer {
                                 Duration::from_secs(2),
                             )) else {
                                 warmed = None;
+                                retry = true;
                                 continue;
                             };
                             let Some(hydrated) = reply["entries"].as_array() else {
                                 warmed = None;
+                                retry = true;
                                 continue;
                             };
                             for updated in hydrated {
@@ -340,6 +370,7 @@ impl Warmer {
                             }
                             let Some(hydrated_result) = warm(&catalogue) else {
                                 warmed = None;
+                                retry = true;
                                 continue;
                             };
                             result = hydrated_result;
@@ -372,6 +403,7 @@ impl Warmer {
                             geometry.scale
                         );
                         // Read after the warm, so its own evictions don't trigger the next one.
+                        retry = !complete;
                         warmed = complete.then(|| (identity, bead::render::large_image_evictions()));
                     }
                 }
@@ -661,6 +693,33 @@ fn still_warm(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_idle_warmer_sleeps_until_an_event_and_only_failures_retry() {
+        // No geometry, no boot, no snapshot, picker open: nothing is pending, so no timed wake.
+        assert_eq!(wait(false, 0, false), None);
+        assert_eq!(wait(false, 3, false), None);
+        // A warmed identity only polls the eviction count.
+        assert_eq!(wait(false, 0, true), Some(Duration::from_secs(90)));
+        // A failed warm retries soon, backing off to a cap.
+        assert_eq!(wait(true, 0, false), Some(Duration::from_secs(2)));
+        assert_eq!(wait(true, 2, true), Some(Duration::from_secs(8)));
+        assert_eq!(wait(true, 99, false), Some(Duration::from_secs(64)));
+    }
+
+    #[test]
+    fn a_poke_wakes_the_warmer() {
+        let (wake, receiver) = mpsc::sync_channel(1);
+        *WAKE.lock().unwrap() = Some(wake);
+        poke();
+        poke();
+        assert!(
+            receiver.try_recv().is_ok(),
+            "the catalogue landing wakes it"
+        );
+        assert!(receiver.try_recv().is_err(), "pokes coalesce");
+        *WAKE.lock().unwrap() = None;
+    }
 
     #[test]
     fn a_warmed_identity_rewarms_only_after_an_eviction() {

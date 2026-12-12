@@ -87,7 +87,8 @@ fn load_at(path: &Path, current_cache_root: &Path) -> Option<Vec<Value>> {
 }
 
 pub(crate) fn store(entries: &[Value]) {
-    store_at(&path(), entries)
+    store_at(&path(), entries);
+    crate::wallpaper_warm::poke();
 }
 
 /// The picker's main thread never waits on the snapshot's fsync (tens of ms on a busy disk, mid-storyboard).
