@@ -327,6 +327,7 @@ impl Drop for SelectionGuard {
     }
 }
 const RECORD_BYTES: u64 = 128 * 1024;
+const PRESENTATION_UNAVAILABLE: &str = "Wallpaper presentation is unavailable";
 const IMAGE_BYTES: u64 = nacre_protocol::wallpaper::POSTER_BYTES;
 /// Videos are large; the identity carries the exact size, so only sanity-bound it.
 const MOTION_BYTES: u64 = 64 * 1024 * 1024 * 1024;
@@ -1020,7 +1021,7 @@ impl Producer {
                 hub.borrow_mut()
                     .wallpaper_history
                     .set_selection_stable(false);
-                state.error = Some("Wallpaper presentation is unavailable".into());
+                state.error = Some(PRESENTATION_UNAVAILABLE.into());
             }
         }
         if state.available {
@@ -1230,7 +1231,10 @@ fn activation_state(
         .and_then(|v| serde_json::from_value(v).ok())
         .ok_or_else(|| failure(ErrorCode::Unavailable, "Wallpaper is unavailable", true))?;
     let selecting = request.id.is_some();
-    if state.stale || (!state.available && !(selecting && state.current.is_none())) {
+    // A pick replaces a presentation that can no longer be read (its image was deleted or moved).
+    let replacing = selecting && state.error.as_deref() == Some(PRESENTATION_UNAVAILABLE);
+    if !replacing && (state.stale || (!state.available && !(selecting && state.current.is_none())))
+    {
         return Err(failure(
             ErrorCode::Unavailable,
             "Wallpaper is unavailable",
@@ -1906,6 +1910,24 @@ mod tests {
         Producer::default().refresh(&hub, &paths)?;
         assert_eq!(hub.borrow().snapshot(TOPIC).unwrap()["revision"], 3);
         assert_eq!(hub.borrow().snapshot(TOPIC).unwrap()["stale"], false);
+        Ok(())
+    }
+
+    #[test]
+    fn a_pick_replaces_a_wallpaper_whose_file_is_gone_but_not_missing_outputs() -> Result<()> {
+        let (_home, paths, hub) = fixture()?;
+        let mut producer = Producer::default();
+        producer.refresh(&hub, &paths)?;
+        fs::remove_file(paths.home.join("wall.png"))?;
+        producer.refresh(&hub, &paths)?;
+        assert_eq!(hub.borrow().snapshot(TOPIC).unwrap()["stale"], true);
+        let pick = json!({"revision":1,"id":"/wall/a.png"});
+        assert!(activation_state(&hub, pick.clone()).is_ok());
+        assert!(activation_state(&hub, json!({"revision":1})).is_err());
+        hub.borrow_mut()
+            .publish("compositor", json!({"available":false,"outputs":{}}))?;
+        producer.refresh(&hub, &paths)?;
+        assert!(activation_state(&hub, pick).is_err());
         Ok(())
     }
 
