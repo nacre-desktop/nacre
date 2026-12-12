@@ -122,8 +122,8 @@ pub trait Notices: Send + Sync {
     fn drive(&self, _wakeup: Wakeup) -> Handle {
         Box::new(())
     }
-    /// The panel view now shown (None when closed), for suppression bookkeeping.
-    fn panel_changed(&self, _view: Option<&str>) {}
+    /// The panel views open now (the app groups and the popout), for suppression bookkeeping.
+    fn panels_changed(&self, _views: &[String]) {}
     /// `key` is `id[|revision]` of the card under the pointer, or `osd`.
     fn hover(&self, key: &str, on: bool);
     fn action(&self, name: &str, arg: &Value) -> Result<(), String>;

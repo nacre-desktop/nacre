@@ -79,6 +79,8 @@ pub struct Gate {
     watchers: Mutex<Vec<Box<dyn Fn() + Send + Sync>>>,
     /// Holders of the warm wallpaper fade (B0317): Strand while it is open.
     warm: std::sync::atomic::AtomicUsize,
+    /// The open app groups, which the bars keep: Bead names only the resident panel to `edge_hover_allowed`.
+    groups: crate::popouts::Groups,
 }
 /// The shell's own gate, for panels that live outside `app.rs` (set once at start).
 static LIVE: Mutex<std::sync::Weak<Gate>> = Mutex::new(std::sync::Weak::new());
@@ -386,7 +388,11 @@ impl Gate {
             }),
             watchers: Mutex::new(Vec::new()),
             warm: std::sync::atomic::AtomicUsize::new(0),
+            groups: Default::default(),
         })
+    }
+    pub fn groups(&self) -> crate::popouts::Groups {
+        self.groups.clone()
     }
     pub fn publish_live(self: &std::sync::Arc<Self>) {
         *LIVE.lock().unwrap_or_else(|p| p.into_inner()) = std::sync::Arc::downgrade(self);
@@ -671,14 +677,10 @@ impl ShellControl for Gate {
             .allows(view)
     }
     fn edge_hover_allowed(&self, open_panel: Option<&str>) -> bool {
-        open_panel.is_none_or(|open| {
-            !self
-                .frame_lock()
-                .config
-                .blocked_by
-                .iter()
-                .any(|b| b == open)
-        })
+        let open = self.groups.open();
+        let mut open = open.iter().map(String::as_str).chain(open_panel);
+        let frame = self.frame_lock();
+        !open.any(|open| frame.config.blocked_by.iter().any(|b| b == open))
     }
 }
 
@@ -867,6 +869,13 @@ mod tests {
         assert!(gate.edge_hover_allowed(None));
         assert!(gate.edge_hover_allowed(Some("dashboard-today")));
         assert!(!gate.edge_hover_allowed(Some("launcher")));
+        // The launcher is an app group: it blocks hover while open, beside any other open group or popout.
+        gate.groups().set("control", true);
+        assert!(gate.edge_hover_allowed(Some("calendar")));
+        gate.groups().set("launcher", true);
+        assert!(!gate.edge_hover_allowed(None) && !gate.edge_hover_allowed(Some("calendar")));
+        gate.groups().set("launcher", false);
+        assert!(gate.edge_hover_allowed(None));
         // Changing only the delay wakes watchers without rebuilding frame tiles.
         let woke = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
         let counter = woke.clone();

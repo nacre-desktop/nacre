@@ -45,6 +45,57 @@ pub fn panel_motion(motion: &mut bead::render::Motion) {
         motion.return_duration = Some(PANEL_MOTION_SECONDS);
     }
 }
+/// The app a panel view belongs to (Bead's `PanelSpec::app`, set from here in main.rs). The views of one app share
+/// one docked group, and the apps' groups stay open beside each other; the launcher and the bottom-edge extras share
+/// the bottom edge. `None` keeps the view in the one resident panel: popouts, peeks, the tray and Strand.
+pub(crate) fn panel_app(view: &str) -> Option<&'static str> {
+    match view {
+        "control" => Some("control"),
+        "chat" => Some("chat"),
+        "launcher" | "overview" | "palette" | "keybindings" => Some("bottom"),
+        _ if view.starts_with("dashboard-") => Some("dashboard"),
+        _ => None,
+    }
+}
+/// What each app's group shows (or showed last) and whether it is open, from Bead's `PanelOpened`/`PanelClosed`.
+/// One per shell: a bar hears only its own output's groups, while a key or a lip may arrive on another.
+#[derive(Clone, Default)]
+pub(crate) struct Groups(
+    Arc<std::sync::Mutex<std::collections::BTreeMap<&'static str, (String, bool)>>>,
+);
+impl Groups {
+    fn lock(
+        &self,
+    ) -> std::sync::MutexGuard<'_, std::collections::BTreeMap<&'static str, (String, bool)>> {
+        self.0.lock().unwrap_or_else(|p| p.into_inner())
+    }
+    /// `view` opened in its group, or closed (a stale close of a view the group has left is ignored).
+    pub fn set(&self, view: &str, open: bool) {
+        let Some(app) = panel_app(view) else { return };
+        let mut groups = self.lock();
+        if open {
+            groups.insert(app, (view.to_owned(), true));
+        } else if let Some(group) = groups.get_mut(app).filter(|group| group.0 == view) {
+            group.1 = false;
+        }
+    }
+    /// Every open group's view.
+    pub fn open(&self) -> Vec<String> {
+        let groups = self.lock();
+        let open = groups.values().filter(|group| group.1);
+        open.map(|group| group.0.clone()).collect()
+    }
+    /// The view `app`'s group shows now.
+    pub fn open_in(&self, app: &str) -> Option<String> {
+        let groups = self.lock();
+        let group = groups.get(app).filter(|group| group.1);
+        group.map(|group| group.0.clone())
+    }
+    /// The view `app`'s group shows or showed last: its live source, open or closed.
+    pub fn last(&self, app: &str) -> Option<String> {
+        self.lock().get(app).map(|group| group.0.clone())
+    }
+}
 pub fn calendar(
     palette: PathBuf,
     colors: Palette,
@@ -859,6 +910,48 @@ fn notification_panel(
 mod tests {
     use super::*;
     use std::path::Path;
+
+    /// Each app has one group: its views replace each other, other apps' stay, and popouts are no group.
+    #[test]
+    fn groups_track_one_view_per_app_and_ignore_popouts_and_stale_closes() {
+        for (view, app) in [
+            ("dashboard-today", Some("dashboard")),
+            ("dashboard-media", Some("dashboard")),
+            ("control", Some("control")),
+            ("chat", Some("chat")),
+            ("launcher", Some("bottom")),
+            ("overview", Some("bottom")),
+            ("palette", Some("bottom")),
+            ("keybindings", Some("bottom")),
+            ("wallpaper", None),
+            ("calendar", None),
+            ("peek-network", None),
+            ("notifications", None),
+            ("tray", None),
+            ("session", None),
+        ] {
+            assert_eq!(panel_app(view), app, "{view}");
+        }
+        let groups = Groups::default();
+        for view in ["dashboard-today", "control", "calendar"] {
+            groups.set(view, true);
+        }
+        assert_eq!(groups.open(), ["control", "dashboard-today"]);
+        // A page switch is Bead's close of the old view, then the open of the new one.
+        groups.set("dashboard-today", false);
+        groups.set("dashboard-media", true);
+        // The old page's close heard late changes nothing.
+        groups.set("dashboard-today", false);
+        assert_eq!(
+            groups.open_in("dashboard").as_deref(),
+            Some("dashboard-media")
+        );
+        groups.set("dashboard-media", false);
+        assert_eq!(groups.open(), ["control"]);
+        assert_eq!(groups.open_in("dashboard"), None);
+        assert_eq!(groups.last("dashboard").as_deref(), Some("dashboard-media"));
+        assert_eq!(groups.last("bottom"), None);
+    }
 
     /// The shared panel profile owns every panel's motion: only the two toast exceptions author one.
     #[test]

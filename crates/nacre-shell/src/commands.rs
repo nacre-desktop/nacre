@@ -515,6 +515,12 @@ pub fn map_views(mut call: Call) -> Result<Call, Reply> {
         }
         return Ok(call);
     }
+    // `nacre close` closes every open panel. Bead's bare close is the popout's only, so the bar
+    // runtime, which knows the open app groups, closes them.
+    if call.target == "nacre" && call.method == "close" {
+        validate(&call)?;
+        return Ok(call);
+    }
     map(call)
 }
 #[allow(clippy::result_large_err)]

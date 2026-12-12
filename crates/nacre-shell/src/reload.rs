@@ -319,6 +319,8 @@ pub(crate) const WARM_CONTROL_BYTES: usize = 8 * bead::core::cache::MIB;
 /// centre) with their stacks and rasters, measured at 67.2 MiB (docs/specs/0231-warm-panels.md).
 /// Zero is the cold reopen of before.
 pub(crate) const WARM_SOURCE_BUDGET: usize = 80 * bead::core::cache::MIB;
+/// The host model a status dropdown hands its bar for "Open control centre" (the status kind).
+const CONTROL_OPEN: &str = "bar.control_open";
 const WIDGET_HOVER_PREVIEW_RENEW: std::time::Duration = std::time::Duration::from_millis(1500);
 const WIDGET_HOVER_PREVIEW_DEDUPE: std::time::Duration = std::time::Duration::from_millis(1400);
 fn widget_floating_action(
@@ -909,13 +911,19 @@ pub struct Runtime {
     status_pill_epoch: u64,
     status_pill_scheduled: Option<std::time::Instant>,
     status_pill_route: Option<String>,
-    /// The view of the slot's current panel (Bead's `PanelSelected`): a launcher model only reaches the launcher.
+    /// The resident panel's view (Bead's `PanelSelected`): a popout, or the launcher of a shell without app groups.
     selected_view: Option<String>,
+    /// The resident panel is open (until Bead's `PanelDismissed`).
+    popout_open: bool,
+    /// The app groups, open beside each other and beside the popout (Bead's `PanelOpened`/`PanelClosed`).
+    groups: crate::popouts::Groups,
     status_owner_dismissed: Option<(String, std::time::Instant)>,
     status_route_center: Option<f32>,
     status_route_anchor: Option<bead::wayland::PanelAnchor>,
     status_route_id: Option<String>,
     viewport_size: (u32, u32),
+    /// The frame the docked side panel's `view.width` was last sized for (`None` until the output's size arrives).
+    side_frame: Option<crate::placement::Frame>,
     popup_anchor: Option<bead::wayland::PanelAnchor>,
     popup_anchor_changed: bool,
     host_release_pending: bool,
@@ -2857,11 +2865,14 @@ impl Runtime {
             status_pill_scheduled: None,
             status_pill_route: None,
             selected_view: None,
+            popout_open: false,
+            groups: Default::default(),
             status_owner_dismissed: None,
             status_route_center: None,
             status_route_anchor: None,
             status_route_id: None,
             viewport_size: (1200, 800),
+            side_frame: None,
             popup_anchor: None,
             popup_anchor_changed: false,
             host_release_pending: false,
@@ -4195,7 +4206,15 @@ impl Runtime {
             && (launch.target_view.is_some() || self.last_launch.as_ref() == Some(&launch))
         {
             self.last_launch = None;
-            wakeup(UiEvent::CompanionVisibility(false));
+            // The launcher and the extras close only their own group; Strand, and the launcher of a shell without
+            // app groups, are the resident panel.
+            let close = Box::new(UiEvent::CompanionVisibility(false));
+            let view = launch.target_view.unwrap_or_else(|| "launcher".into());
+            wakeup(if self.groups.open_in("bottom").as_ref() == Some(&view) {
+                UiEvent::CompanionView { view, event: close }
+            } else {
+                *close
+            });
         } else {
             self.last_launch = Some(launch.clone());
             wakeup(UiEvent::ShellHidden(Some(false)));
@@ -4215,14 +4234,20 @@ impl Runtime {
                         .map_err(|_| "launcher view state unavailable")? = values.clone();
                 }
                 // Model first: a still-live launcher must hold the empty state before its first visible frame.
-                // Bead stages the model on the slot's current panel, so another view (which rejects launcher
-                // state and retires cold) gets none; a parked or cold launcher starts from the memory above.
-                if self
-                    .selected_view
-                    .as_deref()
-                    .is_none_or(|view| view == "launcher")
-                {
-                    wakeup(UiEvent::CompanionModel(values));
+                // Bead stages the model on the live source of the launcher's panel: the bottom group it shares with
+                // the extras, or the resident panel of a shell without app groups. Another view there (which
+                // rejects launcher state and retires cold) gets none; a parked or cold launcher starts from the
+                // memory above.
+                let launcher = |view: Option<String>| view.is_none_or(|view| view == "launcher");
+                if self.session.stores.get("bar.popouts") != Some(&bead::core::Value::Bool(true)) {
+                    if launcher(self.selected_view.clone()) {
+                        wakeup(UiEvent::CompanionModel(values));
+                    }
+                } else if launcher(self.groups.last("bottom")) {
+                    wakeup(UiEvent::CompanionView {
+                        view: "launcher".into(),
+                        event: Box::new(UiEvent::CompanionModel(values)),
+                    });
                 }
                 wakeup(UiEvent::CompanionVisibility(true));
             }
@@ -4628,6 +4653,33 @@ impl Runtime {
     pub fn with_trace(mut self, trace: bool) -> Self {
         self.trace = trace;
         self
+    }
+    /// The shell's one record of the open app groups, shared by every output's bar and the lip gate.
+    pub fn with_groups(mut self, groups: crate::popouts::Groups) -> Self {
+        self.groups = groups;
+        self
+    }
+    /// The docked control centre is `Frame::side_width` wide (the shared edge-to-edge rule), from the output's
+    /// width and the live frame: a frame-settings change resizes it as an output change does.
+    pub(crate) fn follow_frame(&mut self, frame: crate::placement::Frame) {
+        if self.dock_status.is_empty() || self.side_frame == Some(frame) {
+            return;
+        }
+        self.side_frame = Some(frame);
+        let side = f64::from(frame.side_width(self.viewport_size.0 as f32));
+        let values = BTreeMap::from([("view.width".into(), bead::core::Value::Number(side))]);
+        if let Ok(stores) = self.session.stores.reconcile(&values) {
+            self.session.stores = stores;
+        }
+        let _ = self.session.stores.commit(values);
+    }
+    /// A panel opened or closed: notices are held back while any open one suppresses them.
+    fn notice_panels(&self) {
+        if let Some(host) = &self.notice_host {
+            let mut open = self.groups.open();
+            open.extend(self.selected_view.clone().filter(|_| self.popout_open));
+            host.panels_changed(&open);
+        }
     }
     pub fn with_notifications(
         self,
@@ -6486,17 +6538,9 @@ impl SceneSource for Runtime {
         }
         if let Some(control) = &self.control {
             control.set_viewport(width, height);
-            // The docked control centre is `side_width` wide (the shared edge-to-edge rule).
-            if !self.dock_status.is_empty() {
-                let side = f64::from(crate::placement::Frame::current().side_width(width as f32));
-                let values =
-                    BTreeMap::from([("view.width".into(), bead::core::Value::Number(side))]);
-                if let Ok(stores) = self.session.stores.reconcile(&values) {
-                    self.session.stores = stores;
-                }
-                let _ = self.session.stores.commit(values);
-            }
         }
+        self.side_frame = None;
+        self.follow_frame(crate::placement::Frame::current());
         if let Some(chat) = &self.chat {
             chat.set_viewport(width, height);
         }
@@ -6578,6 +6622,21 @@ impl SceneSource for Runtime {
             .is_some_and(|deadline| now >= deadline)
         {
             self.reattach_hover_grace_until = None;
+        }
+        // Once the output's size is known, the side panel's width follows the live frame.
+        if self.side_frame.is_some() {
+            self.follow_frame(crate::placement::Frame::current());
+        }
+        // A dropdown's "Open control centre" row, handed to its bar (`CONTROL_OPEN`).
+        if self.bar
+            && let UiEvent::Model(values) = &event
+            && let Some(bead::core::Value::Text(kind)) = values.get(CONTROL_OPEN)
+        {
+            let events = crate::widgets::status_quick::open_control(kind, self.output.clone());
+            if let (Some(events), Some(wakeup)) = (events, &self.wakeup) {
+                events.into_iter().for_each(|event| wakeup(event));
+            }
+            return Ok(None);
         }
         if let UiEvent::PanelVisibility(open) = &event
             && let Some(duration) = self.session.motion_duration(*open)
@@ -8132,12 +8191,16 @@ impl SceneSource for Runtime {
                 .wakeup
                 .as_ref()
                 .ok_or("control event channel unavailable")?;
-            wakeup(select);
-            // A dropdown is the panel the select replaces, and Bead drops what such a panel sends next.
-            if grant == "control.open" {
-                crate::widgets::status_quick::route(model);
-            } else {
+            if self.bar {
+                wakeup(select);
                 wakeup(model);
+            } else {
+                // Only the host addresses another panel's group: the bar sends the route, and this dropdown closes.
+                wakeup(UiEvent::HostModel(BTreeMap::from([(
+                    CONTROL_OPEN.into(),
+                    bead::core::Value::Text(kind.clone()),
+                )])));
+                wakeup(UiEvent::CompanionVisibility(false));
             }
             // The press/release feedback still renders; only the dropdown route is dropped.
             host_action = None;
@@ -9428,9 +9491,6 @@ impl SceneSource for Runtime {
             | UiEvent::CanvasTranslate { .. }
             | UiEvent::CompanionAction { .. }
             | UiEvent::CompanionMotionAction { .. }
-            // B0518 app groups: no view sets `app` yet, so these never arrive.
-            | UiEvent::PanelOpened { .. }
-            | UiEvent::PanelClosed { .. }
             | UiEvent::CompanionView { .. }
             | UiEvent::HostModel(_)
             | UiEvent::ShellHidden(_)
@@ -9583,16 +9643,7 @@ impl SceneSource for Runtime {
                 // key) always reopens the overview; only a status click's model picks a section.
                 // Owner 2026-11-16: forgotten on the next open, not at the close, which slides
                 // out the page it shows.
-                // A status dropdown's "Open control centre" picks the tab instead (`status_quick::open_control`).
-                if open
-                    && !self.dock_status.is_empty()
-                    && let Some(tab) = crate::widgets::status_quick::take_routed()
-                {
-                    self.cc_home_on_open = false;
-                    values.extend(tab);
-                } else if open
-                    && std::mem::take(&mut self.cc_home_on_open)
-                    && !self.dock_status.is_empty()
+                if open && std::mem::take(&mut self.cc_home_on_open) && !self.dock_status.is_empty()
                 {
                     values.insert("cc.page".into(), bead::core::Value::Text("home".into()));
                     values.insert("cc.detail".into(), bead::core::Value::Text(String::new()));
@@ -9931,7 +9982,8 @@ impl SceneSource for Runtime {
                                 center: None,
                                 origin: None,
                             });
-                            wakeup(UiEvent::CompanionModel(BTreeMap::from([
+                            // The page is a patch to the control centre's own group, whatever else is open.
+                            let model = BTreeMap::from([
                                 (
                                     "cc.page".into(),
                                     bead::core::Value::Text(
@@ -9947,7 +9999,25 @@ impl SceneSource for Runtime {
                                     "bead.focused".into(),
                                     bead::core::Value::Text(String::new()),
                                 ),
-                            ])));
+                            ]);
+                            wakeup(UiEvent::CompanionView {
+                                view: "control".into(),
+                                event: Box::new(UiEvent::CompanionModel(model)),
+                            });
+                            bead::services::ipc::Reply::ok(call.id, serde_json::Value::Null)
+                        }
+                        // `nacre close` closes every panel: the popout and each app group.
+                        ("nacre", "close") => {
+                            let wakeup = self
+                                .wakeup
+                                .as_ref()
+                                .ok_or("panel event channel unavailable")?;
+                            let close = || Box::new(UiEvent::CompanionVisibility(false));
+                            wakeup(*close());
+                            for view in self.groups.open() {
+                                let event = close();
+                                wakeup(UiEvent::CompanionView { view, event });
+                            }
                             bead::services::ipc::Reply::ok(call.id, serde_json::Value::Null)
                         }
                         ("drawers", "toggle")
@@ -9961,15 +10031,15 @@ impl SceneSource for Runtime {
                                 .wakeup
                                 .as_ref()
                                 .ok_or("dashboard event channel unavailable")?;
-                            if request.context.panel_open
-                                && request
-                                    .context
-                                    .panel_view
-                                    .as_deref()
-                                    .and_then(crate::dashboard::Page::from_view)
-                                    .is_some()
-                            {
-                                wakeup(UiEvent::CompanionVisibility(false));
+                            // Any open page closes: Bead's toggle closes the group only on the page it shows.
+                            if let Some(view) = self.groups.open_in("dashboard") {
+                                wakeup(UiEvent::CompanionSelect {
+                                    view,
+                                    output: call.output.clone(),
+                                    toggle: true,
+                                    center: None,
+                                    origin: None,
+                                });
                             } else {
                                 wakeup(UiEvent::ShellHidden(Some(false)));
                                 wakeup(UiEvent::CompanionSelect {
@@ -9987,13 +10057,18 @@ impl SceneSource for Runtime {
                         {
                             match crate::key_routes::launcher(call) {
                                 Some(Ok(launch)) => {
-                                    let showing = request.context.panel_open
-                                        && request
-                                            .context
-                                            .panel_view
-                                            .as_deref()
-                                            .unwrap_or("launcher")
-                                            == launch.target_view.as_deref().unwrap_or("launcher");
+                                    // The launcher and the extras show in the bottom group; Strand, and the
+                                    // launcher of a shell without app groups, in the resident panel.
+                                    let view = launch.target_view.as_deref().unwrap_or("launcher");
+                                    let showing = self.groups.open_in("bottom").as_deref()
+                                        == Some(view)
+                                        || request.context.panel_open
+                                            && request
+                                                .context
+                                                .panel_view
+                                                .as_deref()
+                                                .unwrap_or("launcher")
+                                                == view;
                                     let wallpaper_open =
                                         launch.target_view.as_deref() == Some("wallpaper");
                                     self.open_launcher(launch, showing, call.output.clone())?;
@@ -10086,30 +10161,42 @@ impl SceneSource for Runtime {
                                 Some(bead::core::Value::Text(s)) => s.as_str(),
                                 _ => "",
                             };
-                            let active_view = request.context.panel_view.as_deref().unwrap_or(
+                            // Every open view: the resident panel's comes with the call (a popout, or any view
+                            // of a shell without app groups), the app groups' from the shell's own record.
+                            let resident = request.context.panel_view.as_deref().unwrap_or(
                                 if self.launcher_trigger {
                                     "launcher"
                                 } else {
                                     "sound"
                                 },
                             );
-                            let dashboard_page = crate::dashboard::Page::from_view(active_view);
-                            let wallpaper_picker_open =
-                                request.context.panel_open && active_view == "wallpaper";
-                            let launcher_open = request.context.panel_open
-                                && active_view == "launcher"
-                                || wallpaper_picker_open;
-                            let edge_menu = if request.context.panel_open
-                                && active_view != "launcher"
-                                && dashboard_page.is_none()
-                            {
-                                active_view
-                            } else {
-                                ""
-                            };
+                            let groups = self.groups.open();
+                            let last_page = self.groups.last("dashboard");
+                            let page = |view: &str| crate::dashboard::Page::from_view(view);
+                            let open: Vec<&str> = request
+                                .context
+                                .panel_open
+                                .then_some(resident)
+                                .into_iter()
+                                .chain(groups.iter().map(String::as_str))
+                                .collect();
+                            let dashboard_open = open.iter().any(|view| page(view).is_some());
+                            // The tab is the open page, else the one shown last.
+                            let dashboard_page = open
+                                .iter()
+                                .find_map(|view| page(view))
+                                .or_else(|| page(resident))
+                                .or_else(|| page(last_page.as_deref()?));
+                            let wallpaper_picker_open = open.contains(&"wallpaper");
+                            let launcher_open = open.contains(&"launcher") || wallpaper_picker_open;
+                            let edge_menu = open
+                                .iter()
+                                .find(|view| **view != "launcher" && page(view).is_none())
+                                .copied()
+                                .unwrap_or("");
                             let core_views = self.session.stores.get("bar.popouts")
                                 == Some(&bead::core::Value::Bool(true));
-                            let state = serde_json::json!({"active":snapshot.as_ref().and_then(|s|s.workspaces.iter().find(|w|w.focused||w.active)).map(|w|w.index).unwrap_or(0),"workspaces":snapshot.as_ref().map(|s|s.workspaces.len()).unwrap_or(0),"dashboard":request.context.panel_open && dashboard_page.is_some(),"edgeMenu":edge_menu,"clickEdgeMenus":false,"tab":dashboard_page.map(|page| page.tab()).unwrap_or(0),"launcher":launcher_open,"session":false,"osd":false,"controlSection":"home","feedback":false,"hidden":request.context.hidden,"left":false,"leftPinned":false,"query":view_text("launcher.search.text"),"launcherMode":if wallpaper_picker_open {"wallpaper"}else if self.launcher_trigger {view_text("launcher.mode")}else{"apps"},"launcherRoute":if wallpaper_picker_open {"picker"}else if self.launcher_trigger {view_text("launcher.route")}else{"home"},"reveal":false,"notificationsSuppressed":false,"bead":{"protocol":1,"available":if request.context.panel_configured {if core_views {vec!["bar","launcher","sound-output","calendar","network-status","bluetooth-status","battery-status","dashboard"]}else if self.launcher_trigger {vec!["bar","launcher"]}else{vec!["bar","sound-output"]}}else{vec!["bar"]},"panelOpen":request.context.panel_open}});
+                            let state = serde_json::json!({"active":snapshot.as_ref().and_then(|s|s.workspaces.iter().find(|w|w.focused||w.active)).map(|w|w.index).unwrap_or(0),"workspaces":snapshot.as_ref().map(|s|s.workspaces.len()).unwrap_or(0),"dashboard":dashboard_open,"edgeMenu":edge_menu,"clickEdgeMenus":false,"tab":dashboard_page.map(|page| page.tab()).unwrap_or(0),"launcher":launcher_open,"session":false,"osd":false,"controlSection":"home","feedback":false,"hidden":request.context.hidden,"left":false,"leftPinned":false,"query":view_text("launcher.search.text"),"launcherMode":if wallpaper_picker_open {"wallpaper"}else if self.launcher_trigger {view_text("launcher.mode")}else{"apps"},"launcherRoute":if wallpaper_picker_open {"picker"}else if self.launcher_trigger {view_text("launcher.route")}else{"home"},"reveal":false,"notificationsSuppressed":false,"bead":{"protocol":1,"available":if request.context.panel_configured {if core_views {vec!["bar","launcher","sound-output","calendar","network-status","bluetooth-status","battery-status","dashboard"]}else if self.launcher_trigger {vec!["bar","launcher"]}else{vec!["bar","sound-output"]}}else{vec!["bar"]},"panelOpen":!open.is_empty()}});
                             #[cfg(all(feature = "trace", target_os = "linux", target_env = "gnu"))]
                             let state = {
                                 let mut state = state;
@@ -10245,10 +10332,24 @@ impl SceneSource for Runtime {
                 }
                 self.publish_status_pill()?
             }
-            UiEvent::PanelDismissed => {
-                if let Some(host) = &self.notice_host {
-                    host.panel_changed(None);
+            // An app group opened, switched views (closed, then opened) or closed. It never replaces the popout,
+            // so a status route stays.
+            UiEvent::PanelOpened { view } => {
+                self.groups.set(&view, true);
+                self.notice_panels();
+                None
+            }
+            UiEvent::PanelClosed { view } => {
+                self.groups.set(&view, false);
+                if crate::popouts::panel_app(&view) == Some("bottom") {
+                    self.last_launch = None;
                 }
+                self.notice_panels();
+                None
+            }
+            UiEvent::PanelDismissed => {
+                self.popout_open = false;
+                self.notice_panels();
                 self.last_launch = None;
                 if self.status_pill_route.is_some() {
                     if let Some(owner) = self.status_pill.panel().map(String::from) {
@@ -10265,9 +10366,8 @@ impl SceneSource for Runtime {
             UiEvent::PanelNavigated(_) => None,
             UiEvent::PanelSelected(view) => {
                 self.selected_view = Some(view.clone());
-                if let Some(host) = &self.notice_host {
-                    host.panel_changed(Some(&view));
-                }
+                self.popout_open = true;
+                self.notice_panels();
                 if self
                     .status_pill_route
                     .as_deref()

@@ -539,6 +539,12 @@ fn calendar_source_recovers_without_overwriting_a_browsed_month() -> Result<()> 
 
 /// Records the host events a test routes. Background watchers (panels, wallpaper luma,
 /// graphs) send `Model` wakeups at any time, which raced the exact event checks under load.
+/// A launcher model addressed to the launcher's own group (never the popout or another app's group).
+fn launcher_model(event: &bead::wayland::UiEvent) -> bool {
+    use bead::wayland::UiEvent;
+    matches!(event, UiEvent::CompanionView { view, event }
+        if view == "launcher" && matches!(**event, UiEvent::CompanionModel(_)))
+}
 fn routed(
     events: &std::sync::Arc<std::sync::Mutex<Vec<bead::wayland::UiEvent>>>,
 ) -> Box<dyn Fn(bead::wayland::UiEvent) + Send + Sync> {
@@ -3771,8 +3777,27 @@ fn status_pill_click_routes_switch_escape_and_reopen() -> Result<()> {
         let events = events.lock().unwrap();
         assert!(
             events.iter().any(|event| matches!(event,
-                UiEvent::CompanionModel(model) if model.get("cc.detail") == Some(&Value::Text("session".into())))),
+                UiEvent::CompanionView { view, event } if view == "control" && matches!(&**event,
+                    UiEvent::CompanionModel(model) if model.get("cc.detail") == Some(&Value::Text("session".into()))))),
             "session: {events:?}"
+        );
+    }
+    // A dropdown's "Open control centre" row hands the bar its kind (a panel cannot address another panel's
+    // group): the bar opens the control centre and patches its group with the kind's tab.
+    events.lock().unwrap().clear();
+    runtime.stage(UiEvent::Model(BTreeMap::from([(
+        "bar.control_open".into(),
+        Value::Text("network".into()),
+    )])))?;
+    {
+        let events = events.lock().unwrap();
+        assert!(
+            matches!(events.as_slice(), [
+                UiEvent::CompanionSelect { view: opened, toggle: false, .. },
+                UiEvent::CompanionView { view, event },
+            ] if opened == "control" && view == "control" && matches!(&**event,
+                UiEvent::CompanionModel(model) if model.get("cc.detail") == Some(&Value::Text("connect".into())))),
+            "relay: {events:?}"
         );
     }
     host.stop();
@@ -3973,9 +3998,9 @@ fn owner_key_routes_open_the_launcher_with_routes_and_toggle_like_qml() -> Resul
             events.lock().unwrap().as_slice(),
             [
                 UiEvent::ShellHidden(Some(false)),
-                UiEvent::CompanionModel(_),
+                model,
                 UiEvent::CompanionVisibility(true)
-            ]
+            ] if launcher_model(model)
         ));
         assert_eq!(route(&memory), Value::Text("power".into()));
     }
@@ -4004,10 +4029,10 @@ fn owner_key_routes_open_the_launcher_with_routes_and_toggle_like_qml() -> Resul
         events.lock().unwrap().as_slice(),
         [
             UiEvent::ShellHidden(Some(false)),
-            UiEvent::CompanionModel(_),
+            model,
             UiEvent::CompanionVisibility(true),
             UiEvent::CompanionVisibility(false)
-        ]
+        ] if launcher_model(model)
     ));
     // Super+V is the clipboard route and a different request replaces the launcher.
     events.lock().unwrap().clear();
@@ -4017,9 +4042,9 @@ fn owner_key_routes_open_the_launcher_with_routes_and_toggle_like_qml() -> Resul
         events.lock().unwrap().as_slice(),
         [
             UiEvent::ShellHidden(Some(false)),
-            UiEvent::CompanionModel(_),
+            model,
             UiEvent::CompanionVisibility(true)
-        ]
+        ] if launcher_model(model)
     ));
     // Refused or unpublished routes fail explicitly and leave the launcher alone.
     events.lock().unwrap().clear();
@@ -5462,9 +5487,10 @@ fn every_output_bar_lights_its_own_current_stack() -> Result<()> {
     Ok(())
 }
 
-/// Bead stages a launcher model on the slot's current panel: opened over the control centre, the launcher
-/// must send none (the control view rejects launcher state and Bead then retires it cold, B0409), and start
-/// from its memory instead; over a live launcher the model still comes first.
+/// Bead stages a launcher model on the bottom group's live source: opened over an extra there, the launcher
+/// must send none (the extra rejects launcher state and Bead then retires it cold, B0409), and start
+/// from its memory instead; over a live launcher the model still comes first, addressed to the launcher's
+/// group whatever else is open.
 #[test]
 fn a_launcher_opened_over_another_view_sends_it_no_launcher_model() -> Result<()> {
     use bead::wayland::{CommandContext, Remote, SceneSource, UiEvent};
@@ -5500,10 +5526,20 @@ fn a_launcher_opened_over_another_view_sends_it_no_launcher_model() -> Result<()
         );
         Ok(())
     };
-    runtime.stage(UiEvent::PanelSelected("control".into()))?;
-    events.lock().unwrap().clear();
-    send(&mut runtime, "control")?;
-    {
+    let view = |view: &str| view.to_owned();
+    // The Overview holds the bottom group, open and then closed but still live.
+    for open in [true, false] {
+        runtime.stage(if open {
+            UiEvent::PanelOpened {
+                view: view("overview"),
+            }
+        } else {
+            UiEvent::PanelClosed {
+                view: view("overview"),
+            }
+        })?;
+        events.lock().unwrap().clear();
+        send(&mut runtime, "calendar")?;
         let events = events.lock().unwrap();
         assert!(
             matches!(
@@ -5513,7 +5549,7 @@ fn a_launcher_opened_over_another_view_sends_it_no_launcher_model() -> Result<()
                     UiEvent::CompanionVisibility(true)
                 ]
             ),
-            "no launcher model reaches the control centre: {events:?}"
+            "no launcher model reaches the Overview: {events:?}"
         );
     }
     assert_eq!(
@@ -5521,16 +5557,20 @@ fn a_launcher_opened_over_another_view_sends_it_no_launcher_model() -> Result<()
         Value::Text("power".into()),
         "the launcher starts from its memory"
     );
-    runtime.stage(UiEvent::PanelSelected("launcher".into()))?;
+    // The launcher holds it, beside the open control centre and a popout: the model goes to the launcher alone.
+    for opened in ["launcher", "control"] {
+        runtime.stage(UiEvent::PanelOpened { view: view(opened) })?;
+    }
+    runtime.stage(UiEvent::PanelSelected("calendar".into()))?;
     events.lock().unwrap().clear();
-    send(&mut runtime, "launcher")?;
+    send(&mut runtime, "calendar")?;
     assert!(matches!(
         events.lock().unwrap().as_slice(),
         [
             UiEvent::ShellHidden(Some(false)),
-            UiEvent::CompanionModel(_),
+            model,
             UiEvent::CompanionVisibility(true)
-        ]
+        ] if launcher_model(model)
     ));
     Ok(())
 }

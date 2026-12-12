@@ -1109,10 +1109,10 @@ impl Notices for Service {
         publish(&self.shared);
         Box::new(Lease(id, Arc::downgrade(&self.shared)))
     }
-    fn panel_changed(&self, view: Option<&str>) {
+    fn panels_changed(&self, views: &[String]) {
         {
             let mut g = self.shared.lock();
-            let other = view.is_some_and(|v| suppresses(&g.coexist, v));
+            let other = views.iter().any(|v| suppresses(&g.coexist, v));
             if g.other_panel == other {
                 return;
             }

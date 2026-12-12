@@ -615,6 +615,7 @@ fn start(
     }
     let gate = shell_control::Gate::new();
     gate.publish_live();
+    let groups = gate.groups();
     let niri_session = std::env::var("NACRE_COMPOSITOR").as_deref() == Ok("niri")
         || std::env::var_os("NIRI_SOCKET").is_some();
     let (edge_cue_sender, edge_cue_channel) = if niri_session && register_ui_provider {
@@ -1020,13 +1021,13 @@ fn start(
             let names = views.keys().cloned().collect();
             views.insert(
                 "control".into(),
-                widgets::status_quick::opens_routed(popouts::control_center(
+                popouts::control_center(
                     client.clone(),
                     palette.clone(),
                     colors.clone(),
                     names,
                     panel_trace,
-                )?),
+                )?,
             );
             views.insert(
                 "peek-notifications".into(),
@@ -1100,7 +1101,9 @@ fn start(
                 primary.renderer = renderer;
             }
         }
-        for view in views.values_mut() {
+        for (name, view) in &mut views {
+            // Panel apps (dashboard, control centre, launcher and extras) open as groups that coexist.
+            view.app = popouts::panel_app(name).map(str::to_owned);
             placement::grow_fallback(&mut view.fallback);
         }
         // Drag guides are transient utility surfaces; keep their CPU renderer
@@ -1260,12 +1263,15 @@ fn start(
             let shared_desktop = shared_desktop.clone();
             let desktop_owner = desktop_owner.clone();
             let worker_fallback = fallback.clone();
+            let groups = groups.clone();
             let factory: bead::wayland::worker::Factory = Box::new(move || {
                 let result =
                 (|| -> Result<Box<dyn bead::wayland::SceneSource>, Box<dyn std::error::Error>> {
                     let session =
                         bead::ui::Session::new("shell".into(), entry, palette.clone(), colors, fallback);
-                    let runtime = reload::Runtime::for_output(session, output).with_trace(trace);
+                    let runtime = reload::Runtime::for_output(session, output)
+                        .with_trace(trace)
+                        .with_groups(groups);
                     let runtime = if let Some(warmer) = wallpaper_warmer {
                         runtime.with_wallpaper_warmer(warmer)
                     } else {
@@ -1631,7 +1637,12 @@ fn prewarm_panels(
                 let panel_open = call_panel("state", vec![])
                     .ok()
                     .and_then(|r| r.result)
-                    .is_none_or(|state| state["target_open"] != false);
+                    .is_none_or(|state| {
+                        // The popout, or any app group.
+                        let mut groups = state["groups"].as_array().into_iter().flatten();
+                        state["target_open"] != false
+                            || groups.any(|group| group["target_open"] != false)
+                    });
                 match next_prewarm(
                     start.elapsed(),
                     last_send,

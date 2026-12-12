@@ -4133,8 +4133,8 @@ fn lab_view(
 }
 
 /// D.1: a click on a quick dropdown's "Open control centre" row, with the control centre closed, opens it on the
-/// kind's tab with the tab's data. The dropdown is the panel the select replaces, and Bead drops what a replaced
-/// panel sends next, so the centre hears only its open here: no model follows the select.
+/// kind's tab with the tab's data. A panel's model never reaches another panel's group, so the dropdown hands
+/// its bar the kind and the bar sends the select and the model to the centre's group.
 #[tokio::test]
 async fn open_control_centre_rows_open_the_closed_centre_on_their_tab() -> bead_test::Result<()> {
     use bead::wayland::{SceneSource, UiEvent};
@@ -4169,26 +4169,61 @@ async fn open_control_centre_rows_open_the_closed_centre_on_their_tab() -> bead_
             dropdown.stage(UiEvent::Model(BTreeMap::new()))?;
             dropdown.commit();
         }
+        // One click (press and release) hands the bar the kind once and closes the dropdown: only the bar
+        // addresses the control centre's group, with one select and one model (`open_control`).
+        let mut click = || -> bead_test::Result<BTreeMap<String, Value>> {
+            sent.lock().unwrap().clear();
+            click_node(&mut dropdown, "open-control.row")?;
+            let mut routed = sent.lock().unwrap().drain(..).collect::<Vec<_>>();
+            routed.retain(|event| {
+                matches!(
+                    event,
+                    UiEvent::HostModel(_)
+                        | UiEvent::CompanionVisibility(_)
+                        | UiEvent::CompanionSelect { .. }
+                        | UiEvent::CompanionView { .. }
+                        | UiEvent::CompanionModel(_)
+                )
+            });
+            let [
+                UiEvent::HostModel(handed),
+                UiEvent::CompanionVisibility(false),
+            ] = routed.as_slice()
+            else {
+                return Err(format!("{kind}: routed {} events", routed.len()).into());
+            };
+            let Some(Value::Text(handed)) = handed.get("bar.control_open") else {
+                return Err(format!("{kind}: no kind handed to the bar").into());
+            };
+            let Some(
+                [
+                    UiEvent::CompanionSelect {
+                        view,
+                        toggle: false,
+                        ..
+                    },
+                    UiEvent::CompanionView { view: group, event },
+                ],
+            ) = crate::widgets::status_quick::open_control(handed, None)
+            else {
+                return Err(format!("{kind}: no route for {handed}").into());
+            };
+            let UiEvent::CompanionModel(model) = *event else {
+                return Err(format!("{kind}: no model").into());
+            };
+            assert_eq!(
+                (view.as_str(), group.as_str()),
+                ("control", "control"),
+                "{kind}"
+            );
+            Ok(model)
+        };
+        // The centre is closed: the select opens it, then the model picks the tab.
+        let model = click()?;
         centre.stage(UiEvent::PanelVisibility(false))?;
         centre.commit();
-        // One click (press and release) is one select, and nothing after it.
-        click_node(&mut dropdown, "open-control.row")?;
-        let mut routed = sent.lock().unwrap().drain(..).collect::<Vec<_>>();
-        routed.retain(|event| {
-            matches!(
-                event,
-                UiEvent::CompanionSelect { .. }
-                    | UiEvent::CompanionModel(_)
-                    | UiEvent::CompanionView { .. }
-            )
-        });
-        assert!(
-            matches!(routed.as_slice(), [UiEvent::CompanionSelect { view, toggle: false, .. }] if view == "control"),
-            "{kind}: routed {} events",
-            routed.len()
-        );
-        // The select opens the (warm) centre.
         centre.stage(UiEvent::PanelVisibility(true))?;
+        centre.stage(UiEvent::Model(model))?;
         centre.commit();
         let stores = &centre.session.stores;
         assert_eq!(stores.get("panel.open"), Some(&Value::Bool(true)), "{kind}");
@@ -4203,6 +4238,14 @@ async fn open_control_centre_rows_open_the_closed_centre_on_their_tab() -> bead_
         assert!(
             centre.active_status().is_some(),
             "{kind}: {tab} has its data"
+        );
+        // The same row again: the section is on screen, so the centre closes.
+        centre.stage(UiEvent::Model(click()?))?;
+        centre.commit();
+        assert_eq!(
+            centre.session.stores.get("panel.open"),
+            Some(&Value::Bool(false)),
+            "{kind}"
         );
         // The tab was for that open only: the lip's next open is the overview again.
         centre.stage(UiEvent::PanelVisibility(false))?;
@@ -4219,8 +4262,9 @@ async fn open_control_centre_rows_open_the_closed_centre_on_their_tab() -> bead_
     Ok(())
 }
 
-/// The same row with no warm control centre (before its prewarm, or evicted): the view built for the open starts
-/// on the routed tab, and the open's `PanelVisibility(true)` keeps it instead of resetting to the overview.
+/// The same row with no warm control centre (before its prewarm, or evicted): the centre is built for the open,
+/// and the bar's model reaches it before any `PanelVisibility(true)`, which keeps the tab instead of resetting to
+/// the overview.
 #[tokio::test]
 async fn a_cold_control_centre_opens_on_the_routed_tab() -> bead_test::Result<()> {
     use bead::wayland::{SceneSource, UiEvent};
@@ -4228,14 +4272,22 @@ async fn a_cold_control_centre_opens_on_the_routed_tab() -> bead_test::Result<()
     methods.push("power.set_profile");
     let lab = lab(&methods).await;
     let control = control_for(&lab).await;
-    let [_, model] =
-        crate::widgets::status_quick::open_control("battery", None).ok_or("battery routes")?;
-    crate::widgets::status_quick::route(model);
+    let Some([_, UiEvent::CompanionView { event, .. }]) =
+        crate::widgets::status_quick::open_control("battery", None)
+    else {
+        return Err("battery routes no model to the control centre's group".into());
+    };
+    let UiEvent::CompanionModel(model) = *event else {
+        return Err("no model".into());
+    };
     let mut centre = lab_view(&lab, "control/main.luau", Some(control))?;
     centre.isolate_state(&lab.dir.join("open-control-cold"));
-    crate::widgets::status_quick::start_routed(&mut *centre, true)?;
     centre.services(Box::new(|_| {}));
+    // A cold open's first event is its Reload (the worker commits each stage before the next); the bar's
+    // model follows the select.
     centre.stage(UiEvent::Reload)?;
+    centre.commit();
+    centre.stage(UiEvent::Model(model))?;
     centre.commit();
     let system = Some(&Value::Text("system".into()));
     assert_eq!(centre.session.stores.get("cc.detail"), system);
@@ -4243,7 +4295,42 @@ async fn a_cold_control_centre_opens_on_the_routed_tab() -> bead_test::Result<()
     centre.commit();
     assert_eq!(centre.session.stores.get("cc.detail"), system);
     assert!(centre.active_status().is_some(), "System has its data");
-    assert_eq!(crate::widgets::status_quick::take_routed(), None);
+    drop(lab);
+    Ok(())
+}
+
+/// The docked control centre is `Frame::side_width` wide: from the output once its size arrives, and again from
+/// the live frame when the frame settings change (Bead reports a viewport only when the output changes).
+#[tokio::test]
+async fn the_docked_width_follows_the_output_and_a_frame_settings_change() -> bead_test::Result<()>
+{
+    use crate::placement::{Frame, FrameSettings};
+    use bead::wayland::SceneSource;
+    let methods = ALL.to_vec();
+    let lab = lab(&methods).await;
+    let mut centre = lab_view(&lab, "control/main.luau", Some(control_for(&lab).await))?;
+    let width = |centre: &crate::reload::Runtime| match centre.session.stores.get("view.width") {
+        Some(Value::Number(width)) => *width as f32,
+        other => panic!("{other:?}"),
+    };
+    let frame = Frame::current();
+    let thick = Frame::from_settings(&FrameSettings {
+        width: 60.,
+        rounding: 25.,
+        left: true,
+        right: true,
+        bottom: true,
+        top: true,
+        bar: true,
+        border: true,
+    });
+    assert_ne!(thick.side_width(1920.), frame.side_width(1920.));
+    centre.viewport(1920, 1200);
+    assert_eq!(width(&centre), frame.side_width(1920.));
+    centre.follow_frame(thick);
+    assert_eq!(width(&centre), thick.side_width(1920.));
+    centre.viewport(2560, 1440);
+    assert_eq!(width(&centre), frame.side_width(2560.));
     drop(lab);
     Ok(())
 }
