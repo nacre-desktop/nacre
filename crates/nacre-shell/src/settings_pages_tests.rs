@@ -1531,6 +1531,9 @@ async fn bluetooth_page_powers_scans_pairs_connects_and_forgets_known_devices_on
         l.call().await,
         ("bluetooth.connect".into(), json!({"device": "dev_2"}))
     );
+    // A slow connect has its own ticket: the next press (here the scan switch) is not dropped.
+    settings.act("do:bt-scan|hci0|on", "", wake());
+    assert_eq!(l.call().await.0, "bluetooth.set_discovery");
     let pause = || async {
         for _ in 0..100 {
             settings.project(&at);
@@ -2249,7 +2252,7 @@ async fn displays_page_sends_the_exact_contract_calls_and_nothing_unpublished() 
     settings.act("do:disp-mode|DP-1|1", "", wake());
     assert_eq!(
         l.call().await.1,
-        json!({"output": "DP-1", "scale": 1.0, "mode": "1920x1080@144.000Hz"})
+        json!({"output": "DP-1", "mode": "1920x1080@144.000Hz"})
     );
     settle_calls(&settings, &at).await;
     // Nothing the topic does not list reaches the wire: mirror (niri), unknown output, scale,

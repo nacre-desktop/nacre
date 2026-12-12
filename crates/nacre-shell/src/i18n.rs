@@ -35,8 +35,9 @@ pub fn tr_n(id: &str, count: u64, args: &[(&str, &str)]) -> String {
 mod tests {
     use std::{collections::BTreeSet, fs, path::Path};
 
-    const SURFACES: [&str; 13] = [
+    const SURFACES: [&str; 14] = [
         "bar",
+        "extras",
         "panel",
         "dashboard",
         "launcher",

@@ -1250,7 +1250,8 @@ impl Settings {
         for (id, device) in entities(&bt["devices"]) {
             let connected = device["connected"] == true;
             let pairing = state.pairing == id;
-            let idle = editable && device["pairing"] != true && !pairing;
+            let linking = state.bt_links.iter().any(|(link, _)| link == id);
+            let idle = editable && device["pairing"] != true && !pairing && !linking;
             let title = short(device["name"].as_str().unwrap_or(id), 48);
             let row = format!("btdev:{id}");
             if device["paired"] != true {
@@ -1305,6 +1306,7 @@ impl Settings {
             };
             let mut row = device_row(row, "bluetooth", &title, detail, tags, buttons);
             row["enabled"] = idle.into();
+            row["busy"] = linking.into();
             // Trust and Forget are rare: they sit behind the row's overflow button.
             row["more"] = json!([
                 opt(
@@ -1916,6 +1918,22 @@ impl Settings {
             {
                 state.pair_reply = None;
             }
+            let mut links = std::mem::take(&mut state.bt_links);
+            links.retain_mut(|(id, ticket)| match ticket.try_take() {
+                None => true,
+                Some(Ok(_)) => false,
+                Some(Err(e)) => {
+                    state.failed = format!("btdev:{id}");
+                    let reason = short(&e.message, 160);
+                    state.message = if reason.is_empty() {
+                        "bead.settings.action-failed".into()
+                    } else {
+                        reason
+                    };
+                    false
+                }
+            });
+            state.bt_links = links;
             let State {
                 fonts, fonts_fetch, ..
             } = &mut *state;
@@ -2337,7 +2355,9 @@ impl Settings {
             "wifi" if a == "on" || a == "off" => {
                 self.call("network.set_wifi", json!({"enabled": a == "on"}), wake, "");
             }
-            "net-connect" => self.net_connect(a, "", wake),
+            "net-connect" => {
+                self.net_connect(a, "", wake);
+            }
             "net-join" => {
                 let joining = {
                     let state = self.state.borrow();
@@ -2348,9 +2368,12 @@ impl Settings {
                         .unwrap_or_default()
                 };
                 let secret = std::mem::take(&mut self.state.borrow_mut().secret);
-                self.net_connect(&joining, &secret, wake);
-                changes.insert("settings.secret".into(), Value::Text(String::new()));
-                changes.insert("settings.reveal".into(), Value::Bool(false));
+                if self.net_connect(&joining, &secret, wake) {
+                    changes.insert("settings.secret".into(), Value::Text(String::new()));
+                    changes.insert("settings.reveal".into(), Value::Bool(false));
+                } else {
+                    self.state.borrow_mut().secret = secret;
+                }
             }
             "reveal" => {
                 let mut state = self.state.borrow_mut();
@@ -2387,7 +2410,13 @@ impl Settings {
                 } else {
                     "bluetooth.disconnect"
                 };
-                self.call_at(&format!("btdev:{a}"), method, json!({"device": a}), wake);
+                let linking = self.state.borrow().bt_links.iter().any(|(id, _)| id == a);
+                if !linking {
+                    match self.begin_read(method, json!({"device": a})) {
+                        Some(ticket) => self.state.borrow_mut().bt_links.push((a.into(), ticket)),
+                        None => self.say("bead.settings.unavailable-now"),
+                    }
+                }
             }
             _ => {}
         }
@@ -2458,42 +2487,41 @@ impl Settings {
     }
 
     /// Join an access point: open and saved ones at once, a secured new one asks for the password
-    /// first. The password is sent once and never kept.
-    fn net_connect(&self, id: &str, secret: &str, wake: CallWake) {
+    /// first. The password is sent once and never kept. Returns false only when another call was
+    /// in flight, so nothing was sent and the typed password should stay.
+    fn net_connect(&self, id: &str, secret: &str, wake: CallWake) -> bool {
         let Some(net) = self.topic("network") else {
-            return;
+            return true;
         };
         let Some(ap) = net["access_points"]["items"].get(id) else {
-            return;
+            return true;
         };
         let device = ap["device"].clone();
         if !device.is_string() {
-            return;
+            return true;
         }
         let saved = ap["connection"].is_string();
         if ap["secured"] == true && !saved && secret.is_empty() {
             let mut state = self.state.borrow_mut();
             state.joining = id.into();
-            return;
+            return true;
         }
         let mut params = json!({"device": device, "target": {"kind": "access_point", "id": id}});
         if !secret.is_empty() {
             params["secret"] = json!(secret);
         }
-        self.state.borrow_mut().joining.clear();
-        self.call_at(&format!("ap:{id}"), "network.connect", params, wake.clone());
-        let mut state = self.state.borrow_mut();
-        state.joined = state
-            .pending
-            .is_some()
-            .then(|| (id.into(), std::time::Instant::now() + JOIN_WAIT));
-        if state.joined.is_some() {
-            // Wake the page at the deadline so the row stops reading "Connecting…" on its own.
-            std::thread::spawn(move || {
-                std::thread::sleep(JOIN_WAIT + Duration::from_millis(20));
-                wake();
-            });
+        if !self.call_at(&format!("ap:{id}"), "network.connect", params, wake.clone()) {
+            return false;
         }
+        let mut state = self.state.borrow_mut();
+        state.joining.clear();
+        state.joined = Some((id.into(), std::time::Instant::now() + JOIN_WAIT));
+        // Wake the page at the deadline so the row stops reading "Connecting…" on its own.
+        std::thread::spawn(move || {
+            std::thread::sleep(JOIN_WAIT + Duration::from_millis(20));
+            wake();
+        });
+        true
     }
 }
 

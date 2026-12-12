@@ -537,6 +537,9 @@ struct State {
     /// prompt, and whether the user gave the pairing up (its failure is then not reported).
     pairing: String,
     pair_reply: Option<CallTicket>,
+    /// Device connect/disconnect calls in flight (BlueZ may take 30 s): one per device, apart from
+    /// `pending`, so a slow headset does not freeze the rest of Settings.
+    bt_links: Vec<(String, CallTicket)>,
     pair_cancelled: bool,
     /// About: the health details are open.
     expanded: bool,

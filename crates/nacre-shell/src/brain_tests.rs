@@ -471,13 +471,17 @@ fn deep_links_open_the_reader_by_id_or_path() {
 
 #[test]
 fn a_full_history_drops_its_oldest_entry() {
-    let full = (0..64).map(|i| json!({"screen":"note","note":format!("n{i}"),"path":"","scope":""}));
+    let full =
+        (0..64).map(|i| json!({"screen":"note","note":format!("n{i}"),"path":"","scope":""}));
     let opened = brain().act(
         &format!("open:{}|a.md", note_id(1)),
         &stores(&[("brain.history", Value::list(full.collect::<Vec<_>>()))]),
     );
     let history = list(&opened, "brain.history");
-    assert_eq!((history.len(), history[0]["note"].as_str()), (64, Some("n1")));
+    assert_eq!(
+        (history.len(), history[0]["note"].as_str()),
+        (64, Some("n1"))
+    );
 }
 
 #[test]

@@ -714,7 +714,7 @@ struct Spectrum {
     want: u8,
     rate: std::sync::Arc<std::sync::atomic::AtomicU8>,
     /// Held until sent: dropping a queued ticket cancels its call.
-    call: Option<crate::nacre_source::CallTicket>,
+    call: Option<(crate::nacre_source::CallTicket, u8)>,
 }
 impl Spectrum {
     fn lease(client: &crate::nacre_source::Client, wakeup: &Wakeup) -> Option<Self> {
@@ -742,13 +742,22 @@ impl Spectrum {
     /// that reaches it before the subscription, and the link may send them in either order.
     fn configure(&mut self, client: &crate::nacre_source::Client) {
         use std::sync::atomic::Ordering;
+        // The rate counts as set only when the daemon said yes; a failed call is sent again.
+        if let Some((ticket, rate)) = &mut self.call {
+            let Some(reply) = ticket.try_take() else {
+                return;
+            };
+            if reply.is_ok() {
+                self.rate.store(*rate, Ordering::Release);
+            }
+            self.call = None;
+        }
         if self.rate.load(Ordering::Acquire) == self.want || !self.topic.snapshot().connected {
             return;
         }
         let Some(boot) = client.status().boot.clone() else {
             return;
         };
-        self.rate.store(self.want, Ordering::Release);
         self.call = client
             .begin_call(
                 "audio.spectrum.configure".into(),
@@ -757,7 +766,8 @@ impl Spectrum {
                 crate::nacre_source::CallGuard { boot, version: 1 },
                 None,
             )
-            .ok();
+            .ok()
+            .map(|ticket| (ticket, self.want));
     }
     /// The 32 band bytes, low to high, when they arrive from a connected, available topic.
     fn bands(&self) -> Option<Vec<u8>> {
