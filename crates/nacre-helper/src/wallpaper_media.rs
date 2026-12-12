@@ -839,7 +839,9 @@ impl Media {
         let mut attempted = 0usize;
         let inputs = self.marker_inputs()?;
         fs::create_dir_all(&self.library)?;
-        // A read-only library still lists, and an unreadable subfolder is skipped.
+        // A read-only library still lists, and an unreadable subfolder is skipped; an unreadable
+        // library fails here, since an empty picker would hide it.
+        fs::read_dir(&self.library)?;
         let _ = fs::create_dir_all(self.library.join("Dynamic"));
         let mut entries = walkdir::WalkDir::new(&self.library)
             .min_depth(1)
@@ -2574,6 +2576,11 @@ mod thumbnail_cache_tests {
         fs::set_permissions(&media.library, fs::Permissions::from_mode(0o755))?;
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o755))?;
         assert_eq!(catalogue?["entries"].as_array().map(Vec::len), Some(1));
+        fs::set_permissions(&media.library, fs::Permissions::from_mode(0o000))?;
+        let unreadable = media.catalog_with_ids(Some(&[]));
+        fs::set_permissions(&media.library, fs::Permissions::from_mode(0o755))?;
+        // Root reads any folder.
+        assert!(unreadable.is_err() || nix::unistd::getuid().is_root());
         Ok(())
     }
 
