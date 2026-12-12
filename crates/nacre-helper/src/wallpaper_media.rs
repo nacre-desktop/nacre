@@ -839,16 +839,13 @@ impl Media {
         let mut attempted = 0usize;
         let inputs = self.marker_inputs()?;
         fs::create_dir_all(&self.library)?;
-        fs::create_dir_all(self.library.join("Dynamic"))?;
+        // A read-only library still lists, and an unreadable subfolder is skipped.
+        let _ = fs::create_dir_all(self.library.join("Dynamic"));
         let mut entries = walkdir::WalkDir::new(&self.library)
             .min_depth(1)
             .into_iter()
-            .map(|entry| {
-                entry
-                    .map(|entry| entry.path().to_owned())
-                    .map_err(Into::into)
-            })
-            .collect::<Result<Vec<_>>>()?;
+            .filter_map(|entry| Some(entry.ok()?.into_path()))
+            .collect::<Vec<_>>();
         entries.sort_by_key(|path| path.to_string_lossy().case_fold().collect::<String>());
         let (mut rows, mut errors) = (Vec::new(), Vec::new());
         let requested = ids.map(|ids| {
@@ -2530,6 +2527,22 @@ mod thumbnail_cache_tests {
         );
         // Later calls reach the rest: the shell retries missing thumbnails.
         assert_eq!(made(&media.catalog_within(Some(&ids), None)?), 3);
+        Ok(())
+    }
+
+    #[test]
+    fn an_unreadable_subfolder_or_a_read_only_library_still_lists() -> Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        let (_home, media) = media_fixture()?;
+        image::DynamicImage::new_rgb8(4, 4).save(media.library.join("wall.png"))?;
+        let locked = media.library.join("lost+found");
+        fs::create_dir(&locked)?;
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000))?;
+        fs::set_permissions(&media.library, fs::Permissions::from_mode(0o555))?;
+        let catalogue = media.catalog_with_ids(Some(&[]));
+        fs::set_permissions(&media.library, fs::Permissions::from_mode(0o755))?;
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755))?;
+        assert_eq!(catalogue?["entries"].as_array().map(Vec::len), Some(1));
         Ok(())
     }
 

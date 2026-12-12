@@ -101,8 +101,9 @@ impl Watcher {
             wanted.extend(selected.ancestors().skip(1).map(Path::to_path_buf));
         }
         if self.root.is_dir() {
-            for entry in walkdir::WalkDir::new(&self.root).follow_links(false) {
-                let entry = entry?;
+            let walk = walkdir::WalkDir::new(&self.root).follow_links(false);
+            // An unreadable subfolder (a root-owned lost+found) is skipped.
+            for entry in walk.into_iter().filter_map(std::result::Result::ok) {
                 if entry.file_type().is_dir() && !entry.path().is_symlink() {
                     wanted.insert(entry.into_path());
                 }
@@ -517,6 +518,31 @@ mod tests {
             watcher.apply(vec![(2, 0x80, OsString::from("wall.png"))], &mut previous)?,
             0x80
         );
+        Ok(())
+    }
+
+    #[test]
+    fn an_unreadable_library_subfolder_does_not_stop_the_watch() -> Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        let home = tempfile::tempdir()?;
+        let root = home.path().join("images");
+        let locked = root.join("lost+found");
+        fs::create_dir_all(&locked)?;
+        let mut watcher = Watcher {
+            presentation: false,
+            root: root.clone(),
+            scheme: home.path().join("state/scheme.json"),
+            selected: None,
+            engines: Vec::new(),
+            config: home.path().join("config"),
+            fd: inotify::init(inotify::CreateFlags::NONBLOCK | inotify::CreateFlags::CLOEXEC)?,
+            paths: BTreeMap::new(),
+        };
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000))?;
+        let scanned = watcher.rescan();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755))?;
+        scanned?;
+        assert!(watcher.paths.values().any(|path| path == &root));
         Ok(())
     }
 }
