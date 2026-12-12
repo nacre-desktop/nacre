@@ -42,7 +42,7 @@ fn home() -> Result<PathBuf> {
         .map(PathBuf::from)
         .ok_or_else(|| err("HOME is not set"))
 }
-fn executable(name: &str) -> Option<PathBuf> {
+pub(crate) fn executable(name: &str) -> Option<PathBuf> {
     env::split_paths(&env::var_os("PATH")?)
         .map(|path| path.join(name))
         .find(|path| {

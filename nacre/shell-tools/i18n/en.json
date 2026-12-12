@@ -424,6 +424,7 @@
   "helper.screenshot.unknown-screenshot-mode": "Unknown screenshot mode",
   "helper.session-watch.session-observer-ended": "Session observer ended",
   "helper.sidebar-chat.allow-once": "Allow once",
+  "helper.sidebar-chat.claude-code-is-not-installed-install-it-then-try-again": "Claude Code is not installed. Install it, then try again.",
   "helper.sidebar-chat.decline": "Decline",
   "helper.sidebar-chat.invalid-assistant-view-channel": "Invalid assistant view channel",
   "helper.sidebar-chat.reconnecting": "Reconnecting…",

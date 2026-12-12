@@ -148,7 +148,12 @@ fn read_private(path: &Path) -> Result<Value> {
 }
 fn friendly_error_text(error: &str) -> (&'static str, &'static str) {
     let e = error.to_ascii_lowercase();
-    if ["sign in", "login", "authentication", "unauthorized"]
+    if e == "claude code is not installed" {
+        (
+            "helper.sidebar-chat.claude-code-is-not-installed-install-it-then-try-again",
+            "Claude Code is not installed. Install it, then try again.",
+        )
+    } else if ["sign in", "login", "authentication", "unauthorized"]
         .iter()
         .any(|s| e.contains(s))
     {
@@ -173,6 +178,10 @@ fn friendly_error_text(error: &str) -> (&'static str, &'static str) {
 }
 fn friendly_error(error: &str) -> String {
     match friendly_error_text(error).0 {
+        "helper.sidebar-chat.claude-code-is-not-installed-install-it-then-try-again" => crate::i18n::tr(
+            "helper.sidebar-chat.claude-code-is-not-installed-install-it-then-try-again",
+            "Claude Code is not installed. Install it, then try again.",
+        ),
         "helper.sidebar-chat.sign-in-to-the-selected-assistant-account-in-ai-settings" => crate::i18n::tr(
             "helper.sidebar-chat.sign-in-to-the-selected-assistant-account-in-ai-settings",
             "Sign in to the selected assistant account in AI settings.",
@@ -1905,7 +1914,11 @@ fn send_claude(
         let _ = restore_claude_history(shared);
     }
     let home = home().map_err(|e| e.to_string())?;
-    let mut c = Command::new(home.join(".local/bin/claude"));
+    // PATH first, as launcher chats do; the native installer's ~/.local/bin may not be on the daemon's PATH.
+    let claude = crate::ai_claude::executable("claude")
+        .or_else(|| Some(home.join(".local/bin/claude")).filter(|path| path.is_file()))
+        .ok_or("Claude Code is not installed")?;
+    let mut c = Command::new(claude);
     c.current_dir(cwd).args([
         "-p",
         "--output-format",

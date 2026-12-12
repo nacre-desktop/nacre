@@ -406,6 +406,7 @@
   "helper.screenshot.unknown-screenshot-mode": "nacre/shell-tools/screenshot.py: helper UI message; not a command identifier.",
   "helper.session-watch.session-observer-ended": "nacre/shell-tools/session-watch.py: helper UI message; not a command identifier.",
   "helper.sidebar-chat.allow-once": "nacre/shell-tools/sidebar-chat.py: helper UI message; not a command identifier.",
+  "helper.sidebar-chat.claude-code-is-not-installed-install-it-then-try-again": "Sidebar chat error shown when the claude command is missing; Claude Code is a product name.",
   "helper.sidebar-chat.decline": "nacre/shell-tools/sidebar-chat.py: helper UI message; not a command identifier.",
   "helper.sidebar-chat.invalid-assistant-view-channel": "nacre/shell-tools/sidebar-chat.py: helper UI message; not a command identifier.",
   "helper.sidebar-chat.reconnecting": "nacre/shell-tools/sidebar-chat.py: user-visible message; dynamic data stays in arguments.",

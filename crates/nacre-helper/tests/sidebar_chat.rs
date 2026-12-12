@@ -1093,6 +1093,29 @@ fn native_claude_peer_preserves_streams_resume_usage_errors_and_cancellation() {
 }
 
 #[test]
+fn native_claude_is_found_on_path_and_a_missing_install_is_named() {
+    let fixture = Fixture::new_with_provider("claude-path", "claude");
+    let installed = fixture.home.path().join(".local/bin/claude");
+    fs::remove_file(&installed).unwrap();
+    let mut client = fixture.connect();
+    client.history();
+    client.send(json!({"action":"send","text":"no Claude yet"}));
+    let missing = client.matching(Duration::from_secs(60), |event| {
+        event["type"] == "state" && !event["error"].as_str().unwrap_or("").is_empty()
+    });
+    assert_eq!(
+        missing["error"],
+        "Claude Code is not installed. Install it, then try again."
+    );
+    executable(&fixture.tools.join("claude"), FAKE_CLAUDE);
+    client.send(json!({"action":"send","text":"Claude from PATH"}));
+    client.matching(Duration::from_secs(60), |event| {
+        event["type"] == "delta" && event["text"] == "streamed first"
+    });
+    client.wait_idle();
+}
+
+#[test]
 fn native_sidebar_async_question_reset_answer_and_suppression_match_history_contract() {
     let mut fixture = Fixture::new_with_provider_and_scenario("async", "codex", "async");
     fixture.kill_server();
