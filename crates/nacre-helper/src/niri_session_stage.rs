@@ -321,6 +321,7 @@ pub fn file_map(repo: &Path, profile: &Value) -> Result<BTreeMap<PathBuf, PathBu
         "nacre-welcome.desktop",
         "nacre-colors.desktop",
         "nacre-settings.desktop",
+        "nacre-widgets.desktop",
         "nacre-terminal.desktop",
         "nacre-brain.desktop",
     ] {
@@ -463,23 +464,44 @@ mod tests {
     }
 
     #[test]
-    fn panel_app_entries_are_staged_and_the_ai_chat_follows_the_ai_component() -> Result<()> {
+    fn every_desktop_entry_is_staged_and_optional_ones_follow_their_component() -> Result<()> {
+        // The repo's own entries, so a new one that misses the staging list fails here.
+        let entries = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../nacre/desktop");
         let repo = tempfile::tempdir()?;
         let desktop = repo.path().join("nacre/desktop");
         fs::create_dir_all(&desktop)?;
-        let names = ["nacre-dashboard", "nacre-control-centre", "nacre-ai-chat"];
-        for name in names {
-            fs::write(desktop.join(format!("{name}.desktop")), "fixture\n")?;
+        let mut names = Vec::new();
+        for entry in fs::read_dir(entries)? {
+            let name = entry?.file_name().to_string_lossy().into_owned();
+            fs::write(desktop.join(&name), "fixture\n")?;
+            names.push(name);
         }
-        for (components, staged) in [
-            (value!(["configs", "shell"]), [true, true, false]),
-            (value!(["configs", "shell", "ai"]), [true, true, true]),
+        names.sort();
+        assert!(names.contains(&"nacre-widgets.desktop".to_owned()));
+        for (components, optional) in [
+            (value!(["configs", "shell"]), &[] as &[&str]),
+            (value!(["configs", "shell", "ai"]), &["nacre-ai"][..]),
+            (
+                value!(["configs", "shell", "ai", "brain"]),
+                &["nacre-ai", "nacre-brain"][..],
+            ),
         ] {
             let files = file_map(repo.path(), &value!({"components":components}))?;
-            for (name, staged) in names.iter().zip(staged) {
-                let target = format!(".local/share/applications/{name}.desktop");
-                assert_eq!(files.contains_key(Path::new(&target)), staged, "{name}");
-            }
+            let staged: Vec<_> = files
+                .keys()
+                .filter(|target| target.starts_with(".local/share/applications"))
+                .map(|target| target.file_name().unwrap().to_string_lossy().into_owned())
+                .collect();
+            let expected: Vec<_> = names
+                .iter()
+                .filter(|name| {
+                    ["nacre-ai", "nacre-brain"]
+                        .iter()
+                        .all(|prefix| !name.starts_with(prefix) || optional.contains(prefix))
+                })
+                .cloned()
+                .collect();
+            assert_eq!(staged, expected);
         }
         Ok(())
     }
