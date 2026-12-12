@@ -1,18 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! On-demand app mode (B0052, ADR 0005). The same binary runs as `nacre-shell --app NAME [ARG]`:
-//! one window or one edge panel, its own daemon connection as a plain client (never a second UI
-//! provider), no bar and no primary surface. The process ends when its window or panel closes,
-//! except the parked AI sidebar ([`park_chat`]), which stays until AI is turned off.
+//! one window or the selector prompt's panel, its own daemon connection as a plain client (never a
+//! second UI provider), no bar and no primary surface. The process ends when its window or panel
+//! closes. The AI sidebar is not an app: it is a panel group of the shell (`popouts::chat`).
 //!
 //! Two halves share this file: [`Host`] runs in the always-on shell (find the running app and
 //! forward the request, or start it) and [`run`] is the app process. The shell holds no app
 //! state beyond one path; everything an app allocates dies with its process.
 use crate::{
-    chat, colors as colors_app, nacre_source, placement, popouts, prefs, prompt, settings, welcome,
-    widgets,
+    colors as colors_app, nacre_source, placement, prefs, prompt, settings, welcome, widgets,
 };
 use bead::{
-    core::source::Snapshot,
     render::Palette,
     services::ipc::{self, Call, Reply},
     wayland::{Options, Panels},
@@ -30,8 +28,8 @@ use std::{
 
 /// Apps the shell can start. A third-party app adds a branch to [`run`] and a route in
 /// `commands::map_views`; the launch, single-instance and exit rules are shared.
-pub const APPS: [&str; 8] = [
-    "settings", "chat", "colors", "welcome", "prompt", "widgets", "brain", "ai",
+pub const APPS: [&str; 7] = [
+    "settings", "colors", "welcome", "prompt", "widgets", "brain", "ai",
 ];
 
 /// Topics every app follows: Nacre's text catalog and the settings that shape the look.
@@ -238,13 +236,20 @@ pub fn command(method: &str) -> bool {
 }
 /// As [`command`], with string arguments (`nacre mode wallpaper` opens Strand).
 pub fn command_with(method: &str, args: &[&str]) -> bool {
+    shell_call("nacre", method, args)
+}
+/// Opens (`open`) or toggles (`toggle`) the AI sidebar, a panel group of the shell.
+pub fn chat(method: &str) -> bool {
+    shell_call("bead.panel", method, &["chat"])
+}
+fn shell_call(target: &str, method: &str, args: &[&str]) -> bool {
     let Some(host) = HOST.get() else {
         return false;
     };
     let call = Call {
         version: 1,
         id: 1,
-        target: "nacre".into(),
+        target: target.into(),
         method: method.into(),
         args: args.iter().map(|a| Value::String((*a).into())).collect(),
         output: None,
@@ -385,169 +390,6 @@ pub fn route_on(id: u64, name: &str, method: &str, args: &[Value], output: Optio
     }
 }
 
-/// Edge observations and opens share one ordered lane. In particular a leave
-/// cannot overtake startup or an earlier enter while the external app is cold.
-pub fn panel_request(name: &'static str, method: &'static str, output: &str) {
-    enqueue_panel_request(PanelRequest::Panel(name, method, output.to_owned()));
-}
-enum PanelRequest {
-    Panel(&'static str, &'static str, String),
-    Visibility(&'static str, bool),
-    TabDocked(String, String, bool),
-    Describe(&'static str),
-}
-/// Queue a child panel visibility observation for its parent shell. The UI event path never waits
-/// for private IPC; visibility and geometry queries share the panel worker's ordered lane.
-pub fn notify_panel_visibility(open: bool) {
-    #[cfg(test)]
-    SENT_VISIBILITY.with(|sent| sent.borrow_mut().push(open));
-    let Some(host) = HOST.get() else { return };
-    if host.parent.is_none() {
-        return;
-    }
-    let Some(name) = host.app_name.as_deref() else {
-        return;
-    };
-    if name != "chat" {
-        return;
-    }
-    enqueue_panel_request(PanelRequest::Visibility(name, open));
-}
-#[cfg(test)]
-thread_local! {
-    /// Visibility reports this thread's runtime sent toward the parent, for the chat runtime tests.
-    pub static SENT_VISIBILITY: std::cell::RefCell<Vec<bool>> = const { std::cell::RefCell::new(Vec::new()) };
-}
-/// Queue a docked-tab change of this chat child for its parent shell (B0309), on the same ordered
-/// lane as visibility, so the parent's free pill returns only after the tab is gone.
-pub fn notify_tab_docked(lip: &str, output: &str, docked: bool) {
-    let Some(host) = HOST.get() else { return };
-    if host.parent.is_none() || host.app_name.as_deref() != Some("chat") {
-        return;
-    }
-    enqueue_panel_request(PanelRequest::TabDocked(
-        lip.to_owned(),
-        output.to_owned(),
-        docked,
-    ));
-}
-/// Ask the shell worker to refresh geometry without delaying its private IPC reply.
-pub fn refresh_panel_description(name: &'static str) {
-    if name == "chat" {
-        enqueue_panel_request(PanelRequest::Describe(name));
-    }
-}
-fn enqueue_panel_request(request: PanelRequest) {
-    let Some(host) = HOST.get() else { return };
-    static REQUESTS: OnceLock<std::sync::mpsc::Sender<PanelRequest>> = OnceLock::new();
-    let sender = REQUESTS.get_or_init(|| {
-        let (sender, receiver) = std::sync::mpsc::channel();
-        let _ = std::thread::Builder::new()
-            .name("panel-requests".into())
-            .stack_size(128 * 1024)
-            .spawn(move || panel_requests(host, receiver));
-        sender
-    });
-    if sender.send(request).is_err() {
-        eprintln!("EXTERNAL_PANEL_ERROR request lane unavailable");
-    }
-}
-fn panel_requests(host: &Host, receiver: std::sync::mpsc::Receiver<PanelRequest>) {
-    for request in receiver {
-        match request {
-            PanelRequest::Panel(name, method, output) => {
-                let reply = host.route_on(0, name, method, &[], Some(&output));
-                if method == "hover-open" && reply.error.is_none() {
-                    // The socket can precede the panel worker. Keep later observations
-                    // queued until that worker can actually receive pointer events.
-                    let _ = wait_panel_ready(&host.socket(name));
-                }
-            }
-            PanelRequest::Visibility(name, open) => {
-                let Some(parent) = &host.parent else { continue };
-                if let Err(error) =
-                    send_parent(parent, "panel-visibility", vec![json!(name), json!(open)])
-                {
-                    eprintln!("EXTERNAL_PANEL_ERROR visibility IPC failed: {error}");
-                }
-            }
-            PanelRequest::TabDocked(lip, output, docked) => {
-                let Some(parent) = &host.parent else { continue };
-                if let Err(error) = send_parent(
-                    parent,
-                    "tab-docked",
-                    vec![json!(lip), json!(output), json!(docked)],
-                ) {
-                    eprintln!("EXTERNAL_PANEL_ERROR tab IPC failed: {error}");
-                }
-            }
-            PanelRequest::Describe(name) => describe_panel_state(name, &host.socket(name)),
-        }
-    }
-}
-fn send_parent(parent: &Path, method: &str, args: Vec<Value>) -> Result<Reply, String> {
-    let call = Call {
-        version: 1,
-        id: 1,
-        target: "bead.apps".into(),
-        method: method.into(),
-        args,
-        output: None,
-    };
-    ipc::call(parent, &call, Duration::from_millis(800))
-}
-fn wait_panel_ready(socket: &Path) -> bool {
-    let call = Call {
-        version: 1,
-        id: 1,
-        target: "bead.panel".into(),
-        method: "state".into(),
-        args: vec![],
-        output: None,
-    };
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    while std::time::Instant::now() < deadline {
-        if let Ok(reply) = ipc::call(socket, &call, Duration::from_millis(300))
-            && let Some(state) = reply.result
-            && state["target_open"] == true
-            && state["prepared"] == true
-        {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    eprintln!("EXTERNAL_PANEL_ERROR panel startup did not become ready");
-    false
-}
-
-/// P1: the shell parks the AI sidebar this long after it starts, once its panel prewarm (10-16 s) is done.
-const PARK_AFTER: Duration = Duration::from_secs(20);
-/// P1 (owner: "Keep it running"): once the shell has settled, start the AI sidebar parked (running and closed, so
-/// its first open is warm) when the profile has the `ai` component, and ask it to quit when that is turned off.
-/// One-shot: nothing restarts it; a real open starts the sidebar as before.
-// shortcut: the gate is the `ai` flag alone: `ai.accounts` always lists a default account per provider and only an
-// `ai.accounts.refresh` tells whether a provider is installed; gate on an installed provider once one is published.
-pub fn park_chat(client: crate::nacre_source::Client) {
-    let Some(host) = HOST.get() else { return };
-    let _ = std::thread::Builder::new()
-        .name("chat-park".into())
-        .stack_size(256 * 1024)
-        .spawn(move || {
-            std::thread::sleep(PARK_AFTER);
-            let Ok(capabilities) = client.view_topic("capabilities") else {
-                return;
-            };
-            let (wake, woken) = std::sync::mpsc::channel();
-            let Ok(_subscription) = capabilities.subscribe(Arc::new(move |_| {
-                let _ = wake.send(());
-            })) else {
-                return;
-            };
-            let mut started = false;
-            while woken.recv().is_ok() && host.park_step(&mut started, &capabilities.snapshot()) {}
-        });
-}
-
 /// The selector prompt route (`menuPrompt open|cancel ID`).
 pub fn prompt(id: u64, method: &str, ident: &str) -> Reply {
     match HOST.get() {
@@ -575,8 +417,8 @@ impl Host {
         if !APPS.contains(&name) {
             return Reply::error(id, "unknown_app", "no such app");
         }
-        // Windows take the open call (a second open deep-links the running one); panels the
-        // given panel method (`toggle` closes the running sidebar).
+        // Windows take the open call (a second open deep-links the running one); the prompt's
+        // panel the given panel method.
         let (target, method) = if matches!(
             name,
             "settings" | "colors" | "welcome" | "widgets" | "brain" | "ai"
@@ -610,18 +452,7 @@ impl Host {
                 Err(_) => {}
             }
         }
-        // A lip observation never starts an app (the dwell owns startup).
-        if matches!(method, "hover-enter" | "hover-leave") {
-            return Reply::ok(id, Value::Null);
-        }
-        let mut spawn_args = args.to_vec();
-        if method == "hover-open" {
-            spawn_args.push(json!("--hover-open"));
-        }
-        if name == "chat" && method == "pearl-open" {
-            spawn_args.push(json!("--pearl"));
-        }
-        match self.spawn(name, &spawn_args, output) {
+        match self.spawn(name, args) {
             Ok(()) => Reply::ok(id, Value::Null),
             Err(error) => Reply::error(id, "spawn", error),
         }
@@ -671,22 +502,19 @@ impl Host {
                 return Reply::error(id, "busy", "another selector is still open");
             }
         }
-        match self.spawn("prompt", &[json!(ident)], None) {
+        match self.spawn("prompt", &[json!(ident)]) {
             Ok(()) => Reply::ok(id, Value::Null),
             Err(error) => Reply::error(id, "spawn", error),
         }
     }
     /// Starts the app detached from the shell's stdio. Single-instance is the socket bind: a
     /// second process that loses the race exits at once.
-    fn spawn(&self, name: &str, args: &[Value], output: Option<&str>) -> Result<(), String> {
+    fn spawn(&self, name: &str, args: &[Value]) -> Result<(), String> {
         use std::os::unix::process::CommandExt;
         let mut app = vec![self.exe.to_string_lossy().into_owned()];
         app.extend(["--app".into(), name.into()]);
         for arg in args.iter().filter_map(Value::as_str) {
             app.push(arg.into());
-        }
-        if let Some(output) = output.filter(|_| name == "chat") {
-            app.extend(["--output".into(), output.into()]);
         }
         app.extend([
             "--command-socket".into(),
@@ -726,61 +554,15 @@ impl Host {
             .process_group(0)
             .spawn()
             .map_err(|e| format!("{name}: {e}"))?;
-        // Reap the scoped-launch bridge when it exits; closing the app leaves no zombie. A panel app also
-        // describes its body to the frame (B0056) from its own `bead.panel state` reply, and the
-        // description goes with the process.
-        let socket = (name == "chat").then(|| self.socket(name));
-        let app = name.to_owned();
+        // Reap the scoped-launch bridge when it exits; closing the app leaves no zombie.
         std::thread::Builder::new()
             .name("bead-app-reap".into())
             .stack_size(256 * 1024)
             .spawn(move || {
-                if let Some(socket) = socket {
-                    describe_panel(&app, &socket, &mut child);
-                }
                 let _ = child.wait();
-                placement::set_external(&app, None);
             })
             .map(|_| ())
             .map_err(|e| e.to_string())
-    }
-    /// One look at the AI gate for the parked sidebar; false once there is nothing more to watch.
-    fn park_step(&self, started: &mut bool, capabilities: &Snapshot) -> bool {
-        // Until the topic has arrived from the daemon there is nothing to decide.
-        if !capabilities.connected {
-            return true;
-        }
-        match (capabilities.data["flags"]["ai"] == true, *started) {
-            (true, true) => true,
-            (true, false) => {
-                let state = Call {
-                    version: 1,
-                    id: 1,
-                    target: "bead.panel".into(),
-                    method: "state".into(),
-                    args: vec![],
-                    output: None,
-                };
-                // A sidebar already running (opened early, or parked by the shell before a restart) is
-                // watched as it is, unless it is closed and a deploy replaced its binary: that one quits.
-                let reply = ipc::call(&self.socket("chat"), &state, Duration::from_millis(300));
-                let shown = reply.as_ref().ok().and_then(|reply| reply.result.as_ref());
-                let open = shown.is_some_and(|state| state["target_open"] == true);
-                *started = if reply.is_ok() && (open || !self.replace_stale("chat")) {
-                    true
-                } else {
-                    eprintln!("CHAT_PARK start");
-                    self.spawn("chat", &[json!("--parked")], None).is_ok()
-                };
-                *started
-            }
-            (false, true) => {
-                eprintln!("CHAT_PARK quit");
-                quit_window(&self.socket("chat"), "chat", 20);
-                false
-            }
-            (false, false) => false,
-        }
     }
 }
 
@@ -862,89 +644,6 @@ fn focus_app_window(name: &str) {
     }
 }
 
-/// Wait (a few seconds at most) for a panel app to open, then tell the frame where its body is.
-/// `bead.panel state` reports the panel surface (body plus the 32 px shadow margin on each side).
-fn describe_panel(app: &str, socket: &Path, child: &mut std::process::Child) {
-    let call = Call {
-        version: 1,
-        id: 1,
-        target: "bead.panel".into(),
-        method: "state".into(),
-        args: vec![],
-        output: None,
-    };
-    for _ in 0..60 {
-        if !matches!(child.try_wait(), Ok(None)) {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-        let Ok(reply) = ipc::call(socket, &call, Duration::from_millis(300)) else {
-            continue;
-        };
-        let state = reply
-            .result
-            .as_ref()
-            .and_then(Value::as_str)
-            .and_then(|t| serde_json::from_str::<Value>(t).ok())
-            .or(reply.result);
-        let Some(state) = state else { continue };
-        if apply_panel_geometry(app, &state) {
-            return;
-        }
-    }
-}
-
-/// Bounded state refresh used after a warm panel reopens without new geometry.
-fn describe_panel_state(app: &str, socket: &Path) {
-    let call = Call {
-        version: 1,
-        id: 1,
-        target: "bead.panel".into(),
-        method: "state".into(),
-        args: vec![],
-        output: None,
-    };
-    for _ in 0..10 {
-        if let Ok(reply) = ipc::call(socket, &call, Duration::from_millis(300)) {
-            let state = reply
-                .result
-                .as_ref()
-                .and_then(Value::as_str)
-                .and_then(|t| serde_json::from_str::<Value>(t).ok())
-                .or(reply.result);
-            if let Some(state) = state.as_ref()
-                && apply_panel_geometry(app, state)
-            {
-                return;
-            }
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-}
-
-fn apply_panel_geometry(app: &str, state: &Value) -> bool {
-    let size = state["size"]
-        .as_array()
-        .and_then(|s| Some((s.first()?.as_f64()?, s.get(1)?.as_f64()?)));
-    if let (Some(true), Some((w, h))) = (state["target_open"].as_bool(), size)
-        && w > 64.
-        && h > 64.
-        && w <= f32::MAX as f64
-        && h <= f32::MAX as f64
-    {
-        placement::set_external(
-            app,
-            Some(placement::External {
-                attachment: placement::Attachment::Attached(bead::core::Edge::Left),
-                size: ((w - 64.).max(0.) as f32, (h - 64.).max(0.) as f32),
-            }),
-        );
-        true
-    } else {
-        false
-    }
-}
-
 /// The app process: `cli` is everything after `--app`.
 pub fn run(cli: &[String]) -> Result<(), Box<dyn Error>> {
     let name = cli.first().ok_or("--app needs a name")?.as_str();
@@ -952,20 +651,16 @@ pub fn run(cli: &[String]) -> Result<(), Box<dyn Error>> {
         return Err(format!("unknown app: {name}").into());
     }
     let mut args = Vec::new();
-    let mut pearl = false;
     let mut daemon = None;
     let mut command_socket = None;
     let mut parent_socket = None;
     let mut palette = PathBuf::from("shell/palette.json");
     let mut palette_explicit = false;
     let mut output = None;
-    let mut hover_open = false;
-    let mut parked = false;
     let mut rest = cli[1..].iter();
     while let Some(arg) = rest.next() {
         let mut value = |what: &str| rest.next().cloned().ok_or(format!("{arg} needs {what}"));
         match arg.as_str() {
-            "--pearl" if name == "chat" => pearl = true,
             "--daemon-socket" => daemon = Some(PathBuf::from(value("a path")?)),
             "--command-socket" => command_socket = Some(PathBuf::from(value("a path")?)),
             "--host-socket" => parent_socket = Some(PathBuf::from(value("a path")?)),
@@ -974,8 +669,6 @@ pub fn run(cli: &[String]) -> Result<(), Box<dyn Error>> {
                 palette_explicit = true;
             }
             "--output" => output = Some(value("a name")?),
-            "--hover-open" => hover_open = true,
-            "--parked" if name == "chat" => parked = true,
             flag if flag.starts_with("--") => {
                 return Err(format!("unknown argument: {flag}").into());
             }
@@ -1042,9 +735,6 @@ pub fn run(cli: &[String]) -> Result<(), Box<dyn Error>> {
             }
             let mut config = nacre_source::Config::new(socket, topics);
             config.client = format!("nacre-app-{name}");
-            if name == "chat" {
-                config.event = Some(Arc::new(chat::route_event));
-            }
             nacre_source::Client::start(config)
         })
         .transpose()
@@ -1060,8 +750,7 @@ pub fn run(cli: &[String]) -> Result<(), Box<dyn Error>> {
         crate::i18n_source::Service::start(topic(client, "i18n")?, sink).ok()
     });
     // The look follows the owner's settings like the shell's: motion, text style, frame size.
-    let panel_gate = crate::shell_control::Gate::new();
-    let prefs_gate = panel_gate.clone();
+    let prefs_gate = crate::shell_control::Gate::new();
     let motion_policy = prefs::MotionPolicy::new();
     let (first, first_seen) = std::sync::mpsc::sync_channel::<()>(1);
     let _prefs = client.as_ref().and_then(|client| {
@@ -1095,18 +784,12 @@ pub fn run(cli: &[String]) -> Result<(), Box<dyn Error>> {
     let mut options = Options::default();
     options.namespace = format!("nacre-app-{name}");
     options.command_socket = command_socket;
-    // A panel app keeps every output eligible and opens its first panel on the one it was
-    // started for (B0194); a window app is restricted to it.
-    options.output = output.clone().filter(|_| name != "chat");
-    options.panel_output = output.filter(|_| name == "chat");
+    options.output = output;
     options.interactive = true;
     options.keyboard_focus = true;
     options.trace_state = cfg!(feature = "trace")
         && std::env::var("BEAD_TRACE_STATE").is_ok_and(|value| value == "1");
     options.app = Some(args.clone());
-    options.app_as_pearl = pearl;
-    // B0512: prepared at start, no surface; it stays built and running while closed (`park_chat`).
-    options.app_parked = parked;
     let fill = colors.get("surface")?;
     // B0068: the live palette at start and on every change (the file above only covers a start
     // after the shell saw the first palette).
@@ -1164,7 +847,7 @@ pub fn run(cli: &[String]) -> Result<(), Box<dyn Error>> {
                 false,
             )?);
         }
-        "prompt" => {
+        _ => {
             let ident = args
                 .first()
                 .and_then(Value::as_str)
@@ -1186,48 +869,6 @@ pub fn run(cli: &[String]) -> Result<(), Box<dyn Error>> {
             options.panels = Some(Panels::new(
                 "prompt".into(),
                 BTreeMap::from([("prompt".into(), spec)]),
-            )?);
-        }
-        _ => {
-            // The panel's position reads the live frame: give the first settings a moment.
-            let _ = first_seen.recv_timeout(Duration::from_millis(150));
-            let spec = popouts::chat(
-                client.clone().ok_or("the sidebar needs the daemon")?,
-                palette,
-                colors.clone(),
-                Arc::new(std::sync::Mutex::new(BTreeMap::from([
-                    (
-                        "panel.hover_opened".into(),
-                        bead::core::Value::Bool(hover_open),
-                    ),
-                    (
-                        "panel.anchor_hovered".into(),
-                        bead::core::Value::Bool(hover_open),
-                    ),
-                ]))),
-                false,
-            )?;
-            options.pearls = Some(crate::pearls::options(
-                crate::state::File::path()
-                    .ok()
-                    .and_then(|path| path.parent().map(|parent| parent.join("chat-pearls.json"))),
-                client.clone(),
-            ));
-            if parent_socket.is_some() {
-                panel_gate.parent_lips(crate::frame_config::load(Path::new("shell")));
-                // The assistant lip docks here as this panel's tab (B0304): Bead draws it with our art.
-                options.edge_art = Some(crate::frame_art::art(&colors)?);
-            }
-            options.control = Some(panel_gate);
-            options.panels = Some(Panels::new(
-                "chat".into(),
-                BTreeMap::from([
-                    ("chat".into(), spec),
-                    (
-                        crate::pearls::GUIDE_VIEW.into(),
-                        crate::pearls::guide_spec(&colors)?,
-                    ),
-                ]),
             )?);
         }
     }
@@ -1526,28 +1167,9 @@ mod tests {
                 "/run/fake/daemon.sock"
             ]
         );
-        std::fs::remove_file(&out).unwrap();
-        let reply = host(&dir, &script).route(4, "chat", "hover-open", &[]);
-        assert!(reply.error.is_none());
-        let started = std::time::Instant::now();
-        while !out.exists() && started.elapsed() < Duration::from_secs(5) {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        let argv = std::fs::read_to_string(&out).unwrap();
-        assert!(argv.lines().any(|arg| arg == "--hover-open"));
-        // B0194: the sidebar is started for the output it was invoked from.
-        std::fs::remove_file(&out).unwrap();
-        let reply = host(&dir, &script).route_on(5, "chat", "toggle", &[], Some("DP-1"));
-        assert!(reply.error.is_none());
-        let started = std::time::Instant::now();
-        while !out.exists() && started.elapsed() < Duration::from_secs(5) {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        std::thread::sleep(Duration::from_millis(100));
-        let argv = std::fs::read_to_string(&out).unwrap();
-        let lines: Vec<_> = argv.lines().collect();
-        let at = lines.iter().position(|arg| *arg == "--output").unwrap();
-        assert_eq!(lines[at + 1], "DP-1");
+        // The AI sidebar is a panel group of the shell, no longer an app to start.
+        let reply = host(&dir, &script).route(4, "chat", "toggle", &[]);
+        assert_eq!(reply.error.unwrap().code, "unknown_app");
         let _ = std::fs::remove_dir_all(dir);
     }
     #[test]
@@ -1594,235 +1216,6 @@ mod tests {
             ("bead.window".into(), "open".into(), Vec::new())
         );
         drop(_server);
-        let _ = std::fs::remove_dir_all(dir);
-    }
-    #[test]
-    fn lip_observations_never_start_a_closed_app() {
-        let dir = private_dir("hover-observe");
-        for method in ["hover-enter", "hover-leave"] {
-            let reply = host(&dir, Path::new("/nonexistent/app")).route(5, "chat", method, &[]);
-            assert!(reply.error.is_none());
-        }
-        let _ = std::fs::remove_dir_all(dir);
-    }
-    #[test]
-    fn startup_queues_lip_leave_and_preserves_observation_order() {
-        use std::sync::atomic::{AtomicBool, Ordering};
-        let dir = private_dir("hover-order");
-        let ready = Arc::new(AtomicBool::new(false));
-        let prepared = ready.clone();
-        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let log = seen.clone();
-        let (polled, polling) = std::sync::mpsc::channel();
-        let _server = ipc::Server::bind(dir.join("app-chat.sock"), move |call| {
-            if call.method == "state" {
-                let _ = polled.send(());
-                Reply::ok(
-                    call.id,
-                    json!({"target_open":true,"prepared":prepared.load(Ordering::SeqCst)}),
-                )
-            } else {
-                log.lock().unwrap().push(call.method.clone());
-                Reply::ok(call.id, Value::Null)
-            }
-        })
-        .unwrap();
-        let host = host(&dir, Path::new("/nonexistent/app"));
-        let (tx, rx) = std::sync::mpsc::channel();
-        let worker = std::thread::spawn(move || panel_requests(&host, rx));
-        for method in ["hover-open", "hover-leave", "hover-enter"] {
-            tx.send(PanelRequest::Panel("chat", method, "DP-1".into()))
-                .unwrap();
-        }
-        polling.recv_timeout(Duration::from_secs(2)).unwrap();
-        assert_eq!(*seen.lock().unwrap(), ["hover-open"]);
-        ready.store(true, Ordering::SeqCst);
-        drop(tx);
-        worker.join().unwrap();
-        assert_eq!(
-            *seen.lock().unwrap(),
-            ["hover-open", "hover-leave", "hover-enter"]
-        );
-        let _ = std::fs::remove_dir_all(dir);
-    }
-    #[test]
-    fn private_parent_visibility_ipc_preserves_open_close_reopen_order() {
-        let dir = private_dir("visibility-order");
-        let socket = dir.join("parent.sock");
-        let received = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let log = received.clone();
-        let _server = ipc::Server::bind(socket.clone(), move |call| {
-            log.lock()
-                .unwrap()
-                .push((call.target.clone(), call.method.clone(), call.args.clone()));
-            Reply::ok(call.id, Value::Null)
-        })
-        .unwrap();
-        let mut host = host(&dir, Path::new("/nonexistent/app"));
-        host.parent = Some(socket);
-        let (tx, rx) = std::sync::mpsc::channel();
-        let worker = std::thread::spawn(move || panel_requests(&host, rx));
-        for open in [true, false, true] {
-            tx.send(PanelRequest::Visibility("chat", open)).unwrap();
-        }
-        drop(tx);
-        worker.join().unwrap();
-        assert_eq!(
-            *received.lock().unwrap(),
-            [
-                (
-                    "bead.apps".into(),
-                    "panel-visibility".into(),
-                    vec![json!("chat"), json!(true)]
-                ),
-                (
-                    "bead.apps".into(),
-                    "panel-visibility".into(),
-                    vec![json!("chat"), json!(false)]
-                ),
-                (
-                    "bead.apps".into(),
-                    "panel-visibility".into(),
-                    vec![json!("chat"), json!(true)]
-                ),
-            ]
-        );
-        drop(_server);
-        let _ = std::fs::remove_dir_all(dir);
-    }
-    #[test]
-    fn a_running_app_gets_the_call_and_nothing_is_started() {
-        let dir = private_dir("running");
-        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let log = seen.clone();
-        let _server = ipc::Server::bind(dir.join("app-chat.sock"), move |call| {
-            log.lock()
-                .unwrap()
-                .push((call.target.clone(), call.method.clone()));
-            Reply::ok(call.id, Value::Null)
-        })
-        .unwrap();
-        // The executable does not exist: a spawn attempt would fail the route.
-        let reply = host(&dir, Path::new("/nonexistent/app")).route(5, "chat", "toggle", &[]);
-        assert!(reply.error.is_none(), "{:?}", reply.error);
-        assert_eq!(
-            *seen.lock().unwrap(),
-            [("bead.panel".to_string(), "toggle".to_string())]
-        );
-        let _ = std::fs::remove_dir_all(dir);
-    }
-    fn topic(data: Value) -> Snapshot {
-        Snapshot {
-            epoch: "test".into(),
-            revision: 1,
-            data: Arc::new(data),
-            connected: true,
-        }
-    }
-    fn ai(on: bool) -> Snapshot {
-        topic(json!({"flags": {"ai": on}}))
-    }
-    /// A host whose app start writes the app's arguments to the returned file.
-    fn recording_host(dir: &Path) -> (Host, PathBuf) {
-        let out = dir.join("argv.txt");
-        let script = dir.join("fake-app.sh");
-        std::fs::write(
-            &script,
-            format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > {}\n", out.display()),
-        )
-        .unwrap();
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
-        (host(dir, &script), out)
-    }
-    #[test]
-    fn the_sidebar_parks_once_opens_warm_and_quits_when_ai_is_turned_off() {
-        let dir = private_dir("park");
-        let (host, out) = recording_host(&dir);
-        let socket = dir.join("app-chat.sock");
-        let mut started = false;
-        // Nothing is decided before the topic has arrived.
-        let pending = Snapshot {
-            connected: false,
-            ..ai(true)
-        };
-        assert!(host.park_step(&mut started, &pending));
-        assert!(!started && !out.exists());
-        assert!(host.park_step(&mut started, &ai(true)));
-        assert!(started);
-        let begun = std::time::Instant::now();
-        while !out.exists() && begun.elapsed() < Duration::from_secs(5) {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        std::thread::sleep(Duration::from_millis(100));
-        let argv = std::fs::read_to_string(&out).unwrap();
-        let lines: Vec<_> = argv.lines().collect();
-        assert_eq!(
-            &lines[..5],
-            [
-                "--app",
-                "chat",
-                "--parked",
-                "--command-socket",
-                socket.to_str().unwrap()
-            ]
-        );
-        assert!(!lines.contains(&"--output") && !lines.contains(&"--hover-open"));
-        std::fs::remove_file(&out).unwrap();
-        // The parked child answers on its socket (the reaper's state polls are not what is checked).
-        let (tx, rx) = std::sync::mpsc::channel();
-        let server = ipc::Server::bind(socket, move |call| {
-            if call.method != "state" {
-                let _ = tx.send((call.target.clone(), call.method.clone()));
-            }
-            Reply::ok(call.id, Value::Null)
-        })
-        .unwrap();
-        // Still on (a capabilities update): no second start.
-        assert!(host.park_step(&mut started, &ai(true)));
-        // The first open is a call to the running child, not a start.
-        assert!(host.route(5, "chat", "toggle", &[]).error.is_none());
-        let call = rx.recv_timeout(Duration::from_secs(1)).unwrap();
-        assert_eq!(call, ("bead.panel".into(), "toggle".into()));
-        // AI turned off: the child is asked to quit the way a stale window app is, and the watch ends.
-        std::thread::scope(|scope| {
-            let quitting = scope.spawn(|| host.park_step(&mut started, &ai(false)));
-            let call = rx.recv_timeout(Duration::from_secs(1)).unwrap();
-            assert_eq!(call, ("bead.window".into(), "close".into()));
-            drop(server);
-            assert!(!quitting.join().unwrap());
-        });
-        std::thread::sleep(Duration::from_millis(100));
-        assert!(!out.exists(), "nothing else was started");
-        let _ = std::fs::remove_dir_all(dir);
-    }
-    #[test]
-    fn nothing_parks_without_ai_and_a_running_sidebar_is_watched_not_restarted() {
-        let dir = private_dir("park-off");
-        let (host, out) = recording_host(&dir);
-        let gate_off = [
-            ai(false),
-            topic(json!({})),
-            topic(json!({"flags": {"ai": "yes"}})),
-        ];
-        for capabilities in gate_off {
-            let mut started = false;
-            assert!(!host.park_step(&mut started, &capabilities));
-            assert!(!started);
-        }
-        let (tx, rx) = std::sync::mpsc::channel();
-        let _server = ipc::Server::bind(dir.join("app-chat.sock"), move |call| {
-            let _ = tx.send(call.method.clone());
-            Reply::ok(call.id, Value::Null)
-        })
-        .unwrap();
-        // Opened before the shell settled, or parked by the shell before a restart: it is watched
-        // (a later AI-off quits it), and nothing new is started beside it.
-        let mut started = false;
-        assert!(host.park_step(&mut started, &ai(true)));
-        assert!(started);
-        assert_eq!(rx.try_iter().collect::<Vec<_>>(), ["state"]);
-        std::thread::sleep(Duration::from_millis(200));
-        assert!(!out.exists(), "nothing was started");
         let _ = std::fs::remove_dir_all(dir);
     }
 }

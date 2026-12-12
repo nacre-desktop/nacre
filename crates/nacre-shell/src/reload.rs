@@ -315,10 +315,13 @@ fn suppress_widget_drag_hover(
 pub(crate) const WARM_PANEL_BYTES: usize = 16 * bead::core::cache::MIB;
 /// N0231b: the docked control centre's bound; its Runtime is about the launcher's size.
 pub(crate) const WARM_CONTROL_BYTES: usize = 8 * bead::core::cache::MIB;
-/// N0231: Bead's dormant budget, room for the three parked panels (launcher, Today, control
-/// centre) with their stacks and rasters, measured at 67.2 MiB (docs/specs/0231-warm-panels.md).
+/// The AI sidebar's bound: a transcript of at most 64 messages and 128 KiB per channel, its layout and the chat list.
+pub(crate) const WARM_CHAT_BYTES: usize = 16 * bead::core::cache::MIB;
+/// N0231: Bead's dormant budget, room for the four parked panels (launcher, Today, control centre and, with Nacre
+/// AI, the sidebar) with their stacks and rasters: the first three measured at 67.2 MiB
+/// (docs/specs/0231-warm-panels.md), the sidebar's charge on top (`parked_panels_keep_less_than_their_charge...`).
 /// Zero is the cold reopen of before.
-pub(crate) const WARM_SOURCE_BUDGET: usize = 80 * bead::core::cache::MIB;
+pub(crate) const WARM_SOURCE_BUDGET: usize = 100 * bead::core::cache::MIB;
 /// The host model a status dropdown hands its bar for "Open control centre" (the status kind).
 const CONTROL_OPEN: &str = "bar.control_open";
 const WIDGET_HOVER_PREVIEW_RENEW: std::time::Duration = std::time::Duration::from_millis(1500);
@@ -924,6 +927,8 @@ pub struct Runtime {
     viewport_size: (u32, u32),
     /// The frame the docked side panel's `view.width` was last sized for (`None` until the output's size arrives).
     side_frame: Option<crate::placement::Frame>,
+    /// The sidebar is a pearl (Bead's `PanelDetached`), which keeps its designed width.
+    chat_floats: bool,
     popup_anchor: Option<bead::wayland::PanelAnchor>,
     popup_anchor_changed: bool,
     host_release_pending: bool,
@@ -2873,6 +2878,7 @@ impl Runtime {
             status_route_id: None,
             viewport_size: (1200, 800),
             side_frame: None,
+            chat_floats: false,
             popup_anchor: None,
             popup_anchor_changed: false,
             host_release_pending: false,
@@ -4662,11 +4668,20 @@ impl Runtime {
     /// The docked control centre is `Frame::side_width` wide (the shared edge-to-edge rule), from the output's
     /// width and the live frame: a frame-settings change resizes it as an output change does.
     pub(crate) fn follow_frame(&mut self, frame: crate::placement::Frame) {
+        let side = f64::from(frame.side_width(self.viewport_size.0 as f32));
+        if let Some(chat) = &self.chat {
+            // The docked sidebar is the other side panel; as a pearl or a window it keeps its designed width.
+            let window = self.session.stores.get("view.form")
+                == Some(&bead::core::Value::Text("window".into()));
+            let docked = !self.chat_floats && !window;
+            chat.set_width(if docked { side } else { crate::chat::WIDTH });
+            self.side_frame = Some(frame);
+            return;
+        }
         if self.dock_status.is_empty() || self.side_frame == Some(frame) {
             return;
         }
         self.side_frame = Some(frame);
-        let side = f64::from(frame.side_width(self.viewport_size.0 as f32));
         let values = BTreeMap::from([("view.width".into(), bead::core::Value::Number(side))]);
         if let Ok(stores) = self.session.stores.reconcile(&values) {
             self.session.stores = stores;
@@ -5672,12 +5687,7 @@ impl Runtime {
 }
 
 impl SceneSource for Runtime {
-    /// B0456: the chat child reports hidden once a close has unmapped, and shown again when an open ends so
-    /// the parent re-reads the panel's real size (a cold first open described it before the child had one).
     fn slide_finished(&mut self, open: bool) {
-        if self.chat.is_some() {
-            crate::app::notify_panel_visibility(open);
-        }
         // Strand's zero-length open slide finishes at its first committed frames, after the GL activation: its
         // entrance runs from there, or once its pearls are ready. presented() does not fit: Bead reports it once per
         // surface and generation, and the retained Strand keeps both across opens.
@@ -5799,6 +5809,10 @@ impl SceneSource for Runtime {
         // The dock's status pages make the `control` view; the notification history has none.
         if !self.dock_status.is_empty() {
             return Some(WARM_CONTROL_BYTES);
+        }
+        // The AI sidebar (owner: "Keep it running"): its first open after a close is warm too.
+        if self.chat.is_some() {
+            return Some(WARM_CHAT_BYTES);
         }
         (self.launcher.is_some() || today).then_some(WARM_PANEL_BYTES)
     }
@@ -6624,6 +6638,9 @@ impl SceneSource for Runtime {
             self.reattach_hover_grace_until = None;
         }
         // Once the output's size is known, the side panel's width follows the live frame.
+        if let UiEvent::PanelDetached(detached) = &event {
+            self.chat_floats = *detached;
+        }
         if self.side_frame.is_some() {
             self.follow_frame(crate::placement::Frame::current());
         }
@@ -9627,11 +9644,6 @@ impl SceneSource for Runtime {
                     status.show(open);
                 }
                 crate::placement::panel_visible(&mut self.panel_shown, open);
-                // A close reports hidden only once its slide ends (slide_finished), so the parent's joined
-                // frame holds through the slide instead of letting go at its start.
-                if self.chat.is_some() && open {
-                    crate::app::notify_panel_visibility(true);
-                }
                 if open {
                     self.tray_requested_close = false;
                 }
@@ -10350,7 +10362,10 @@ impl SceneSource for Runtime {
             UiEvent::PanelDismissed => {
                 self.popout_open = false;
                 self.notice_panels();
-                self.last_launch = None;
+                // A popout closing beside the open launcher leaves the launcher's toggle alone.
+                if self.groups.open_in("bottom").is_none() {
+                    self.last_launch = None;
+                }
                 if self.status_pill_route.is_some() {
                     if let Some(owner) = self.status_pill.panel().map(String::from) {
                         self.status_owner_dismissed = Some((owner, std::time::Instant::now()));

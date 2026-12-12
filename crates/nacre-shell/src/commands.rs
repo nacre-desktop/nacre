@@ -194,58 +194,6 @@ pub fn map_views(mut call: Call) -> Result<Call, Reply> {
     if call.target == "bead.widgets" {
         return Err(crate::widgets::widget_drag::private_call(call));
     }
-    // App children report live panel visibility over their private parent socket. Keep this
-    // handler in the GPL shell and reply immediately; geometry refresh runs on the panel lane.
-    if call.target == "bead.apps" && call.method == "panel-visibility" {
-        if call.args.len() != 2
-            || call.args[0].as_str() != Some("chat")
-            || call.args[1].as_bool().is_none()
-        {
-            return Err(Reply::error(
-                call.id,
-                "invalid-route",
-                "expected chat and a visibility boolean",
-            ));
-        }
-        let visible = call.args[1].as_bool().expect("validated");
-        crate::placement::set_external_visible("chat", visible);
-        if visible {
-            crate::app::refresh_panel_description("chat");
-        }
-        return Err(Reply::ok(call.id, Value::Null));
-    }
-    // The chat child's assistant tab docked on (or left) its panel (B0309): while docked the
-    // shell's free lip keeps no pill, so a closing panel never shows two.
-    if call.target == "bead.apps" && call.method == "tab-docked" {
-        let output = call.args.get(1).and_then(Value::as_str).unwrap_or_default();
-        if call.args.len() != 3
-            || call.args[0].as_str() != Some("assistant")
-            || output.is_empty()
-            || output.len() > 64
-            || call.args[2].as_bool().is_none()
-        {
-            return Err(Reply::error(
-                call.id,
-                "invalid-route",
-                "expected assistant, an output and a docked boolean",
-            ));
-        }
-        let docked = call.args[2].as_bool().expect("validated");
-        crate::placement::set_tab_docked("assistant", output, docked);
-        return Err(Reply::ok(call.id, Value::Null));
-    }
-    if call.target == "pearls"
-        && call.method == "open"
-        && call.args.first().and_then(Value::as_str) == Some("ai")
-    {
-        validate(&call)?;
-        return Err(crate::app::route(
-            call.id,
-            "chat",
-            "pearl-open",
-            &[Value::String("chat".into())],
-        ));
-    }
     if call.target == "widgets" && matches!(call.method.as_str(), "open" | "edit") {
         validate(&call)?;
         return Err(crate::app::route(call.id, "widgets", "open", &call.args));
@@ -257,7 +205,7 @@ pub fn map_views(mut call: Call) -> Result<Call, Reply> {
         let view = match call.args[0].as_str() {
             Some("dashboard") => "dashboard-today",
             Some("control") => "control",
-            Some("chat") => return Err(crate::app::route(call.id, "chat", "open", &[])),
+            Some("chat") => "chat",
             _ => {
                 return Err(Reply::error(
                     call.id,
@@ -295,14 +243,17 @@ pub fn map_views(mut call: Call) -> Result<Call, Reply> {
     }
 
     // The AI sidebar (QML left drawer): `nacre left` and `drawers toggle left` both
-    // toggle it, as in the QML shell. It is an on-demand app process (B0052).
+    // toggle it, as in the QML shell. It is a panel group of the shell, beside the other panels.
     let left = (call.target == "nacre" && call.method == "left")
         || (call.target == "drawers"
             && call.method == "toggle"
             && call.args.first().and_then(Value::as_str) == Some("left"));
     if left {
         validate(&call)?;
-        return Err(crate::app::route(call.id, "chat", "toggle", &[]));
+        call.target = "bead.panel".into();
+        call.method = "toggle".into();
+        call.args = vec![Value::String("chat".into())];
+        return Ok(call);
     }
     // B0068: `welcomeApp refresh` re-reads the first-run preference after `nacre-welcome
     // --enable/--disable`. Bead's Welcome reads nothing of it (the once-only claim stays with Nacre), so
@@ -639,22 +590,31 @@ fn map_pearls(mut call: Call) -> Result<Call, Reply> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
+    /// The AI sidebar's key, both QML drawer names and its pearl are the shell's own "chat" panel group.
     #[test]
-    fn private_app_visibility_call_replies_and_updates_visibility_without_geometry() {
-        let dir =
-            std::env::temp_dir().join(format!("bead-panel-visibility-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let socket = dir.join("parent.sock");
-        let _server =
-            bead::services::ipc::Server::bind(socket.clone(), |call| match map_views(call) {
-                Err(reply) => reply,
-                Ok(call) => Reply::error(call.id, "unmapped", "test call was not handled"),
-            })
-            .unwrap();
-        let call = Call {
+    fn the_ai_sidebar_routes_reach_the_shells_chat_group() {
+        for (target, method, args) in [
+            ("nacre", "left", vec![]),
+            ("drawers", "toggle", vec!["left"]),
+        ] {
+            let args: Vec<String> = args.into_iter().map(String::from).collect();
+            let call = map_views(from_strings(target.into(), method.into(), &args).unwrap());
+            let call = call.unwrap();
+            assert_eq!(
+                (call.target.as_str(), call.method.as_str()),
+                ("bead.panel", "toggle")
+            );
+            assert_eq!(call.args, vec![Value::String("chat".into())]);
+        }
+        let pearl = from_strings("pearls".into(), "open".into(), &["ai".into()]).unwrap();
+        let pearl = map_views(pearl).unwrap();
+        assert_eq!(
+            (pearl.target.as_str(), pearl.method.as_str()),
+            ("bead.panel", "pearl-open")
+        );
+        assert_eq!(pearl.args, vec![Value::String("chat".into())]);
+        // The child's private lanes are gone.
+        let lane = Call {
             version: 1,
             id: 41,
             target: "bead.apps".into(),
@@ -662,18 +622,7 @@ mod tests {
             args: vec![Value::String("chat".into()), Value::Bool(false)],
             output: None,
         };
-        let reply =
-            bead::services::ipc::call(&socket, &call, std::time::Duration::from_secs(1)).unwrap();
-        assert!(reply.error.is_none());
-
-        let mut invalid = call;
-        invalid.args[0] = Value::String("unknown".into());
-        let reply = bead::services::ipc::call(&socket, &invalid, std::time::Duration::from_secs(1))
-            .unwrap();
-        assert_eq!(reply.error.unwrap().code, "invalid-route");
-        crate::placement::set_external("chat", None);
-        drop(_server);
-        let _ = std::fs::remove_dir_all(dir);
+        assert!(map_views(lane).is_err());
     }
     #[test]
     fn pearls_close_all_resets_open_and_remembered_pearls() {
@@ -734,7 +683,11 @@ mod tests {
         let panel = |app: &str| {
             map_views(from_strings("panel".into(), "window".into(), &[app.into()]).unwrap())
         };
-        for (app, view) in [("dashboard", "dashboard-today"), ("control", "control")] {
+        for (app, view) in [
+            ("dashboard", "dashboard-today"),
+            ("control", "control"),
+            ("chat", "chat"),
+        ] {
             let call = panel(app).unwrap();
             assert_eq!(
                 (call.target.as_str(), call.method.as_str()),
@@ -742,9 +695,6 @@ mod tests {
             );
             assert_eq!(call.args, vec![Value::String(view.into())]);
         }
-        // The chat is its own app process (unconfigured in unit tests).
-        let error = panel("chat").unwrap_err().error.unwrap();
-        assert_eq!(error.message, "apps are not configured in this shell");
         for app in ["launcher", "settings", ""] {
             let error = panel(app).unwrap_err().error.unwrap();
             assert_eq!(error.code, "invalid-route", "{app}");

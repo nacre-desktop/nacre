@@ -617,8 +617,9 @@ fn status_at_root_mode(
 /// is never written to disk (`state.rs`). Cleared by the shell exiting.
 pub type ChatMemory = Arc<std::sync::Mutex<std::collections::BTreeMap<String, bead::core::Value>>>;
 
-/// AI sidebar (B0043), the QML left drawer: 470 wide on the left edge. The `ai.chat`
-/// topic lease, the layout caches and the heartbeat exist only for the open panel.
+/// AI sidebar (B0043), the QML left drawer: the shell's fourth panel app, docked on the left edge and
+/// `Frame::side_width` wide like the control centre on the right (470 until the output's size arrives).
+/// The `ai.chat` topic lease, the layout caches and the heartbeat exist only while its group does.
 pub fn chat(
     client: crate::nacre_source::Client,
     palette: PathBuf,
@@ -646,9 +647,8 @@ pub fn chat(
         motion.reveal = true;
         motion.fade = false;
     }
-    // The sidebar runs in its own app, outside the shell's views (main.rs grows theirs).
-    crate::placement::grow_fallback(&mut fallback);
     let cold = fallback.clone();
+    let sized = fallback.clone();
     Ok(PanelSpec {
         app: None,
         position: Some(crate::placement::Frame::default().positioner(
@@ -662,10 +662,25 @@ pub fn chat(
         text_focus_only: false,
         initial_open: false,
         fallback,
-        fallback_factory: None,
+        // The body the view will have on this output: a 470 px one would jump at the hand-over.
+        fallback_factory: Some(Arc::new(move |(output_width, _)| {
+            let width = crate::placement::Frame::current().side_width(output_width as f32);
+            let mut scene = sized.clone();
+            scene.width = width;
+            scene.bounds = Rect::new(-32., -32., width + 64., height + 64.);
+            scene.primitives = vec![Primitive::Rounded {
+                radial: None,
+                rect: Rect::new(0., 0., width, height),
+                radius: 18.,
+                fill,
+                border: None,
+            }];
+            crate::placement::grow_fallback(&mut scene);
+            Some(scene)
+        })),
         renderer: RendererKind::Cpu,
         factory: Arc::new(move |open| {
-            let topic = client.lease_topic("ai.chat").map_err(|e| e.to_string())?;
+            let topic = client.view_topic("ai.chat").map_err(|e| e.to_string())?;
             let session = bead::ui::Session::new(
                 PathBuf::from("shell"),
                 "chat/main.luau".into(),
@@ -673,13 +688,10 @@ pub fn chat(
                 colors.clone(),
                 cold.clone(),
             );
-            let chat = crate::chat::Chat::new(
-                Some(client.clone()),
-                Arc::new(topic),
-                crate::chat::system_meter,
-            )
-            .with_capabilities(client.view_topic("capabilities").ok())
-            .with_memory(memory.clone());
+            let chat =
+                crate::chat::Chat::new(Some(client.clone()), topic, crate::chat::system_meter)
+                    .with_capabilities(client.view_topic("capabilities").ok())
+                    .with_memory(memory.clone());
             crate::reload::Runtime::panel_session(session, open)
                 .with_trace(trace)
                 .with_view_edge("left")?

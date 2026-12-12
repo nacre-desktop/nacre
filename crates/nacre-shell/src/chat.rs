@@ -210,7 +210,9 @@ impl CompactTranscript {
 // ---- geometry ----------------------------------------------------------------
 
 /// Panel geometry as multiples of the shared size scale; nothing here names a pixel.
+#[derive(Clone, Copy)]
 struct Metrics {
+    width: f64,
     edge: f64,
     gap: f64,
     button: f64,
@@ -234,6 +236,7 @@ impl Metrics {
         let button = 2. * md + 2.5 * xs;
         let header = f64::from((scale.body * 1.4).ceil() + (scale.caption * 1.4).ceil()) + xs / 4.;
         Self {
+            width,
             edge,
             gap: sm,
             button,
@@ -291,7 +294,8 @@ pub struct Chat {
     source: Arc<dyn Source>,
     client: Option<Client>,
     transcript: RefCell<CompactTranscript>,
-    metrics: Metrics,
+    metrics: std::cell::Cell<Metrics>,
+    meter: fn() -> Meter,
     st: RefCell<St>,
     notify: RefCell<Option<Notify>>,
     ticker: RefCell<Option<Ticker>>,
@@ -511,14 +515,13 @@ impl Chat {
         let cached_launcher = launcher_cache_path
             .as_deref()
             .and_then(Self::load_launcher_cache);
-        let mut style = Style::new(WIDTH as f32, SANS, MONO);
-        let metrics = Metrics::new(WIDTH, &style.scale);
-        style.width = metrics.inner;
+        let (style, metrics) = Self::geometry(WIDTH);
         Self {
             source,
             client,
             transcript: RefCell::new(CompactTranscript::new(style, meter)),
-            metrics,
+            metrics: std::cell::Cell::new(metrics),
+            meter,
             st: RefCell::new(St {
                 launcher: cached_launcher,
                 follow: true,
@@ -596,6 +599,21 @@ impl Chat {
     }
     pub fn set_viewport(&self, _width: u32, height: u32) {
         self.st.borrow_mut().viewport.1 = height as f32;
+    }
+    fn geometry(width: f64) -> (Style, Metrics) {
+        let mut style = Style::new(width as f32, SANS, MONO);
+        let metrics = Metrics::new(width, &style.scale);
+        style.width = metrics.inner;
+        (style, metrics)
+    }
+    /// The panel's width: [`WIDTH`] until the docked sidebar learns its output's side-panel width
+    /// (`Frame::side_width`). The transcript is laid out again at the new width on the next projection.
+    pub fn set_width(&self, width: f64) {
+        if self.metrics.get().width != width {
+            let (style, metrics) = Self::geometry(width);
+            *self.transcript.borrow_mut() = CompactTranscript::new(style, self.meter);
+            self.metrics.set(metrics);
+        }
     }
     pub fn subscribe(&self, notify: Notify) -> bead::core::source::Result<Vec<Subscription>> {
         *self.notify.borrow_mut() = Some(notify.clone());
@@ -865,7 +883,7 @@ impl Chat {
                 let label = tr(id, &[]);
                 let transcript = self.transcript.borrow();
                 let meter = transcript.meter();
-                json!({"text": label,"body": meter.width(&label,SANS,self.metrics.body,400,&[]),"caption": meter.width(&label,SANS,self.metrics.info,400,&[])})
+                json!({"text": label,"body": meter.width(&label,SANS,self.metrics.get().body,400,&[]),"caption": meter.width(&label,SANS,self.metrics.get().info,400,&[])})
             }).collect();
         out.insert("chat.labels".into(), Value::list(labels));
         // Keep the worker alive and recover after a reconnect (QML: open on start, every 10 s).
@@ -1052,12 +1070,15 @@ impl Chat {
             let preferred = (f64::from(st.viewport.1) - 150.)
                 .clamp(105. * f64::from(scale.xs), 202.5 * f64::from(scale.xs));
             let height = window_height.unwrap_or(
-                preferred.min((f64::from(st.viewport.1) - 2. * self.metrics.edge).max(1.)),
+                preferred.min((f64::from(st.viewport.1) - 2. * self.metrics.get().edge).max(1.)),
             );
             out.insert("chat.height".into(), number(height));
-            out.insert("chat.edge".into(), number(self.metrics.edge));
-            out.insert("chat.button".into(), number(self.metrics.button));
-            out.insert("chat.inner".into(), number(f64::from(self.metrics.inner)));
+            out.insert("chat.edge".into(), number(self.metrics.get().edge));
+            out.insert("chat.button".into(), number(self.metrics.get().button));
+            out.insert(
+                "chat.inner".into(),
+                number(f64::from(self.metrics.get().inner)),
+            );
             if !handoff && stores.get("bead.focused").is_none() {
                 out.insert("bead.focused".into(), text("chat.search"));
             }
@@ -1088,7 +1109,7 @@ impl Chat {
         self.remember("chat.draft", &draft);
 
         // Geometry (QML LeftDrawer: 470 wide, at most 810 high and 150 short of the screen).
-        let m = &self.metrics;
+        let m = self.metrics.get();
         let transcript = self.transcript.borrow();
         let meter = transcript.meter();
         let scale = transcript.style().scale.clone();

@@ -62,6 +62,12 @@ pub fn parse(source: &[u8], path: &Path) -> Result<FrameConfig, String> {
         let (Some(id), Some(opens)) = (name(item, "id"), name(item, "opens")) else {
             return Err("frame.lips: id and opens are required names".into());
         };
+        // An owner's older file names the AI sidebar as it was while it ran as its own app.
+        let opens = if opens == "assistant" {
+            "chat".into()
+        } else {
+            opens
+        };
         if config.lips.iter().any(|l| l.id == id) {
             return Err(format!("frame.lips: duplicate id {id}"));
         }
@@ -113,6 +119,11 @@ mod tests {
         assert_eq!(config.lips[1].edge, Edge::Left);
         assert_eq!(config.lips[2].edge, Edge::Right);
         assert_eq!(config.lips[2].opens, "control");
+        assert_eq!(config.lips[1].opens, "chat");
+        let old = parse_str(
+            r#"return {stores={["frame.lips"]={{id="assistant",edge="left",length=144,opens="assistant"}}}}"#,
+        );
+        assert_eq!(old.unwrap().lips[0].opens, "chat");
         assert!(config.lips[1..].iter().all(|l| l.length == 144.));
         assert_eq!(config.blocked_by, ["launcher", "session"]);
         assert_eq!(config.fullscreen_covered_overlays, ["notices"]);

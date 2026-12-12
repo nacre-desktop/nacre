@@ -681,10 +681,6 @@ fn start(
     let session_state = _ui_provider
         .as_ref()
         .and_then(|client| client.view_topic(nacre_protocol::session::STATE_TOPIC).ok());
-    {
-        let gate = gate.clone();
-        placement::on_external_change(Box::new(move || gate.notify()));
-    }
     let _prefs = _ui_provider.as_ref().and_then(|client| {
         let topic = |name| {
             client
@@ -1038,6 +1034,18 @@ fn start(
                     panel_trace,
                 )?,
             );
+            // The AI sidebar is the shell's fourth panel app. Only its spec exists until it is opened, or
+            // prewarmed below while Nacre AI is installed, so a desktop without AI holds nothing of it.
+            views.insert(
+                "chat".into(),
+                popouts::chat(
+                    client.clone(),
+                    palette.clone(),
+                    colors.clone(),
+                    Default::default(),
+                    panel_trace,
+                )?,
+            );
         }
         let widget_inputs = widgets::Inputs {
             client: _ui_provider.clone(),
@@ -1114,7 +1122,15 @@ fn start(
         // settles; Strand never parks (its GL renderer would stay resident, N0231b).
         options.warm_source_budget = reload::WARM_SOURCE_BUDGET;
         if let (Some(socket), Some(session)) = (&options.command_socket, &session_state) {
-            prewarm_panels(socket.clone(), session.clone(), reload::WARM_SOURCE_BUDGET);
+            let capabilities = _ui_provider
+                .as_ref()
+                .and_then(|client| client.view_topic("capabilities").ok());
+            prewarm_panels(
+                socket.clone(),
+                session.clone(),
+                capabilities,
+                reload::WARM_SOURCE_BUDGET,
+            );
         }
         // B0404: a cold Strand opens on its content when that is ready within 120 ms, instead of
         // sliding in on the baked fallback and swapping mid-slide (only fallback panels wait).
@@ -1122,9 +1138,6 @@ fn start(
         // B0052: Settings and the AI sidebar are separate on-demand processes.
         if let Some(socket) = &options.command_socket {
             app::configure(socket, daemon_socket.clone(), palette.clone());
-            if let Some(client) = &_ui_provider {
-                app::park_chat(client.clone());
-            }
         }
     }
     let notification_owner = std::sync::Arc::new(std::sync::OnceLock::new());
@@ -1564,7 +1577,16 @@ fn select_renderer(options: &mut Options, name: &str) -> Result<(), Box<dyn std:
 }
 
 /// N0231c: panels prewarmed once, in order, so the first open after a shell start is warm too.
-const PREWARM_VIEWS: [&str; 3] = ["launcher", "dashboard-today", "control"];
+/// The AI sidebar comes last and only with Nacre AI installed ([`ai_installed`]).
+const PREWARM_VIEWS: [&str; 4] = ["launcher", "dashboard-today", "control", "chat"];
+/// The daemon's `capabilities` name the `ai` component: without it the sidebar is never prewarmed, so a
+/// desktop without AI keeps no chat group. (Owner: "Keep it running" is for AI users.)
+// shortcut: read once, ~19 s after start; AI installed or removed later takes effect at the next shell start.
+// shortcut: the flag alone, not "a provider is set up": `ai.accounts` lists a default account per provider whose
+// status stays `unknown` until an `ai.accounts.refresh` runs the provider CLIs; gate on it once the daemon publishes one.
+fn ai_installed(capabilities: &bead::core::source::Snapshot) -> bool {
+    capabilities.connected && capabilities.data["flags"]["ai"] == true
+}
 const PREWARM_SETTLE: std::time::Duration = std::time::Duration::from_secs(10);
 /// Bead parks each prepared panel after 2 s; a prepare while one still lives retires it.
 const PREWARM_SPACING: std::time::Duration = std::time::Duration::from_secs(3);
@@ -1612,6 +1634,7 @@ fn next_prewarm(
 fn prewarm_panels(
     socket: PathBuf,
     session: std::sync::Arc<dyn bead::core::source::Source>,
+    capabilities: Option<std::sync::Arc<dyn bead::core::source::Source>>,
     budget: usize,
 ) {
     use bead::services::ipc::{Call, call};
@@ -1631,6 +1654,10 @@ fn prewarm_panels(
         .spawn(move || {
             let start = std::time::Instant::now();
             let (mut sent, mut last_send) = (0, None);
+            // Held for the sequence only: the topic's data arrives while the other panels prewarm.
+            let _capabilities = capabilities
+                .as_ref()
+                .and_then(|source| source.subscribe(std::sync::Arc::new(|_| {})).ok());
             loop {
                 let snapshot = session.snapshot();
                 // An unreachable host counts as busy: stop rather than guess.
@@ -1654,8 +1681,15 @@ fn prewarm_panels(
                 ) {
                     Prewarm::Wait(wait) => std::thread::sleep(wait),
                     Prewarm::Send(view) => {
-                        eprintln!("PANEL_PREWARM view={view}");
-                        let _ = call_panel("prepare", vec![serde_json::json!(view)]);
+                        let ai = capabilities
+                            .as_ref()
+                            .is_some_and(|source| ai_installed(&source.snapshot()));
+                        if view == "chat" && !ai {
+                            eprintln!("PANEL_PREWARM skipped view=chat reason=no_ai");
+                        } else {
+                            eprintln!("PANEL_PREWARM view={view}");
+                            let _ = call_panel("prepare", vec![serde_json::json!(view)]);
+                        }
                         (sent, last_send) = (sent + 1, Some(start.elapsed()));
                     }
                     Prewarm::Stop(reason) => {
@@ -1758,7 +1792,25 @@ mod prewarm_tests {
             step(16, Some(13), 2, &calm, false),
             Prewarm::Send("control")
         );
-        assert_eq!(step(19, Some(16), 3, &calm, false), Prewarm::Done);
+        assert_eq!(step(19, Some(16), 3, &calm, false), Prewarm::Send("chat"));
+        assert_eq!(step(22, Some(19), 4, &calm, false), Prewarm::Done);
+        // The sidebar's turn is used only with Nacre AI installed: no AI, no chat group.
+        let capabilities = |connected, data: serde_json::Value| bead::core::source::Snapshot {
+            epoch: String::new(),
+            revision: 1,
+            data: std::sync::Arc::new(data),
+            connected,
+        };
+        let ai = serde_json::json!({"flags": {"ai": true}});
+        assert!(ai_installed(&capabilities(true, ai.clone())));
+        assert!(!ai_installed(&capabilities(false, ai)));
+        for data in [
+            serde_json::json!({"flags": {"ai": false}}),
+            serde_json::json!({"flags": {}}),
+            serde_json::Value::Null,
+        ] {
+            assert!(!ai_installed(&capabilities(true, data)));
+        }
         assert_eq!(
             step(13, Some(10), 1, &calm, true),
             Prewarm::Stop("panel_opened")

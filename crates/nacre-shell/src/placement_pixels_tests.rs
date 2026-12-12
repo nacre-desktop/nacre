@@ -106,6 +106,8 @@ fn all_popout_and_launcher_placement_masks_match_qml() -> Result<()> {
         "../../../shell/tests/fixtures/placement-qt.json"
     ))?;
     let update = std::env::var("BEAD_UPDATE_GOLDENS").as_deref() == Ok("1");
+    // The Qt references draw the frame's rim line: compare with the sheen on (it is off by default).
+    crate::placement::SHEEN_TEST.set(Some(true));
     let golden = root.join("tests/goldens/placement");
     let artifacts = std::env::temp_dir().join("bead-placement-pixel-diffs");
     for scale in [1.5] {

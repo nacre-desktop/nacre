@@ -309,6 +309,24 @@ fn dashboard(updates: Arc<AtomicU64>) -> Host {
 }
 
 /// The docked control centre as popouts::control_center builds it, on the control tests' daemon.
+/// The AI sidebar on its chat list, as the shell's chat group builds it (`popouts::chat`).
+fn chat() -> Host {
+    let (root, palette, colors) = shell();
+    let fallback = crate::sound::fallback(colors.get("surface").unwrap());
+    let cold = fallback.clone();
+    Host::new(fallback, move || {
+        let session =
+            bead::ui::Session::new(root, "chat/main.luau".into(), palette, colors.clone(), cold);
+        Runtime::panel_session(session, true)
+            .with_view_edge("left")?
+            .with_frame(
+                crate::placement::Attachment::Attached(bead::core::Edge::Left),
+                &colors,
+            )?
+            .with_chat(crate::chat::tests::running_chat())
+    })
+}
+
 fn control(client: crate::nacre_source::Client) -> Host {
     let (root, palette, colors) = shell();
     let fallback = crate::popouts::control_center(
@@ -651,10 +669,11 @@ fn parked_panel_memory_child() {
     let mut charges = 0;
     let rt = daemon();
     let control_lab = rt.block_on(crate::control_center::tests::lab(&[]));
-    for view in ["launcher", "dashboard-today", "control"] {
+    for view in ["launcher", "dashboard-today", "control", "chat"] {
         let mut host = match view {
             "launcher" => launcher(Arc::new(std::sync::Mutex::new(launch("")))),
             "dashboard-today" => dashboard(Arc::new(AtomicU64::new(12))),
+            "chat" => chat(),
             _ => control(control_lab.client.clone()),
         };
         let charge = host.close_and_park();
@@ -670,10 +689,10 @@ fn parked_panel_memory_child() {
             mib(kept),
             mib(parked.1.saturating_sub(released.1)),
             mib(charge),
-            mib(if view == "control" {
-                WARM_CONTROL_BYTES
-            } else {
-                WARM_PANEL_BYTES
+            mib(match view {
+                "control" => WARM_CONTROL_BYTES,
+                "chat" => WARM_CHAT_BYTES,
+                _ => WARM_PANEL_BYTES,
             }),
         );
         // The charge less the worker's 2 MiB minimum stack is the heap it may hold.
@@ -691,7 +710,7 @@ fn parked_panel_memory_child() {
     );
     assert!(
         charges + 4096 <= WARM_SOURCE_BUDGET,
-        "the three warm panels must park together: raise WARM_SOURCE_BUDGET"
+        "the four warm panels must park together: raise WARM_SOURCE_BUDGET"
     );
     drop(control_lab);
 }

@@ -178,7 +178,7 @@ impl Welcome {
         match name {
             "settings" => app("settings", "open", &[]),
             "colors" => self.can_colors() && app("colors", "open", &[]),
-            "ai" => self.published(AI_TOPIC) && app("chat", "toggle", &[]),
+            "ai" => self.published(AI_TOPIC) && crate::app::chat("toggle"),
             "brain" => {
                 self.published(BRAIN_TOPIC)
                     && on_path(BRAIN_COMMAND)

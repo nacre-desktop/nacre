@@ -882,8 +882,11 @@ pub(crate) async fn execute(act: Act, client: Option<Client>, shell: PathBuf) {
                 )
                 .await?;
                 blocking(|| {
-                    let reply = crate::app::route(0, "chat", "open", &[]);
-                    reply.error.map_or(Ok(()), |e| Err(e.message))
+                    if crate::app::chat("open") {
+                        Ok(())
+                    } else {
+                        Err("the AI sidebar did not open".to_owned())
+                    }
                 })
                 .await
             }

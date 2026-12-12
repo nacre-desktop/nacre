@@ -595,24 +595,45 @@ fn a_running_chats_pulse_holds_still_while_the_sidebar_slides() {
     );
 }
 
-/// P1 2026-11-30 (B0456): the parent hears hidden only once the close slide has unmapped (its joined frame
-/// otherwise lets go at the slide's start: the slit), and shown again when the open ends (a cold first
-/// open was described before the child knew its size).
+/// The docked sidebar is as wide as the frame's side panels on its output (the control centre's width on the
+/// other edge); as a pearl it keeps its designed width. It parks warm.
 #[test]
-fn the_chat_sidebar_reports_visibility_when_its_slides_finish() {
+fn the_docked_sidebar_is_side_width_wide_and_parks_warm() {
+    use crate::placement::Frame;
     let _guard = serial();
-    let sent = || crate::app::SENT_VISIBILITY.with(|sent| std::mem::take(&mut *sent.borrow_mut()));
     let mut runtime = runtime_section(crate::chat::tests::running_chat(), "launcher");
-    runtime.viewport(420, 600);
-    sent();
-    step(&mut runtime, UiEvent::PanelVisibility(true));
-    assert_eq!(sent(), [true], "an open is reported at once");
-    runtime.slide_finished(true);
-    assert_eq!(sent(), [true], "and again when its slide ends");
-    step(&mut runtime, UiEvent::PanelVisibility(false));
-    assert!(sent().is_empty(), "nothing at the close's start");
-    runtime.slide_finished(false);
-    assert_eq!(sent(), [false], "hidden once the close has unmapped");
+    let width = |runtime: &Runtime| {
+        let number = |key: &str| match runtime.session.stores.get(key) {
+            Some(bead::core::Value::Number(n)) => *n,
+            other => panic!("{key}: {other:?}"),
+        };
+        number("chat.inner") + 2. * number("chat.edge")
+    };
+    step(&mut runtime, UiEvent::Model(BTreeMap::new()));
+    assert_eq!(width(&runtime), crate::chat::WIDTH);
+    for output in [1920, 2560, 1366] {
+        runtime.viewport(output, 1200);
+        // An output change on a live sidebar shows at its next projection (at most 100 ms apart, ICPU-1).
+        std::thread::sleep(Duration::from_millis(120));
+        step(&mut runtime, UiEvent::Model(BTreeMap::new()));
+        let side = f64::from(Frame::current().side_width(output as f32));
+        assert!((width(&runtime) - side).abs() < 0.01, "{output}");
+    }
+    std::thread::sleep(Duration::from_millis(120));
+    step(&mut runtime, UiEvent::PanelDetached(true));
+    step(&mut runtime, UiEvent::Model(BTreeMap::new()));
+    assert_eq!(width(&runtime), crate::chat::WIDTH);
+    assert_eq!(runtime.warm_retained_bytes(), Some(WARM_CHAT_BYTES));
+    // Rule 3's exception: the one outside press that closes every panel leaves a pinned sidebar.
+    assert!(runtime.outside_dismiss());
+    step(
+        &mut runtime,
+        UiEvent::Model(BTreeMap::from([(
+            "chat.pinned".into(),
+            bead::core::Value::Bool(true),
+        )])),
+    );
+    assert!(!runtime.outside_dismiss());
 }
 
 /// B0419 U5a2: the runtime hands Bead its scroll viewports, or a worker-path scroll burst never

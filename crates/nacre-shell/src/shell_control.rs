@@ -28,8 +28,6 @@ struct FrameState {
     arrows: bool,
     handles: crate::prefs::EdgeHandles,
     config: FrameConfig,
-    /// The parent owns these lips; child app backdrops only preserve their input.
-    parent_lips: Option<Vec<LipConfig>>,
     /// Panel views that exist; a lip whose view is missing is not shown.
     views: std::collections::BTreeSet<String>,
 }
@@ -415,23 +413,16 @@ impl Gate {
         drop(frame);
         crate::placement::set_frame_lips(&self.visible_frame_lips());
     }
-    pub fn parent_lips(&self, config: FrameConfig) {
-        self.frame_lock().parent_lips = Some(config.lips);
-        crate::placement::set_frame_lips(&self.visible_frame_lips());
-    }
     fn visible_frame_lips(&self) -> Vec<LipConfig> {
         let frame = self.frame_lock();
         frame
-            .parent_lips
-            .as_ref()
-            .unwrap_or(&frame.config.lips)
+            .config
+            .lips
             .iter()
             .filter(|l| {
                 frame.handles.allows(l.edge)
                     && self.panel_allowed(&l.opens)
-                    && (frame.parent_lips.is_some()
-                        || frame.views.contains(&l.opens)
-                        || (l.opens == "assistant" && crate::app::configured()))
+                    && frame.views.contains(&l.opens)
             })
             .cloned()
             .collect()
@@ -522,15 +513,15 @@ impl ShellControl for Gate {
             "sound" | "audio" | "network" | "bluetooth" | "battery"
         ) {
             self.controls.load(SeqCst)
-        } else if view == "assistant" {
-            // The on-demand app owns the sidebar; its lip follows aiSidebarEnabled.
+        } else if view == "chat" {
+            // The AI sidebar, its lip and its key follow aiSidebarEnabled.
             self.ai.load(SeqCst)
         } else {
             true
         }
     }
     fn decoration_variant(&self) -> u64 {
-        self.variant.load(SeqCst) + crate::placement::external_rev()
+        self.variant.load(SeqCst)
     }
     fn palette_changed(&self, palette: &std::collections::BTreeMap<String, [u8; 4]>) {
         crate::app::set_live_palette(palette);
@@ -552,33 +543,6 @@ impl ShellControl for Gate {
         let settings = self.frame_lock().settings?;
         Some(Frame::from_settings(&settings).top as u32)
     }
-    fn external_panel_open(&self, view: &str, _output: &str) -> Option<bool> {
-        (view == "assistant" && crate::app::configured())
-            .then(|| crate::placement::external_open("chat"))
-    }
-    fn external_panel_request(&self, view: &str, output: &str, toggle: bool) {
-        if view == "assistant" {
-            crate::app::panel_request("chat", if toggle { "toggle" } else { "hover-open" }, output);
-        }
-    }
-    fn external_panel_hover(&self, view: &str, output: &str, inside: bool) {
-        if view == "assistant" {
-            crate::app::panel_request(
-                "chat",
-                if inside { "hover-enter" } else { "hover-leave" },
-                output,
-            );
-        }
-    }
-    fn lip_tab_docked(&self, lip: &str, output: &str, docked: bool) {
-        // Only the chat child (given its parent's lips) reports; the shell's own tabs need no relay.
-        if self.frame_lock().parent_lips.is_some() {
-            crate::app::notify_tab_docked(lip, output, docked);
-        }
-    }
-    fn external_tab_docked(&self, lip: &str, output: &str) -> bool {
-        crate::placement::tab_docked(lip, output)
-    }
     fn edge_chrome(&self) -> EdgeChrome {
         crate::placement::set_frame_lips(&self.visible_frame_lips());
         let frame = self.frame_lock();
@@ -593,8 +557,7 @@ impl ShellControl for Gate {
             .iter()
             .filter(|l| {
                 frame.handles.allows(l.edge)
-                    && (frame.views.contains(&l.opens)
-                        || (l.opens == "assistant" && crate::app::configured()))
+                    && frame.views.contains(&l.opens)
                     && self.panel_allowed(&l.opens)
             })
             .filter_map(|l| configured_lip(l, geometry))
@@ -607,61 +570,19 @@ impl ShellControl for Gate {
         } else {
             Default::default()
         };
-        // A child app's parent shell already reserves the frame: a second strip doubles it.
-        let reserved = if frame.parent_lips.is_some() {
-            [0; 4]
-        } else {
-            [
+        EdgeChrome {
+            reserved: [
                 top as u32,
                 geometry.right as u32,
                 geometry.bottom as u32,
                 geometry.left as u32,
-            ]
-        };
-        // The chat app (the only child given its parent's lips) docks the assistant lip on its own
-        // "chat" panel; the parent shell keeps drawing that lip at the edge (B0304).
-        let tab_lips = frame
-            .parent_lips
-            .iter()
-            .flatten()
-            .filter(|l| {
-                l.opens == "assistant"
-                    && frame.handles.allows(l.edge)
-                    && self.panel_allowed(&l.opens)
-            })
-            .filter_map(|l| configured_lip(l, geometry))
-            .map(|lip| Lip {
-                opens: "chat".into(),
-                ..lip
-            })
-            .collect();
-        EdgeChrome {
-            reserved,
+            ],
             lips,
-            tab_lips,
+            tab_lips: Vec::new(),
             hover_delay_ms: frame.delay,
             click_to_open: frame.click,
             external_source: self.native_edge_source.load(SeqCst) && !frame.click,
             docked_input_depth,
-        }
-    }
-    fn edge_input_regions(&self, output: (i32, i32)) -> Vec<bead::render::Rect> {
-        let frame = self.frame_lock();
-        if let Some(lips) = &frame.parent_lips {
-            let geometry = Frame::from_settings(&frame.settings(self.bar.load(SeqCst)));
-            EdgeChrome {
-                lips: lips
-                    .iter()
-                    .filter(|l| frame.handles.allows(l.edge) && self.panel_allowed(&l.opens))
-                    .filter_map(|l| configured_lip(l, geometry))
-                    .collect(),
-                external_source: self.native_edge_source.load(SeqCst) && !frame.click,
-                ..Default::default()
-            }
-            .input_regions(output)
-        } else {
-            drop(frame);
-            self.edge_chrome().input_regions(output)
         }
     }
     fn pearls_enabled(&self) -> bool {
@@ -892,54 +813,47 @@ mod tests {
         assert_eq!(gate.edge_chrome().hover_delay_ms, 500);
     }
     #[test]
-    fn child_backdrops_preserve_parent_lips_without_creating_duplicate_lips() {
-        let gate = Gate::new();
-        gate.apply(&Prefs::decode(
-            &json!({"screenBorder": "frame"}),
-            &json!(null),
-        ));
-        gate.parent_lips(
+    fn the_assistant_lip_opens_the_shells_chat_panel_and_follows_ai_sidebar_enabled() {
+        let shipped = || {
             crate::frame_config::parse(
                 include_bytes!("../../../shell/frame/behavior.luau"),
                 std::path::Path::new("frame/behavior.luau"),
             )
-            .unwrap(),
-        );
-        assert!(gate.edge_chrome().lips.is_empty());
-        // ...but it docks the assistant lip as the tab of its own chat panel (B0304).
-        let tabs = gate.edge_chrome().tab_lips;
-        assert_eq!(
-            tabs.iter()
-                .map(|l| (l.id.as_str(), l.opens.as_str(), l.edge))
-                .collect::<Vec<_>>(),
-            [("assistant", "chat", bead::core::Edge::Left)]
-        );
-        let regions = gate.edge_input_regions((1920, 1200));
-        let covers = |x: f32, y: f32| {
-            regions
-                .iter()
-                .any(|r| x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h)
+            .unwrap()
         };
-        assert!(covers(3., 600.) && covers(1917., 600.) && covers(960., 3.));
-        assert!(!covers(200., 600.));
+        let left = |gate: &Gate| {
+            let lips = gate.edge_chrome().lips;
+            let left = lips.iter().filter(|l| l.edge == bead::core::Edge::Left);
+            left.map(|l| (l.id.clone(), l.opens.clone()))
+                .collect::<Vec<_>>()
+        };
+        let frame = json!({"screenBorder": "frame"});
+        let gate = Gate::new();
+        gate.configure_frame(
+            shipped(),
+            ["dashboard-today", "control", "chat"].map(String::from),
+        );
+        gate.apply(&Prefs::decode(&frame, &json!(null)));
+        // The shell's own lip and panel: Bead docks the lip as the chat's tab, as it does the others.
+        assert_eq!(left(&gate), [("assistant".into(), "chat".into())]);
+        assert!(gate.edge_chrome().tab_lips.is_empty());
+        assert!(gate.panel_allowed("chat"));
         gate.apply(&Prefs::decode(
-            &serde_json::json!({"aiSidebarEnabled":false,"screenBorder":"frame"}),
-            &serde_json::Value::Null,
+            &json!({"aiSidebarEnabled": false, "screenBorder": "frame"}),
+            &json!(null),
         ));
-        // The parent's strips hold the frame; the chat app reserving it again shrank windows.
-        assert_eq!(gate.edge_chrome().reserved, [0; 4]);
-        assert!(gate.edge_chrome().tab_lips.is_empty(), "AI sidebar off");
+        assert!(left(&gate).is_empty(), "AI sidebar off");
+        assert!(!gate.panel_allowed("chat"), "its key opens nothing either");
         assert!(
             gate.visible_frame_lips()
                 .iter()
                 .all(|l| l.edge != bead::core::Edge::Left)
         );
-        assert!(
-            !gate
-                .edge_input_regions((1920, 1200))
-                .iter()
-                .any(|r| r.x == 0.)
-        );
+        // Without the daemon there is no chat view, so no lip.
+        let bare = Gate::new();
+        bare.configure_frame(shipped(), ["dashboard-today"].map(String::from));
+        bare.apply(&Prefs::decode(&frame, &json!(null)));
+        assert!(left(&bare).is_empty());
     }
     #[test]
     fn native_cue_takeover_keeps_visual_lips_inputless_and_restores_click_input() {

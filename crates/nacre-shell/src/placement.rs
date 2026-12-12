@@ -123,165 +123,6 @@ pub(crate) fn clear_live_palette() {
     *LIVE_INK.lock().unwrap_or_else(|p| p.into_inner()) = None;
     *LIVE_COLORS.lock().unwrap_or_else(|p| p.into_inner()) = None;
 }
-/// B0056: a panel another process draws (the AI sidebar app), described by the host (edge attachment and body size).
-/// S3: the sidebar draws its own join with the frame (`grow`), so the frame tiles no longer merge it.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct External {
-    pub attachment: Attachment,
-    pub size: (f32, f32),
-}
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct ExternalState {
-    geometry: Option<External>,
-    visible: bool,
-}
-#[derive(Default)]
-struct ExternalPanels(Vec<(String, ExternalState)>);
-impl ExternalPanels {
-    fn set_geometry(&mut self, name: &str, geometry: Option<External>) -> bool {
-        let before = self.0.iter().position(|(n, _)| n == name);
-        match (before, geometry) {
-            (Some(i), Some(p)) if self.0[i].1.geometry == Some(p) => false,
-            (Some(i), Some(p)) => {
-                self.0[i].1.geometry = Some(p);
-                true
-            }
-            (Some(i), None) => {
-                self.0.remove(i);
-                true
-            }
-            (None, Some(p)) => {
-                self.0.push((
-                    name.to_owned(),
-                    ExternalState {
-                        geometry: Some(p),
-                        visible: true,
-                    },
-                ));
-                true
-            }
-            (None, None) => false,
-        }
-    }
-
-    fn set_visible(&mut self, name: &str, visible: bool) -> bool {
-        if let Some((_, state)) = self.0.iter_mut().find(|(n, _)| n == name) {
-            if state.visible == visible {
-                return false;
-            }
-            state.visible = visible;
-        } else {
-            self.0.push((
-                name.to_owned(),
-                ExternalState {
-                    geometry: None,
-                    visible,
-                },
-            ));
-        }
-        true
-    }
-
-    fn is_open(&self, name: &str) -> bool {
-        self.0.iter().any(|(n, state)| n == name && state.visible)
-    }
-
-    #[cfg(test)]
-    fn has_geometry(&self, name: &str) -> bool {
-        self.0
-            .iter()
-            .any(|(n, state)| n == name && state.geometry.is_some())
-    }
-
-    #[cfg(test)]
-    fn visible_geometry(&self) -> Vec<External> {
-        self.0
-            .iter()
-            .filter_map(|(_, state)| if state.visible { state.geometry } else { None })
-            .collect()
-    }
-}
-static EXTERNAL: std::sync::Mutex<ExternalPanels> =
-    std::sync::Mutex::new(ExternalPanels(Vec::new()));
-static EXTERNAL_REV: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-type Notify = Box<dyn Fn() + Send + Sync>;
-static EXTERNAL_NOTIFY: std::sync::Mutex<Option<Notify>> = std::sync::Mutex::new(None);
-/// Describe (Some) or drop (None) an external panel; the frame tiles rebuild.
-pub fn set_external(name: &str, panel: Option<External>) {
-    // A child's docked tabs go with its process (exit or crash), or the shell's pill never returns.
-    let tabs = panel.is_none() && {
-        let mut tabs = TAB_DOCKED.lock().unwrap_or_else(|p| p.into_inner());
-        let had = !tabs.is_empty();
-        tabs.clear();
-        had
-    };
-    let changed = {
-        let mut all = EXTERNAL.lock().unwrap_or_else(|p| p.into_inner());
-        all.set_geometry(name, panel)
-    };
-    if changed || tabs {
-        external_changed();
-    }
-}
-/// Update an external panel's live visibility while retaining its last geometry for a warm reopen.
-pub fn set_external_visible(name: &str, visible: bool) {
-    let changed = {
-        let mut all = EXTERNAL.lock().unwrap_or_else(|p| p.into_inner());
-        all.set_visible(name, visible)
-    };
-    if changed {
-        external_changed();
-    }
-}
-/// Lips (id, output) whose tab a child app has docked on its own panel (B0309): the shell's free
-/// lip stays at rest, without its pill, until the child reports that tab gone.
-static TAB_DOCKED: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
-pub fn set_tab_docked(lip: &str, output: &str, docked: bool) {
-    let changed = {
-        let mut tabs = TAB_DOCKED.lock().unwrap_or_else(|p| p.into_inner());
-        let at = tabs.iter().position(|(l, o)| l == lip && o == output);
-        match (docked, at) {
-            (true, None) => {
-                tabs.push((lip.to_owned(), output.to_owned()));
-                true
-            }
-            (false, Some(at)) => {
-                tabs.remove(at);
-                true
-            }
-            _ => false,
-        }
-    };
-    if changed {
-        external_changed();
-    }
-}
-pub fn tab_docked(lip: &str, output: &str) -> bool {
-    TAB_DOCKED
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .iter()
-        .any(|(l, o)| l == lip && o == output)
-}
-fn external_changed() {
-    EXTERNAL_REV.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    if let Some(notify) = &*EXTERNAL_NOTIFY.lock().unwrap_or_else(|p| p.into_inner()) {
-        notify();
-    }
-}
-pub fn external_open(name: &str) -> bool {
-    EXTERNAL
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .is_open(name)
-}
-pub fn external_rev() -> u64 {
-    EXTERNAL_REV.load(std::sync::atomic::Ordering::SeqCst)
-}
-/// The shell registers how its decoration variant is bumped and its watchers run.
-pub fn on_external_change(notify: Notify) {
-    *EXTERNAL_NOTIFY.lock().unwrap_or_else(|p| p.into_inner()) = Some(notify);
-}
 static LIVE: std::sync::Mutex<Frame> = std::sync::Mutex::new(Frame::DEFAULT);
 
 type PanelWatcher = Arc<dyn Fn(bool) + Send + Sync>;
@@ -613,13 +454,23 @@ fn fillets(r: Rect, edge: Edge, f: f32, fill: [u8; 4]) -> [bead::render::Primiti
     })
 }
 
-static SHEEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+// Off until prefs apply: the default bar's lip has no rim line, so none may draw before the first settings.
+static SHEEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// `frameSheen` (B0036): the 1 px gradient rim along the frame. Off draws no rim.
 pub fn set_sheen(on: bool) {
     SHEEN.store(on, std::sync::atomic::Ordering::SeqCst);
 }
 fn sheen() -> bool {
+    #[cfg(test)]
+    if let Some(on) = SHEEN_TEST.get() {
+        return on;
+    }
     SHEEN.load(std::sync::atomic::Ordering::SeqCst)
+}
+#[cfg(test)]
+thread_local! {
+    /// A test's own sheen (the Qt reference masks carry the rim), so no other test's frame changes with it.
+    pub(crate) static SHEEN_TEST: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
 /// Worker-owned and transient. No module, raster or generated asset survives the
@@ -1444,41 +1295,6 @@ mod tests {
             assert_eq!(dashboard.x + 984., right.x, "{frame:?}");
         }
     }
-    #[test]
-    fn a_child_docked_tab_holds_until_reported_gone_or_its_process_ends() {
-        set_tab_docked("assistant", "TEST-1", true);
-        assert!(tab_docked("assistant", "TEST-1") && !tab_docked("assistant", "TEST-2"));
-        set_tab_docked("assistant", "TEST-1", false);
-        assert!(!tab_docked("assistant", "TEST-1"));
-        // The child exits (or crashes) while its tab is docked: the shell's pill comes back.
-        set_tab_docked("assistant", "TEST-1", true);
-        set_external("tab-test-child", None);
-        assert!(!tab_docked("assistant", "TEST-1"));
-    }
-    #[test]
-    fn warm_external_visibility_retains_geometry_without_reopening_the_frame() {
-        let mut panels = ExternalPanels::default();
-        let geometry = External {
-            attachment: Attachment::Attached(Edge::Left),
-            size: (320., 640.),
-        };
-        panels.set_geometry("visibility-test", Some(geometry));
-        panels.set_visible("visibility-test", false);
-        assert!(!panels.is_open("visibility-test"));
-        assert!(panels.has_geometry("visibility-test"));
-        assert!(!panels.visible_geometry().contains(&geometry));
-
-        // A close can arrive before the first geometry description; that later description
-        // must preserve the closed state.
-        panels.set_visible("visibility-before-geometry-test", false);
-        panels.set_geometry("visibility-before-geometry-test", Some(geometry));
-        assert!(!panels.is_open("visibility-before-geometry-test"));
-        assert!(panels.has_geometry("visibility-before-geometry-test"));
-
-        panels.set_visible("visibility-test", true);
-        assert!(panels.is_open("visibility-test"));
-        assert!(panels.visible_geometry().contains(&geometry));
-    }
     fn colors() -> bead::render::Palette {
         bead::render::Palette::read(
             &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell/palette.json"),
@@ -1621,7 +1437,8 @@ mod tests {
         assert_eq!(contour.content_clip_from.h, 4096.);
         assert_eq!(contour.content_clip_to.h, 4096. + full_body.h);
         assert_eq!(contour.square_edges, 0b1111);
-        assert!(contour.rim.is_some());
+        // No rim line without the sheen (off by default).
+        assert!(contour.rim.is_none());
         assert!(contour.shadow.is_none());
         // The compositor samples geometry from the same shared eased progress used by
         // `Scene::reveal`; checking intermediate sizes catches endpoint/origin mistakes.
@@ -1818,16 +1635,13 @@ mod tests {
             "Never allocate an output-sized frame raster"
         );
         assert!(tiles.iter().all(|t| t.svg.len() < 16384));
+        // The frame has no rim line until prefs ask for the sheen (off by default), at rest or engaged.
+        let active = factory((1920, 1200), true, None).unwrap();
         assert!(
             tiles
                 .iter()
-                .all(|t| String::from_utf8_lossy(&t.svg).contains("stroke-opacity=\"0.16\""))
-        );
-        let active = factory((1920, 1200), true, None).unwrap();
-        assert!(
-            active
-                .iter()
-                .all(|t| String::from_utf8_lossy(&t.svg).contains("stroke-opacity=\"0.25\""))
+                .chain(&active)
+                .all(|t| !String::from_utf8_lossy(&t.svg).contains("url(#rim)"))
         );
     }
     fn settings() -> FrameSettings {
