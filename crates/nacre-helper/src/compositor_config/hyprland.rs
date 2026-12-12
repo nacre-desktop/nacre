@@ -171,16 +171,21 @@ pub(super) fn rule(row: &Value) -> Result<String> {
             "workspace",
             "corner_radius",
             "client_border",
+            "focused",
+            "floating_position",
         ],
         &[],
     )?;
+    if let Some(position) = effects.get("floating_position") {
+        floating_position(position)?;
+    }
     if selectors.values().any(|v| !v.is_string()) {
         return Err(invalid("Rule selectors must be regex strings"));
     }
     if row.get("id").is_some_and(|v| !v.is_string()) {
         return Err(invalid("Rule identity must be a string"));
     }
-    for key in ["floating", "centered", "pinned", "client_border"] {
+    for key in ["floating", "centered", "pinned", "client_border", "focused"] {
         if effects.get(key).is_some_and(|v| !v.is_boolean()) {
             return Err(invalid("Invalid rule boolean"));
         }
@@ -239,6 +244,8 @@ pub(super) fn rule(row: &Value) -> Result<String> {
             "workspace" => "workspace",
             "corner_radius" => "rounding",
             "client_border" => "border_size",
+            // Validated above and never lowered: `render` drops a row that carries one.
+            "focused" | "floating_position" => continue,
             _ => return Err(invalid("Unknown window rule effect")),
         };
         lowered.insert(name.into(), value);
@@ -282,6 +289,13 @@ pub(super) fn rule(row: &Value) -> Result<String> {
         "hl.{method}({})",
         lua_value(&Value::Object(lowered))?
     ))
+}
+/// `focused` and `floating_position` exist only on niri (a float placed on a working-area edge).
+/// Hyprland has no unsupported report, so such a row emits no rule and the window opens tiled.
+fn niri_only(row: &Value) -> bool {
+    ["focused", "floating_position"]
+        .iter()
+        .any(|effect| row["effects"].get(effect).is_some())
 }
 pub(super) fn render(contract: &Value, directory: &Path) -> Result<Value> {
     fields(
@@ -419,7 +433,12 @@ pub(super) fn render(contract: &Value, directory: &Path) -> Result<Value> {
                         lua_value(&row["options"])?
                     ));
                 }
-                Some("window-rule" | "layer-rule") => lines.push(rule(row)?),
+                Some("window-rule" | "layer-rule") => {
+                    let line = rule(row)?;
+                    if !niri_only(row) {
+                        lines.push(line);
+                    }
+                }
                 Some("event") => {
                     fields(row, &["kind", "event", "callback"], &["event", "callback"])?;
                     if row["event"] != "session.ready"
@@ -469,4 +488,39 @@ pub(super) fn render(contract: &Value, directory: &Path) -> Result<Value> {
         result.insert(path.clone(), json!(lines.join("\n") + "\n"));
     }
     Ok(Value::Object(result))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn niri_only_effects_are_validated_and_emit_no_hyprland_rule() -> crate::Result<()> {
+        let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../nacre/shell-tools");
+        let mut contract: Value =
+            serde_json::from_slice(&fs::read(directory.join("compositor-contract.json"))?)?;
+        let rules = |contract: &Value| -> Result<String> {
+            Ok(render(contract, &directory)?["hypr/conf/windowrule.lua"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned())
+        };
+        let before = rules(&contract)?;
+        assert!(!before.contains("nacre-chat") && !before.contains("nacre-dashboard"));
+        let rows = contract["outputs"]["hypr/conf/windowrule.lua"]
+            .as_array_mut()
+            .ok_or("Missing window rules")?;
+        let row = |effects: Value| json!({"kind":"window-rule","id":"probe","selector":{"app_id_regex":"^probe$"},"effects":effects});
+        rows.push(row(json!({"floating":true,"focused":true})));
+        rows.push(row(
+            json!({"floating":true,"floating_position":{"x":0,"y":0,"relative_to":"top"}}),
+        ));
+        assert_eq!(rules(&contract)?, before);
+        for bad in [
+            json!({"focused":"yes"}),
+            json!({"floating_position":{"x":0,"y":0,"relative_to":"centre"}}),
+        ] {
+            assert!(rule(&row(bad)).is_err());
+        }
+        Ok(())
+    }
 }

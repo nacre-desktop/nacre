@@ -1258,6 +1258,17 @@ mod tests {
         }
         assert!(!root.contains("window-restore true"));
         let generated_rules = fs::read_to_string(destination.join("config/window-rules.kdl"))?;
+        // Each panel app's window opens floating on its dock edge, with no size (the client's).
+        for (app, edge) in [
+            ("control-centre", "right"),
+            ("chat", "left"),
+            ("dashboard", "top"),
+            ("launcher", "bottom"),
+        ] {
+            assert!(generated_rules.contains(&format!(
+                "window-rule {{\n    match app-id=\"^nacre-{app}$\"\n    open-floating true\n    open-focused true\n    default-floating-position x=0 y=0 relative-to=\"{edge}\"\n}}\n"
+            )), "{app}");
+        }
         for generated in [&root, &native_overlay, &generated_rules] {
             assert!(!generated.contains("bead[.]pearl"));
             assert!(!generated.contains("opacity 0.0"));

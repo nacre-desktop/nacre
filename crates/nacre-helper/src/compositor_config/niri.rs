@@ -442,6 +442,8 @@ pub(super) fn rule(row: &Value) -> Result<String> {
             "workspace",
             "corner_radius",
             "client_border",
+            "focused",
+            "floating_position",
         ]
         .contains(&key.as_str())
     }) {
@@ -470,6 +472,15 @@ pub(super) fn rule(row: &Value) -> Result<String> {
             return Err(invalid("Invalid floating rule"));
         }
         parts.push(format!("    open-floating {floating}"));
+    }
+    if let Some(focused) = effects.get("focused") {
+        if !focused.is_boolean() {
+            return Err(invalid("Invalid focused rule"));
+        }
+        parts.push(format!("    open-focused {focused}"));
+    }
+    if let Some(position) = effects.get("floating_position") {
+        parts.push(format!("    {}", floating_position(position)?));
     }
     if let Some(radius) = effects.get("corner_radius") {
         if !nonnegative(radius) {
@@ -730,6 +741,39 @@ mod tests {
         }
         assert!(launch("nacrectl ui nacre").is_err());
         assert!(launch("nacrectl ui nacre launcher '").is_err());
+        Ok(())
+    }
+    fn panel_rule(effects: Value) -> Value {
+        json!({"kind":"window-rule","id":"panel","selector":{"app_id_regex":"^nacre-chat$"},"effects":effects})
+    }
+    #[test]
+    fn focused_opens_the_window_focused_and_must_be_a_boolean() -> Result<()> {
+        assert_eq!(
+            rule(&panel_rule(json!({"focused":true})))?,
+            "window-rule {\n    match app-id=\"^nacre-chat$\"\n    open-focused true\n}"
+        );
+        assert!(rule(&panel_rule(json!({"focused":false})))?.contains("open-focused false"));
+        assert!(rule(&panel_rule(json!({"focused":"true"}))).is_err());
+        Ok(())
+    }
+    #[test]
+    fn floating_position_places_the_window_on_a_working_area_edge() -> Result<()> {
+        assert_eq!(
+            rule(&panel_rule(json!({"floating":true,"focused":true,
+                "floating_position":{"x":0,"y":0,"relative_to":"left"}})))?,
+            "window-rule {\n    match app-id=\"^nacre-chat$\"\n    open-floating true\n    open-focused true\n    default-floating-position x=0 y=0 relative-to=\"left\"\n}"
+        );
+        for bad in [
+            json!({"x":0,"y":0}),
+            json!({"x":0,"y":0,"relative_to":"middle"}),
+            json!({"x":"0","y":0,"relative_to":"left"}),
+            json!({"x":0,"y":0.5,"relative_to":"left"}),
+            json!({"x":0,"y":0,"relative_to":"left","size":1}),
+            json!("left"),
+        ] {
+            let error = rule(&panel_rule(json!({"floating_position":bad}))).unwrap_err();
+            assert_eq!(error.message, "Invalid floating position", "{bad}");
+        }
         Ok(())
     }
 }

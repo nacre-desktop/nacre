@@ -21,6 +21,34 @@ window-rule {
     default-window-height { proportion 0.75; }
 }
 
+window-rule {
+    match app-id="^nacre-control-centre$"
+    open-floating true
+    open-focused true
+    default-floating-position x=0 y=0 relative-to="right"
+}
+
+window-rule {
+    match app-id="^nacre-chat$"
+    open-floating true
+    open-focused true
+    default-floating-position x=0 y=0 relative-to="left"
+}
+
+window-rule {
+    match app-id="^nacre-dashboard$"
+    open-floating true
+    open-focused true
+    default-floating-position x=0 y=0 relative-to="top"
+}
+
+window-rule {
+    match app-id="^nacre-launcher$"
+    open-floating true
+    open-focused true
+    default-floating-position x=0 y=0 relative-to="bottom"
+}
+
 layer-rule {
     match namespace="^nacre-(topbar|lock-preview|left-menu-handle|right-menu-handle)$"
     background-effect { blur true; }

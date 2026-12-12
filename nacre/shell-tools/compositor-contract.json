@@ -1203,6 +1203,70 @@
           ]
         },
         "id": "nacre-widgets-window"
+      },
+      {
+        "kind": "window-rule",
+        "selector": {
+          "app_id_regex": "^nacre-control-centre$"
+        },
+        "effects": {
+          "floating": true,
+          "focused": true,
+          "floating_position": {
+            "x": 0,
+            "y": 0,
+            "relative_to": "right"
+          }
+        },
+        "id": "nacre-control-panel-window"
+      },
+      {
+        "kind": "window-rule",
+        "selector": {
+          "app_id_regex": "^nacre-chat$"
+        },
+        "effects": {
+          "floating": true,
+          "focused": true,
+          "floating_position": {
+            "x": 0,
+            "y": 0,
+            "relative_to": "left"
+          }
+        },
+        "id": "nacre-chat-panel-window"
+      },
+      {
+        "kind": "window-rule",
+        "selector": {
+          "app_id_regex": "^nacre-dashboard$"
+        },
+        "effects": {
+          "floating": true,
+          "focused": true,
+          "floating_position": {
+            "x": 0,
+            "y": 0,
+            "relative_to": "top"
+          }
+        },
+        "id": "nacre-dashboard-panel-window"
+      },
+      {
+        "kind": "window-rule",
+        "selector": {
+          "app_id_regex": "^nacre-launcher$"
+        },
+        "effects": {
+          "floating": true,
+          "focused": true,
+          "floating_position": {
+            "x": 0,
+            "y": 0,
+            "relative_to": "bottom"
+          }
+        },
+        "id": "nacre-launcher-panel-window"
       }
     ],
     "hypr/conf/nacre.lua": [

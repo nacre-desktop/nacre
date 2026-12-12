@@ -77,6 +77,40 @@ fn integer(value: &Value) -> bool {
 fn nonnegative(value: &Value) -> bool {
     integer(value) && (value.as_u64().is_some() || value.as_i64().is_some_and(|n| n >= 0))
 }
+/// The `floating_position` effect `{x, y, relative_to}` as niri's `default-floating-position`.
+/// Both backends validate it; only niri has a working-area-relative floating position.
+fn floating_position(value: &Value) -> Result<String> {
+    let bad = || invalid("Invalid floating position");
+    let position = fields(
+        value,
+        &["x", "y", "relative_to"],
+        &["x", "y", "relative_to"],
+    )
+    .map_err(|_| bad())?;
+    let edge = position["relative_to"]
+        .as_str()
+        .filter(|edge| {
+            [
+                "top-left",
+                "top-right",
+                "bottom-left",
+                "bottom-right",
+                "top",
+                "bottom",
+                "left",
+                "right",
+            ]
+            .contains(edge)
+        })
+        .ok_or_else(bad)?;
+    if !integer(&position["x"]) || !integer(&position["y"]) {
+        return Err(bad());
+    }
+    Ok(format!(
+        "default-floating-position x={} y={} relative-to=\"{edge}\"",
+        position["x"], position["y"]
+    ))
+}
 fn python_text(value: &Value) -> String {
     match value {
         Value::String(s) => s.clone(),
