@@ -39,6 +39,8 @@ struct ActivationPending {
 }
 struct ActivationLaunchResult {
     key: uuid::Uuid,
+    /// The activated entry's id, for the failure log.
+    app: String,
     result: Response,
     handled: oneshot::Sender<()>,
 }
@@ -1318,6 +1320,7 @@ async fn run_inner(
                                     );
                                     let key = uuid::Uuid::new_v4();
                                     let launch_sender = activation_launch_sender.clone();
+                                    let app = activation.id.clone();
                                     let waiter = jobs.spawn_local(async move {
                                         let launch = pool.request("launch",&encoded).await.map_err(|mut error| {
                                             if error.code!=ErrorCode::Busy {
@@ -1331,7 +1334,7 @@ async fn run_inner(
                                             panic!("injected activation waiter failure before reply delivery");
                                         }
                                         let (handled, acknowledged) = oneshot::channel();
-                                        if launch_sender.send(ActivationLaunchResult { key, result: launch, handled }).is_err() {
+                                        if launch_sender.send(ActivationLaunchResult { key, app, result: launch, handled }).is_err() {
                                             return (None,"activation-frecency".into(),String::new(),Err(failure(ErrorCode::Internal,"Launcher activation reply channel ended",false).dispatch_state(true)));
                                         }
                                         let _ = acknowledged.await;
@@ -1368,6 +1371,10 @@ async fn run_inner(
             },
             launch=activation_launches.recv()=>{
                 if let Some(launch) = launch {
+                    // A failed application launch is logged nowhere else.
+                    if let Err(error) = &launch.result {
+                        tracing::warn!(app=%launch.app, code=?error.code, error=%error.message, "Launcher application launch failed");
+                    }
                     let task_id = activation_keys.get(&launch.key).copied();
                     if let Some(task_id) = task_id {
                         if let Some(pending) = activation_waiters.get_mut(&task_id) {
