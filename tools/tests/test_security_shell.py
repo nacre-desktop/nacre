@@ -30,6 +30,22 @@ class ShellPackagingTests(unittest.TestCase):
         )[0]
         self.assertIn("'jq'", core.split("depends=", 1)[1].splitlines()[0])
 
+    def test_core_package_keeps_local_edits_of_the_upower_backstop(self):
+        spec = importlib.util.spec_from_file_location(
+            "backup_recipe", ROOT / "packaging/arch/recipe.py"
+        )
+        recipe = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(recipe)
+        line = "backup=('etc/UPower/UPower.conf.d/60-nacre-critical.conf')"
+        for text in (
+            recipe.render(ROOT, "fixture-revision"),
+            (ROOT / "packaging/arch/PKGBUILD").read_text(),
+        ):
+            core = text.split("package_nacre() {", 1)[1].split("package_nacre-ai()", 1)[
+                0
+            ]
+            self.assertIn(line, core)
+
 
 class PrivateCodexTests(unittest.TestCase):
     def test_local_and_remote_wrappers_create_private_provider_files(self):

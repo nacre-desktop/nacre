@@ -124,6 +124,8 @@ package_nacre() {{
   license={array(core_licenses)}
   depends={array([*core, "nacre-keyring"])}
   optdepends={array(mapping["core_optional"])}
+  # A local edit of UPower's backstop survives upgrades (pacman writes .pacnew).
+  backup=('etc/UPower/UPower.conf.d/60-nacre-critical.conf')
   cd "$srcdir/nacre"
   python packaging/arch/stage.py "$PWD" "$pkgdir" core "$srcdir/artifacts"
 }}
