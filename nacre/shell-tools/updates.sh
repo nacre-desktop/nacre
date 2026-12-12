@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 step="initialization"
 failed() {
-    local code=$?
+    local code=${1:-$?}
     trap - ERR
     printf '\nUpdate failed during %s (exit %s).\n' "$step" "$code" >&2
     if [[ -t 0 ]]; then read -r -p 'Press Enter to close.' || true; fi
@@ -46,37 +46,51 @@ before_packages=$(package_snapshot)
 step="package update preflight"
 python3 "$script_dir/updates.py" --preflight
 step="system package update"
+package_status=0
 if command -v paru >/dev/null; then
     helper="${NACRE_HELPER_BINARY:-$HOME/.local/share/nacre/shell/tools/nacre-helper}"
     aur_mode=$("$helper" aur-review policy 2>/dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin)["mode"])' 2>/dev/null || true)
     printf 'Starting paru for the explicitly confirmed system package update.\n' >&2
     if [[ "$aur_mode" == native ]]; then
         printf 'AUR review mode: native (skipreview).\n'
-        paru -Syu --skipreview
+        paru -Syu --skipreview || package_status=$?
     else
         printf 'AUR review mode: required.\n'
-        paru -Syu
+        paru -Syu || package_status=$?
     fi
 elif command -v yay >/dev/null; then
     printf 'Starting yay for the explicitly confirmed system package update.\n' >&2
-    yay -Syu
+    yay -Syu || package_status=$?
 else
     printf 'Starting pacman for the explicitly confirmed system package update.\n' >&2
-    sudo pacman -Syu
+    sudo pacman -Syu || package_status=$?
 fi
-step="recording updated Nacre package versions"
+# From here packages may be upgraded, so no later failure may skip Nacre setup
+# or the status refresh: each step runs, and failures are listed at the end.
+set +e
+trap - ERR
 after_packages=$(package_snapshot)
-step="Flatpak update"
-if command -v flatpak >/dev/null; then
-    printf 'Starting flatpak for the explicitly confirmed Flatpak update.\n' >&2
-    flatpak update
+# A failed helper may still have upgraded packages (repositories first, AUR after).
+if ((package_status)) && [[ "$after_packages" == "$before_packages" ]]; then
+    failed "$package_status"
 fi
-step="Nacre setup"
+status=0
+problems=()
+problem() {
+    problems+=("$2")
+    ((status)) || status=$1
+}
+((package_status)) && problem "$package_status" \
+    "system package update (exit $package_status); retry with: nacre update"
 if pacman -Qq nacre >/dev/null 2>&1; then
     # One run shows its plan and asks once, so the reviewed plan is the applied one.
-    nacre setup
+    nacre setup || problem $? "Nacre setup (exit $?); retry with: nacre setup"
 else
     printf 'Nacre is not installed from its package; skipping the setup review.\n'
+fi
+if command -v flatpak >/dev/null; then
+    printf 'Starting flatpak for the explicitly confirmed Flatpak update.\n' >&2
+    flatpak update || problem $? "Flatpak update (exit $?); retry with: flatpak update"
 fi
 changed_packages=$(join -a1 -a2 -e 'not-installed' -o 0,1.2,2.2 \
     <(sort <<<"$before_packages") <(sort <<<"$after_packages") |
@@ -93,6 +107,12 @@ if grep -Eq \
 elif grep -Eq '^nacre ' <<<"$changed_packages"; then
     printf 'Restart the shell with: nacre restart\n'
 fi
-step="update status refresh"
-python3 "$HOME/.local/share/nacre/shell/tools/updates.py" --refresh
-read -r -p 'Update complete. Press Enter to close.'
+python3 "$HOME/.local/share/nacre/shell/tools/updates.py" --refresh ||
+    problem $? "update status refresh (exit $?)"
+if ((status)); then
+    printf '\nUpdate finished, but these steps failed:\n' >&2
+    printf '  %s\n' "${problems[@]}" >&2
+    if [[ -t 0 ]]; then read -r -p 'Press Enter to close.'; fi
+    exit "$status"
+fi
+read -r -p 'Update complete. Press Enter to close.' || true

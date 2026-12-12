@@ -64,6 +64,8 @@ class UpdateSetupFlowTests(unittest.TestCase):
         nacre_installed=True,
         aur_mode='{"mode":"required"}',
         helper=None,
+        fail="",
+        same_versions=False,
     ):
         temporary = tempfile.TemporaryDirectory(prefix="nacre-update-flow-")
         self.addCleanup(temporary.cleanup)
@@ -75,7 +77,11 @@ class UpdateSetupFlowTests(unittest.TestCase):
         log = root / "calls"
         counter = root / "package-queries"
         bodies = {
-            "python3": 'case "$*" in *--needs-host) exit 1;; *--preflight*|*--refresh*) exit 0;; esac; exec /usr/bin/python3 "$@"',
+            "python3": (
+                'case "$*" in *--needs-host) exit 1;; *--preflight*) exit 0;;\n'
+                f'*--refresh*) echo "refresh:$1" >> "{log}"; exit 0;; esac\n'
+                'exec /usr/bin/python3 "$@"'
+            ),
             "gum": f'echo "gum:$*" >> "{log}"',
             "paru": (f'echo "paru:$*" >> "{log}"\nexit {7 if fail_packages else 0}'),
             "pacman": (
@@ -92,15 +98,15 @@ class UpdateSetupFlowTests(unittest.TestCase):
                 f'count=$(cat "{counter}" 2>/dev/null || echo 0); count=$((count + 1)); echo "$count" > "{counter}"\n'
                 'for package in "${@:2}"; do\n'
                 '  if [[ "$package" == nacre && "${NO_NACRE:-}" == 1 ]]; then continue; fi\n'
-                '  if [[ "$count" == 1 ]]; then printf "%s 1\\n" "$package"; else printf "%s 2\\n" "$package"; fi\n'
+                '  if [[ "$count" == 1 || "${SAME_VERSIONS:-}" == 1 ]]; then printf "%s 1\\n" "$package"; else printf "%s 2\\n" "$package"; fi\n'
                 "done"
             ),
             "nacre": (
                 f'echo "nacre:$*" >> "{log}"\n'
                 '[[ "$*" == setup ]] || { echo "unexpected nacre call" >&2; exit 2; }\n'
-                'echo "setup applied"'
+                f'echo "setup applied"\nexit {5 if fail == "setup" else 0}'
             ),
-            "flatpak": "exit 0",
+            "flatpak": f'echo "flatpak:$*" >> "{log}"\nexit {3 if fail == "flatpak" else 0}',
             "nacre-helper": (
                 '[[ "$*" == "aur-review policy" ]] || { echo "Unsupported helper" >&2; exit 2; }\n'
                 f"[[ '{aur_mode}' == unreadable ]] && exit 1\n"
@@ -129,6 +135,8 @@ class UpdateSetupFlowTests(unittest.TestCase):
             profile.write_text('{"version": 1, "id": "default", "aurReview": "native"}')
         if not nacre_installed:
             env["NO_NACRE"] = "1"
+        if same_versions:
+            env["SAME_VERSIONS"] = "1"
         if os.geteuid() == 0 and shutil.which("setpriv"):
             command = [
                 "setpriv",
@@ -162,12 +170,45 @@ class UpdateSetupFlowTests(unittest.TestCase):
             "Log out and back in to use the updated compositor.", result.stdout
         )
 
-    def test_package_failure_skips_setup(self):
-        result, log = self.run_script(fail_packages=True)
+    def test_package_failure_without_changes_skips_setup(self):
+        result, log = self.run_script(fail_packages=True, same_versions=True)
         self.assertEqual(result.returncode, 7)
+        self.assertIn("Update failed during system package update", result.stderr)
         self.assertFalse(
             any(line.startswith("nacre:") for line in log.read_text().splitlines())
         )
+
+    def test_failures_after_packages_changed_never_skip_setup_or_refresh(self):
+        # A helper can fail after upgrading Nacre (AUR build, declined review).
+        for options, code, problem in (
+            (
+                {"fail_packages": True},
+                7,
+                "system package update (exit 7); retry with: nacre update",
+            ),
+            ({"fail": "setup"}, 5, "Nacre setup (exit 5); retry with: nacre setup"),
+            (
+                {"fail": "flatpak"},
+                3,
+                "Flatpak update (exit 3); retry with: flatpak update",
+            ),
+        ):
+            with self.subTest(options=options):
+                result, log = self.run_script(**options)
+                self.assertEqual(result.returncode, code, result.stderr)
+                calls = [
+                    c.split(":")[0]
+                    for c in log.read_text().splitlines()
+                    if c.startswith(("nacre:", "flatpak:", "refresh:"))
+                ]
+                self.assertEqual(calls, ["nacre", "flatpak", "refresh"])
+                self.assertIn(
+                    "Update finished, but these steps failed:\n  " + problem,
+                    result.stderr,
+                )
+                self.assertNotIn("Update failed during", result.stderr)
+                self.assertNotIn("Update complete", result.stdout)
+                self.assertIn("Changed packages:", result.stdout)
 
     def test_unmanaged_nacre_skips_setup_review(self):
         result, log = self.run_script(nacre_installed=False)
