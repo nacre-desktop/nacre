@@ -1002,10 +1002,13 @@ def main():
         p.error("--report and --json are only valid for doctor")
     STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
     if a.action in ("doctor", "profile", "session", "restart"):
+        helper = HOME / ".local/share/nacre/shell/tools/nacre-helper"
+        if not helper.is_file():  # Before the first successful setup.
+            helper = Path("/usr/lib/nacre/nacre-helper")
         raise SystemExit(
             subprocess.call(
                 [
-                    str(HOME / ".local/share/nacre/shell/tools/nacre-helper"),
+                    str(helper),
                     "maintenance",
                     a.action,
                     *(["--report"] if a.report else ["--json"] if a.json else []),
@@ -1033,6 +1036,8 @@ def main():
                 else "{}"
             )
         else:
+            if not (STATE / "current.json").is_file():
+                raise SystemExit("Nothing to roll back: no Nacre setup is recorded.")
             current = _state.read_json_file(STATE / "current.json")
             try:
                 with _writer.writer_lease(HOME / ".config/nacre") as lease:

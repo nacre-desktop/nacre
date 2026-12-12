@@ -1595,6 +1595,13 @@ class PackageSetupTests(unittest.TestCase):
     def test_setup_default_prefers_recorded_compositor(self):
         for recorded, desktop, choices, expected in (
             ("nacre-niri", "niri", ["niri", "nacre-niri"], "nacre-niri"),
+            (
+                ["nacre-niri", "hyprland"],
+                "niri",
+                ["hyprland", "nacre-niri"],
+                "nacre-niri",
+            ),
+            (["gone", "niri"], "hyprland", ["hyprland", "niri"], "niri"),
             (None, "niri", ["niri", "nacre-niri"], "niri"),
             ("gone", "niri", ["niri", "nacre-niri"], "niri"),
             ("dangling", "niri", ["niri", "nacre-niri"], "niri"),
@@ -1613,7 +1620,13 @@ class PackageSetupTests(unittest.TestCase):
                 elif recorded:
                     (state / "r1").mkdir(parents=True)
                     (state / "r1/release.json").write_text(
-                        json.dumps({"compositors": [recorded]})
+                        json.dumps(
+                            {
+                                "compositors": recorded
+                                if isinstance(recorded, list)
+                                else [recorded]
+                            }
+                        )
                     )
                     (state / "current.json").write_text(
                         json.dumps({"release": str(state / "r1")})
@@ -1635,6 +1648,9 @@ class PackageSetupTests(unittest.TestCase):
                     self.assertEqual(
                         setup.selection(args, root, home, False)[2], expected
                     )
+                    if recorded == ["nacre-niri", "hyprland"]:
+                        # Enter at the prompt keeps the second prepared session.
+                        self.assertEqual(args.additional_compositors, ["hyprland"])
 
     def test_normal_wizard_asks_compositors_ai_tools_and_optional_modules(self):
         with tempfile.TemporaryDirectory() as folder:

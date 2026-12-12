@@ -120,14 +120,14 @@ def selection(args, root, home, interactive):
     import releases
 
     try:
-        recorded = releases.recorded_compositors()[:1]
+        recorded = releases.recorded_compositors()
     except (OSError, ValueError, KeyError):
         recorded = []  # A damaged record must not block setup, which rewrites it.
-    detected = next(
+    # Every recorded compositor stays selected, or a rerun would orphan its config.
+    detected = ",".join(name for name in recorded if name in choices) or next(
         (
             name
-            for name in recorded
-            + os.environ.get("XDG_CURRENT_DESKTOP", "").lower().split(":")
+            for name in os.environ.get("XDG_CURRENT_DESKTOP", "").lower().split(":")
             if name in choices
         ),
         choices[0],

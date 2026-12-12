@@ -661,6 +661,32 @@ class ReleaseTests(unittest.TestCase):
             str(raised.exception.code),
         )
 
+    def test_doctor_and_rollback_before_the_first_setup(self):
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(m, "HOME", Path(folder)),
+            patch.object(m, "STATE", Path(folder) / "releases"),
+            patch.object(m.subprocess, "call", return_value=0) as call,
+        ):
+            with (
+                patch.object(sys, "argv", ["nacre", "doctor", "--report"]),
+                self.assertRaises(SystemExit) as raised,
+            ):
+                m.main()
+            self.assertEqual(raised.exception.code, 0)
+            self.assertEqual(
+                call.call_args.args[0],
+                ["/usr/lib/nacre/nacre-helper", "maintenance", "doctor", "--report"],
+            )
+            with (
+                patch.object(sys, "argv", ["nacre", "rollback"]),
+                patch.object(m, "restore") as restore,
+                self.assertRaises(SystemExit) as raised,
+            ):
+                m.main()
+            self.assertIn("Nothing to roll back", str(raised.exception.code))
+            restore.assert_not_called()
+
     def test_doctor_forwards_export_mode_without_an_extra_json_prefix(self):
         import io
         import sys
