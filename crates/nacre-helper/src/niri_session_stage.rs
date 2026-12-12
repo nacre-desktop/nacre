@@ -313,6 +313,11 @@ pub fn file_map(repo: &Path, profile: &Value) -> Result<BTreeMap<PathBuf, PathBu
     for name in [
         "org.kde.dolphin.desktop",
         "nacre-ai.desktop",
+        // The `nacre-ai` prefix hides the sidebar chat's entry with the AI component off.
+        "nacre-ai-chat.desktop",
+        "nacre-dashboard.desktop",
+        // Named after its window's app-id: `nacre-control` is the helper terminals' class.
+        "nacre-control-centre.desktop",
         "nacre-welcome.desktop",
         "nacre-colors.desktop",
         "nacre-settings.desktop",
@@ -454,6 +459,28 @@ mod tests {
             files.get(Path::new(".config/hypr/hyprland.lua")),
             Some(&source)
         );
+        Ok(())
+    }
+
+    #[test]
+    fn panel_app_entries_are_staged_and_the_ai_chat_follows_the_ai_component() -> Result<()> {
+        let repo = tempfile::tempdir()?;
+        let desktop = repo.path().join("nacre/desktop");
+        fs::create_dir_all(&desktop)?;
+        let names = ["nacre-dashboard", "nacre-control-centre", "nacre-ai-chat"];
+        for name in names {
+            fs::write(desktop.join(format!("{name}.desktop")), "fixture\n")?;
+        }
+        for (components, staged) in [
+            (value!(["configs", "shell"]), [true, true, false]),
+            (value!(["configs", "shell", "ai"]), [true, true, true]),
+        ] {
+            let files = file_map(repo.path(), &value!({"components":components}))?;
+            for (name, staged) in names.iter().zip(staged) {
+                let target = format!(".local/share/applications/{name}.desktop");
+                assert_eq!(files.contains_key(Path::new(&target)), staged, "{name}");
+            }
+        }
         Ok(())
     }
 

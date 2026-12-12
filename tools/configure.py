@@ -89,6 +89,11 @@ def files(root=ROOT):
     result[Path(".local/share/applications/nacre-widgets.desktop")] = (
         root / "nacre/desktop/nacre-widgets.desktop"
     )
+    # The panel apps' launcher entries; nacre_modules files nacre-ai-chat under the ai module.
+    for name in ("nacre-dashboard", "nacre-control-centre", "nacre-ai-chat"):
+        result[Path(f".local/share/applications/{name}.desktop")] = (
+            root / f"nacre/desktop/{name}.desktop"
+        )
     result[Path(".local/share/applications/nacre-terminal.desktop")] = (
         root / "nacre/desktop/nacre-terminal.desktop"
     )

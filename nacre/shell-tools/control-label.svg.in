@@ -1,0 +1,9 @@
+<!-- Own three level sliders (the Settings tracks turned on their side); shared app-glyph centre (49, 44.5). -->
+<g aria-label="Control centre">
+  <path fill="none" stroke="@PRIMARY@" stroke-width="2" stroke-linecap="round" d="M42.5 39.5 H55.5 M42.5 44.5 H55.5 M42.5 49.5 H55.5"/>
+  <g fill="@SECONDARY@" stroke="@PRIMARY@" stroke-width="1">
+    <circle cx="52" cy="39.5" r="2"/>
+    <circle cx="45.5" cy="44.5" r="2"/>
+    <circle cx="50.5" cy="49.5" r="2"/>
+  </g>
+</g>

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Control centre
+GenericName=Nacre Control Centre
+Comment=Quick settings for network, Bluetooth, sound and power
+Exec=nacrectl ui panel window control
+TryExec=nacrectl
+Icon=nacre-control
+Terminal=false
+StartupWMClass=nacre-control-centre
+Categories=Utility;Settings;
+Keywords=Nacre;Control;Quick settings;Network;Bluetooth;Sound;Battery;

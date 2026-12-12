@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=AI chat
+GenericName=Nacre AI Chat
+Comment=Chat with your assistant beside your work
+Exec=nacrectl ui panel window chat
+TryExec=nacrectl
+Icon=nacre-chat
+Terminal=false
+StartupWMClass=nacre-chat
+Categories=Utility;
+Keywords=Nacre;AI;Assistant;Chat;Sidebar;

@@ -250,6 +250,27 @@ pub fn map_views(mut call: Call) -> Result<Call, Reply> {
         validate(&call)?;
         return Err(crate::app::route(call.id, "widgets", "open", &call.args));
     }
+    // `panel window APP`: the launcher entries of the panel apps.
+    // shortcut: opens the app docked, as its key does, until Bead has the panel toplevel (BA-4); S-D makes this the window open.
+    if call.target == "panel" && call.method == "window" {
+        validate(&call)?;
+        let view = match call.args[0].as_str() {
+            Some("dashboard") => "dashboard-today",
+            Some("control") => "control",
+            Some("chat") => return Err(crate::app::route(call.id, "chat", "open", &[])),
+            _ => {
+                return Err(Reply::error(
+                    call.id,
+                    "invalid-route",
+                    "unknown panel app: expected dashboard, control or chat",
+                ));
+            }
+        };
+        call.target = "bead.panel".into();
+        call.method = "open".into();
+        call.args = vec![Value::String(view.into())];
+        return Ok(call);
+    }
     if call.target == "nacre"
         && call.method == "menu"
         && call.args.first().and_then(Value::as_str) == Some("widgets")
@@ -702,6 +723,30 @@ mod tests {
         assert_eq!(error.message, "apps are not configured in this shell");
     }
     #[test]
+    #[allow(clippy::result_large_err)]
+    fn panel_window_opens_each_panel_app_and_refuses_unknown_apps() {
+        let panel = |app: &str| {
+            map_views(from_strings("panel".into(), "window".into(), &[app.into()]).unwrap())
+        };
+        for (app, view) in [("dashboard", "dashboard-today"), ("control", "control")] {
+            let call = panel(app).unwrap();
+            assert_eq!(
+                (call.target.as_str(), call.method.as_str()),
+                ("bead.panel", "open")
+            );
+            assert_eq!(call.args, vec![Value::String(view.into())]);
+        }
+        // The chat is its own app process (unconfigured in unit tests).
+        let error = panel("chat").unwrap_err().error.unwrap();
+        assert_eq!(error.message, "apps are not configured in this shell");
+        for app in ["launcher", "settings", ""] {
+            let error = panel(app).unwrap_err().error.unwrap();
+            assert_eq!(error.code, "invalid-route", "{app}");
+            assert!(error.message.contains("unknown panel app"), "{app}");
+        }
+        assert!(from_strings("panel".into(), "window".into(), &[]).is_err());
+    }
+    #[test]
     fn updates_control_route_opens_the_status_popout() {
         let call = from_strings("nacre".into(), "controls".into(), &["updates".into()]).unwrap();
         let mapped = map_views(call).unwrap();
@@ -829,7 +874,7 @@ mod tests {
     #[test]
     fn every_audited_route_and_selector_is_typed_and_dispatchable() {
         let c = catalog().unwrap();
-        assert_eq!(c.routes.len(), 125);
+        assert_eq!(c.routes.len(), 126);
         for route in &c.routes {
             for p in &route.patterns {
                 let args = route

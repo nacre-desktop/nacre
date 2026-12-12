@@ -1,0 +1,5 @@
+<!-- Own pair of speech bubbles, the second peeking out behind the first; shared app-glyph centre beneath the shell lip. -->
+<g aria-label="AI chat">
+  <path fill="@PRIMARY@" d="M43.3 37.5 H50.7 Q52.5 37.5 52.5 39.3 V43.7 Q52.5 45.5 50.7 45.5 H45 L41.5 48.6 V39.3 Q41.5 37.5 43.3 37.5 Z"/>
+  <path fill="@SECONDARY@" d="M53.8 41 H54.7 Q56.5 41 56.5 42.8 V52 L53.4 49.2 H48.3 Q46.5 49.2 46.5 47.4 V46.8 H52 Q53.8 46.8 53.8 45 Z"/>
+</g>

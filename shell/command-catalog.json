@@ -1940,6 +1940,24 @@
       "parameters": [],
       "returns": "void",
       "source": "Bead B0114"
+    },
+    {
+      "target_expression": "\"panel\"",
+      "patterns": [
+        {
+          "prefix": "panel",
+          "dynamic": false
+        }
+      ],
+      "method": "window",
+      "parameters": [
+        {
+          "name": "app",
+          "type": "string"
+        }
+      ],
+      "returns": "void",
+      "source": "Nacre S-C1 (panel app launcher entries)"
     }
   ]
 }

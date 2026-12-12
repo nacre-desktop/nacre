@@ -212,6 +212,25 @@
    "note": "Nacre Widgets window (app_id nacre-widgets, opened floating)."
   },
   {
+   "id": "panel.window",
+   "target": "panel",
+   "method": "window",
+   "examples": [
+    [
+     "dashboard"
+    ],
+    [
+     "control"
+    ],
+    [
+     "chat"
+    ]
+   ],
+   "bead": "partial",
+   "spec": "S-C1",
+   "note": "The panel apps' launcher entries. Opens the app docked until Bead has the panel window (BA-4)."
+  },
+  {
    "id": "pearls.detach",
    "target": "pearls",
    "method": "detach",

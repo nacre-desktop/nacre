@@ -1,0 +1,11 @@
+<!-- Own dashboard panes (two tall, two short), sharing the common app-glyph centre beneath the shell lip. -->
+<g aria-label="Dashboard">
+  <g fill="@PRIMARY@">
+    <rect x="42" y="37.5" width="6.2" height="8.2" rx="1.5"/>
+    <rect x="49.8" y="43.3" width="6.2" height="8.2" rx="1.5"/>
+  </g>
+  <g fill="@SECONDARY@">
+    <rect x="42" y="47.3" width="6.2" height="4.2" rx="1.5"/>
+    <rect x="49.8" y="37.5" width="6.2" height="4.2" rx="1.5"/>
+  </g>
+</g>

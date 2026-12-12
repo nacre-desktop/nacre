@@ -9,13 +9,16 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
-pub const APPLICATIONS: [&str; 6] = [
+pub const APPLICATIONS: [&str; 9] = [
     "ai",
     "brain",
     "settings",
     "colors",
     "notifications",
     "widgets",
+    "dashboard",
+    "control",
+    "chat",
 ];
 pub const VIEWBOX: &str = "2.8 3 58 58";
 pub fn master(assets: &Path) -> Result<PathBuf> {

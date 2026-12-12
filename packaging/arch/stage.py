@@ -338,10 +338,8 @@ def stage(root, destination, component, build):
         (application / "ai").symlink_to("../../ai")
         (application / "bin").symlink_to("../../bin")
         commands("nacre-ai*")
-        copy(
-            root / "nacre/desktop/nacre-ai.desktop",
-            shared / "nacre/desktop/nacre-ai.desktop",
-        )
+        for name in ("nacre-ai.desktop", "nacre-ai-chat.desktop"):
+            copy(root / "nacre/desktop" / name, shared / "nacre/desktop" / name)
     else:
         copy(root / "brain", shared / "brain")
         copy(root / "ai/brain", shared / "brain/templates")

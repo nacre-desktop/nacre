@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Dashboard
+GenericName=Nacre Dashboard
+Comment=Your day, weather, media, system and notifications
+Exec=nacrectl ui panel window dashboard
+TryExec=nacrectl
+Icon=nacre-dashboard
+Terminal=false
+StartupWMClass=nacre-dashboard
+Categories=Utility;
+Keywords=Nacre;Dashboard;Today;Weather;Media;System;Notifications;
