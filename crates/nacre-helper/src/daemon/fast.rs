@@ -5,8 +5,10 @@ use nacre_protocol::{framing, ErrorCode, Failure, Message, Reply, MAX_FRAME};
 use serde_json::json;
 use std::{
     io::{BufRead, BufReader, Read, Write},
-    os::unix::net::{UnixListener, UnixStream},
-    path::PathBuf,
+    os::unix::{
+        io::AsRawFd,
+        net::{UnixListener, UnixStream},
+    },
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
@@ -18,39 +20,41 @@ use tokio::sync::mpsc;
 
 pub(super) struct Server {
     stop: Arc<AtomicBool>,
-    path: PathBuf,
+    // A duplicate of the listening socket, kept only to shut it down in stop().
+    wake: UnixListener,
     thread: Option<JoinHandle<crate::Result<()>>>,
 }
 
 impl Server {
     pub(super) fn start(
-        mut listener: socket::FastListener,
+        mut cleanup: socket::FastListener,
         requests: mpsc::Sender<Message>,
         audio: super::audio::Handle,
         safe_mode: bool,
     ) -> crate::Result<Self> {
-        let path = listener.path.clone();
+        let listener = cleanup.take()?;
+        let wake = listener.try_clone()?;
         let stop = Arc::new(AtomicBool::new(false));
         let thread_stop = stop.clone();
         let thread = thread::Builder::new()
             .name("nacre-fast-daemon".into())
             .stack_size(512 * 1024)
             .spawn(move || {
-                let listener = listener.take()?;
+                let _cleanup = cleanup;
                 run(listener, thread_stop, requests, audio, safe_mode)
             })?;
         Ok(Self {
             stop,
-            path,
+            wake,
             thread: Some(thread),
         })
     }
 
     fn stop(&mut self) {
         self.stop.store(true, Ordering::Release);
-        // Wake the blocking accept without signalling or restarting any other
-        // process. This short-lived connection is owned by this server.
-        let _ = UnixStream::connect(&self.path);
+        // Shutting down the listening socket returns the blocked accept even when
+        // its path is gone or taken over; connecting to the path would not.
+        let _ = nix::sys::socket::shutdown(self.wake.as_raw_fd(), nix::sys::socket::Shutdown::Both);
         if let Some(thread) = self.thread.take() {
             match thread.join() {
                 Ok(Ok(())) => {}
@@ -78,6 +82,7 @@ fn run(
         let (mut stream, _) = match listener.accept() {
             Ok(connection) => connection,
             Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) if stop.load(Ordering::Acquire) => break,
             Err(error) => return Err(error.into()),
         };
         if stop.load(Ordering::Acquire) {
@@ -265,6 +270,52 @@ mod tests {
         let mut line = String::new();
         reader.read_line(&mut line).unwrap();
         framing::decode(line.trim_end().as_bytes()).unwrap()
+    }
+
+    /// Drops a started server on a helper thread so a regression fails instead of hanging.
+    fn assert_drop_is_prompt(prepare: impl FnOnce(&std::path::Path)) -> crate::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let directory = temp.path().join("nacre");
+        std::fs::create_dir(&directory)?;
+        std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700))?;
+        let main_path = directory.join("daemon.sock");
+        let _main = StdListener::bind(&main_path)?;
+        std::fs::set_permissions(&main_path, std::fs::Permissions::from_mode(0o600))?;
+        let fast_path = socket::fast_path_for(&main_path)?;
+        let listener = socket::FastListener::acquire(&main_path)?;
+        let (send, _receive) = mpsc::channel(4);
+        let (audio, _commands) = super::super::audio::Handle::fake(|_| Ok(()));
+        let server = Server::start(listener, send, audio, false)?;
+        // Let the thread block in accept().
+        thread::sleep(Duration::from_millis(100));
+        prepare(&fast_path);
+        let (done, finished) = std::sync::mpsc::channel();
+        thread::spawn(move || {
+            let started = Instant::now();
+            drop(server);
+            let _ = done.send(started.elapsed());
+        });
+        let elapsed = finished
+            .recv_timeout(Duration::from_secs(5))
+            .map_err(|_| "dropping the fast server hung")?;
+        assert!(elapsed < Duration::from_secs(1), "{elapsed:?}");
+        Ok(())
+    }
+
+    #[test]
+    fn dropping_the_server_after_its_socket_file_was_unlinked_is_prompt() -> crate::Result<()> {
+        assert_drop_is_prompt(|path| std::fs::remove_file(path).unwrap())
+    }
+
+    #[test]
+    fn dropping_the_server_after_another_listener_took_the_path_is_prompt() -> crate::Result<()> {
+        let taker = std::sync::Mutex::new(None);
+        let result = assert_drop_is_prompt(|path| {
+            std::fs::remove_file(path).unwrap();
+            *taker.lock().unwrap() = Some(StdListener::bind(path).unwrap());
+        });
+        drop(taker);
+        result
     }
 
     #[test]

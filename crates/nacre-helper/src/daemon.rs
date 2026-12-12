@@ -659,7 +659,8 @@ async fn serve(
         }
     }
     if let Some(service) = width_service {
-        if width_shutdown.finish().await.is_err() {
+        // A finished supervisor has nobody left to confirm, so finish() would only time out.
+        if !service.is_finished() && width_shutdown.finish().await.is_err() {
             tracing::warn!("Width observer did not confirm hint restoration before shutdown");
         }
         service.abort();

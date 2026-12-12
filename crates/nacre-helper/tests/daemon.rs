@@ -3762,3 +3762,42 @@ fn a_firmware_read_in_flight_never_delays_daemon_exit() -> Result<()> {
     );
     Ok(())
 }
+
+/// A daemon whose fast socket file was removed must still stop promptly on SIGTERM.
+#[test]
+fn a_lost_fast_socket_never_delays_daemon_exit() -> Result<()> {
+    let home = tempfile::Builder::new().prefix("nd-").tempdir()?;
+    fs::set_permissions(home.path(), fs::Permissions::from_mode(0o700))?;
+    let source_path = home.path().join("niri.sock");
+    let _source = Source::new(source_path.clone())?;
+    let folder = home.path().join("private");
+    fs::create_dir(&folder)?;
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o700))?;
+    let endpoint = folder.join("daemon.sock");
+    let notify = home.path().join("notify.sock");
+    let notifications = UnixDatagram::bind(&notify)?;
+    notifications.set_read_timeout(Some(Duration::from_secs(10)))?;
+    let mut child = command(home.path(), &source_path, &endpoint);
+    child
+        .arg("daemon")
+        .env("NOTIFY_SOCKET", &notify)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let mut child = Process(child.spawn()?);
+    let mut packet = [0; 256];
+    let size = recv(&notifications, &mut packet)?;
+    assert!(std::str::from_utf8(&packet[..size])?.contains("READY=1"));
+    fs::remove_file(folder.join("fast.sock"))?;
+    nix::sys::signal::kill(
+        nix::unistd::Pid::from_raw(child.0.id() as i32),
+        nix::sys::signal::Signal::SIGTERM,
+    )?;
+    let stop = Instant::now();
+    let exited = child.0.wait_timeout(Duration::from_secs(3))?;
+    assert!(
+        exited.is_some(),
+        "the daemon was still running {:?} after SIGTERM",
+        stop.elapsed()
+    );
+    Ok(())
+}
