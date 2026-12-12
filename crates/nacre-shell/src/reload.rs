@@ -22,6 +22,32 @@ pub(crate) mod bar_daemon;
 mod launcher_input;
 #[cfg(test)]
 mod launcher_quick_keyboard_tests;
+/// The dock status page a control-centre `cc.detail` shows: a tab id (what "Open control centre" rows route to)
+/// names its tab's status page. `alerts` has none (notifications are the host's own data).
+fn status_page(detail: &str) -> &str {
+    match detail {
+        "connect" => "network",
+        "sound" => "audio",
+        "system" => "battery",
+        other => other,
+    }
+}
+/// The dock status page shown for `cc.page`/`cc.detail`. The overview (`home`) is the Connect tab, so it shows the
+/// network page's data; the dock opens there (every open, lip, key or hover, resets to `home`).
+fn dock_status_page<'a>(
+    page: Option<&'a bead::core::Value>,
+    detail: Option<&'a bead::core::Value>,
+) -> Option<&'a str> {
+    match (page, detail) {
+        (Some(bead::core::Value::Text(page)), _) if page == "home" => Some("network"),
+        (Some(bead::core::Value::Text(page)), Some(bead::core::Value::Text(detail)))
+            if page == "detail" =>
+        {
+            Some(status_page(detail))
+        }
+        _ => None,
+    }
+}
 fn scope_recovery(session: &mut bead::ui::Session, output: Option<&str>) {
     if let Ok(path) = crate::state::File::path()
         && let Some(parent) = path.parent()
@@ -3859,6 +3885,8 @@ impl Runtime {
         );
         let control = self.control.clone().ok_or("control adapter required")?;
         let pages = self.dock_status.clone();
+        // The very first open lands on Connect too, as every later one does.
+        self.cc_home_on_open = true;
         // The power button's Session page: the session menu's data and handlers inside the control panel.
         let menu = std::rc::Rc::new(crate::session_menu::SessionMenu::new(client));
         for name in ["session.select", "session.confirm", "session.cancel"] {
@@ -3872,18 +3900,25 @@ impl Runtime {
                 values.extend(menu.project());
             }
             // As a popout's: a closing dock page keeps its flow page until the next open.
-            if let Some(bead::core::Value::Text(page)) = stores.get("cc.detail")
-                && stores.get("cc.page") == Some(&bead::core::Value::Text("detail".into()))
-                && stores.get("panel.open") != Some(&bead::core::Value::Bool(false))
-                && let Some(status) = pages.get(page)
+            if stores.get("panel.open") != Some(&bead::core::Value::Bool(false))
+                && let Some(status) =
+                    dock_status_page(stores.get("cc.page"), stores.get("cc.detail"))
+                        .and_then(|page| pages.get(page))
             {
                 values.extend(status.project());
                 let focused = match stores.get("bead.focused") {
                     Some(bead::core::Value::Text(id)) => id.as_str(),
                     _ => "",
                 };
-                if let (Some(bead::core::Value::Text(prefix)), Some(bead::core::Value::Text(back))) =
-                    (stores.get("cc.detail_focus_prefix"), stores.get("cc.back_focus"))
+                // (a detail page pulls focus in; the overview's Connect tab leaves it where it is)
+                if stores.get("cc.page") == Some(&bead::core::Value::Text("detail".into()))
+                    && let (
+                        Some(bead::core::Value::Text(prefix)),
+                        Some(bead::core::Value::Text(back)),
+                    ) = (
+                        stores.get("cc.detail_focus_prefix"),
+                        stores.get("cc.back_focus"),
+                    )
                     && !focused.starts_with(prefix)
                 {
                     values.insert("bead.focused".into(), bead::core::Value::Text(back.clone()));
@@ -3948,15 +3983,12 @@ impl Runtime {
             ("bluetooth.reveal".into(), bead::core::Value::Bool(false)),
         ])
     }
-    fn active_status(&self) -> Option<std::rc::Rc<crate::status_views::Status>> {
+    pub(crate) fn active_status(&self) -> Option<std::rc::Rc<crate::status_views::Status>> {
         self.status.clone().or_else(|| {
-            if self.session.stores.get("cc.page") != Some(&bead::core::Value::Text("detail".into()))
-            {
-                return None;
-            }
-            let Some(bead::core::Value::Text(page)) = self.session.stores.get("cc.detail") else {
-                return None;
-            };
+            let page = dock_status_page(
+                self.session.stores.get("cc.page"),
+                self.session.stores.get("cc.detail"),
+            )?;
             self.dock_status.get(page).cloned()
         })
     }
@@ -6460,6 +6492,16 @@ impl SceneSource for Runtime {
         }
         if let Some(control) = &self.control {
             control.set_viewport(width, height);
+            // The docked control centre is `side_width` wide (the shared edge-to-edge rule).
+            if !self.dock_status.is_empty() {
+                let side = f64::from(crate::placement::Frame::current().side_width(width as f32));
+                let values =
+                    BTreeMap::from([("view.width".into(), bead::core::Value::Number(side))]);
+                if let Ok(stores) = self.session.stores.reconcile(&values) {
+                    self.session.stores = stores;
+                }
+                let _ = self.session.stores.commit(values);
+            }
         }
         if let Some(chat) = &self.chat {
             chat.set_viewport(width, height);
@@ -9856,6 +9898,9 @@ impl SceneSource for Runtime {
                                             | "battery"
                                             | "audio"
                                             | "sound"
+                                            | "connect"
+                                            | "system"
+                                            | "alerts"
                                     )
                                 }) =>
                         {

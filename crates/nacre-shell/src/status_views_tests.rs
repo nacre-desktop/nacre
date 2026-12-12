@@ -2270,7 +2270,7 @@ fn every_panel_follows_one_motion_rule_out_of_the_frame() -> Result<()> {
     for id in PANEL_MOTION_IDS {
         let (edge, attachment) = match id {
             "dashboard" => (Edge::Top, Attachment::Attached(Edge::Top)),
-            "control-center" => (Edge::Right, Attachment::ControlCenter),
+            "control-center" => (Edge::Right, Attachment::Attached(Edge::Right)),
             "chat" => (Edge::Left, Attachment::Attached(Edge::Left)),
             "launcher" | "prompt" => (Edge::Bottom, Attachment::Attached(Edge::Bottom)),
             "extras" => (Edge::Bottom, Attachment::SceneEdge(Edge::Bottom)),
@@ -2373,24 +2373,20 @@ fn every_panel_follows_one_motion_rule_out_of_the_frame() -> Result<()> {
         let motion = scene.motion.as_ref().ok_or("motion")?;
         check(
             &mut wrong,
-            motion.art.is_none()
-                && motion.body == Some(body)
-                && motion.parts.len() == if id == "control-center" { 5 } else { 3 },
+            motion.art.is_none() && motion.body == Some(body) && motion.parts.len() == 3,
             format!("{id}: grows out of the frame"),
         );
         if wrong.iter().any(|row| row.starts_with(&format!("{id}:"))) {
             continue;
         }
-        // The body box reaches the frame's rounding behind its edge, clipped flush there: square joined corners. The
-        // control centre also meets the top frame at rest: square there too, with that side's fillets (not parts).
+        // The body box reaches the frame's rounding behind its edge, clipped flush there: square joined corners.
         let joined = match edge {
             Edge::Top => Rect::new(0., -r, 400., 286. + r),
             Edge::Left => Rect::new(-r, 0., 400. + r, 286.),
             Edge::Bottom => Rect::new(0., 0., 400., 286. + r),
-            Edge::Right => Rect::new(0., -r, 400. + r, 286. + r),
+            Edge::Right => Rect::new(0., 0., 400. + r, 286.),
         };
-        let also = if id == "control-center" { 2 } else { 0 };
-        assert_eq!(scene.primitives.len(), 3 + also, "{id}");
+        assert_eq!(scene.primitives.len(), 3, "{id}");
         assert!(
             matches!(motion.parts[0].1, Primitive::Rounded { rect, radius, .. } if rect == joined && radius == r),
             "{id}"
@@ -2402,7 +2398,7 @@ fn every_panel_follows_one_motion_rule_out_of_the_frame() -> Result<()> {
                 Edge::Top => Rect::new(0., -1., 400., 287.),
                 Edge::Bottom => Rect::new(0., 0., 400., 287.),
                 Edge::Left => Rect::new(-1., 0., 401., 286.),
-                Edge::Right => Rect::new(0., -1., 401., 287.),
+                Edge::Right => Rect::new(0., 0., 401., 286.),
             }),
             "{id}"
         );
@@ -2521,8 +2517,8 @@ fn panels_slide_out_of_their_edge_at_full_span() -> Result<()> {
         (
             "control-center",
             Edge::Right,
-            Attachment::ControlCenter,
-            (480., 1140.),
+            Attachment::Attached(Edge::Right),
+            (458., 580.),
         ),
         (
             "dashboard",

@@ -1344,6 +1344,11 @@ impl Frame {
             self.top + CARD_GAP + CARD_INSET
         }
     }
+    /// Width of a docked side panel (the control centre; the chat later): it meets the 984 px dashboard
+    /// edge to edge inside the frame, within 380..=520 (design.md C.1).
+    pub fn side_width(self, output_width: f32) -> f32 {
+        ((output_width - self.left - self.right - 984.) / 2.).clamp(380., 520.)
+    }
     pub fn panel(
         self,
         attachment: Attachment,
@@ -1412,6 +1417,12 @@ mod pixels;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn side_width_meets_the_dashboard_edge_to_edge_within_380_and_520() {
+        for (output, side) in [(1920., 458.), (2560., 520.), (1366., 380.)] {
+            assert_eq!(Frame::DEFAULT.side_width(output), side, "{output}");
+        }
+    }
     #[test]
     fn a_child_docked_tab_holds_until_reported_gone_or_its_process_ends() {
         set_tab_docked("assistant", "TEST-1", true);

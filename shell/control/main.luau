@@ -27,7 +27,7 @@ local detail_id=get("cc.detail")
 local TAB_OF={network="connect",bluetooth="connect",vpn="connect",audio="sound",battery="system",notifications="alerts",dnd="alerts",
     connect="connect",sound="sound",system="system",alerts="alerts"}
 local TAB_PAGE={connect="network",sound="audio",system="battery",alerts="notifications"}
-local HOME_TAB="alerts" -- the overview shows the tab that needs no status page data until the host opens on a page
+local HOME_TAB="connect" -- the overview tab; the host opens the dock on `cc.detail=network`, which feeds it
 local window=get("view.form")=="window"
 local tabbed=not popup and (page=="home" or (page=="detail" and detail_id~="session" and detail_id~="updates"))
 local tab=tabbed and (page=="detail" and TAB_OF[detail_id] or HOME_TAB) or nil

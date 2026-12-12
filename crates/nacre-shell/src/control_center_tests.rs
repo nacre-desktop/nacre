@@ -1361,17 +1361,23 @@ async fn every_tab_matches_goldens_dark_and_light_at_three_widths() -> bead_test
     runtime.services(Box::new(|_| {}));
     runtime.stage(UiEvent::Reload)?;
     runtime.commit();
-    for (tab, detail) in [
-        ("connect", "network"),
-        ("sound", "audio"),
-        ("system", "battery"),
-        ("alerts", "notifications"),
+    // A route to a tab id (what "Open control centre" rows send) projects that tab's status page data.
+    for (tab, data) in [
+        ("connect", true),
+        ("sound", true),
+        ("system", true),
+        ("alerts", false),
     ] {
         runtime.stage(UiEvent::Model(BTreeMap::from([
             ("cc.page".into(), Value::Text("detail".into())),
-            ("cc.detail".into(), Value::Text(detail.into())),
+            ("cc.detail".into(), Value::Text(tab.into())),
         ])))?;
         runtime.commit();
+        assert_eq!(
+            runtime.active_status().is_some(),
+            data,
+            "{tab}: status page"
+        );
         for (mode, palette) in [
             ("dark", "palette.json"),
             ("light", "tests/fixtures/palette-light.json"),
@@ -1408,7 +1414,7 @@ async fn every_tab_matches_goldens_dark_and_light_at_three_widths() -> bead_test
 
 /// Every route reaches its tab: a tab button, a status route's detail page and the tab ids themselves.
 #[test]
-fn routes_select_their_tab_and_the_overview_opens_on_alerts() -> bead_test::Result<()> {
+fn routes_select_their_tab_and_the_overview_shows_connect() -> bead_test::Result<()> {
     let body = |detail: &str| {
         let mut out = base();
         out.insert("cc.detail".into(), Value::Text(detail.into()));
@@ -1416,7 +1422,7 @@ fn routes_select_their_tab_and_the_overview_opens_on_alerts() -> bead_test::Resu
         node_ids(&harness(out, page, 1.).unwrap())
     };
     for (detail, marker) in [
-        ("", "history-scroll"),
+        ("", "kinds"),
         ("network", "kinds"),
         ("bluetooth", "kinds"),
         ("connect", "kinds"),
@@ -3782,7 +3788,8 @@ fn hover_opened_dock_shows_the_full_overview() {
         &root().join("palette.json"),
         std::collections::BTreeMap::from([
             ("view.edge".into(), bead::core::Value::Text("right".into())),
-            ("cc.page".into(), bead::core::Value::Text("home".into())),
+            ("cc.page".into(), bead::core::Value::Text("detail".into())),
+            ("cc.detail".into(), bead::core::Value::Text("alerts".into())),
         ]),
         bead_test::Config {
             width: 1920,
@@ -3839,6 +3846,12 @@ async fn a_closed_dock_reopens_on_the_overview_after_a_status_click() -> bead_te
     runtime.services(Box::new(|_| {}));
     runtime.stage(UiEvent::Reload)?;
     runtime.commit();
+    // The docked width follows the output (`Frame::side_width`).
+    runtime.viewport(1920, 1200);
+    assert_eq!(
+        runtime.session.stores.get("view.width"),
+        Some(&Value::Number(458.))
+    );
     // The status click: the dock opens, then its model picks the Wi-Fi section.
     runtime.stage(UiEvent::PanelVisibility(true))?;
     runtime.stage(UiEvent::Model(BTreeMap::from([
@@ -3861,17 +3874,19 @@ async fn a_closed_dock_reopens_on_the_overview_after_a_status_click() -> bead_te
         runtime.session.stores.get("cc.detail"),
         Some(&Value::Text("network".into()))
     );
+    // The lip (hover, push or key) opens on the Connect tab with the network page's data.
     runtime.stage(UiEvent::PanelVisibility(true))?;
     runtime.commit();
     assert_eq!(
         runtime.session.stores.get("cc.page"),
         Some(&Value::Text("home".into()))
     );
+    assert!(runtime.active_status().is_some(), "Connect has its data");
     let nodes = runtime.session.view_nodes();
     assert!(
-        nodes.iter().any(|node| node.id.contains("history-scroll"))
-            && !nodes.iter().any(|node| node.id.contains("kind.option")),
-        "the lip reopened the overview"
+        nodes.iter().any(|node| node.id.contains("tab-strip"))
+            && nodes.iter().any(|node| node.id.contains("kind.option")),
+        "the lip reopened on Connect"
     );
     // A status click whose model lands before the open keeps its section.
     runtime.stage(UiEvent::PanelVisibility(false))?;
@@ -3963,7 +3978,11 @@ async fn escape_closes_the_dock_on_the_page_it_shows() -> bead_test::Result<()> 
     // The full control centre, then its Wi-Fi page, then Esc.
     runtime.stage(UiEvent::PanelVisibility(true))?;
     runtime.commit();
-    assert_eq!(shown(&runtime), "home", "a plain open shows the overview");
+    assert_eq!(
+        shown(&runtime),
+        section(""),
+        "a plain open lands on Connect"
+    );
     runtime.stage(pick("network"))?;
     runtime.commit();
     close(&mut runtime, &section("network"))?;
@@ -3971,10 +3990,10 @@ async fn escape_closes_the_dock_on_the_page_it_shows() -> bead_test::Result<()> 
     runtime.commit();
     assert_eq!(
         shown(&runtime),
-        "home",
-        "the next plain open shows the overview"
+        section(""),
+        "the next plain open lands on Connect"
     );
-    close(&mut runtime, "home")?;
+    close(&mut runtime, &section(""))?;
     // The next status click opens its own section (its model may land before the open).
     runtime.stage(pick("bluetooth"))?;
     runtime.stage(UiEvent::PanelVisibility(true))?;

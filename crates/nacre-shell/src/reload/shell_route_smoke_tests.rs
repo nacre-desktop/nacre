@@ -308,7 +308,9 @@ fn nacre_reveal_attachment(route: &str) -> Option<crate::placement::Attachment> 
         "launcher" => Some(crate::placement::Attachment::Attached(
             bead::core::Edge::Bottom,
         )),
-        "control" => Some(crate::placement::Attachment::ControlCenter),
+        "control" => Some(crate::placement::Attachment::Attached(
+            bead::core::Edge::Right,
+        )),
         _ => None,
     }
 }
@@ -785,7 +787,9 @@ fn real_shell_panel_routes_open_and_close_with_prepared_scenes() {
                     None,
                     Vec::new(),
                 ))
-                .expect("control-center projector"),
+                .expect("control-center projector")
+                .with_sheet(458., false)
+                .expect("control-center width"),
             _ => runtime,
         };
         if name == "network" {

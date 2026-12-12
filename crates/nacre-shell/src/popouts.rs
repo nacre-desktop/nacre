@@ -643,9 +643,9 @@ pub fn chat(
     })
 }
 
-/// Control center (B0049): the design's control centre, 480 wide on the right edge, a frame drawer or a no-border card.
-/// The topic leases behind its data sources exist only while the panel is open.
-const SHEET_WIDTH: f32 = 480.;
+/// Control center (B0049): the design's control centre, docked at the right-middle, `Frame::side_width` wide
+/// (458 until the output's size arrives). The topic leases behind its data sources exist only while the panel is open.
+const SHEET_WIDTH: f32 = 458.;
 pub fn control_center(
     client: crate::nacre_source::Client,
     palette: PathBuf,
@@ -674,14 +674,13 @@ pub fn control_center(
         motion.reveal = true;
     }
     let cold = fallback.clone();
-    // The real body is as tall as the framed viewport; a 300 px card would jump at the hand-over.
+    // The real body is the 580 px card (or the framed viewport when shorter); a 300 px one would jump at the hand-over.
     let sized = fallback.clone();
     Ok(PanelSpec {
         app: None,
-        position: Some(
-            crate::placement::Frame::default()
-                .positioner(crate::placement::Attachment::ControlCenter),
-        ),
+        position: Some(crate::placement::Frame::default().positioner(
+            crate::placement::Attachment::Attached(bead::core::Edge::Right),
+        )),
         engages_decorations: true,
         overlay: false,
         retain_when_closed: false,
@@ -690,10 +689,15 @@ pub fn control_center(
         text_focus_only: false,
         initial_open: false,
         fallback,
-        fallback_factory: Some(Arc::new(move |(_, viewport)| {
-            let height =
-                (viewport as f32 - crate::placement::Frame::current().vertical_inset()).max(240.);
+        fallback_factory: Some(Arc::new(move |(output_width, viewport)| {
+            let frame = crate::placement::Frame::current();
+            let width = frame.side_width(output_width as f32);
+            let height = (viewport as f32 - frame.vertical_inset()).clamp(240., 580.);
             let mut scene = sized.clone();
+            scene.width = width;
+            if let Some(motion) = &mut scene.motion {
+                motion.slide_distance = Some(width);
+            }
             scene.bounds = Rect::new(-32., -32., width + 64., height + 64.);
             scene.primitives = vec![Primitive::Rounded {
                 radial: None,
@@ -735,7 +739,10 @@ pub fn control_center(
                     f64::from(SHEET_WIDTH),
                     !crate::placement::Frame::current().bordered,
                 )?
-                .with_frame(crate::placement::Attachment::ControlCenter, &colors)
+                .with_frame(
+                    crate::placement::Attachment::Attached(bead::core::Edge::Right),
+                    &colors,
+                )
                 .and_then(|runtime| runtime.with_control_center(control))
                 .and_then(|runtime| runtime.with_docked_details(client.clone()))
                 .map(|runtime| Box::new(runtime) as Box<dyn bead::wayland::SceneSource>)
