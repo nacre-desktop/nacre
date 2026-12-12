@@ -498,6 +498,48 @@ async fn a_spectrum_frame_reprojects_no_widget_view() {
     assert_eq!(spectrum(&out), off());
 }
 
+/// A frame equal to what the stores already hold projects no spectrum store (so no commit, no
+/// redraw); a changed frame projects; and after the lease drops, the same frame projects again.
+#[tokio::test(flavor = "current_thread")]
+async fn an_identical_spectrum_frame_projects_nothing() {
+    let mut daemon = daemon("playing").await;
+    let mut data = leasing(&daemon.client);
+    let mut stores = Stores::default().reconcile(&off()).unwrap();
+    let model = placed(&strips(&[json!({})]), false);
+    let (a, b): (Vec<u8>, Vec<u8>) = (
+        (0..32).map(|i| i * 7 + 1).collect(),
+        (0..32).map(|i| 255 - i * 7).collect(),
+    );
+    daemon.publish(TOPIC, frame(&b64(&a), true));
+    let out = settle(&mut daemon, &mut data, &stores, &model, |out, _| {
+        spectrum(out) == shown(Some(&a))
+    })
+    .await;
+    stores.commit(spectrum(&out)).unwrap();
+    // The same frame again: nothing.
+    assert!(spectrum(&data.project(&stores, &model)).is_empty());
+    // A changed frame: its bands, not the unchanged `live`.
+    daemon.publish(TOPIC, frame(&b64(&b), true));
+    let out = settle(&mut daemon, &mut data, &stores, &model, |out, _| {
+        !spectrum(out).is_empty()
+    })
+    .await;
+    assert!(!out.contains_key("media.spectrum.live"));
+    assert_eq!(out["media.spectrum.1"], Value::Number(255. / 255.));
+    stores.commit(spectrum(&out)).unwrap();
+    // The lease drops (covered): zeros; then the same frame as before the drop emits again.
+    let covered = placed(&strips(&[json!({})]), true);
+    let out = data.project(&stores, &covered);
+    assert_eq!(spectrum(&out), off());
+    stores.commit(spectrum(&out)).unwrap();
+    let out = settle(&mut daemon, &mut data, &stores, &model, |out, _| {
+        spectrum(out) == shown(Some(&b))
+    })
+    .await;
+    stores.commit(spectrum(&out)).unwrap();
+    assert!(spectrum(&data.project(&stores, &model)).is_empty());
+}
+
 /// The strip renders with the spectrum off and live, on the canvas, in the Widgets app and as a
 /// ghost.
 #[test]

@@ -470,12 +470,26 @@ pub(crate) const SPECTRUM: [&str; 33] = [
     "media.spectrum.31",
     "media.spectrum.32",
 ];
-/// Writes [`SPECTRUM`]: live with each band's byte / 255, or not live and all zero.
-fn emit_spectrum(out: &mut BTreeMap<String, Value>, bands: Option<Vec<u8>>) {
-    out.insert(SPECTRUM[0].into(), Value::Bool(bands.is_some()));
+/// Writes [`SPECTRUM`]: live with each band's byte / 255, or not live and all zero. A store that
+/// already holds its value is left out (it would commit as no change), so an identical frame, as in
+/// silence or while paused, projects nothing; comparing with `stores` also survives a session
+/// rebuild, which resets them.
+fn emit_spectrum(
+    out: &mut BTreeMap<String, Value>,
+    stores: &bead::core::Stores,
+    bands: Option<Vec<u8>>,
+) {
+    let live = Value::Bool(bands.is_some());
     let bands = bands.unwrap_or_else(|| vec![0; 32]);
-    for (key, byte) in SPECTRUM[1..].iter().zip(bands) {
-        out.insert((*key).into(), Value::Number(f64::from(byte) / 255.));
+    let values = std::iter::once(live).chain(
+        bands
+            .into_iter()
+            .map(|b| Value::Number(f64::from(b) / 255.)),
+    );
+    for (key, value) in SPECTRUM.iter().zip(values) {
+        if stores.get(key) != Some(&value) {
+            out.insert((*key).into(), value);
+        }
     }
 }
 /// The versions of the stores a projection reads besides its views' sources.
@@ -615,7 +629,7 @@ impl Data {
         // A spectrum frame: an empty wake that moved nothing the views or placement read.
         let epochs: u64 = self.views.values().map(|(view, _)| view.epoch()).sum();
         if incoming.is_empty() && self.spectrum.is_some() && self.seen == (epochs, inputs(stores)) {
-            self.refresh_spectrum(&mut out);
+            self.refresh_spectrum(stores, &mut out);
             return out;
         }
         let get = |key: &str| incoming.get(key).or_else(|| stores.get(key));
@@ -721,18 +735,18 @@ impl Data {
             }
             _ => {
                 if self.spectrum.take().is_some() {
-                    emit_spectrum(&mut out, None);
+                    emit_spectrum(&mut out, stores, None);
                 }
             }
         }
-        self.refresh_spectrum(&mut out);
+        self.refresh_spectrum(stores, &mut out);
         self.seen = (epochs, inputs(stores));
         out
     }
-    fn refresh_spectrum(&mut self, out: &mut BTreeMap<String, Value>) {
+    fn refresh_spectrum(&mut self, stores: &bead::core::Stores, out: &mut BTreeMap<String, Value>) {
         if let (Some(spectrum), Some(client)) = (&mut self.spectrum, &self.choice.client) {
             spectrum.configure(client);
-            emit_spectrum(out, spectrum.bands());
+            emit_spectrum(out, stores, spectrum.bands());
         }
     }
     /// The media widget's cover art, as the dashboard gives its `player-art` image its pixels.
