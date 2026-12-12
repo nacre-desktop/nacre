@@ -88,7 +88,8 @@ hyprctl configerrors                                                # Hyprland
 ```
 
 On niri, your own overrides are in `~/.config/nacre/niri/custom.kdl`. Reload
-with Super+Shift+R.
+with Super+Shift+R. If it has an error at login, the session starts without it
+and a notification shows niri's message; fix it and log in again.
 
 ## No Wi-Fi, Bluetooth or sound tiles
 

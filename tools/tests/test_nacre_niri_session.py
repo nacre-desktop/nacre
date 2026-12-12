@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import shlex
 import subprocess
@@ -610,6 +611,62 @@ class NacreNiriSessionTests(unittest.TestCase):
                 package_niri.session(home, compositor="nacre-niri")
             validate.assert_called_once_with(overlay, "nacre-niri")
             self.assertEqual(execute.call_args.args[2]["NIRI_CONFIG"], str(overlay))
+
+    def test_invalid_custom_kdl_starts_without_it_and_tells_the_user(self):
+        def reaches_custom(path):
+            names = re.findall(r'(?m)^include "([^"]+)"$', path.read_text())
+            return any(
+                Path(name).name == "custom.kdl" or reaches_custom(path.parent / name)
+                for name in names
+            )
+
+        def fake_niri(always_fail):
+            def run(command, **options):
+                if command[1:2] == ["validate"] and (
+                    always_fail or reaches_custom(Path(command[-1]))
+                ):
+                    raise subprocess.CalledProcessError(
+                        1, command, stderr="custom.kdl:1: unknown node `typo`\n"
+                    )
+
+            return run
+
+        for compositor, started in (
+            ("niri", "config-without-custom.kdl"),
+            ("nacre-niri", "nacre-niri-without-custom.kdl"),
+        ):
+            with self.subTest(compositor), tempfile.TemporaryDirectory() as folder:
+                niri = Path(folder) / ".config/nacre/niri"
+                niri.mkdir(parents=True)
+                generated = {
+                    "config.kdl": '// generated\ninclude "custom.kdl"\n',
+                    "nacre-niri.kdl": 'include "config.kdl"\nbinds {}\n',
+                    "custom.kdl": "typo\n",
+                }
+                for name, text in generated.items():
+                    (niri / name).write_text(text)
+                with (
+                    patch.object(package_niri.subprocess, "run", fake_niri(False)),
+                    patch.object(package_niri.subprocess, "Popen") as notice,
+                    patch.object(package_niri.os, "execvpe") as execute,
+                    patch.dict(package_niri.os.environ, {}, clear=True),
+                ):
+                    package_niri.session(Path(folder), compositor=compositor)
+                    self.assertEqual(execute.call_args.args[1][-1], str(niri / started))
+                    self.assertFalse(reaches_custom(niri / started))
+                    message = " ".join(notice.call_args.args[0])
+                    self.assertIn("custom.kdl", message)
+                    self.assertIn("unknown node `typo`", message)
+                    for name, text in generated.items():
+                        self.assertEqual((niri / name).read_text(), text)
+                    # Still invalid without custom.kdl: today's error, no session.
+                    execute.reset_mock()
+                    with (
+                        patch.object(package_niri.subprocess, "run", fake_niri(True)),
+                        self.assertRaisesRegex(RuntimeError, "unknown node"),
+                    ):
+                        package_niri.session(Path(folder), compositor=compositor)
+                    execute.assert_not_called()
 
     def test_uwsm_env_exports_shared_config_and_keeps_stock_override_separate(self):
         script = ROOT / "config/uwsm/env-niri"

@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import shlex
 import subprocess
@@ -470,6 +471,33 @@ def command(config, compositor="niri"):
     ]
 
 
+def without_custom(config, compositor, error):
+    """Start without custom.kdl when only it is invalid; a typo there must not end every login."""
+    base = config.with_name("config.kdl")
+    plain = base.with_name("config-without-custom.kdl")
+    try:
+        text = base.read_text()
+        kept = re.sub(r'(?m)^include "(?:[^"\n]*/)?custom\.kdl"$', "", text)
+        if kept == text:
+            raise error
+        plain.write_text(kept)
+        if config != base:  # The nacre-niri.kdl overlay includes config.kdl.
+            plain = config.with_name(config.stem + "-without-custom.kdl")
+            plain.write_text(
+                config.read_text().replace(
+                    'include "config.kdl"', 'include "config-without-custom.kdl"'
+                )
+            )
+        validate(plain, compositor)
+    except (OSError, RuntimeError):
+        raise error from None  # Still invalid without custom.kdl: as before.
+    summary = "~/.config/nacre/niri/custom.kdl has an error, so this login skipped it."
+    print("nacre session: " + summary + "\n" + str(error), file=sys.stderr)
+    runtime = module(Path(__file__).with_name("package_runtime.py"), "niri_notice")
+    subprocess.Popen(["sh", "-c", runtime.NOTIFY, summary, str(error)])
+    return plain
+
+
 def session(home=None, compositor="niri"):
     home = Path.home() if home is None else home
     config = home / ".config/nacre/niri/config.kdl"
@@ -484,7 +512,10 @@ def session(home=None, compositor="niri"):
         raise RuntimeError(
             "Run nacre setup --compositor niri before choosing Nacre (niri)"
         )
-    validate(config, compositor)
+    try:
+        validate(config, compositor)
+    except RuntimeError as error:
+        config = without_custom(config, compositor, error)
     subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
     # Let UWSM own export and logout cleanup of the static session variables.
     environment = {**os.environ, **TOOLKIT_ENVIRONMENT}

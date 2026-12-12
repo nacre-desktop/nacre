@@ -351,7 +351,7 @@ SESSION_FILES = (
 UPGRADE_NOTICE = "Nacre was upgraded; run nacre update to finish."
 NOTIFY = (
     "gdbus wait --session --timeout 120 org.freedesktop.Notifications"
-    ' && exec notify-send -a Nacre -u critical "$0"'
+    ' && exec notify-send -a Nacre -u critical "$0" "$@"'
 )
 
 
