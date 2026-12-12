@@ -1488,16 +1488,13 @@ pub async fn catalogue(
             true,
         )
     })?;
-    let rows = raw["entries"]
-        .as_array()
-        .filter(|rows| rows.len() <= 2048)
-        .ok_or_else(|| {
-            failure(
-                ErrorCode::Unavailable,
-                "Wallpaper catalogue is unavailable",
-                true,
-            )
-        })?;
+    let rows = raw["entries"].as_array().ok_or_else(|| {
+        failure(
+            ErrorCode::Unavailable,
+            "Wallpaper catalogue is unavailable",
+            true,
+        )
+    })?;
     if request.ids.as_ref().is_some_and(|ids| {
         ids.iter()
             .any(|id| !rows.iter().any(|row| row["path"].as_str() == Some(id)))
@@ -1515,10 +1512,20 @@ pub async fn catalogue(
     let current = active.and_then(|state| state.current);
     let cache = paths.cache.join("wallpaper-media");
     let cache = std::fs::canonicalize(&cache).unwrap_or(cache);
-    let entries = rows
-        .iter()
-        .filter_map(|row| catalogue_entry(row, current.as_ref(), &cache, request.ids.as_deref()))
-        .collect();
+    let entries =
+        bounded_catalogue(rows.iter().filter_map(|row| {
+            catalogue_entry(row, current.as_ref(), &cache, request.ids.as_deref())
+        }));
+    if entries.len() < rows.len() {
+        static LOGGED: std::sync::Once = std::sync::Once::new();
+        LOGGED.call_once(|| {
+            eprintln!(
+                "Wallpaper catalogue lists the first {} of {} wallpapers",
+                entries.len(),
+                rows.len()
+            )
+        });
+    }
     let catalogue = WallpaperCatalogue { entries };
     catalogue.validate().map_err(|_| {
         failure(
@@ -1532,6 +1539,22 @@ pub async fn catalogue(
         &catalogue.entries,
     ));
     Ok(catalogue)
+}
+
+/// The first wallpapers of a library too large for the protocol's 2048 entries or, with room to
+/// spare, for one frame.
+fn bounded_catalogue(
+    entries: impl Iterator<Item = nacre_protocol::wallpaper::WallpaperCatalogueEntry>,
+) -> Vec<nacre_protocol::wallpaper::WallpaperCatalogueEntry> {
+    const REPLY_BYTES: usize = nacre_protocol::MAX_FRAME * 3 / 4;
+    let mut bytes = 0;
+    entries
+        .take(2048)
+        .take_while(|entry| {
+            bytes += serde_json::to_vec(entry).map_or(REPLY_BYTES, |json| json.len() + 1);
+            bytes <= REPLY_BYTES
+        })
+        .collect()
 }
 
 /// Palettes are computed in the background and read back from the marker cache: the entries asked for first, or
@@ -1562,6 +1585,32 @@ mod tests {
         os::unix::fs::{symlink, PermissionsExt},
         time::Duration,
     };
+
+    #[test]
+    fn a_library_too_large_for_one_reply_lists_its_first_wallpapers() {
+        use nacre_protocol::wallpaper::{WallpaperCatalogue, WallpaperCatalogueEntry};
+        let entry = |index: usize, thumbnail: &str| WallpaperCatalogueEntry {
+            id: format!("/library/{index}.png"),
+            kind: nacre_protocol::wallpaper::WallpaperKind::Image,
+            animated: false,
+            title: String::new(),
+            thumbnail: thumbnail.into(),
+            preview: String::new(),
+            active: false,
+            palette: None,
+            video_predecode: None,
+        };
+        let many = bounded_catalogue((0..3000).map(|index| entry(index, "")));
+        assert_eq!(many.len(), 2048);
+        assert_eq!(many[2047].id, "/library/2047.png");
+        let long = format!("/{}", "t".repeat(2000));
+        let reply = WallpaperCatalogue {
+            entries: bounded_catalogue((0..3000).map(|index| entry(index, &long))),
+        };
+        assert!(reply.validate().is_ok());
+        assert!(reply.entries.len() > 300);
+        assert!(serde_json::to_vec(&reply).unwrap().len() < nacre_protocol::MAX_FRAME * 4 / 5);
+    }
 
     #[test]
     fn a_full_listing_prewarms_palettes_only_while_the_library_fits_their_cache() {
