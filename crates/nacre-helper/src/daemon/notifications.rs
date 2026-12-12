@@ -752,145 +752,161 @@ pub async fn run(hub: Shared, paths: Paths) -> Result<()> {
                 continue;
             }
         };
-        let dbus = zbus::fdo::DBusProxy::new(&bus.connection).await?;
-        // Only senders leaving the bus matter (new_owner == "").
-        let mut owners = dbus
-            .receive_name_owner_changed_with_args(&[(2, "")])
-            .await?;
-        ingress.ready.store(true, Ordering::Release);
-        publish(&hub, &model, &storage, &ingress, true, true)?;
-        hub.borrow_mut().service("notifications", "running", 0)?;
-        let mut ui_clients = BTreeSet::new();
+        // A bus that dies during this setup must reach the history flush below,
+        // like a bus that closes inside the loop.
+        let mut setup_error = None;
         let mut stopping = false;
-        loop {
-            let deadline = model.next_deadline().into_iter().chain(dirty).min();
-            let timer = async {
-                if let Some(deadline) = deadline {
-                    tokio::time::sleep_until(deadline.into()).await;
-                } else {
-                    std::future::pending::<()>().await;
+        'serve: {
+            let watch = async {
+                let dbus = zbus::fdo::DBusProxy::new(&bus.connection).await?;
+                // Only senders leaving the bus matter (new_owner == "").
+                let owners = dbus
+                    .receive_name_owner_changed_with_args(&[(2, "")])
+                    .await?;
+                Ok::<_, zbus::Error>((dbus, owners))
+            }
+            .await;
+            let (dbus, mut owners) = match watch {
+                Ok(watch) => watch,
+                Err(error) => {
+                    setup_error = Some(error);
+                    break 'serve;
                 }
             };
-            tokio::select! {
-                _=bus.connection.closed()=>break,
-                _=ingress.stop.notified()=>{stopping=true;break;},
-                _=timer=>{
-                    let old_refs=model.image_references();
-                    let outcome=model.tick(Instant::now(),wall_ms());
-                    if outcome.persist {history_dirty=true;dirty.get_or_insert_with(||Instant::now()+FLUSH);}
-                    let _=finish(&hub,&model,&storage,&ingress,&bus,outcome,Instant::now()+DEADLINE).await;
-                    let references=model.image_references();
-                    if references!=old_refs {cache_dirty=true;dirty.get_or_insert_with(||Instant::now()+FLUSH);}
-                    if dirty.is_some_and(|deadline|deadline<=Instant::now()) {
-                        if cache_dirty {
-                            cache_dirty= !retain_cache(Arc::clone(&cache),Arc::clone(&image_gate),references.clone()).await;
-                            if cache_dirty {retry_at(&mut dirty,SAVE_RETRY);}
-                        }
-                        if history_dirty && save_task.is_none() && store_can_write(&store) {
-                            let rows=model.persisted_rows()?;
-                            history_dirty=false;
-                            if !cache_dirty {dirty=None;}
-                            start_save(&mut store,&mut save_task,rows);
-                        } else if (save_task.is_some() && history_dirty) || cache_dirty {
-                            retry_at(&mut dirty,SAVE_RETRY);
-                        } else {
-                            dirty=None;
-                        }
+            ingress.ready.store(true, Ordering::Release);
+            publish(&hub, &model, &storage, &ingress, true, true)?;
+            hub.borrow_mut().service("notifications", "running", 0)?;
+            let mut ui_clients = BTreeSet::new();
+            loop {
+                let deadline = model.next_deadline().into_iter().chain(dirty).min();
+                let timer = async {
+                    if let Some(deadline) = deadline {
+                        tokio::time::sleep_until(deadline.into()).await;
+                    } else {
+                        std::future::pending::<()>().await;
                     }
-                },
-                completed=async {
-                    if let Some(task)=save_task.as_mut() {Some(task.await)} else {std::future::pending().await}
-                }, if save_task.is_some()=>{
-                    save_task=None;
-                    match completed {
-                        Some(Ok((saved,result)))=>{
-                            storage=public_storage(&saved);
-                            let failed=result.is_err();
-                            store=Some(saved);
-                            if failed {history_dirty=true;retry_at(&mut dirty,SAVE_RETRY);}
-                        },
-                        _=>{
-                            store=None;
-                            storage=HistoryStorage{ready:false,writable:false,error:Some(failure(ErrorCode::Unavailable,"Notification history worker failed",true))};
-                        }
-                    }
-                    publish(&hub,&model,&storage,&ingress,ingress.ready.load(Ordering::Acquire),false)?;
-                },
-                _=ingress.wake.notified()=>{
-                    let mut ids=ingress.disconnected.lock().map(|mut ids|std::mem::take(&mut *ids)).unwrap_or_default();
-                    if ingress.clear_ui.swap(false,Ordering::AcqRel) {ids.extend(ui_clients.iter().copied());}
-                    for id in ids {if ui_clients.remove(&id) {let outcome=model.disconnect(id,Instant::now(),wall_ms());
+                };
+                tokio::select! {
+                    _=bus.connection.closed()=>break,
+                    _=ingress.stop.notified()=>{stopping=true;break;},
+                    _=timer=>{
+                        let old_refs=model.image_references();
+                        let outcome=model.tick(Instant::now(),wall_ms());
                         if outcome.persist {history_dirty=true;dirty.get_or_insert_with(||Instant::now()+FLUSH);}
-                        let _=finish(&hub,&model,&storage,&ingress,&bus,outcome,Instant::now()+DEADLINE).await;}}
-                },
-                changed=notices.recv()=>{
-                    if matches!(changed,Ok(Notice::Changed{ref topic,..}) if topic=="settings.store.desktop" || topic=="daemon") || matches!(changed,Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) {
-                        match bounded_dnd(&hub).await {
-                            Ok(value)=>{ingress.ready.store(true,Ordering::Release);let outcome=model.set_dnd(value,Instant::now(),wall_ms());
-                                let _=finish(&hub,&model,&storage,&ingress,&bus,outcome,Instant::now()+DEADLINE).await;},
-                            Err(_)=>{ingress.ready.store(false,Ordering::Release);publish(&hub,&model,&storage,&ingress,false,true)?;}
-                        }
-                    }
-                },
-                Some(change)=owners.next()=>{
-                    if let Ok(args)=change.args() {if args.new_owner().as_ref().is_none() {
-                        let outcome=model.owner_left(args.name().as_str(),Instant::now(),wall_ms());
                         let _=finish(&hub,&model,&storage,&ingress,&bus,outcome,Instant::now()+DEADLINE).await;
-                    }}
-                },
-                Some(request)=receive.recv()=>{
-                    if request.deadline<=Instant::now() {let _=request.reply.send(Err(timeout_error()));continue;}
-                    if !ingress.ready.load(Ordering::Acquire) {let _=request.reply.send(Err(bus::unavailable()));continue;}
-                    let old_refs=model.image_references();
-                    // Resolution can create a cache file even if model admission
-                    // subsequently fails. Reclaim it after the bounded worker ends.
-                    let resolved_images=matches!(&request.command, Command::Notify(input)
-                        if input.image.is_some() || input.icon.starts_with('/') || input.icon.starts_with("file:"));
-                    let mut persist=false;
-                    let result=match request.command {
-                        Command::Notify(input)=>match resolve_before(input,Arc::clone(&cache),Arc::clone(&image_gate),request.deadline).await {
-                            Ok(input) if Instant::now()<request.deadline=>model.notify(input,Instant::now(),wall_ms()).map(|outcome| {let id=outcome.native_id.unwrap_or(0);(outcome,Response::NativeId(id))}),
-                            Ok(_)=>Err(timeout_error()),Err(error)=>Err(error)},
-                        Command::Close(id)=>Ok((model.close_native(id,3,Instant::now(),wall_ms()),Response::Unit)),
-                        Command::Inhibit(owner,reason)=>{
-                            let name=match zbus::names::BusName::try_from(owner.as_str()) {Ok(name)=>name,Err(_)=>{let _=request.reply.send(Err(failure(ErrorCode::Validation,"Invalid inhibition owner",false)));continue;}};
-                            let remaining=request.deadline.saturating_duration_since(Instant::now());
-                            if remaining.is_zero(){let _=request.reply.send(Err(timeout_error()));continue;}
-                            let live=match tokio::time::timeout(remaining,dbus.name_has_owner(name)).await {
-                                Ok(Ok(value))=>value,
-                                Ok(Err(_))=>false,
-                                Err(_)=>{let _=request.reply.send(Err(timeout_error()));continue;}
-                            };
-                            if live {model.inhibit_native(owner,reason,Instant::now(),wall_ms()).map(|o|{let id=o.native_id.unwrap_or(0);(o,Response::NativeId(id))})} else {Err(bus::unavailable())}
-                        },
-                        Command::Uninhibit(owner,cookie)=>model.uninhibit_native(&owner,cookie,Instant::now(),wall_ms()).map(|o|(o,Response::Unit)),
-                        Command::Core(client,call)=>{
-                            if !hub.borrow().has_client(client) {Err(bus::unavailable())}
-                            else if matches!(&call,CoreCall::NotificationHover(_) | CoreCall::NotificationInhibited(_)) && !hub.borrow().is_ui_provider(client) {
-                                Err(failure(ErrorCode::PermissionDenied,"Notification UI provider required",false))
-                            } else if matches!(&call,CoreCall::NotificationHover(_) | CoreCall::NotificationInhibited(_))
-                                && !ui_clients.contains(&client) && ui_clients.len()>=128 {
-                                Err(busy())
-                            } else if destructive(&call) && (!storage.ready || !storage.writable) {
-                                Err(failure(ErrorCode::PermissionDenied,"Notification history is not writable",false))
-                            } else {match call {
-                                CoreCall::NotificationDnd(p)=>match set_dnd(&hub,p.enabled,request.deadline).await {Ok(changed)=>{let outcome=model.set_dnd(p.enabled,Instant::now(),wall_ms());Ok((outcome,Response::Core(json!({"changed":changed}))))},Err(e)=>Err(e)},
-                                call=>{
-                                    let ui_policy=matches!(&call,CoreCall::NotificationHover(_) | CoreCall::NotificationInhibited(_));
-                                    model.control(call,client,Instant::now(),wall_ms()).map(|outcome|{
-                                        if ui_policy && outcome.changed {ui_clients.insert(client);}
-                                        let changed=outcome.changed;(outcome,Response::Core(json!({"changed":changed})))
-                                    })
-                                }
-                            }}
-                        },
-                    };
-                    let result=match result {Ok((outcome,response))=>{persist=outcome.persist;
-                        finish(&hub,&model,&storage,&ingress,&bus,outcome,request.deadline).await.map(|_|response)},Err(error)=>Err(error)};
-                    if persist {history_dirty=true;dirty.get_or_insert_with(||Instant::now()+FLUSH);}
-                    if resolved_images || model.image_references()!=old_refs {cache_dirty=true;dirty.get_or_insert_with(||Instant::now()+FLUSH);}
-                    let _=request.reply.send(result);
-                },
+                        let references=model.image_references();
+                        if references!=old_refs {cache_dirty=true;dirty.get_or_insert_with(||Instant::now()+FLUSH);}
+                        if dirty.is_some_and(|deadline|deadline<=Instant::now()) {
+                            if cache_dirty {
+                                cache_dirty= !retain_cache(Arc::clone(&cache),Arc::clone(&image_gate),references.clone()).await;
+                                if cache_dirty {retry_at(&mut dirty,SAVE_RETRY);}
+                            }
+                            if history_dirty && save_task.is_none() && store_can_write(&store) {
+                                let rows=model.persisted_rows()?;
+                                history_dirty=false;
+                                if !cache_dirty {dirty=None;}
+                                start_save(&mut store,&mut save_task,rows);
+                            } else if (save_task.is_some() && history_dirty) || cache_dirty {
+                                retry_at(&mut dirty,SAVE_RETRY);
+                            } else {
+                                dirty=None;
+                            }
+                        }
+                    },
+                    completed=async {
+                        if let Some(task)=save_task.as_mut() {Some(task.await)} else {std::future::pending().await}
+                    }, if save_task.is_some()=>{
+                        save_task=None;
+                        match completed {
+                            Some(Ok((saved,result)))=>{
+                                storage=public_storage(&saved);
+                                let failed=result.is_err();
+                                store=Some(saved);
+                                if failed {history_dirty=true;retry_at(&mut dirty,SAVE_RETRY);}
+                            },
+                            _=>{
+                                store=None;
+                                storage=HistoryStorage{ready:false,writable:false,error:Some(failure(ErrorCode::Unavailable,"Notification history worker failed",true))};
+                            }
+                        }
+                        publish(&hub,&model,&storage,&ingress,ingress.ready.load(Ordering::Acquire),false)?;
+                    },
+                    _=ingress.wake.notified()=>{
+                        let mut ids=ingress.disconnected.lock().map(|mut ids|std::mem::take(&mut *ids)).unwrap_or_default();
+                        if ingress.clear_ui.swap(false,Ordering::AcqRel) {ids.extend(ui_clients.iter().copied());}
+                        for id in ids {if ui_clients.remove(&id) {let outcome=model.disconnect(id,Instant::now(),wall_ms());
+                            if outcome.persist {history_dirty=true;dirty.get_or_insert_with(||Instant::now()+FLUSH);}
+                            let _=finish(&hub,&model,&storage,&ingress,&bus,outcome,Instant::now()+DEADLINE).await;}}
+                    },
+                    changed=notices.recv()=>{
+                        if matches!(changed,Ok(Notice::Changed{ref topic,..}) if topic=="settings.store.desktop" || topic=="daemon") || matches!(changed,Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) {
+                            match bounded_dnd(&hub).await {
+                                Ok(value)=>{ingress.ready.store(true,Ordering::Release);let outcome=model.set_dnd(value,Instant::now(),wall_ms());
+                                    let _=finish(&hub,&model,&storage,&ingress,&bus,outcome,Instant::now()+DEADLINE).await;},
+                                Err(_)=>{ingress.ready.store(false,Ordering::Release);publish(&hub,&model,&storage,&ingress,false,true)?;}
+                            }
+                        }
+                    },
+                    Some(change)=owners.next()=>{
+                        if let Ok(args)=change.args() {if args.new_owner().as_ref().is_none() {
+                            let outcome=model.owner_left(args.name().as_str(),Instant::now(),wall_ms());
+                            let _=finish(&hub,&model,&storage,&ingress,&bus,outcome,Instant::now()+DEADLINE).await;
+                        }}
+                    },
+                    Some(request)=receive.recv()=>{
+                        if request.deadline<=Instant::now() {let _=request.reply.send(Err(timeout_error()));continue;}
+                        if !ingress.ready.load(Ordering::Acquire) {let _=request.reply.send(Err(bus::unavailable()));continue;}
+                        let old_refs=model.image_references();
+                        // Resolution can create a cache file even if model admission
+                        // subsequently fails. Reclaim it after the bounded worker ends.
+                        let resolved_images=matches!(&request.command, Command::Notify(input)
+                            if input.image.is_some() || input.icon.starts_with('/') || input.icon.starts_with("file:"));
+                        let mut persist=false;
+                        let result=match request.command {
+                            Command::Notify(input)=>match resolve_before(input,Arc::clone(&cache),Arc::clone(&image_gate),request.deadline).await {
+                                Ok(input) if Instant::now()<request.deadline=>model.notify(input,Instant::now(),wall_ms()).map(|outcome| {let id=outcome.native_id.unwrap_or(0);(outcome,Response::NativeId(id))}),
+                                Ok(_)=>Err(timeout_error()),Err(error)=>Err(error)},
+                            Command::Close(id)=>Ok((model.close_native(id,3,Instant::now(),wall_ms()),Response::Unit)),
+                            Command::Inhibit(owner,reason)=>{
+                                let name=match zbus::names::BusName::try_from(owner.as_str()) {Ok(name)=>name,Err(_)=>{let _=request.reply.send(Err(failure(ErrorCode::Validation,"Invalid inhibition owner",false)));continue;}};
+                                let remaining=request.deadline.saturating_duration_since(Instant::now());
+                                if remaining.is_zero(){let _=request.reply.send(Err(timeout_error()));continue;}
+                                let live=match tokio::time::timeout(remaining,dbus.name_has_owner(name)).await {
+                                    Ok(Ok(value))=>value,
+                                    Ok(Err(_))=>false,
+                                    Err(_)=>{let _=request.reply.send(Err(timeout_error()));continue;}
+                                };
+                                if live {model.inhibit_native(owner,reason,Instant::now(),wall_ms()).map(|o|{let id=o.native_id.unwrap_or(0);(o,Response::NativeId(id))})} else {Err(bus::unavailable())}
+                            },
+                            Command::Uninhibit(owner,cookie)=>model.uninhibit_native(&owner,cookie,Instant::now(),wall_ms()).map(|o|(o,Response::Unit)),
+                            Command::Core(client,call)=>{
+                                if !hub.borrow().has_client(client) {Err(bus::unavailable())}
+                                else if matches!(&call,CoreCall::NotificationHover(_) | CoreCall::NotificationInhibited(_)) && !hub.borrow().is_ui_provider(client) {
+                                    Err(failure(ErrorCode::PermissionDenied,"Notification UI provider required",false))
+                                } else if matches!(&call,CoreCall::NotificationHover(_) | CoreCall::NotificationInhibited(_))
+                                    && !ui_clients.contains(&client) && ui_clients.len()>=128 {
+                                    Err(busy())
+                                } else if destructive(&call) && (!storage.ready || !storage.writable) {
+                                    Err(failure(ErrorCode::PermissionDenied,"Notification history is not writable",false))
+                                } else {match call {
+                                    CoreCall::NotificationDnd(p)=>match set_dnd(&hub,p.enabled,request.deadline).await {Ok(changed)=>{let outcome=model.set_dnd(p.enabled,Instant::now(),wall_ms());Ok((outcome,Response::Core(json!({"changed":changed}))))},Err(e)=>Err(e)},
+                                    call=>{
+                                        let ui_policy=matches!(&call,CoreCall::NotificationHover(_) | CoreCall::NotificationInhibited(_));
+                                        model.control(call,client,Instant::now(),wall_ms()).map(|outcome|{
+                                            if ui_policy && outcome.changed {ui_clients.insert(client);}
+                                            let changed=outcome.changed;(outcome,Response::Core(json!({"changed":changed})))
+                                        })
+                                    }
+                                }}
+                            },
+                        };
+                        let result=match result {Ok((outcome,response))=>{persist=outcome.persist;
+                            finish(&hub,&model,&storage,&ingress,&bus,outcome,request.deadline).await.map(|_|response)},Err(error)=>Err(error)};
+                        if persist {history_dirty=true;dirty.get_or_insert_with(||Instant::now()+FLUSH);}
+                        if resolved_images || model.image_references()!=old_refs {cache_dirty=true;dirty.get_or_insert_with(||Instant::now()+FLUSH);}
+                        let _=request.reply.send(result);
+                    },
+                }
             }
         }
         ingress.ready.store(false, Ordering::Release);
@@ -972,6 +988,9 @@ pub async fn run(hub: Shared, paths: Paths) -> Result<()> {
         publish(&hub, &model, &storage, &ingress, false, true)?;
         bus.stop().await;
         if let Some(error) = flush_error {
+            return Err(error.into());
+        }
+        if let Some(error) = setup_error {
             return Err(error.into());
         }
         if stopping {
