@@ -8125,8 +8125,11 @@ impl SceneSource for Runtime {
                 }
                 _ => None,
             }
-            && let Some(events) =
-                crate::widgets::status_quick::open_control(kind, self.output.clone())
+            && let Some(events) = crate::widgets::status_quick::open_control(
+                kind,
+                self.output.clone(),
+                name == "control.open",
+            )
         {
             self.actions.authorize(grant)?;
             let wakeup = self
@@ -9578,7 +9581,16 @@ impl SceneSource for Runtime {
                 // key) always reopens the overview; only a status click's model picks a section.
                 // Owner 2026-11-16: forgotten on the next open, not at the close, which slides
                 // out the page it shows.
-                if open && std::mem::take(&mut self.cc_home_on_open) && !self.dock_status.is_empty()
+                // A status dropdown's "Open control centre" picks the tab instead (`status_quick::open_control`).
+                if open
+                    && !self.dock_status.is_empty()
+                    && let Some(tab) = crate::widgets::status_quick::take_routed()
+                {
+                    self.cc_home_on_open = false;
+                    values.extend(tab);
+                } else if open
+                    && std::mem::take(&mut self.cc_home_on_open)
+                    && !self.dock_status.is_empty()
                 {
                     values.insert("cc.page".into(), bead::core::Value::Text("home".into()));
                     values.insert("cc.detail".into(), bead::core::Value::Text(String::new()));

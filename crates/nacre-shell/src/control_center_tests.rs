@@ -4132,11 +4132,11 @@ fn lab_view(
     }))
 }
 
-/// D.1: a click on a quick dropdown's "Open control centre" row sends the control centre its select and the
-/// kind's tab; the centre opens there with the tab's data, and the same row again closes it (0280).
+/// D.1: a click on a quick dropdown's "Open control centre" row, with the control centre closed, opens it on the
+/// kind's tab with the tab's data. The dropdown is the panel the select replaces, and Bead drops what a replaced
+/// panel sends next, so the centre hears only its open here: no model follows the select.
 #[tokio::test]
-async fn open_control_centre_rows_open_their_tab_and_a_second_click_closes() -> bead_test::Result<()>
-{
+async fn open_control_centre_rows_open_the_closed_centre_on_their_tab() -> bead_test::Result<()> {
     use bead::wayland::{SceneSource, UiEvent};
     let mut methods = ALL.to_vec();
     methods.push("power.set_profile");
@@ -4148,7 +4148,8 @@ async fn open_control_centre_rows_open_their_tab_and_a_second_click_closes() -> 
     centre.commit();
     for (entry, kind, tab) in [
         ("status/network.luau", "network", "connect"),
-        ("status/bluetooth.luau", "bluetooth", "connect"),
+        // The Connect tab on its Bluetooth segment.
+        ("status/bluetooth.luau", "bluetooth", "bluetooth"),
         ("status/battery.luau", "battery", "system"),
         ("sound/core.luau", "audio", "sound"),
     ] {
@@ -4168,55 +4169,49 @@ async fn open_control_centre_rows_open_their_tab_and_a_second_click_closes() -> 
             dropdown.stage(UiEvent::Model(BTreeMap::new()))?;
             dropdown.commit();
         }
-        // One click (press and release) is one select and one model.
-        let mut click = || -> bead_test::Result<BTreeMap<String, Value>> {
-            sent.lock().unwrap().clear();
-            click_node(&mut dropdown, "open-control.row")?;
-            let mut routed = sent.lock().unwrap().drain(..).collect::<Vec<_>>();
-            routed.retain(|event| {
-                matches!(
-                    event,
-                    UiEvent::CompanionSelect { .. } | UiEvent::CompanionModel(_)
-                )
-            });
-            let [
-                UiEvent::CompanionSelect {
-                    view,
-                    toggle: false,
-                    ..
-                },
-                UiEvent::CompanionModel(model),
-            ] = routed.as_slice()
-            else {
-                return Err(format!("{kind}: routed {} events", routed.len()).into());
-            };
-            assert_eq!(view, "control", "{kind}");
-            Ok(model.clone())
-        };
-        // The centre is closed: the select opens it, then the model picks the tab.
-        let model = click()?;
         centre.stage(UiEvent::PanelVisibility(false))?;
         centre.commit();
+        // One click (press and release) is one select, and nothing after it.
+        click_node(&mut dropdown, "open-control.row")?;
+        let mut routed = sent.lock().unwrap().drain(..).collect::<Vec<_>>();
+        routed.retain(|event| {
+            matches!(
+                event,
+                UiEvent::CompanionSelect { .. }
+                    | UiEvent::CompanionModel(_)
+                    | UiEvent::CompanionView { .. }
+            )
+        });
+        assert!(
+            matches!(routed.as_slice(), [UiEvent::CompanionSelect { view, toggle: false, .. }] if view == "control"),
+            "{kind}: routed {} events",
+            routed.len()
+        );
+        // The select opens the (warm) centre.
         centre.stage(UiEvent::PanelVisibility(true))?;
-        centre.stage(UiEvent::Model(model))?;
         centre.commit();
         let stores = &centre.session.stores;
         assert_eq!(stores.get("panel.open"), Some(&Value::Bool(true)), "{kind}");
         assert_eq!(
-            stores.get("cc.detail"),
-            Some(&Value::Text(tab.into())),
+            (stores.get("cc.page"), stores.get("cc.detail")),
+            (
+                Some(&Value::Text("detail".into())),
+                Some(&Value::Text(tab.into()))
+            ),
             "{kind}"
         );
         assert!(
             centre.active_status().is_some(),
             "{kind}: {tab} has its data"
         );
-        // The same row again: the section is on screen, so the centre closes.
-        centre.stage(UiEvent::Model(click()?))?;
+        // The tab was for that open only: the lip's next open is the overview again.
+        centre.stage(UiEvent::PanelVisibility(false))?;
+        centre.commit();
+        centre.stage(UiEvent::PanelVisibility(true))?;
         centre.commit();
         assert_eq!(
-            centre.session.stores.get("panel.open"),
-            Some(&Value::Bool(false)),
+            centre.session.stores.get("cc.page"),
+            Some(&Value::Text("home".into())),
             "{kind}"
         );
     }

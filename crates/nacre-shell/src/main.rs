@@ -1020,13 +1020,13 @@ fn start(
             let names = views.keys().cloned().collect();
             views.insert(
                 "control".into(),
-                popouts::control_center(
+                widgets::status_quick::opens_routed(popouts::control_center(
                     client.clone(),
                     palette.clone(),
                     colors.clone(),
                     names,
                     panel_trace,
-                )?,
+                )?),
             );
             views.insert(
                 "peek-notifications".into(),
