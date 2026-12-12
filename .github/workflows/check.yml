@@ -24,10 +24,18 @@ jobs:
       # Bubblewrap supplies an inner disposable filesystem/user namespace.
       # Arch Sway carries cap_sys_nice; its private video smoke needs that
       # capability in the container bounding set to execute the packaged binary.
-      options: --security-opt seccomp=unconfined --security-opt apparmor=unconfined --cap-add=SYS_NICE --tmpfs /tmp:rw,exec,nosuid,size=4g ${{ !contains(vars.NACRE_CI_RUNNER, 'ubuntu-') && '--cpus=10 --memory=28g' || '' }}
+      options: --security-opt seccomp=unconfined --security-opt apparmor=unconfined --cap-add=SYS_NICE --tmpfs /tmp:rw,exec,nosuid,size=4g ${{ !contains(vars.NACRE_CI_RUNNER, 'ubuntu-') && '--cpus=10 --memory=28g' || '-v /usr/local/lib/android:/host/android -v /usr/share/dotnet:/host/dotnet -v /usr/local/.ghcup:/host/ghcup -v /opt/hostedtoolcache:/host/toolcache' }}
     # Green runs take 37-66 min; a hung test would otherwise hold the runner for 6 h.
     timeout-minutes: 90
     steps:
+      # Hosted only: the VM's preinstalled toolchains (mounted above) are never used in this container, and the
+      # workspace build outgrew the ~14 GB left beside them (e80db3ba3: no space left in the product shell step).
+      - name: Free hosted runner disk
+        if: contains(vars.NACRE_CI_RUNNER, 'ubuntu-')
+        run: |
+          df -h /
+          find /host -mindepth 2 -maxdepth 2 -exec rm -rf {} +
+          df -h /
       - name: Rolling package cache key
         id: cache_epoch
         run: printf 'week=%s\n' "$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
