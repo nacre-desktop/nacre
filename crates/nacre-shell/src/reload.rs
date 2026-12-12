@@ -3147,10 +3147,27 @@ impl Runtime {
             && let Ok(topic) = client.view_topic("displays")
         {
             let topic: std::sync::Arc<dyn bead::core::source::Source> = topic;
-            let values = widget_screen_values(&topic.snapshot());
-            if !values.is_empty() {
-                self.session.stores = self.session.stores.reconcile(&values)?;
+            let mut values = widget_screen_values(&topic.snapshot());
+            if values.is_empty() {
+                // Not connected yet: the bar's own defaults, so a first snapshot before the first Luau
+                // generation is not an undeclared store (as for `widgets.layout` below).
+                let zero = bead::core::Value::Number(0.);
+                values = BTreeMap::from([
+                    ("widgets.screen_width".into(), zero.clone()),
+                    ("widgets.screen_height".into(), zero.clone()),
+                    ("widgets.screen_origin_x".into(), zero.clone()),
+                    ("widgets.screen_origin_y".into(), zero),
+                    (
+                        "widgets.screen_id".into(),
+                        bead::core::Value::Text(String::new()),
+                    ),
+                    (
+                        "widgets.outputs".into(),
+                        bead::core::Value::list(Vec::new()),
+                    ),
+                ]);
             }
+            self.session.stores = self.session.stores.reconcile(&values)?;
             self.widget_displays_topic = Some(topic);
         }
         // An explicit standalone layout override remains independent of service transport.
@@ -3166,7 +3183,15 @@ impl Runtime {
                 return Ok(self);
             }
         };
-        let values = crate::widgets::values(&bead::core::source::Source::snapshot(&*topic));
+        // A topic that has not connected yet gives no values, and its first snapshot can arrive before the
+        // first Luau generation declares the stores: declare them, as `with_widget_file` does.
+        let mut values = crate::widgets::values(&bead::core::source::Source::snapshot(&*topic));
+        values
+            .entry("widgets.layout".into())
+            .or_insert_with(|| bead::core::Value::list(Vec::new()));
+        values
+            .entry("widgets.rev".into())
+            .or_insert(bead::core::Value::Number(0.));
         self.session.stores = self.session.stores.reconcile(&values)?;
         self.widgets_topic = Some(topic);
         Ok(self)
