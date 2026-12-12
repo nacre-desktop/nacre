@@ -126,6 +126,7 @@ changed, log out and back in.
 | Caches (safe to delete when the shell is stopped) | `~/.cache/nacre` |
 | Files Nacre owns, by module | `nacre status --files` |
 | What uninstall would remove | `nacre uninstall --plan` |
+| Battery backstop for every desktop on this machine: UPower powers off at 3 % | `/etc/UPower/UPower.conf.d/60-nacre-critical.conf` (package nacre; pacman keeps a local edit) |
 
 ## Uninstall
 
