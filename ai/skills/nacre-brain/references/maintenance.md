@@ -62,8 +62,9 @@ enables it. Undo a bad run with `git revert` of its `brain: consolidate` commit.
 
 `nacre-brain-maintain check` reports missing source metadata, broken links, stale
 review dates and conflicts; it cannot prove factual consistency. `backup`
-creates a private checksummed snapshot; `restore ARCHIVE NEW_DIRECTORY` never
-overwrites the live vault. The vault's git history (auto-committed, pushed to a
+creates a private checksummed snapshot in `.brain-state/backups`, where only the
+30 newest are kept (copy one elsewhere to keep it longer);
+`restore ARCHIVE NEW_DIRECTORY` never overwrites the live vault. The vault's git history (auto-committed, pushed to a
 private remote) is the primary versioning; `nacre-brain-sync` is retired and
 must not be used. Never put the vault or backups in public git.
 

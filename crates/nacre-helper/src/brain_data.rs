@@ -309,6 +309,8 @@ fn agent_label() -> String {
     }
     env::var("NACRE_AGENT").unwrap_or_else(|_| "nacre-helper".to_owned())
 }
+/// Snapshots kept in `.brain-state/backups`; the vault's git history is the long-term record.
+const KEEP_BACKUPS: usize = 30;
 fn backup(root: &Path, provided: Option<&BTreeMap<String, String>>) -> Result<PathBuf> {
     let ns = provided.cloned().map(Ok).unwrap_or_else(|| notes(root))?;
     let key = digest(&ns)?;
@@ -318,6 +320,18 @@ fn backup(root: &Path, provided: Option<&BTreeMap<String, String>>) -> Result<Pa
     if !p.exists() {
         let data = json!({"version":1,"created":Utc::now().format("%Y-%m-%dT%H:%M:%S%.6f+00:00").to_string(),"sha256":key,"files":ns});
         atomic(&p, &format!("{}\n", crate::json::pretty(&data)?))?;
+        let mut old: Vec<_> = fs::read_dir(&folder)?
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|x| x != &p && x.extension().is_some_and(|e| e == "json"))
+            .filter_map(|x| Some((fs::metadata(&x).ok()?.modified().ok()?, x)))
+            .collect();
+        old.sort();
+        for (_, stale) in old.iter().rev().skip(KEEP_BACKUPS - 1) {
+            let _ = fs::remove_file(stale);
+            // The state writer leaves a lock file beside each snapshot.
+            let _ = fs::remove_file(format!("{}.schema.lock", stale.display()));
+        }
     }
     Ok(p)
 }
@@ -1623,6 +1637,30 @@ mod tests {
             .any(|f| f.starts_with("inbox/secret.md: Possible credential found")));
         assert!(findings.iter().any(|f| f == "inbox/ok.md: missing Source:"));
         assert_eq!(check_status(&findings), 1);
+        let _ = fs::remove_dir_all(root);
+    }
+    #[test]
+    fn backups_keep_only_the_newest() {
+        let root = std::env::temp_dir().join(format!("nacre-brain-prune-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(root.join("wiki")).unwrap();
+        let mut last = PathBuf::new();
+        for i in 0..KEEP_BACKUPS + 5 {
+            fs::write(root.join("wiki/p.md"), i.to_string()).unwrap();
+            last = backup(&root, None).unwrap();
+        }
+        assert!(last.is_file());
+        let left = |suffix: &str| {
+            fs::read_dir(root.join(".brain-state/backups"))
+                .unwrap()
+                .filter(|entry| {
+                    let name = entry.as_ref().unwrap().file_name();
+                    name.to_string_lossy().ends_with(suffix)
+                })
+                .count()
+        };
+        assert_eq!(left(".json"), KEEP_BACKUPS);
+        // No pruned snapshot leaves its lock file behind.
+        assert!(left(".schema.lock") <= KEEP_BACKUPS);
         let _ = fs::remove_dir_all(root);
     }
     #[test]
