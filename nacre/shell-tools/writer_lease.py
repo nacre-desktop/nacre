@@ -18,15 +18,28 @@ class WriterLeaseError(RuntimeError):
     """The destination is busy or its filesystem ownership is unsafe."""
 
 
-def _fail():
-    # Keep the destination and filesystem details out of user-facing errors.
-    raise WriterLeaseError("Nacre destination busy or unsafe")
+def _fail(detail: str | None = None):
+    # Only the startup walk adds a detail: the refused folder and why.
+    message = "Nacre destination busy or unsafe"
+    raise WriterLeaseError(f"{message}: {detail}" if detail else message)
 
 
 def _components(path: Path) -> list[str]:
     if not path.is_absolute() or ".." in path.parts or "." in path.parts:
         _fail()
     return [part for part in path.parts if part != "/"]
+
+
+def _resolved(path: Path) -> Path:
+    """Resolve the symlinks in the part of `path` that exists, as the daemon does.
+
+    A missing tail, a dangling symlink included, stays literal for the walk to refuse.
+    """
+    tail: list[str] = []
+    while not os.path.exists(path) and path.parent != path:
+        tail.append(path.name)
+        path = path.parent
+    return Path(os.path.realpath(path), *reversed(tail))
 
 
 def _validate_file(meta) -> None:
@@ -80,15 +93,15 @@ def _validate_chain(
         _fail()
 
 
-def _directory(fd: int, name: str) -> int:
+def _directory(fd: int, name: str, at: Path) -> int:
     try:
         return os.open(
             name,
             os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC | os.O_NOFOLLOW,
             dir_fd=fd,
         )
-    except OSError:
-        _fail()
+    except OSError as error:
+        _fail(f"{at}: {error.strerror}")
 
 
 class PinnedDirectory:
@@ -105,6 +118,15 @@ class PinnedDirectory:
         if self._closed:
             _fail()
         _validate_chain(self._dirs, self._names)
+        # A re-pointed symlink alias is a swap too: the requested root must
+        # still reach the pinned directory.
+        try:
+            alias = os.stat(self.root)
+        except OSError:
+            _fail()
+        held = os.fstat(self._dirs[-1])
+        if (alias.st_dev, alias.st_ino) != (held.st_dev, held.st_ino):
+            _fail()
 
     def stat(self, name: str):
         if not name or "/" in name or name in (".", ".."):
@@ -443,12 +465,16 @@ def _open_root(path: Path, *, create: bool = False) -> tuple[list[int], list[str
     # an unmapped UID. Match the filesystem root's observed ownership, as the
     # daemon socket path policy does.
     root_uid = os.stat("/").st_uid
-    components = _components(path)
+    # Follow the symlinks present now (/home on another disk, a stowed ~/.config),
+    # then pin the real directories with O_NOFOLLOW so a later swap is refused.
+    _components(path)
+    components = _components(_resolved(path))
     dirs = [os.open("/", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)]
     names: list[str] = []
     sticky_anchor_required = False
     try:
         for index, name in enumerate(components):
+            at = Path("/", *components[: index + 1])
             _validate_chain(dirs, names, final_private=False)
             parent = os.fstat(dirs[-1])
             if parent.st_uid not in (root_uid, uid) or (
@@ -463,38 +489,40 @@ def _open_root(path: Path, *, create: bool = False) -> tuple[list[int], list[str
                 # pre-existing, caller-owned private anchor.
                 sticky_anchor_required = True
             try:
-                child = _directory(dirs[-1], name)
+                child = _directory(dirs[-1], name, at)
             except WriterLeaseError:
                 if sticky_anchor_required or not create:
-                    _fail()
+                    raise
                 try:
                     os.mkdir(name, 0o700, dir_fd=dirs[-1])
-                    child = _directory(dirs[-1], name)
-                except OSError:
-                    _fail()
+                except OSError as error:
+                    _fail(f"{at}: {error.strerror}")
+                child = _directory(dirs[-1], name, at)
             meta = os.fstat(child)
             if not stat.S_ISDIR(meta.st_mode):
                 os.close(child)
-                _fail()
+                _fail(f"{at}: not a directory")
             if sticky_anchor_required:
                 if meta.st_uid != uid or stat.S_IMODE(meta.st_mode) != 0o700:
                     os.close(child)
-                    _fail()
+                    _fail(
+                        f"{at}: must be your own mode 0700 folder inside a shared sticky folder"
+                    )
                 sticky_anchor_required = False
-            elif meta.st_uid not in (root_uid, uid) or (
-                meta.st_mode & 0o022
-                and not (
-                    meta.st_uid == root_uid and stat.S_IMODE(meta.st_mode) == 0o1777
-                )
+            elif meta.st_uid not in (root_uid, uid):
+                os.close(child)
+                _fail(f"{at}: owned by another user")
+            elif meta.st_mode & 0o022 and not (
+                meta.st_uid == root_uid and stat.S_IMODE(meta.st_mode) == 0o1777
             ):
                 os.close(child)
-                _fail()
+                _fail(f"{at}: writable by group or others")
             # The destination itself is always caller-owned.
             if index + 1 == len(components) and (
                 meta.st_uid != uid or meta.st_mode & 0o022
             ):
                 os.close(child)
-                _fail()
+                _fail(f"{at}: must be owned by you and not writable by group or others")
             names.append(name)
             dirs.append(child)
             _validate_chain(dirs, names, final_private=index + 1 == len(components))

@@ -68,6 +68,17 @@ contain paths.
   [safe reset steps](recovery.md#how-do-i-reset-settings-safely). Never delete
   the whole directory: profiles and panel layouts live there too.
 
+## "Nacre destination busy or unsafe"
+
+The daemon (`journalctl --user -u nacre-daemon.service`) and `nacre setup` print
+this when another Nacre writer holds `~/.config/nacre` or `~/.local/state/nacre`,
+or when a folder on the way there is unsafe; then the message names the folder and
+why. Symlinked folders are fine: `/home` on another disk, or `~/.config` or
+`~/.config/nacre` linked into a dotfiles repo (GNU Stow), is followed once at
+start and the real folders are checked. Fix the named folder, for example
+`chmod go-w <folder>`, then restart the daemon. If you re-point a link while
+Nacre runs, it stops writing there until you restart the daemon.
+
 ## Compositor config errors
 
 ```sh

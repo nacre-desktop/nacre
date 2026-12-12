@@ -30,13 +30,20 @@ pub struct WriterLease {
     roots: Vec<WriterRoot>,
 }
 
-fn check_dir(stat: &nix::sys::stat::FileStat, uid: u32, root_uid: u32) -> Result<()> {
-    if stat.st_mode & SFlag::S_IFMT.bits() != SFlag::S_IFDIR.bits()
-        || (stat.st_uid != uid && stat.st_uid != root_uid)
-        || (stat.st_mode & 0o022 != 0
-            && !(stat.st_uid == root_uid && stat.st_mode & 0o7777 == 0o1777))
-    {
-        return Err(BUSY.into());
+/// Why a directory may not hold or lead to Nacre data, if it may not.
+fn check_dir(
+    stat: &nix::sys::stat::FileStat,
+    uid: u32,
+    root_uid: u32,
+) -> std::result::Result<(), &'static str> {
+    if stat.st_mode & SFlag::S_IFMT.bits() != SFlag::S_IFDIR.bits() {
+        return Err("not a directory");
+    }
+    if stat.st_uid != uid && stat.st_uid != root_uid {
+        return Err("owned by another user");
+    }
+    if stat.st_mode & 0o022 != 0 && !(stat.st_uid == root_uid && stat.st_mode & 0o7777 == 0o1777) {
+        return Err("writable by group or others");
     }
     Ok(())
 }
@@ -56,7 +63,7 @@ fn validate_chain(
                 return Err(BUSY.into());
             }
         } else {
-            check_dir(&opened, uid, root_uid)?;
+            check_dir(&opened, uid, root_uid).map_err(|_| BUSY)?;
         }
         if final_private
             && index + 1 == dirs.len()
@@ -94,9 +101,13 @@ fn pin_path(path: &Path, uid: u32, intermediate_mode: Mode) -> Result<PinnedPath
     {
         return Err(BUSY.into());
     }
+    // Follow the symlinks present now (/home on another disk, a stowed ~/.config),
+    // then pin the real directories with O_NOFOLLOW so a later swap is refused.
+    let resolved = crate::paths::weak_canonical(path)
+        .map_err(|error| format!("{BUSY}: {}: {error}", path.display()))?;
     let mut dirs = vec![File::open("/")?];
     let root_uid = fstat(&dirs[0])?.st_uid;
-    let names = path
+    let names = resolved
         .components()
         .filter_map(|part| match part {
             Component::RootDir => None,
@@ -106,6 +117,10 @@ fn pin_path(path: &Path, uid: u32, intermediate_mode: Mode) -> Result<PinnedPath
         .collect::<Vec<_>>();
     let mut anchor_next = false;
     for (index, name) in names.iter().enumerate() {
+        let refuse = |why: &str| {
+            let at = Path::new("/").join(names[..=index].join("/"));
+            format!("{BUSY}: {}: {why}", at.display())
+        };
         // Recheck the complete pinned ancestry immediately before any mkdir/open.
         validate_chain(&dirs, &names[..index], uid, root_uid, false)?;
         let parent = dirs.last().ok_or(BUSY)?;
@@ -125,7 +140,8 @@ fn pin_path(path: &Path, uid: u32, intermediate_mode: Mode) -> Result<PinnedPath
                 } else {
                     intermediate_mode
                 };
-                mkdirat(parent, name.as_str(), create_mode)?;
+                mkdirat(parent, name.as_str(), create_mode)
+                    .map_err(|error| refuse(error.desc()))?;
                 openat(
                     parent,
                     name.as_str(),
@@ -133,19 +149,20 @@ fn pin_path(path: &Path, uid: u32, intermediate_mode: Mode) -> Result<PinnedPath
                     Mode::empty(),
                 )?
             }
-            Err(_) => return Err(BUSY.into()),
+            Err(error) => return Err(refuse(error.desc()).into()),
         };
         let child = File::from(child_fd);
         let stat = fstat(&child)?;
         if anchor_next {
             if stat.st_uid != uid || stat.st_mode & 0o7777 != 0o700 {
-                return Err(BUSY.into());
+                let why = "must be your own mode 0700 folder inside a shared sticky folder";
+                return Err(refuse(why).into());
             }
         } else {
-            check_dir(&stat, uid, root_uid)?;
+            check_dir(&stat, uid, root_uid).map_err(refuse)?;
         }
         if index + 1 == names.len() && (stat.st_uid != uid || stat.st_mode & 0o022 != 0) {
-            return Err(BUSY.into());
+            return Err(refuse("must be owned by you and not writable by group or others").into());
         }
         anchor_next = stat.st_uid == root_uid && stat.st_mode & 0o022 != 0;
         dirs.push(child);
@@ -259,6 +276,15 @@ impl WriterLease {
                 let root_uid = fstat(&pinned.dirs[0])?.st_uid;
                 validate_chain(&pinned.dirs, &pinned.names, uid, root_uid, true)?;
                 let dir = pinned.dirs.last().ok_or(BUSY)?;
+                // A re-pointed symlink alias is a swap too: the requested path
+                // must still reach the pinned directory.
+                let (alias, held) = (
+                    nix::sys::stat::stat(pinned.path.as_path()).map_err(|_| BUSY)?,
+                    fstat(dir)?,
+                );
+                if (alias.st_dev, alias.st_ino) != (held.st_dev, held.st_ino) {
+                    return Err(BUSY.into());
+                }
                 let named = fstatat(dir, ".writer.lock", AtFlags::AT_SYMLINK_NOFOLLOW)?;
                 let opened = fstat(&*root.lock)?;
                 if named.st_dev != opened.st_dev
@@ -338,14 +364,52 @@ mod tests {
     }
 
     #[test]
-    fn legacy_creation_rejects_symlink_ancestry_before_creating_children() {
+    fn legacy_creation_rejects_unsafe_symlink_target_before_creating_children() {
         let home = private_home();
         let outside = private_home();
+        std::fs::set_permissions(outside.path(), std::fs::Permissions::from_mode(0o770)).unwrap();
         let link = home.path().join("redirect");
         std::os::unix::fs::symlink(outside.path(), &link).unwrap();
         let destination = link.join("must-not-exist").join("nacre");
         assert!(WriterLease::acquire_legacy(&destination).is_err());
         assert!(!outside.path().join("must-not-exist").exists());
+    }
+
+    #[test]
+    fn symlinked_ancestry_resolves_once_and_a_later_swap_fails_closed() {
+        // /home on another disk, or ~/.config stowed into a dotfiles repo.
+        let home = private_home();
+        let dotfiles = private_home();
+        let config = home.path().join(".config");
+        std::os::unix::fs::symlink(dotfiles.path(), &config).unwrap();
+        let root = config.join("nacre");
+        let lease =
+            WriterLease::acquire_for_paths(&root, &home.path().join(".local/state/nacre")).unwrap();
+        assert!(lease.contains_path(&root.join("desktop.json")));
+        assert!(dotfiles.path().join("nacre/.writer.lock").is_file());
+        assert!(WriterLease::acquire(&dotfiles.path().join("nacre")).is_err());
+        lease.ensure_valid().unwrap();
+
+        let elsewhere = private_home();
+        std::fs::create_dir(elsewhere.path().join("nacre")).unwrap();
+        std::fs::remove_file(&config).unwrap();
+        std::os::unix::fs::symlink(elsewhere.path(), &config).unwrap();
+        assert!(lease.ensure_valid().is_err());
+    }
+
+    #[test]
+    fn refusal_names_the_unsafe_component_and_why() {
+        let home = private_home();
+        let shared = home.path().join("shared");
+        std::fs::create_dir(&shared).unwrap();
+        std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o775)).unwrap();
+        let error = WriterLease::acquire(&shared.join("nacre"))
+            .err()
+            .expect("a group-writable ancestor was accepted")
+            .to_string();
+        let named = format!("{BUSY}: {}: writable by group or others", shared.display());
+        assert_eq!(error, named);
+        assert!(!shared.join("nacre").exists());
     }
 
     #[test]

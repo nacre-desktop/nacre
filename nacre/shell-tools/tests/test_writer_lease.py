@@ -305,13 +305,55 @@ class WriterLeaseTests(unittest.TestCase):
             )
             self.assertFalse((second / "profile.lua").exists())
 
-    def test_symlink_ancestor_refusal_leaves_foreign_tree_unchanged(self):
+    def test_symlinked_ancestor_resolves_once_and_a_later_swap_is_refused(self):
+        # /home on another disk, or ~/.config stowed into a dotfiles repo.
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            home = base / "home"
+            home.mkdir(mode=0o700)
+            dotfiles = base / "dotfiles"
+            dotfiles.mkdir(mode=0o700)
+            (home / ".config").symlink_to(dotfiles, target_is_directory=True)
+            root = home / ".config" / "nacre"
+            with writer_lease.writer_lease(root) as lease:
+                self.assertEqual(lease.root, root)
+                lease.publish("profile.lua", b"managed\n")
+                self.assertEqual(
+                    (dotfiles / "nacre" / "profile.lua").read_bytes(), b"managed\n"
+                )
+                with self.assertRaises(writer_lease.WriterLeaseError):
+                    with writer_lease.writer_lease(dotfiles / "nacre"):
+                        self.fail("the real path bypassed the held lease")
+                elsewhere = base / "elsewhere"
+                (elsewhere / "nacre").mkdir(mode=0o700, parents=True)
+                (home / ".config").unlink()
+                (home / ".config").symlink_to(elsewhere, target_is_directory=True)
+                with self.assertRaises(writer_lease.WriterLeaseError):
+                    lease.publish("profile.lua", b"must not redirect")
+                self.assertFalse((elsewhere / "nacre" / "profile.lua").exists())
+
+    def test_refusal_names_the_unsafe_component_and_why(self):
+        with tempfile.TemporaryDirectory() as directory:
+            shared = Path(directory) / "shared"
+            shared.mkdir()
+            shared.chmod(0o775)
+            with self.assertRaises(writer_lease.WriterLeaseError) as refused:
+                with writer_lease.writer_lease(shared / "nacre"):
+                    self.fail("a group-writable ancestor was accepted")
+            self.assertEqual(
+                str(refused.exception),
+                f"Nacre destination busy or unsafe: {shared}: writable by group or others",
+            )
+            self.assertFalse((shared / "nacre").exists())
+
+    def test_unsafe_symlink_target_refusal_leaves_foreign_tree_unchanged(self):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory)
             parent = base / "parent"
             parent.mkdir(mode=0o700)
             foreign = base / "foreign"
-            foreign.mkdir(mode=0o700)
+            foreign.mkdir()
+            foreign.chmod(0o770)
             sentinel = foreign / "sentinel"
             sentinel.write_bytes(b"foreign")
             identity = sentinel.stat().st_ino
