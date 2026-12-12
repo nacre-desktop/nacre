@@ -8,6 +8,7 @@
 local ui=require("bead.ui")
 local kit=require("bead.kit")
 local bar=require("../bar/tokens")
+local pearl_recipe=require("../bar/pearl")
 local T=kit.tokens
 local M=kit.metrics
 local sp,rd=T.spacing,T.radii
@@ -115,33 +116,49 @@ local function strand(samples)
     kids.id="strand";kids.width=x+overlap;kids.height=32;kids.shrink=0
     return ui.Box(kids),kids.width
 end
--- Miniature of the bar in the previewed palette, from the bar's own tokens at 70 %: the workspace pill
--- with a current, an occupied and an empty pearl joined by the trace (accent, shell, text in order),
--- and the status pill with shell-coloured icons and the text-coloured clock.
+-- Miniature of the bar in the previewed palette, from the bar's own tokens and pearl recipe at 70 %, with no pills
+-- like the bar: a current (on its tinted backdrop), an occupied and an empty pearl joined by the thread (accent,
+-- shell, text in order), the bare title over its trace, then shell-coloured icons, the text-coloured clock and power.
 local function mini_bar(colors,width)
     local k=.7
     local function c(role) return colors[role] or colors[(role:gsub("Vivid$",""))] or colors.onSurface or {232,232,232,255} end
-    local pill=math.floor(bar.pill_height*k+.5)
-    local number_size=math.floor(bar.workspace_number_font*k+.5)
-    local function pearl(id,d,fill,ring,number,ink)
-        return ui.Row{id=id,width=d,height=d,radius=d/2,shrink=0,align="center",justify="center",fill=fill or "transparent",
-            border_width=ring and bar.pearl_empty_border or 0,border_color=ring,
-            number and ui.Text{id="n",text=number,width=d,height=lh(number_size),font_size=number_size,font_weight=600,text_align="center",color=ink} or nil}
+    local function scaled(n) return math.floor(n*k+.5) end
+    local number_size=scaled(bar.workspace_number_font)
+    local function pearl(id,d,accent,lit,number)
+        return ui.Row{id=id,width=d,height=d,radius=d/2,shrink=0,align="center",justify="center",fill=lit and accent or c("frame"),
+            radial=lit and pearl_recipe.tinted(accent,"orientMint") or nil,
+            border_width=lit and 0 or bar.pearl_empty_border,border_color=not lit and accent or nil,
+            number and ui.Text{id="n",text=number,width=d,height=lh(number_size),font_size=number_size,font_weight=600,text_align="center",
+                color=ui.ink_on(pearl_recipe.ground(accent),bar.pearl_dark,bar.pearl_light)} or nil}
     end
-    local function trace(id) return ui.Box{id=id,width=sp.sm,height=1,shrink=0,fill=c("secondaryVivid")} end
-    local icon=math.floor(bar.icon_font*k+.5)
-    local function glyph(id,name) return ui.Text{id=id,text=name,family=T.fonts.icon,width=icon,height=icon+2,shrink=0,font_size=icon,color=c("secondary")} end
-    local clock=ui.tr("bead.colors.sample-time")
-    local clock_size=math.floor(bar.clock_font*k+.5)
+    local function thread(id) return ui.Box{id=id,width=sp.sm,height=1,shrink=0,fill=ui.tint(c("frame"),c("secondaryVivid"),.45)} end
+    local icon=scaled(bar.icon_font)
+    local function glyph(id,name,color,size)
+        size=size or icon
+        return ui.Text{id=id,text=name,family=T.fonts.icon,width=size,height=size+2,shrink=0,font_size=size,color=color or c("secondary")}
+    end
+    local function label(id,s,size,color)
+        return ui.Text{id=id,text=s,width=measure(s,size)+2,height=lh(size),shrink=0,font_size=size,font_weight=500,color=color}
+    end
+    local active=scaled(bar.active_height)
+    local title=ui.tr("bead.bar.desktop-title")
     return ui.Row{id="mini-bar",width=width,height=bar.pill_height,shrink=0,align="center",justify="space-between",padding_left=sp.sm,padding_right=sp.sm,
         radius=M.radius.row,fill=c("frame"),border_width=1,border_color=c("outline"),aria_label=ui.tr("bead.colors.bar-preview"),
-        ui.Row{id="workspaces",height=pill,shrink=0,align="center",padding_left=sp.xs,padding_right=sp.xs,radius=pill/2,fill=c("surfaceContainer"),
-            pearl("current",math.floor(bar.pearl_current*k+.5),c("primaryVivid"),nil,"1",c("onPrimaryVivid")),trace("trace-1"),
-            pearl("occupied",math.floor(bar.pearl_occupied*k+.5),c("secondaryVivid"),nil,"2",c("onSecondary")),trace("trace-2"),
-            pearl("empty",math.floor(bar.pearl_empty*k+.5),nil,c("tertiaryVivid"))},
-        ui.Row{id="status",height=pill,shrink=0,align="center",gap=sp.sm,padding_left=sp.sm,padding_right=sp.sm,radius=pill/2,fill=c("surfaceContainer"),
+        ui.Row{id="workspaces",height=active,shrink=0,align="center",
+            ui.Row{id="active",height=active,shrink=0,align="center",gap=sp.xs,padding_left=sp.hairline,padding_right=sp.xs,radius=active/2,
+                fill=ui.tint(c("frame"),c("primaryVivid"),.2),
+                pearl("current",scaled(bar.pearl_current),c("primaryVivid"),true,"1"),glyph("app","terminal",c("onSurface"),scaled(bar.app_font))},
+            thread("thread-1"),pearl("occupied",scaled(bar.pearl_occupied),c("secondaryVivid"),true,"2"),
+            thread("thread-2"),pearl("empty",scaled(bar.pearl_empty),c("tertiaryVivid"),false)},
+        ui.Column{id="title",shrink=0,align="center",gap=sp.hairline,
+            ui.Row{id="title-row",shrink=0,align="center",gap=sp.xs,
+                glyph("title-icon","desktop_windows",c(bar.title_ink),scaled(bar.title_icon)),
+                label("title-text",title,scaled(bar.title_font),c(bar.title_ink))},
+            ui.Image{id="title-trace",width=scaled(bar.title_trace_width),height=bar.title_trace_height,shrink=0,path="bar/assets/title-trace.themed.svg"}},
+        ui.Row{id="status",shrink=0,align="center",gap=sp.sm,
             glyph("wifi","wifi"),glyph("volume","volume_up"),
-            ui.Text{id="clock",text=clock,width=measure(clock,clock_size)+2,height=lh(clock_size),shrink=0,font_size=clock_size,font_weight=500,color=c("tertiary")}}}
+            label("clock",ui.tr("bead.colors.sample-time"),scaled(bar.clock_font),c("tertiary")),
+            glyph("power","power_settings_new",c(bar.power_tone))}}
 end
 -- A role named by its job: the row arms it for the next picked colour, the lock pins it.
 local function role_row(t)

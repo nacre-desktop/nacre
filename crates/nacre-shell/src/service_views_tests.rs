@@ -2143,7 +2143,7 @@ fn workspace_numerals_read_on_their_pearls_in_a_light_theme() -> Result<()> {
     )?;
     settle_harness_animations(&mut h)?;
     let _ = std::fs::remove_dir_all(&dir);
-    // tokens.luau `pearl_body`, the recipe's mid tone under the numeral.
+    // bar/pearl.luau `ground`: the recipe's mid tone under the numeral.
     let body = [230, 222, 231, 255];
     let glossed = |fill: [u8; 4]| -> [u8; 4] {
         std::array::from_fn(|i| (f64::from(body[i]) * 0.6 + f64::from(fill[i]) * 0.4).round() as u8)

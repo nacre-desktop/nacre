@@ -1,1 +1,1 @@
-{"modules":["bar/tokens.luau"]}
+{"modules":["bar/tokens.luau","bar/pearl.luau"],"assets":["bar/assets/title-trace.themed.svg"]}
