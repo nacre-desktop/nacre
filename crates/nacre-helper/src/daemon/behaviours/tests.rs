@@ -1329,6 +1329,22 @@ async fn missing_upower_is_not_ready_and_never_notifies() {
         .await;
 }
 
+#[tokio::test(flavor = "current_thread")]
+async fn an_unknown_upower_state_on_battery_is_not_a_ready_sample() {
+    use super::super::system_power::fake_power_supply;
+    let (home, _paths) = home();
+    let bus = private_bus(home.path());
+    // UPower's transient while it rereads the battery: State 0 (unknown) at 0 %, with AC0 offline.
+    let _upower = FakeUpower::new(&bus, true, 0, 0.0).await;
+    let system = connect(&bus, None).await;
+    let unplugged = fake_power_supply(&[
+        ("AC0", &[("type", "Mains"), ("online", "0")]),
+        ("BAT0", &[("type", "Battery"), ("status", "Discharging")]),
+    ]);
+    let sample = read_sample(&system, &PowerSupply::new(unplugged.path())).await;
+    assert!(!sample.ready, "a critical-battery sample: {sample:?}");
+}
+
 // ---------------------------------------------------------- critical battery
 
 const COUNTING: &str = "Battery at 5% — plug in a charger. Shutting down in ";

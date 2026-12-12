@@ -434,11 +434,18 @@ mod tests {
         // A Mains supply whose `online` cannot be read, and no power-supply class at all.
         let unreadable = fake_power_supply(&[("AC0", &[("type", "Mains")]), BATTERY]);
         let missing = desktop.path().join("missing");
+        // A USB-C charger the Mains supply doesn't cover, or a phantom one: one read can't tell.
+        let usb_c = fake_power_supply(&[
+            ("AC0", &[("type", "Mains"), ("online", "0")]),
+            ("ucsi-source-psy", &[("type", "USB"), ("online", "1")]),
+            ("BAT0", &[("type", "Battery"), ("energy_now", "4000000")]),
+        ]);
         for (root, source) in [
             (plugged.path(), Some("ac")),
             (unplugged.path(), Some("battery")),
             (desktop.path(), Some("ac")),
             (unreadable.path(), None),
+            (usb_c.path(), None),
             (missing.as_path(), None),
         ] {
             for argument in ["ac", "battery"] {

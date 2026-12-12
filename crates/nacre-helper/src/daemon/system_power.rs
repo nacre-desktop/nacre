@@ -27,18 +27,21 @@ const PROFILES: &str = "power.profiles";
 /// The kernel's power-supply class; a parameter everywhere so tests read fixtures, not the host.
 pub(super) const POWER_SUPPLY: &str = "/sys/class/power_supply";
 
-/// What the kernel says: whether a `type=Mains` supply is online, and (only while plugged) the laptop
-/// batteries' statuses.
+/// What the kernel says: whether a `type=Mains` supply is online, and (only while plugged, or `usb`)
+/// the laptop batteries' statuses.
 #[derive(Debug)]
 struct Kernel {
     plugged: bool,
     status: Vec<String>,
+    /// While a USB supply is online and no Mains one is: the laptop batteries' summed energy (or
+    /// charge), which `usb_charging` compares across reads.
+    usb: Option<u64>,
 }
 
 /// UPower's `OnBattery` and device `State`, corrected by the kernel (owner 2026-12-10: a wedged ACPI EC
 /// left a phantom UCSI charger online and the battery's status stale both ways). The ACPI mains supply
-/// decides plugged; the battery's status only refines it while plugged. No kernel facts (no mains
-/// supply, a failed or late read) keep UPower's values.
+/// decides plugged (a USB one only by `usb_charging`); the battery's status only refines it while
+/// plugged. No kernel facts (no mains supply, a failed or late read) keep UPower's values.
 fn correct(
     kernel: Option<&Kernel>,
     on_battery: Option<bool>,
@@ -48,10 +51,11 @@ fn correct(
         return (on_battery, state);
     };
     if !kernel.plugged {
-        // Unplugged: discharging whatever the battery says; UPower's empty and pending discharge stay.
+        // Unplugged: discharging whatever the battery says; UPower's empty and pending discharge stay,
+        // and so does its unknown (a 0 % transient that must not become a critical-battery sample).
         return (
             Some(true),
-            Some(state.filter(|s| matches!(s, 3 | 6)).unwrap_or(2)),
+            Some(state.filter(|s| matches!(s, 0 | 3 | 6)).unwrap_or(2)),
         );
     }
     let state = if kernel.status.iter().any(|s| s == "Charging") {
@@ -73,7 +77,7 @@ fn correct(
 /// known one.
 fn read_kernel(root: &Path) -> Option<Kernel> {
     let read = |path: PathBuf| crate::process::read_firmware_file(&path, LAST_KNOWN);
-    let (mut mains, mut batteries) = (vec![], vec![]);
+    let (mut mains, mut usb, mut batteries) = (vec![], vec![], vec![]);
     for entry in std::fs::read_dir(root).ok()?.flatten().take(64) {
         match std::fs::read_to_string(entry.path().join("type"))
             .unwrap_or_default()
@@ -81,6 +85,7 @@ fn read_kernel(root: &Path) -> Option<Kernel> {
         {
             "Mains" => mains.push(entry.path()),
             "Battery" => batteries.push(entry.path()),
+            kind if kind.starts_with("USB") => usb.push(entry.path()),
             _ => {}
         }
     }
@@ -91,20 +96,50 @@ fn read_kernel(root: &Path) -> Option<Kernel> {
     for supply in &mains {
         plugged |= read(supply.join("online"))? == "1";
     }
-    let mut status = vec![];
-    for battery in batteries.iter().filter(|_| plugged) {
+    // `online` 2 is a programmable (PPS) source.
+    let on_usb = !plugged
+        && usb
+            .iter()
+            .any(|supply| matches!(read(supply.join("online")).as_deref(), Some("1" | "2")));
+    let (mut status, mut energy) = (vec![], on_usb.then_some(0));
+    for battery in batteries.iter().filter(|_| plugged || on_usb) {
         // A peripheral's battery (a mouse, a headset) is not the laptop's.
         if read(battery.join("scope")).as_deref() != Some("Device") {
             status.extend(read(battery.join("status")));
+            if let Some(sum) = energy {
+                energy = read(battery.join("energy_now"))
+                    .or_else(|| read(battery.join("charge_now")))
+                    .and_then(|now| now.parse::<u64>().ok())
+                    .map(|now| sum + now);
+            }
         }
     }
-    Some(Kernel { plugged, status })
+    Some(Kernel {
+        plugged,
+        status,
+        usb: energy,
+    })
+}
+
+/// A USB supply online with no Mains one is a USB-C charger the ACPI AC adapter doesn't cover (a
+/// barrel-jack laptop), or a wedged EC's phantom UCSI source (owner 2026-12-10) whose battery status
+/// may be stale either way. Only the battery's energy can't be faked, and only across reads: plugged
+/// once it rose since the previous read, unplugged once it fell, the last direction while it holds,
+/// and unplugged (the Mains rule) before it has moved.
+fn usb_charging(previous: Option<&Kernel>, mut kernel: Kernel) -> Kernel {
+    let before = previous.and_then(|previous| Some((previous.usb?, previous.plugged)));
+    if let (Some(now), Some((energy, plugged))) = (kernel.usb, before) {
+        kernel.plugged = if now == energy { plugged } else { now > energy };
+    }
+    kernel
 }
 
 /// On battery (Some(true)) or AC (Some(false)) right now, for `nacre-helper idle-sleep`: no laptop
-/// battery is AC, otherwise the Mains supply decides as in `read_kernel`; anything else is None.
-// shortcut: a laptop without a Mains supply (USB-C only) reads None and never sleeps on a split
-// timer; ask UPower's OnBattery here if one needs it.
+/// battery is AC, otherwise the Mains supply decides as in `read_kernel`; anything else is None,
+/// including a USB supply online with no Mains one (one read can't see the energy move).
+// shortcut: a laptop without a Mains supply (USB-C only), or on a USB-C charger its Mains supply
+// doesn't cover, reads None and never sleeps on a split timer; ask UPower's OnBattery here if one
+// needs it.
 pub fn on_battery_now(root: &Path) -> Option<bool> {
     let laptop_battery = std::fs::read_dir(root)
         .ok()?
@@ -120,7 +155,9 @@ pub fn on_battery_now(root: &Path) -> Option<bool> {
     if !laptop_battery {
         return Some(false);
     }
-    read_kernel(root).map(|kernel| !kernel.plugged)
+    read_kernel(root)
+        .filter(|kernel| kernel.usb.is_none())
+        .map(|kernel| !kernel.plugged)
 }
 
 const READ_TIMEOUT: Duration = Duration::from_millis(500);
@@ -172,8 +209,11 @@ impl PowerSupply {
                     .await
                     .ok()
                     .flatten();
-                *reader.last.lock().unwrap_or_else(PoisonError::into_inner) =
-                    Some((Instant::now(), kernel));
+                let mut last = reader.last.lock().unwrap_or_else(PoisonError::into_inner);
+                let previous = last.as_ref().and_then(|(_, kernel)| kernel.as_ref());
+                let kernel = kernel.map(|kernel| usb_charging(previous, kernel));
+                *last = Some((Instant::now(), kernel));
+                drop(last);
                 reader.busy.store(false, Ordering::Release);
                 reader.done.notify_waiters();
             });
@@ -688,6 +728,53 @@ mod tests {
             .truth(Some(false), Some(4))
             .await;
         assert_eq!(read, (Some(false), Some(4)));
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_usb_charger_is_plugged_only_while_the_battery_energy_rises() {
+        // A barrel-jack laptop on a USB-C charger: AC0 (_PSR covers only the barrel) offline, the UCSI
+        // source online, BAT0 charging; UPower says on battery.
+        let usb_c = fake_power_supply(&[
+            AC_OFF,
+            UCSI,
+            (
+                "BAT0",
+                &[
+                    ("type", "Battery"),
+                    ("status", "Charging"),
+                    ("energy_now", "4000000"),
+                ],
+            ),
+        ]);
+        let energy = usb_c.path().join("BAT0/energy_now");
+        let power = PowerSupply::new(usb_c.path());
+        // Before the energy has moved, the Mains rule stands.
+        let (on_battery, charging) = ((Some(true), Some(2)), (Some(false), Some(1)));
+        assert_eq!(power.truth(Some(true), Some(2)).await, on_battery);
+        std::fs::write(&energy, "4100000\n").unwrap();
+        assert_eq!(power.truth(Some(true), Some(2)).await, charging);
+        // Holding still keeps the last direction.
+        assert_eq!(power.truth(Some(true), Some(2)).await, charging);
+        // Falling is on battery, even while the status still says "Charging" and UPower says AC.
+        std::fs::write(&energy, "4050000\n").unwrap();
+        assert_eq!(power.truth(Some(false), Some(1)).await, on_battery);
+        // The phantom UCSI source (a wedged EC) with a falling battery stays on battery.
+        let phantom = fake_power_supply(&[
+            AC_OFF,
+            UCSI,
+            (
+                "BAT0",
+                &[
+                    ("type", "Battery"),
+                    ("status", "Discharging"),
+                    ("charge_now", "3000000"),
+                ],
+            ),
+        ]);
+        let power = PowerSupply::new(phantom.path());
+        assert_eq!(power.truth(Some(false), Some(4)).await, on_battery);
+        std::fs::write(phantom.path().join("BAT0/charge_now"), "2990000\n").unwrap();
+        assert_eq!(power.truth(Some(false), Some(4)).await, on_battery);
     }
 
     #[test]
