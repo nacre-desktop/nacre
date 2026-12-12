@@ -49,6 +49,18 @@ USER_EDIT = {
     "hyprland": ".config/nacre/hypridle.local.conf",
 }
 
+# The visible launcher entries among Nacre's panel apps, by path, then the profile's components.
+APP_ENTRIES = r"""
+IFS=: dirs=${XDG_DATA_HOME:-$HOME/.local/share}:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}
+for d in $dirs; do
+  for n in dashboard control-centre ai-chat; do
+    f=$d/applications/nacre-$n.desktop
+    [ -e "$f" ] && ! grep -qE '^(NoDisplay|Hidden)=true' "$f" && echo "$f"
+  done
+done
+echo components=$(jq -c .components ~/.config/nacre/profile.json 2>/dev/null || :)
+"""
+
 # The smallest mean difference (0-255) between the screen and the default wallpaper's blurred login
 # picture, on a coarse grid that skips the bar, over 45 s.
 RESEMBLANCE = r"""
@@ -205,6 +217,18 @@ def session_problems(journal, failed_user, failed_system, baseline, cores):
         + ["failed unit " + unit for unit in sorted(new)]
         + ["core dump: " + line.strip() for line in cores.splitlines() if line.strip()]
     )
+
+
+def panel_shows(raw, want):
+    """Whether a `bead.panel state` reply has `want` open: a view id or one of its pages; None is no panel."""
+    try:
+        state = json.loads(raw)
+        is_open, view = state["target_open"], state.get("view") or ""
+    except (ValueError, TypeError, KeyError, AttributeError):
+        raise RuntimeError("Unexpected bead.panel state: " + raw) from None
+    if want is None:
+        return is_open is False
+    return is_open is True and (view == want or view.startswith(want + "-"))
 
 
 def upgrade_source(value):
@@ -460,6 +484,70 @@ def main():
                 f"The desktop does not show the wallpaper (difference {difference})"
             )
 
+    def launcher():
+        """The panel apps open (docked) from their launcher entries, the user's way, and close again."""
+
+        def say(name, *words):
+            print("REPORT launcher", name + ":", *words, flush=True)
+
+        state = "nacrectl ui bead.panel state"
+
+        def panel(want):
+            """Bead's panel state, given 10 s to show `want`, and whether it does."""
+            for _ in range(10):
+                raw = guest(ENVIRONMENT + state).strip()
+                if panel_shows(raw, want):
+                    return True, raw
+                time.sleep(1)
+            return False, raw
+
+        def opened(name, how, want):
+            done, raw = panel(want)
+            say(name, how, "->", raw)
+            if not done:
+                raise RuntimeError(f"{how} did not open {want}: {raw}")
+
+        def shut(name):
+            if panel_shows(guest(ENVIRONMENT + state).strip(), None):
+                return
+            keys("esc")
+            if not panel(None)[0]:
+                say("harness", name, "stayed open after Escape; bead.panel close")
+                guest(ENVIRONMENT + "nacrectl ui bead.panel close")
+            done, raw = panel(None)
+            if not done:
+                raise RuntimeError(f"The {name} panel did not close: {raw}")
+
+        *found, components = guest(ENVIRONMENT + APP_ENTRIES).split()
+        names = {Path(path).name: path for path in found}
+        say("entries", *found or ["none"], components)
+        for entry in ("nacre-dashboard.desktop", "nacre-control-centre.desktop"):
+            if entry not in names:
+                raise RuntimeError(f"No visible {entry} among {found}")
+        if '"ai"' in components or not components.endswith("]"):
+            say("harness", "AI chat's absence is not judged on", components)
+        elif "nacre-ai-chat.desktop" in names:
+            raise RuntimeError(
+                "AI chat is listed without the ai component: "
+                + names["nacre-ai-chat.desktop"]
+            )
+        shut("previous")
+        how = guest(
+            ENVIRONMENT
+            + "if command -v gtk-launch >/dev/null; then echo gtk-launch nacre-dashboard; "
+            + f"else sed -n 's/^Exec=//p' {names['nacre-dashboard.desktop']}; fi"
+        ).strip()
+        guest(ENVIRONMENT + how)
+        opened("dashboard", how, "dashboard")
+        shut("Dashboard")
+        keys("meta_l spc")
+        opened("launcher", "Super+Space", "launcher")
+        keys(*"control", "spc", *"centre")
+        time.sleep(1)
+        keys("ret")
+        opened("control-centre", "Super+Space, 'control centre', Enter", "control")
+        shut("Control centre")
+
     def session(screenshot, restart="", strict=True):
         """Start the tty1 session, then require outputs, the shell and a real image.
 
@@ -529,6 +617,9 @@ systemctl --user is-active nacre-shell.service
         )
         if not args.hw:  # its reference is one output wide
             wallpaper(screenshot, since)
+        # Not on --hw: the Welcome tour is still up there (wallpaper() clears the desktop).
+        if screenshot == "screenshot.png" and not restart and not args.hw:
+            launcher()
         guest("systemctl --user is-active nacre-shell.service")
         now = guest("systemctl --user show -p MainPID --value nacre-shell.service")
         if pid.strip() in ("", "0") or now != pid:

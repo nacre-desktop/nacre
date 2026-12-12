@@ -20,6 +20,19 @@ with patch.object(sys, "path", [str(ARCH), *sys.path]):
 
 
 class VMGateTests(unittest.TestCase):
+    def test_panel_state_names_the_open_view(self):
+        state = '{"target_open":true,"view":"dashboard-today","hidden":false}'
+        self.assertTrue(vm.panel_shows(state, "dashboard"))
+        self.assertFalse(vm.panel_shows(state, "control"))
+        self.assertFalse(vm.panel_shows(state, None))
+        # A closed panel keeps its last view's name.
+        closed = '{"target_open":false,"view":"control"}'
+        self.assertTrue(vm.panel_shows(closed, None))
+        self.assertFalse(vm.panel_shows(closed, "control"))
+        for odd in ("", "null", "[]", '{"view":"control"}'):
+            with self.assertRaisesRegex(RuntimeError, "Unexpected bead.panel state"):
+                vm.panel_shows(odd, "control")
+
     def test_unrecorded_shell_state_is_a_product_leftover(self):
         paths = {
             "/home/tester/.local/state/bead/ui-health-release.json": [0, 0, 0],
