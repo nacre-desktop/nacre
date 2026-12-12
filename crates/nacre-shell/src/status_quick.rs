@@ -21,12 +21,9 @@ pub const FOCUS_SOUND: &str = "sound.open-control.row";
 /// "Open control centre" in a status kind's dropdown (`control.open`, argument the kind): the control
 /// centre on that kind's tab, with the same select and model the status routes and `nacre controls`
 /// send (the CC takes a tab id as its detail page; `bluetooth` is the Connect tab on its Bluetooth
-/// segment). The bar's power button opens its Session page the same way.
-///
-/// `from_panel`: the sender is a dropdown, the panel the select replaces. Bead drops every later event
-/// of a replaced panel (a stale epoch), so its model would never arrive and the centre would open on
-/// its overview. The tab waits in `ROUTED` instead, and the centre takes it as it opens (`take_routed`).
-pub fn open_control(kind: &str, output: Option<String>, from_panel: bool) -> Option<Vec<UiEvent>> {
+/// segment). The bar's power button opens its Session page the same way. A dropdown sends the select
+/// and hands the model to [`route`].
+pub fn open_control(kind: &str, output: Option<String>) -> Option<[UiEvent; 2]> {
     let tab = match kind {
         "network" => "connect",
         "bluetooth" => "bluetooth",
@@ -36,27 +33,33 @@ pub fn open_control(kind: &str, output: Option<String>, from_panel: bool) -> Opt
         "session" => "session",
         _ => return None,
     };
-    let select = UiEvent::CompanionSelect {
-        view: "control".into(),
-        output,
-        toggle: false,
-        center: None,
-        origin: None,
-    };
-    let model = BTreeMap::from([
-        ("cc.page".into(), Value::Text("detail".into())),
-        ("cc.detail".into(), Value::Text(tab.into())),
-        ("cc.scroll".into(), Value::Number(0.)),
-        ("bead.focused".into(), Value::Text(String::new())),
-    ]);
-    if from_panel {
-        routed(|slot| *slot = Some((Instant::now(), model)));
-        return Some(vec![select]);
-    }
-    Some(vec![select, UiEvent::CompanionModel(model)])
+    Some([
+        UiEvent::CompanionSelect {
+            view: "control".into(),
+            output,
+            toggle: false,
+            center: None,
+            origin: None,
+        },
+        UiEvent::CompanionModel(BTreeMap::from([
+            ("cc.page".into(), Value::Text("detail".into())),
+            ("cc.detail".into(), Value::Text(tab.into())),
+            ("cc.scroll".into(), Value::Number(0.)),
+            ("bead.focused".into(), Value::Text(String::new())),
+        ])),
+    ])
 }
 
-type Routed = Option<(Instant, BTreeMap<String, Value>)>;
+type Tab = BTreeMap<String, Value>;
+type Routed = Option<(Instant, Tab)>;
+/// The model of [`open_control`] from a dropdown, the panel the select replaces. Bead drops every later
+/// event of a replaced panel (a stale epoch), so sent after the select it would never arrive and the centre
+/// would open on its overview. It waits here instead, and the centre takes it as it opens (`take_routed`).
+pub fn route(model: UiEvent) {
+    if let UiEvent::CompanionModel(tab) = model {
+        routed(|slot| *slot = Some((Instant::now(), tab)));
+    }
+}
 /// The tab a dropdown routed the control centre to, until the centre opens. The dropdown and the centre
 /// run on different threads in the shell; a test runs both on its own thread, so tests never share one.
 fn routed<R>(f: impl FnOnce(&mut Routed) -> R) -> R {
@@ -73,22 +76,29 @@ fn routed<R>(f: impl FnOnce(&mut Routed) -> R) -> R {
 }
 /// The tab of a dropdown's "Open control centre", once, for the control centre that is opening. A select
 /// that opened nothing (the centre is disabled) leaves a tab no later open may take, so it expires.
-pub fn take_routed() -> Option<BTreeMap<String, Value>> {
-    routed(Option::take)
-        .filter(|(at, _)| at.elapsed() < Duration::from_secs(5))
-        .map(|(_, tab)| tab)
+pub fn take_routed() -> Option<Tab> {
+    routed(Option::take).and_then(fresh)
 }
-/// The control centre's spec, whose cold view starts on the routed tab: a cold open has no
-/// `PanelVisibility(true)` for `reload.rs` to take it on.
+fn fresh((at, tab): (Instant, Tab)) -> Option<Tab> {
+    (at.elapsed() < Duration::from_secs(5)).then_some(tab)
+}
+/// A control centre built for an open (a cold one: not prewarmed, or evicted) starts on the routed tab.
+/// It reads the tab without taking it: the open's `PanelVisibility(true)` takes it in `reload.rs`, and
+/// would reset the centre to its overview if it found none.
+pub fn start_routed(source: &mut dyn bead::wayland::SceneSource, open: bool) -> Result<(), String> {
+    if open && let Some(tab) = routed(|slot| slot.clone()).and_then(fresh) {
+        source
+            .initial_model(tab)
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+/// The control centre's spec, whose views start with [`start_routed`].
 pub fn opens_routed(mut spec: PanelSpec) -> PanelSpec {
     let build = spec.factory.clone();
     spec.factory = Arc::new(move |open| {
         let mut source = build(open)?;
-        if open && let Some(tab) = take_routed() {
-            source
-                .initial_model(tab)
-                .map_err(|error| error.to_string())?;
-        }
+        start_routed(&mut *source, open)?;
         Ok(source)
     });
     spec
@@ -184,27 +194,23 @@ mod tests {
             ("notifications", "alerts"),
             ("session", "session"),
         ] {
-            let events = open_control(kind, Some("eDP-1".into()), false).expect(kind);
-            let [select, UiEvent::CompanionModel(model)] = events.as_slice() else {
-                panic!("{kind}: no select and model");
-            };
+            let [select, routed] = open_control(kind, Some("eDP-1".into())).expect(kind);
             assert!(
-                matches!(select, UiEvent::CompanionSelect { view, output: Some(output), toggle: false, .. }
+                matches!(&select, UiEvent::CompanionSelect { view, output: Some(output), toggle: false, .. }
                     if view == "control" && output == "eDP-1"),
                 "{kind}"
             );
+            let UiEvent::CompanionModel(model) = routed.clone() else {
+                panic!("{kind}: no model");
+            };
             assert_eq!(model["cc.page"], Value::Text("detail".into()));
             assert_eq!(model["cc.detail"], Value::Text(tab.into()));
-            // From a panel the select replaces: the select alone, and the same model waits for the centre once.
-            let events = open_control(kind, None, true).expect(kind);
-            assert!(
-                matches!(events.as_slice(), [UiEvent::CompanionSelect { .. }]),
-                "{kind}"
-            );
-            assert_eq!(take_routed().as_ref(), Some(model), "{kind}");
+            // Routed from a dropdown, the model waits for the centre, once.
+            route(routed);
+            assert_eq!(take_routed(), Some(model), "{kind}");
             assert_eq!(take_routed(), None, "{kind}");
         }
-        assert!(open_control("calendar", None, true).is_none());
+        assert!(open_control("calendar", None).is_none());
     }
 
     /// The sound dropdown (the real spec and view) opens with focus on its Open control centre

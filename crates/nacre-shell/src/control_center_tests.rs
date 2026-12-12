@@ -4219,6 +4219,35 @@ async fn open_control_centre_rows_open_the_closed_centre_on_their_tab() -> bead_
     Ok(())
 }
 
+/// The same row with no warm control centre (before its prewarm, or evicted): the view built for the open starts
+/// on the routed tab, and the open's `PanelVisibility(true)` keeps it instead of resetting to the overview.
+#[tokio::test]
+async fn a_cold_control_centre_opens_on_the_routed_tab() -> bead_test::Result<()> {
+    use bead::wayland::{SceneSource, UiEvent};
+    let mut methods = ALL.to_vec();
+    methods.push("power.set_profile");
+    let lab = lab(&methods).await;
+    let control = control_for(&lab).await;
+    let [_, model] =
+        crate::widgets::status_quick::open_control("battery", None).ok_or("battery routes")?;
+    crate::widgets::status_quick::route(model);
+    let mut centre = lab_view(&lab, "control/main.luau", Some(control))?;
+    centre.isolate_state(&lab.dir.join("open-control-cold"));
+    crate::widgets::status_quick::start_routed(&mut *centre, true)?;
+    centre.services(Box::new(|_| {}));
+    centre.stage(UiEvent::Reload)?;
+    centre.commit();
+    let system = Some(&Value::Text("system".into()));
+    assert_eq!(centre.session.stores.get("cc.detail"), system);
+    centre.stage(UiEvent::PanelVisibility(true))?;
+    centre.commit();
+    assert_eq!(centre.session.stores.get("cc.detail"), system);
+    assert!(centre.active_status().is_some(), "System has its data");
+    assert_eq!(crate::widgets::status_quick::take_routed(), None);
+    drop(lab);
+    Ok(())
+}
+
 /// Owner 2026-11-25: Esc closes the dock on the page it shows. Bead closes the panel (PanelVisibility(false)) and
 /// then hands the view the key; neither may swap a status variant or a sub-page for the overview during the
 /// slide-out. The next plain open shows the overview, the next status click its own section.

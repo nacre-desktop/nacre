@@ -8125,18 +8125,21 @@ impl SceneSource for Runtime {
                 }
                 _ => None,
             }
-            && let Some(events) = crate::widgets::status_quick::open_control(
-                kind,
-                self.output.clone(),
-                name == "control.open",
-            )
+            && let Some([select, model]) =
+                crate::widgets::status_quick::open_control(kind, self.output.clone())
         {
             self.actions.authorize(grant)?;
             let wakeup = self
                 .wakeup
                 .as_ref()
                 .ok_or("control event channel unavailable")?;
-            events.into_iter().for_each(|event| wakeup(event));
+            wakeup(select);
+            // A dropdown is the panel the select replaces, and Bead drops what such a panel sends next.
+            if grant == "control.open" {
+                crate::widgets::status_quick::route(model);
+            } else {
+                wakeup(model);
+            }
             // The press/release feedback still renders; only the dropdown route is dropped.
             host_action = None;
         }
