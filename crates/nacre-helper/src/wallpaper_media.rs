@@ -944,12 +944,43 @@ impl Media {
             if let Err(error) = trim_thumbnail_cache(&cache, &keep_keys, THUMBNAIL_CACHE_COUNT) {
                 eprintln!("Wallpaper thumbnail cache trim: {error}");
             }
+            if let Err(error) = self.trim_posters(&rows) {
+                eprintln!("Wallpaper poster cache trim: {error}");
+            }
         }
         let presets = self.palette_presets()?;
         let palettes=presets.as_array().ok_or("Invalid palette presets")?.iter().map(|item|json!({"id":item["id"],"name":item["name"],"seed":item["seed"],"group":item["group"],"swatches":[item["modes"]["dark"]["primary"],item["modes"]["dark"]["secondary"],item["modes"]["dark"]["tertiary"]],"surface":item["modes"]["dark"]["surface"]})).collect::<Vec<_>>();
         Ok(
             json!({"entries":rows,"preferences":self.settings()?,"media":self.media_state()?,"errors":errors,"palettes":palettes}),
         )
+    }
+    /// A video's poster is keyed by its size and mtime, so an edited or removed video left one
+    /// behind. Keep those of the library's entries and of the current wallpaper.
+    fn trim_posters(&self, rows: &[Value]) -> Result<()> {
+        let presentation = state::read(&self.paths.state.join("presentation.json"), json!({}))?;
+        let current = [self.media_state()?, presentation];
+        let keep = rows
+            .iter()
+            .chain(&current)
+            .filter_map(|item| Path::new(item["poster"].as_str()?).file_name())
+            .collect::<std::collections::HashSet<_>>();
+        for entry in fs::read_dir(self.cache())?.filter_map(std::result::Result::ok) {
+            let name = entry.file_name();
+            let poster = name
+                .to_str()
+                .and_then(|name| name.strip_suffix(".png"))
+                .is_some_and(|key| key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit()));
+            // An hour's grace covers a selection that made its poster and has not published it yet.
+            let settled = entry
+                .metadata()
+                .ok()
+                .and_then(|meta| meta.modified().ok()?.elapsed().ok())
+                .is_some_and(|age| age > Duration::from_secs(3600));
+            if poster && settled && !keep.contains(name.as_os_str()) {
+                fs::remove_file(entry.path())?;
+            }
+        }
+        Ok(())
     }
     fn attach_cached_palette(&self, item: &mut Value, inputs: &MarkerInputs) -> Result<bool> {
         let Some(poster) = item["poster"].as_str().map(Path::new) else {
@@ -2543,6 +2574,36 @@ mod thumbnail_cache_tests {
         fs::set_permissions(&media.library, fs::Permissions::from_mode(0o755))?;
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o755))?;
         assert_eq!(catalogue?["entries"].as_array().map(Vec::len), Some(1));
+        Ok(())
+    }
+
+    #[test]
+    fn posters_no_library_entry_or_current_wallpaper_uses_are_evicted() -> Result<()> {
+        let (_home, media) = media_fixture()?;
+        let video = media.library.join("clip.mp4");
+        fs::write(&video, b"fixture video source")?;
+        let cache = media.cache();
+        fs::create_dir_all(&cache)?;
+        let poster = |key: String, age: u64| -> Result<PathBuf> {
+            let path = cache.join(format!("{key}.png"));
+            image::DynamicImage::new_rgb8(16, 16).save(&path)?;
+            fs::File::options()
+                .write(true)
+                .open(&path)?
+                .set_modified(std::time::SystemTime::now() - Duration::from_secs(age))?;
+            Ok(path)
+        };
+        let library = poster(video_poster_key(&video)?, 7200)?;
+        let current = poster("a".repeat(64), 7200)?;
+        let orphan = poster("b".repeat(64), 7200)?;
+        let fresh = poster("c".repeat(64), 0)?;
+        atomic(
+            &media.wallpaper_state().join("media.json"),
+            &json!({"path":"/videos/gone.mp4","poster":current,"dynamic":true,"animated":false,"appliedAtMs":1}),
+        )?;
+        media.catalog_with_ids(Some(&[]))?;
+        assert!(library.is_file() && current.is_file() && fresh.is_file());
+        assert!(!orphan.exists());
         Ok(())
     }
 
