@@ -227,7 +227,6 @@ fn appearance_rows_follow_the_registry_types_and_the_store_with_nacre_defaults()
     assert_eq!(row(&rows, "appearance.fonts.textSize")["kind"], "number");
     assert_eq!(row(&rows, "appearance.fonts.textSize")["number"], 14);
     assert_eq!(row(&rows, "appearance.fonts.textSize")["unit"], "pt");
-    assert_eq!(row(&rows, "appearance.frame.frameSheen")["checked"], false);
     // Unset keys read the registry default, like QML.
     assert_eq!(row(&rows, "appearance.frame.frameWidth")["number"], 10);
     // Animations and Reduced motion are one three-way choice; the frame edges one chip row.

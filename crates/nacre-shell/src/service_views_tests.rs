@@ -611,27 +611,13 @@ fn real_bar_calendar_action_enqueues_a_view_and_audio_scroll_does_not_toggle_it(
         time.y >= clock.y && time.y + time.h <= clock.y + clock.h,
         "time must fit vertically inside the bar clock button"
     );
-    // D1: a 1 px separator stands where the calendar glyph was.
-    let separator = h
-        .scene()
-        .layers
-        .iter()
-        .find(|layer| layer.id.ends_with(".clock.separator"))
-        .and_then(|layer| {
-            h.scene().primitives[layer.own.clone()]
-                .iter()
-                .find_map(|p| {
-                    if let bead::render::Primitive::Rounded { rect, .. } = p {
-                        Some(*rect)
-                    } else {
-                        None
-                    }
-                })
-        })
-        .ok_or("clock separator geometry missing")?;
+    // No pills (owner pick 2026-12-12): no divider before the time.
     assert!(
-        time.x + 0.01 >= separator.x + separator.w,
-        "time must follow the separator horizontally"
+        h.scene()
+            .layers
+            .iter()
+            .all(|layer| !layer.id.ends_with(".clock.separator") || layer.own.is_empty()),
+        "the clock has no divider"
     );
     let host = crate::desktop::start_services();
     let mut runtime = crate::reload::Runtime::new(h.session)
@@ -994,13 +980,8 @@ fn bar_counts_share_icon_hit_areas_and_centered_line_boxes() -> Result<()> {
             .iter()
             .find(|layer| layer.id.ends_with("system-pill"))
             .ok_or("status pill layer missing")?;
-        let pill_rect = h.scene().primitives[pill.own.clone()]
-            .iter()
-            .find_map(|p| match p {
-                bead::render::Primitive::Rounded { rect, .. } => Some(*rect),
-                _ => None,
-            })
-            .ok_or("status pill background missing")?;
+        // No pill is drawn (owner pick 2026-12-12): the group's box is its layer.
+        let pill_rect = pill.bounds;
         // The end items' hit areas (and hovers) reach the pill's outer edge; they carry the 5 px end pad inside
         // (12 px from the pill edge to the first glyph box).
         assert!(
@@ -1100,13 +1081,14 @@ fn bar_counts_share_icon_hit_areas_and_centered_line_boxes() -> Result<()> {
                 "{suffix} shows {count}"
             );
         }
-        let separator = h
-            .scene()
-            .layers
-            .iter()
-            .find(|l| l.id.ends_with("clock.separator"))
-            .ok_or("clock separator missing")?;
-        assert!(!separator.own.is_empty(), "the clock separator paints");
+        // No pills (owner pick 2026-12-12): no divider before the time either.
+        assert!(
+            h.scene()
+                .layers
+                .iter()
+                .all(|l| !l.id.ends_with("clock.separator") || l.own.is_empty()),
+            "the clock has no divider"
+        );
         assert!(
             texts.iter().any(|(text, _)| text == "11:02"),
             "the clock is the only text in the pill"
@@ -1158,11 +1140,8 @@ fn bar_counts_share_icon_hit_areas_and_centered_line_boxes() -> Result<()> {
             .iter()
             .find(|l| l.id.ends_with("title-trace"))
             .ok_or("title underline missing")?;
-        // Owner 2026-11-14: the trace is transient (it flashes on a title change), never a standing line.
-        assert!(
-            trace.own.is_empty(),
-            "the title trace must not paint without a title change"
-        );
+        // Owner pick 2026-12-12: Inlay's pearl trace stands under the title.
+        assert!(!trace.own.is_empty(), "the title trace must paint");
         // Every capture waits for the view's own motions (hover washes, the title trace) to end, so
         // the golden never depends on how fast the runner reaches `pose`.
         settle_harness_animations(&mut h)?;
@@ -1214,21 +1193,14 @@ fn bar_counts_share_icon_hit_areas_and_centered_line_boxes() -> Result<()> {
     bar_golden(&light.pose((0., 0.), 1.)?, "bar-parity-light-1")
 }
 
-/// The status pills of a bar: their backgrounds, left to right.
+/// The status groups ("pills", drawn without a background since 2026-12-12) of a bar: their boxes, left to right.
 fn status_pills(h: &Harness) -> Vec<bead::render::Rect> {
     let mut pills: Vec<_> = h
         .scene()
         .layers
         .iter()
         .filter(|layer| layer.id.ends_with("system-pill"))
-        .filter_map(|layer| {
-            h.scene().primitives[layer.own.clone()]
-                .iter()
-                .find_map(|p| match p {
-                    bead::render::Primitive::Rounded { rect, .. } => Some(*rect),
-                    _ => None,
-                })
-        })
+        .map(|layer| layer.bounds)
         .collect();
     pills.sort_by(|a, b| a.x.total_cmp(&b.x));
     pills
@@ -1651,13 +1623,7 @@ fn bar_first_status_item_absent_the_next_one_reaches_the_pill_edge() -> Result<(
         .iter()
         .find(|layer| layer.id.ends_with("system-pill"))
         .ok_or("status pill layer missing")?;
-    let pill_rect = h.scene().primitives[pill.own.clone()]
-        .iter()
-        .find_map(|p| match p {
-            bead::render::Primitive::Rounded { rect, .. } => Some(*rect),
-            _ => None,
-        })
-        .ok_or("status pill background missing")?;
+    let pill_rect = pill.bounds;
     let first = h
         .session
         .view_nodes()
@@ -2121,7 +2087,7 @@ fn workspace_app_icons_style_shows_every_window() -> Result<()> {
 
 /// SH-1204-1: a pearl's numeral takes the ink, dark or light, that reads best on its enamel. A light theme's accents
 /// are mid to dark (they hold 3:1 on its light grounds), and one dark ink fell to about 1:1 on them (2026-12-04,
-/// accent option D). Every numeral now holds 3:1 on its pearl with the gloss's cream under the glyph.
+/// accent option D). Every numeral now holds 3:1 on its pearl: the nacre body pulled 40 % toward the accent.
 #[test]
 fn workspace_numerals_read_on_their_pearls_in_a_light_theme() -> Result<()> {
     fn luminance(c: [u8; 4]) -> f64 {
@@ -2177,11 +2143,10 @@ fn workspace_numerals_read_on_their_pearls_in_a_light_theme() -> Result<()> {
     )?;
     settle_harness_animations(&mut h)?;
     let _ = std::fs::remove_dir_all(&dir);
-    let cream = [0xff, 0xf9, 0xf1, 0xff];
+    // tokens.luau `pearl_body`, the recipe's mid tone under the numeral.
+    let body = [230, 222, 231, 255];
     let glossed = |fill: [u8; 4]| -> [u8; 4] {
-        std::array::from_fn(|i| {
-            (f64::from(fill[i]) * 0.86 + f64::from(cream[i]) * 0.14).round() as u8
-        })
+        std::array::from_fn(|i| (f64::from(body[i]) * 0.6 + f64::from(fill[i]) * 0.4).round() as u8)
     };
     let scene = h.scene();
     let mut pearls = Vec::new();
@@ -2191,7 +2156,7 @@ fn workspace_numerals_read_on_their_pearls_in_a_light_theme() -> Result<()> {
         for primitive in &scene.primitives[layer.own.clone()] {
             match primitive {
                 bead::render::Primitive::Rounded { rect, fill, .. }
-                    if (18. ..=22.).contains(&rect.w) && fill[3] == 255 && rect.x < 600. =>
+                    if (18. ..=24.).contains(&rect.w) && fill[3] == 255 && rect.x < 600. =>
                 {
                     pearls.push((*rect, *fill))
                 }
@@ -2960,13 +2925,8 @@ fn workspace_icon_cells_share_one_bar_pill_at_both_scales() -> Result<()> {
                     layer.id.ends_with("capsule") && !layer.id.ends_with("active-capsule")
                 })
                 .ok_or("workspace pill layer missing")?;
-            h.scene().primitives[layer.own.clone()]
-                .iter()
-                .find_map(|primitive| match primitive {
-                    bead::render::Primitive::Rounded { rect, .. } => Some(rect.w),
-                    _ => None,
-                })
-                .ok_or_else(|| "workspace pill geometry missing".into())
+            // The strand draws no pill (owner pick 2026-12-12): its box is its layer.
+            Ok(layer.bounds.w)
         };
         let move_capsule = |h: &mut Harness, model: Vec<serde_json::Value>| -> Result<()> {
             h.update(BTreeMap::from([(

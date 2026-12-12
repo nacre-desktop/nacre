@@ -1023,8 +1023,6 @@
   "settings.registry.appearance.frame.frameRightEnabled.label": "Settings registry; page, row, section or action.",
   "settings.registry.appearance.frame.frameRounding.description": "Settings registry; page, row, section or action.",
   "settings.registry.appearance.frame.frameRounding.label": "Settings registry; page, row, section or action.",
-  "settings.registry.appearance.frame.frameSheen.description": "Settings registry; page, row, section or action.",
-  "settings.registry.appearance.frame.frameSheen.label": "Settings registry; page, row, section or action.",
   "settings.registry.appearance.frame.screenBorder.label": "Settings registry/prototype; portable schema label or description.",
   "settings.registry.appearance.frame.screenBorder.description": "Settings registry/prototype; portable schema label or description.",
   "settings.registry.appearance.frame.screenBorder.option.none": "Settings registry/prototype; portable schema label or description.",

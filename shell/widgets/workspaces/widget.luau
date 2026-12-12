@@ -9,6 +9,7 @@ local ws_on=c.ws_on
 local focus_on=c.focus_on
 local thread=c.thread
 local pearl_accent=c.pearl_accent
+local pearl=require("../../bar/pearl")
 -- Out-cubic `ui.animated` slide of `target`, plus `base`, and its driver; a plain number while it does not move, so a resting bar holds no markers.
 local function slide(key,target,duration,base)
     local drive=ui.animated(key,target,duration,"out-cubic")
@@ -20,14 +21,6 @@ end
 return {id="workspaces",title="Workspaces",icon="view_carousel",category="bar",data={topics={},actions={}},settings={},defaults={},budget={fps_active=0,fps_idle=0,pause_on={"fullscreen","lock","battery_saver"}},
     forms={bar={default_style="pearls",styles={pearls={title="Workspaces",min_span=1,max_span=60,preferred_span=1,render=function(props,settings,data)
             local workspaces=ui.resolve_for_check(ui.bind("bead.workspaces")) or {}
-            -- Enamel pearl: the accent fill under the themed gloss (tinted from the wallpaper's palette); no gradients, the flat fill.
-            local function enamel(id,left,top,size,fill,current,opacity)
-                local out={ui.Box{id=id,position="absolute",left=left,top=top,width=size,height=size,radius=size/2,fill=fill,opacity=opacity}}
-                if kit.tokens.gradients then
-                    out[2]=ui.Image{id=id.."-gradient",position="absolute",left=left,top=top,width=size,height=size,opacity=opacity,path="bar/assets/pearl-"..(current and "current" or "occupied")..".themed.svg"}
-                end
-                return out
-            end
             -- App icons ride only in the active pearl, at every output width.
             local function hints(item)
                 return item.shown or 0,item.overflow or "",item.hinted==true
@@ -156,11 +149,12 @@ return {id="workspaces",title="Workspaces",icon="view_carousel",category="bar",d
                         ui.Text{id="collection-name",text=cap_name,width=cap_name_width,height=math.ceil(ui.text_line_height(stack_family,t.cap_font)),shrink=0,font_size=t.cap_font,family=stack_family,color="onSurface"}}
                     or ui.Box{id="stack-circles",position="absolute",left=0,top=0,width=stack_control_width,height=t.cap_height,table.unpack(circles)}})
                 or nil
-            return ui.Row{id="capsule",width=pill_width,height=t.pill_height,padding_left=5,padding_right=5,gap=capsule_gap,radius=t.pill_radius,fill=c.islands and "transparent" or c.base,clip_children=true,align="center",
-            -- QML workspaceThread: a 1 px primary -> secondary -> tertiary line at 12 % behind the pearls, inset 16 px.
+            return ui.Row{id="capsule",width=pill_width,height=t.pill_height,padding_left=5,padding_right=5,gap=capsule_gap,radius=t.pill_radius,fill="transparent",clip_children=true,align="center",
+            -- The thread the pearls hang on: a 1 px primary -> secondary -> tertiary line at 45 % behind them, inset 16 px.
             thread and kit.tokens.gradients and ui.Image{id="thread",position="absolute",left=21+collection_width,right=21,top=(t.pill_height-1)/2,height=1,path="bar/assets/workspace-thread.themed.svg"} or ui.Box{id="thread",width=0,height=0,shrink=0,visible=false},
             active_left and ui.Box{id="active-capsule",position="absolute",left=5+collection_width,translate_x=active_x,opacity=active_opacity,top=(t.pill_height-t.active_height)/2,width=slide("workspaces.active.width:"..props.instance.iid,active_width,.16,0),height=t.active_height,radius=t.active_radius,
-                fill=active_icon_mode and active_accent or ui.tint(c.base,active_accent,.15),border_width=1,border_color=ui.alpha(active_accent,.24)} or ui.Box{id="active-capsule",width=0,height=0,visible=false,shrink=0},
+                -- The current workspace: a soft backdrop in its pearl's own colour, no outline (owner pick 2026-12-12).
+                fill=active_icon_mode and active_accent or ui.tint(c.base,active_accent,.2)} or ui.Box{id="active-capsule",width=0,height=0,visible=false,shrink=0},
             -- Keep the child list dense when no stack is advertised, so Repeat still renders.
             collection_control or ui.Box{id="collection-segment",width=0,height=0,visible=false,shrink=0},
             -- A hairline closes the stack capsule off from the workspaces.
@@ -223,21 +217,20 @@ return {id="workspaces",title="Workspaces",icon="view_carousel",category="bar",d
                     local size=on and t.pearl_current or lit and t.pearl_occupied or t.pearl_empty
                     local parts={}
                     local function add(node) parts[#parts+1]=node end
-                    -- QML NacreWorkspacePearl: 22 px current / 20 occupied / 18 empty; the enamel is the accent warmed toward cream
-                    -- under the themed shading (gradients off: the flat warmed colour; QML numberSurface).
+                    -- 24 px current / 18 occupied / 18 empty (an open setting in the bar's colour). A lit pearl is the bar's
+                    -- radial recipe pulled toward its accent (gradients off: the flat accent warmed toward cream).
                     local shaded=lit and kit.tokens.gradients
                     local fill=lit and (shaded and accent or ui.tint(accent,t.pearl_cream,on and .4 or .1)) or c.base
                     -- The numeral takes the ink that reads best on its pearl (one dark ink fell to 1:1 on light themes'
-                    -- darker accents); the gloss lays about 14 % cream under the glyph.
-                    local ink=ui.ink_on(shaded and ui.tint(accent,t.pearl_cream,.14) or fill,t.pearl_dark,t.pearl_light)
-                    for _,node in enamel("pearl",16-size/2,t.workspace_height/2-size/2,size,fill,on) do
-                        if lit or node.id=="pearl" then add(node) end
-                    end
+                    -- darker accents).
+                    local ink=ui.ink_on(shaded and ui.tint(t.pearl_body,accent,.4) or fill,t.pearl_dark,t.pearl_light)
+                    add(ui.Box{id="pearl",position="absolute",left=16-size/2,top=t.workspace_height/2-size/2,width=size,height=size,radius=size/2,fill=fill,
+                        radial=shaded and pearl.tinted(accent,"orientMint") or nil})
                     local stroke=on and t.pearl_current_border or not lit and t.pearl_empty_border or 0
                     if stroke>0 then
                         -- Bead strokes straddle their path; Qt's Rectangle border stays inside its box.
                         add(ui.Box{id="ring",position="absolute",left=16-size/2+stroke/2,top=t.workspace_height/2-size/2+stroke/2,width=size-stroke,height=size-stroke,radius=(size-stroke)/2,
-                            fill="transparent",border_width=stroke,border_color=on and ui.alpha("onSurface",.5) or ui.alpha(accent,.9)})
+                            fill="transparent",border_width=stroke,border_color=on and {255,255,255,140} or ui.alpha(accent,.9)})
                     end
                     add(centered_text{id="number",position="absolute",left=16-size/2,top=t.workspace_height/2-(#label<2 and t.workspace_number_font or 9)*t.line_height/2,text=label,width=size,font_size=#label<2 and t.workspace_number_font or 9,font_weight=on and 600 or 500,family="IBM Plex Sans",text_align="center",color=lit and ink or "onSurfaceVariant"})
                     add(ui.Row{id="apps",position="absolute",left=33,top=0,width=math.max(0,width-33),height=t.workspace_height,gap=3,align="center",visible=#apps>0,table.unpack(apps)})

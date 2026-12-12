@@ -36,9 +36,10 @@ local badges_on=ui.resolve_for_check(ui.bind("bar.status.badges"))~=false
 local header=ui.resolve_for_check(ui.bind("bar.height"))
 -- Lacquer surfaces (locked 2026-11-17). Screen border "none": islands float on a transparent bar over a thread,
 -- opaque "surface" with a 1 px rim, a short contact shadow (B0320: tight, 13 px margin, the
--- surface clips it at the bar zone). The frame variant keeps its pills as the "raised" role.
+-- surface clips it at the bar zone). The framed bar has no pills (owner pick 2026-12-12, "Inlay, no pills"): its
+-- groups paint nothing, so `base`, the role under the pearls and the current workspace's tint, is the bar's own.
 local islands=ui.resolve_for_check(ui.bind("bar.frame"))==false
-local base=islands and "surface" or "raised"
+local base="surface"
 local i_fill=islands and "surface" or nil
 local i_stroke=islands and 1 or nil
 local i_stroke_color=islands and ui.alpha("onSurface",.05) or nil

@@ -35,15 +35,8 @@ local function follow(drive,rest,f)
     local lo,hi=math.min(from,to),math.max(from,to)
     return ui.track(drive,{lo,hi},{f(lo),f(hi)})
 end
--- The trace takes the current pearl's colour (context.pearl_accent by workspace index).
-local function trace_accent()
-    for _,workspace in ui.resolve_for_check(ui.bind("bead.workspaces")) or {} do
-        if workspace.active then return c.pearl_accent((workspace.index or 1)-1) end
-    end
-    return "primaryVivid"
-end
--- Icon (the real themed app icon from the desktop entry, else the category glyph in secondary) and the
--- accent title (t.title_ink, owner 2026-11-14); `text_width` is the animated label box.
+-- Icon (the real themed app icon from the desktop entry, else the category glyph), bare, and the title, both in
+-- ink (t.title_ink, owner pick 2026-12-12); `text_width` is the animated label box.
 local function title_children(shown,text_width,show_icon,show_text)
     local kids={}
     local visible=ui.bind("bead.desktop.titlevisible")
@@ -53,29 +46,19 @@ local function title_children(shown,text_width,show_icon,show_text)
         local icon=ui.resolve_for_check(ui.bind(app.."icon")) or ""
         -- D3 kit ask 1: the real icon renders untinted until the kit has a palette-tinted monochrome image.
         kids[#kids+1]=icon~="" and ui.Image{id="title-icon",visible=visible,icon=icon,width=t.title_icon,height=t.title_icon,shrink=0}
-            or centered_text{id="title-icon",visible=visible,text=ui.bind(app.."glyph"),width=t.title_icon,shrink=0,family="Material Symbols Rounded",font_size=t.title_icon,color="secondary",text_align="center"}
+            or centered_text{id="title-icon",visible=visible,text=ui.bind(app.."glyph"),width=t.title_icon,shrink=0,family="Material Symbols Rounded",font_size=t.title_icon,color=t.title_ink,text_align="center"}
     end
     if show_text then
         kids[#kids+1]=centered_text{id="title",visible=visible,text=shown,height=24,width=text_width,max_width=text_width,family=font,font_size=t.title_font,color=t.title_ink,text_align="center"}
     end
     return kids
 end
--- The 2 px trace under the title, centred in the band 5 px above the bar's bottom edge. Owner 2026-11-14:
--- transient, never a standing underline. Two stable keys chase `bead.title.rev` (the host's title change
--- counter): on each change the trace grows in over 120 ms and fades out over 400 ms (in-cubic, so it holds
--- first). A fresh key or reduced motion snaps to the target, i.e. draws nothing.
-local function trace(iid)
-    local rev=ui.resolve_for_check(ui.bind("bead.title.rev")) or 0
-    -- rev-v runs 1 -> 0 as each key chases rev, so width and alpha are tracks over their own driver (plain numbers at rest, when nothing paints).
-    local function follow(key,duration,curve,rest,moving)
-        local drive=ui.animated(key,rev,duration,curve)
-        local from,to=ui.range(drive)
-        return from==to and rest or ui.track(drive,{rev-1,rev},moving)
-    end
-    local width=follow("title.trace.w."..iid,.12,"out-cubic",t.title_trace_width,{0,t.title_trace_width})
-    local alpha=follow("title.trace.a."..iid,.4,"in-cubic",0,{.9,0})
-    return ui.Row{id="title-trace-row",position="absolute",left=0,right=0,top=header-t.title_trace_inset-t.title_trace_height-(header-t.title_height)/2,height=t.title_trace_height,justify="center",visible=ui.bind("bead.desktop.titlevisible"),
-        ui.Box{id="title-trace",width=width,height=t.title_trace_height,radius=1,fill=ui.alpha(trace_accent(),alpha)}}
+-- Inlay's pearl trace (owner pick 2026-12-12, replacing the transient flash of 2026-11-14): a standing 44 x 2
+-- mint-lilac-rose line 5 px above the bar's bottom edge, centred under the title's text (the padding is the icon's
+-- share of the row).
+local function trace()
+    return ui.Row{id="title-trace-row",position="absolute",left=0,right=0,top=header-t.title_trace_inset-t.title_trace_height-(header-t.title_height)/2,height=t.title_trace_height,justify="center",padding_left=t.title_icon+t.title_gap,visible=ui.bind("bead.desktop.titlevisible"),
+        ui.Image{id="title-trace",width=t.title_trace_width,height=t.title_trace_height,shrink=0,path="bar/assets/title-trace.themed.svg"}}
 end
 local function active_app()
     local title_app=ui.resolve_for_check(ui.bind("bead.title.app_id"))
@@ -125,7 +108,7 @@ return {id="title",title="Title",icon="title",category="bar",data={topics={},act
         ui.Row{id="title-content",width=follow(drive,title_width,function(w) return w+t.title_icon+t.title_gap+(c.islands and 32 or 0) end),clip_children=true,height=c.band_height,justify="center",align="center",gap=t.title_gap,drag_payload=props.instance.iid,edge_hover=true,fill=c.i_fill,border_width=c.i_stroke,border_color=c.i_stroke_color,shadow=c.i_shadow,radius=c.islands and t.pill_radius or nil,
             table.unpack(title_children(shown,title_width,true,true)),
         },
-        trace(props.instance.iid),
+        trace(),
         kit.Tooltip{id="tray-tooltip",edge="top",bar_size=-8,left=0,width="100%",height=30,padding=3,visible=ui.bind("bead.desktop.tray.tooltip.visible"),
             ui.Text{text=ui.bind("bead.desktop.tray.tooltip"),height=24,width="100%",font_size=13,color="onSurface"},
         },
@@ -183,7 +166,7 @@ return {id="title",title="Title",icon="title",category="bar",data={topics={},act
             else row.width=band_width end
             table.insert(row,ui.Row(content))
             if centered and show_text then
-                table.insert(row,trace(props.instance.iid))
+                table.insert(row,trace())
             end
             table.insert(row,kit.Tooltip{id="tray-tooltip",edge="top",bar_size=-8,left=0,width="100%",height=30,padding=3,visible=ui.bind("bead.desktop.tray.tooltip.visible"),
                 ui.Text{text=ui.bind("bead.desktop.tray.tooltip"),height=24,width="100%",font_size=13,color="onSurface"}})

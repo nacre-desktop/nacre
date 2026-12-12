@@ -726,8 +726,9 @@ mod tests {
         // Count this gate's settings rebuilds independently of external app
         // visibility revisions changed by other tests in the same process.
         assert_eq!(gate.variant.load(SeqCst), 2);
-        gate.apply(&Prefs::decode(&json!({"frameSheen": false}), &json!(null)));
-        assert_eq!(gate.variant.load(SeqCst), 3);
+        // The lip is plain: a saved `frameSheen` changes nothing.
+        gate.apply(&Prefs::decode(&json!({"frameSheen": true}), &json!(null)));
+        assert_eq!(gate.variant.load(SeqCst), 2);
     }
 
     fn lips() -> FrameConfig {

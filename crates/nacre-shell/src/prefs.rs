@@ -45,7 +45,7 @@ pub struct Prefs {
     pub workspace_overflow: bool,
     /// `dashboard.tabs` filtered to the core pages, in the owner's order.
     pub core_tabs: Vec<String>,
-    /// `dashboardEnabled`, `controlCenterEnabled`, `topBarEnabled`, `frameSheen`:
+    /// `dashboardEnabled`, `controlCenterEnabled`, `topBarEnabled`:
     /// QML treats anything but `false` as on.
     pub dashboard_enabled: bool,
     pub control_center_enabled: bool,
@@ -55,6 +55,7 @@ pub struct Prefs {
     /// The QML header renders no SNI tray. An explicit desktop.tray opt-in
     /// enables Bead's existing tray without an application-ID blacklist.
     pub tray_visible: bool,
+    /// Always false: the lip is plain (owner pick 2026-12-12), and a saved `frameSheen` is ignored.
     pub frame_sheen: bool,
     /// `interfaceGradients` (`!== false`): kit fills blend the accent into the secondary role.
     pub interface_gradients: bool,
@@ -222,7 +223,7 @@ impl Prefs {
             top_bar_enabled: on("topBarEnabled"),
             bar_updates_enabled: on("barUpdatesEnabled"),
             tray_visible: flag("tray") == Some(true),
-            frame_sheen: on("frameSheen"),
+            frame_sheen: false,
             interface_gradients: on("interfaceGradients"),
             // JS `value ?? fallback`, bounded to the ranges Nacre's settings helper accepts
             // (frameWidth 0..30, frameRounding 0..40, lipHoverDelay 0..800).
@@ -645,7 +646,9 @@ mod tests {
     fn panel_flags_sheen_fonts_and_text_size_follow_qml_defaults() {
         let d = Prefs::default();
         assert!(d.dashboard_enabled && d.control_center_enabled && d.top_bar_enabled);
-        assert!(d.frame_sheen && d.interface_font.is_empty() && d.text_offset == 0);
+        assert!(d.interface_font.is_empty() && d.text_offset == 0);
+        // The lip is plain: no saved value turns the rim on.
+        assert!(!Prefs::decode(&json!({"frameSheen": true}), &Json::Null).frame_sheen);
         assert_eq!(d.text_style().aliases[LEGACY_FONTS[0]], INTERFACE_FONT);
         // `!== false` semantics: only a real false disables.
         let odd = Prefs::decode(
@@ -661,7 +664,6 @@ mod tests {
             &Json::Null,
         );
         assert!(!set.dashboard_enabled && !set.control_center_enabled && !set.top_bar_enabled);
-        assert!(!set.frame_sheen);
         // `interfaceGradients` follows the same `!== false` rule and reaches the kit as the style's `solid`.
         assert!(d.interface_gradients && !d.text_style().solid);
         let flat = Prefs::decode(&json!({"interfaceGradients": false}), &Json::Null);

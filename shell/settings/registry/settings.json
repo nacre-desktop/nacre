@@ -2264,24 +2264,6 @@
       "unit": "px"
     },
     {
-      "id": "appearance.frame.frameSheen",
-      "page": "appearance",
-      "section": "appearance.frame",
-      "key": "frameSheen",
-      "labelId": "settings.registry.appearance.frame.frameSheen.label",
-      "descriptionId": "settings.registry.appearance.frame.frameSheen.description",
-      "type": "boolean",
-      "store": {
-        "id": "desktop",
-        "key": [
-          "frameSheen"
-        ]
-      },
-      "default": true,
-      "apply": "instant",
-      "synonyms": []
-    },
-    {
       "id": "appearance.frame.frameTopEnabled",
       "page": "appearance",
       "section": "appearance.frame",

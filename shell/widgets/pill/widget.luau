@@ -33,7 +33,8 @@ return {id="pill",title="Pill",icon="pill",category="containers",data={topics={}
     if props.instance.status_group and #shown==0 then return nil end
     for _,item in shown do reach(nodes[item],item==shown[1],item==shown[#shown]) end
     local function render(item) return nodes[item] or nil end
-    return kit.Pill(c.island{id="system-pill",height=t.pill_height,gap=gap,shrink=0,padding_left=0,padding_right=0,align="center",fill=c.base,radius=t.pill_radius,clip_children=true,
+    -- No pill is drawn on the framed bar: the group only lays out, clips and anchors (islands set their own fill).
+    return kit.Pill(c.island{id="system-pill",height=t.pill_height,gap=gap,shrink=0,padding_left=0,padding_right=0,align="center",fill="transparent",radius=t.pill_radius,clip_children=true,
         ui.Host{id="pill-host",shape="strip-h",flatten=true,grid={tiles=60,mode="content",regions={left={inline=true},centre={props={id="status",height=t.pill_height,gap=gap,shrink=0,align="center"}},right={inline=true}}},layout=items,catalogue=props.catalogue,render=render},
     })
 end}}}},panel={styles={control={view="control"}}}}
