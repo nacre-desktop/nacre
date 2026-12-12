@@ -467,7 +467,8 @@ fn settings_writer_preserves_developer_pseudo_language_without_enabling_it_norma
             Ok(serde_json::from_slice(&output.stdout)?)
         };
         let loaded = read()?;
-        assert_eq!(loaded["error"].is_null(), developer, "{loaded}");
+        // Without developer mode only the language falls back; the store stays usable.
+        assert!(loaded["error"].is_null(), "{loaded}");
         if developer {
             assert_eq!(loaded["data"]["language"], "pseudo");
             let changed = command(home.path(), &source_path, &endpoint)

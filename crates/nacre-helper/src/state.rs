@@ -462,7 +462,11 @@ pub fn write_checked_pinned(
             .map_err(|_| StateError::Corrupt)
             .and_then(|value| decode(value, schema))
         {
-            Ok((_value, version)) => (version, false),
+            // The first save over values a cold start replaced by defaults keeps the file too.
+            Ok((previous, version)) => (
+                version,
+                !crate::daemon::settings_validation::document(&schema.id, &previous),
+            ),
             Err(StateError::Corrupt) => (schema.version, true),
             Err(error) => return Err(error.into()),
         },

@@ -129,11 +129,20 @@ impl Service {
                     Ok((data, fingerprint)) if validation::document(&schema.id, &data) => {
                         (data, fingerprint, None)
                     }
-                    Ok(_) => (
-                        schema.defaults.clone(),
-                        None,
-                        Some(read_error(schema, 0, "Invalid settings value")),
-                    ),
+                    Ok((mut data, fingerprint)) => {
+                        let keys = validation::fallback(&schema.id, &mut data, &schema.defaults)
+                            .join(", ");
+                        if keys.is_empty() || !validation::document(&schema.id, &data) {
+                            (
+                                schema.defaults.clone(),
+                                None,
+                                Some(read_error(schema, 0, "Invalid settings value")),
+                            )
+                        } else {
+                            tracing::warn!(file = %schema.paths[0], %keys, "Invalid settings values replaced by their defaults");
+                            (data, fingerprint, None)
+                        }
+                    }
                     Err((line, message)) => (
                         schema.defaults.clone(),
                         None,
@@ -844,14 +853,17 @@ impl Service {
                 }
             })
             .await?;
+            // An unchanged file is no news, also while a failed save waits for its retry,
+            // and also while it holds the invalid values a cold start replaced by defaults.
+            if read
+                .as_ref()
+                .is_ok_and(|(_, fingerprint)| *fingerprint == store.fingerprint)
+                && (store.snapshot.error.is_none() || store.snapshot.dirty)
+            {
+                continue;
+            }
             match read {
                 Ok((data, fingerprint)) if validation::document(&schema.id, &data) => {
-                    // An unchanged file is no news, also while a failed save waits for its retry.
-                    if fingerprint == store.fingerprint
-                        && (store.snapshot.error.is_none() || store.snapshot.dirty)
-                    {
-                        continue;
-                    }
                     store.snapshot.rev = store
                         .snapshot
                         .rev
@@ -1244,10 +1256,19 @@ mod tests {
     }
 
     async fn fixture() -> (tempfile::TempDir, Paths, Shared, Rc<Service>) {
+        fixture_with(&[]).await
+    }
+    /// A cold start over existing settings files: `(store, file text)`.
+    async fn fixture_with(
+        files: &[(&str, &str)],
+    ) -> (tempfile::TempDir, Paths, Shared, Rc<Service>) {
         let home = private_home();
         let paths = Paths::new(home.path());
         std::fs::create_dir_all(&paths.config).unwrap();
         std::fs::create_dir_all(&paths.state).unwrap();
+        for (store, text) in files {
+            std::fs::write(state::settings_path_in(&paths, store).unwrap(), text).unwrap();
+        }
         let hub =
             super::super::hub::Hub::new("settings-test".into(), false, Duration::from_millis(16))
                 .shared();
@@ -2029,6 +2050,55 @@ mod tests {
         assert_eq!(read["dirty"], false);
         assert_eq!(read["exists"], true);
         assert!(read.get("error").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_cold_start_resets_only_invalid_keys_logs_them_and_backs_up_the_file() {
+        let logs = crate::daemon::test_logs::captured_logs();
+        // Out of range (max 60); then each in range, but dim is not below sleep.
+        for (idle, named) in [
+            (json!({"sleep_battery":99}), "idle.sleep_battery"),
+            (
+                json!({"dim":30,"sleep_battery":10}),
+                "idle.dim, idle.sleep_battery",
+            ),
+        ] {
+            let text = json!({"enabled":true,"ac":"performance","unknown":42,"idle":idle});
+            let text = text.to_string();
+            let (_home, paths, _hub, service) = fixture_with(&[("power", &text)]).await;
+            let get = || {
+                service.get(SettingsGet {
+                    store: "power".into(),
+                })
+            };
+            let value = get().await.unwrap();
+            assert_eq!(value["data"]["enabled"], true, "{named}");
+            assert_eq!(value["data"]["ac"], "performance");
+            assert_eq!(value["data"]["unknown"], 42);
+            assert_eq!(value["data"]["idle"], json!({}));
+            assert!(value.get("error").is_none());
+            let logged = String::from_utf8_lossy(&logs.0.lock().unwrap()).into_owned();
+            let keys = format!("keys={named}");
+            assert!(logged
+                .lines()
+                .any(|line| line.contains("file=nacre/power.json") && line.contains(&keys)));
+            service.set(change(0, false)).await.unwrap();
+            // An unchanged file is no news: the queued write stays.
+            service.refresh().await.unwrap();
+            assert!(get().await.unwrap().get("error").is_none());
+            tokio::time::sleep(QUIET + Duration::from_millis(5)).await;
+            service.flush().await.unwrap();
+            let path = state::settings_path_in(&paths, "power").unwrap();
+            let saved: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            assert_eq!(
+                (&saved["enabled"], &saved["ac"], &saved["unknown"]),
+                (&json!(false), &json!("performance"), &json!(42))
+            );
+            assert_eq!(saved["idle"], json!({}));
+            let backup = path.with_file_name("power.json.corrupt.bak");
+            assert_eq!(std::fs::read_to_string(backup).unwrap(), text);
+            assert!(get().await.unwrap().get("error").is_none());
+        }
     }
 
     #[tokio::test]

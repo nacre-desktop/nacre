@@ -272,6 +272,54 @@ fn document_with_developer(store: &str, data: &Value, developer: bool) -> bool {
         })
 }
 
+/// A cold start's per-key fallback: each registry key that fails its descriptor, then every
+/// key of a failed power idle order, takes its value in `defaults` or is removed (the registry
+/// default). Other keys keep their values. Returns the dotted names of the keys it reset.
+pub fn fallback(store: &str, data: &mut Value, defaults: &Value) -> Vec<String> {
+    fn reset(data: &mut Value, defaults: &Value, keys: &[Vec<&str>]) {
+        for path in keys {
+            let Some((last, parents)) = path.split_last() else {
+                continue;
+            };
+            let default = path.iter().try_fold(defaults, |value, key| value.get(key));
+            let parent = parents
+                .iter()
+                .try_fold(&mut *data, |value, key| value.get_mut(key));
+            if let Some(parent) = parent.and_then(Value::as_object_mut) {
+                match default {
+                    Some(default) => parent.insert((*last).into(), default.clone()),
+                    None => parent.remove(*last),
+                };
+            }
+        }
+    }
+    let developer = developer_mode();
+    let mut keys: Vec<Vec<&str>> = descriptors()
+        .iter()
+        .filter(|s| s["store"]["id"] == store && s["backend"] != "planned")
+        .filter_map(|s| {
+            let path: Vec<&str> = s["store"]["key"]
+                .as_array()?
+                .iter()
+                .map(Value::as_str)
+                .collect::<Option<_>>()?;
+            let value = path.iter().try_fold(&*data, |value, key| value.get(key))?;
+            (!value_with_developer(s, value, developer)).then_some(path)
+        })
+        .collect();
+    reset(data, defaults, &keys);
+    if store == "power" && !power_idle_valid(data) {
+        let idle: Vec<Vec<&str>> = ["dim", "sleep", "sleep_ac", "sleep_battery"]
+            .into_iter()
+            .filter(|key| data["idle"].get(key).is_some())
+            .map(|key| vec!["idle", key])
+            .collect();
+        reset(data, defaults, &idle);
+        keys.extend(idle);
+    }
+    keys.iter().map(|path| path.join(".")).collect()
+}
+
 /// The existing confirmed launcher-history action clears these two owned
 /// fields. It does not grant callers a generic writer for unregistered keys.
 pub fn history_reset(key: &[String], value: &Value) -> bool {
