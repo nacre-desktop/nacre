@@ -1,1 +1,1 @@
-{"modules":["dashboard/components.luau","bar/pearl.luau","ui/components/panel.luau"]}
+{"modules":["dashboard/components.luau","bar/pearl.luau","ui/components/panel.luau","ui/components/window-header.luau"],"assets":["ui/components/assets/dock-to-top.themed.svg"]}

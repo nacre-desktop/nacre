@@ -318,7 +318,7 @@ fn tab_navigation_keeps_runtime_open_and_releases_previous_page_sources() -> Res
             .session
             .resource_counts()
             .split_whitespace()
-            .any(|part| part == "sources=14")
+            .any(|part| part == "sources=16")
     );
     assert_eq!(
         runtime.session.stores.get("panel.open"),
@@ -1094,13 +1094,13 @@ fn dashboard_pages_have_deterministic_pixels_and_only_navigation_actions() -> Re
                     .split_whitespace()
                     .any(|part| part
                         == if page == Page::Today {
-                            "sources=14"
+                            "sources=16"
                         } else if page == Page::Weather {
-                            "sources=29"
+                            "sources=31"
                         } else if page == Page::Media {
-                            "sources=10"
+                            "sources=12"
                         } else {
-                            "sources=9"
+                            "sources=11"
                         }),
                 "selected-page modules and image snapshots remain lazy: {}",
                 h.session.resource_counts()
@@ -1211,6 +1211,37 @@ fn dashboard_window_keeps_its_layout_in_a_scroll_stage_below_its_minimum() -> Re
         (984., 650.),
         |_| model.clone(),
         &BTreeMap::new(),
+    )
+}
+
+/// D1 section 5: the dashboard as a window, at its minimum and centred in a larger tile: its header is the page
+/// strip itself, between the title and the Dock button, never a second strip.
+#[test]
+fn dashboard_window_header_holds_its_page_strip_and_a_dock_button() -> Result<()> {
+    let model = view(Page::System, fixture("system"), Some(fixture("updates"))).project();
+    crate::headless::panel_stage_tests::header(
+        "dashboard",
+        "dashboard/system/main.luau",
+        "dashboard",
+        "bead.dashboard.window-title",
+        &[(984., 650.), (1280., 800.)],
+        |_| model.clone(),
+        &BTreeMap::new(),
+        |h| {
+            let tabs: Vec<&str> = h
+                .session
+                .view_nodes()
+                .iter()
+                .filter(|n| n.action.as_deref() == Some("dashboard.select"))
+                .map(|n| n.id.as_str())
+                .collect();
+            assert_eq!(tabs.len(), 3, "the three other pages: {tabs:?}");
+            assert!(
+                tabs.iter()
+                    .all(|id| id.starts_with("dashboard.window-header.navigation.")),
+                "{tabs:?}"
+            );
+        },
     )
 }
 

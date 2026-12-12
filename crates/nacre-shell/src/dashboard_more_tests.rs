@@ -2216,12 +2216,17 @@ fn weather_local_photo_crops_keeps_credit_and_releases_the_asset() -> Result<()>
     std::fs::create_dir_all(temp.join("bar"))?;
     std::fs::copy(root().join("bar/pearl.luau"), temp.join("bar/pearl.luau"))?;
     std::fs::create_dir_all(temp.join("ui/components"))?;
-    for module in ["weather-glyph", "panel"] {
+    for module in ["weather-glyph", "panel", "window-header"] {
         std::fs::copy(
             root().join(format!("ui/components/{module}.luau")),
             temp.join(format!("ui/components/{module}.luau")),
         )?;
     }
+    std::fs::create_dir_all(temp.join("ui/components/assets"))?;
+    std::fs::copy(
+        root().join("ui/components/assets/dock-to-top.themed.svg"),
+        temp.join("ui/components/assets/dock-to-top.themed.svg"),
+    )?;
     let style = temp.join("dashboard/weather/weather-style.luau");
     std::fs::write(&style, std::fs::read_to_string(&style)?.replace(
         "photos={enabled=false,city={},fallback=nil}",

@@ -73,7 +73,7 @@ pub(crate) fn check(
         ] {
             let mut h = load(exact(size), palette)?;
             let body = fits(&h, panel, size)?;
-            golden(&format!("{name}-{factor}-{mode}"), &mut h)?;
+            golden(&format!("stage-{name}-{factor}-{mode}"), &mut h)?;
             if mode == "dark" {
                 reachable(&mut h, panel, body, (size, min), &controls, name)?;
             }
@@ -189,15 +189,107 @@ fn reachable(
     Ok(())
 }
 
+/// D1 section 5: the view as a window at each size (its minimum and a larger one), dark and light. The panel is the
+/// given size and square, and its flush header holds the app's title (message `title`) and one Dock button
+/// (`view.dock`), which Tab reaches; `more` checks the view's own part of it. Goldens
+/// `window-<name>-<width>x<height>-<dark|light>`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn header(
+    name: &str,
+    entry: &str,
+    panel: &str,
+    title: &str,
+    sizes: &[(f32, f32)],
+    model: impl Fn((f32, f32)) -> BTreeMap<String, Value>,
+    icons: &BTreeMap<String, PathBuf>,
+    more: impl Fn(&Harness),
+) -> Result<()> {
+    crate::i18n::init();
+    for &size in sizes {
+        for (mode, palette) in [
+            ("dark", "palette.json"),
+            ("light", "tests/fixtures/palette-light.json"),
+        ] {
+            let mut stores = model(size);
+            stores.insert("view.form".into(), Value::Text("window".into()));
+            stores.insert("view.width".into(), Value::Number(f64::from(size.0)));
+            stores.insert("view.height".into(), Value::Number(f64::from(size.1)));
+            let mut h = Harness::load_with_icons(
+                &root(),
+                Path::new(entry),
+                &root().join(palette),
+                stores,
+                Config {
+                    width: size.0 as u32 + 64,
+                    height: size.1 as u32 + 64,
+                    scale: 1.,
+                },
+                icons.clone(),
+            )?;
+            let body = fits(&h, panel, size)?;
+            assert!(
+                !h.scene().primitives.iter().any(|p| matches!(p,
+                    Primitive::Shadow { rect, .. } if rect.x < body.x || rect.y < body.y
+                        || rect.x + rect.w > body.x + body.w || rect.y + rect.h > body.y + body.h)),
+                "{name} {size:?}: a shadow outside the window"
+            );
+            more(&h);
+            // At rest, before Tab focuses anything.
+            golden(
+                &format!("window-{name}-{}x{}-{mode}", size.0, size.1),
+                &mut h,
+            )?;
+            let nodes = h.session.view_nodes();
+            let docks: Vec<String> = nodes
+                .iter()
+                .filter(|n| n.action.as_deref() == Some("view.dock"))
+                .map(|n| n.id.clone())
+                .collect();
+            assert_eq!(
+                docks,
+                [format!("{panel}.window-header.dock")],
+                "{name} {size:?}"
+            );
+            // The title is drawn on the Dock button's row.
+            let dock = nodes
+                .iter()
+                .find(|n| n.id == docks[0])
+                .map(|n| bead::ui::rect(&n.draw))
+                .ok_or("no dock")?;
+            let title = crate::i18n::tr(title, &[]);
+            assert!(
+                h.scene().primitives.iter().any(|p| matches!(p,
+                    Primitive::Text { text, rect, .. } if *text == title
+                        && rect.y + rect.h / 2. > dock.y && rect.y + rect.h / 2. < dock.y + dock.h)),
+                "{name} {size:?}: no {title} beside {dock:?}"
+            );
+            let count = nodes.len();
+            if mode == "dark" {
+                let mut reached = false;
+                for _ in 0..count {
+                    h.script([bead_test::Input::Tab { backwards: false }])?;
+                    if h.session.stores.get("bead.focused") == Some(&Value::Text(docks[0].clone()))
+                    {
+                        reached = true;
+                        break;
+                    }
+                }
+                assert!(reached, "{name} {size:?}: Tab never reaches {}", docks[0]);
+            }
+        }
+    }
+    Ok(())
+}
+
 fn golden(name: &str, h: &mut Harness) -> Result<()> {
     let frame = h.render()?;
-    let path = root().join(format!("tests/goldens/stage-{name}.png"));
+    let path = root().join(format!("tests/goldens/{name}.png"));
     if std::env::var("BEAD_UPDATE_GOLDENS").as_deref() == Ok("1") {
         frame.save(&path)?;
     }
     frame.compare(
         &path,
         Default::default(),
-        &std::env::temp_dir().join(format!("bead-stage-{name}-diff")),
+        &std::env::temp_dir().join(format!("bead-{name}-diff")),
     )
 }

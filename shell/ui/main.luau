@@ -9,6 +9,7 @@ local Form = require("./components/form")
 local Plugins = require("./components/plugins")
 local M = require("./components/metrics")
 local Panel = require("./components/panel")
+local Header = require("./components/window-header")
 local plugin_active=ui.resolve_for_check(ui.bind("launcher.plugin.active"))
 local show_quick=not plugin_active and M.show(ui.resolve_for_check(ui.bind("bead.viewport.width")),ui.resolve_for_check(ui.bind("launcher.quick_allowed")))
 -- Prefix chips follow the same optional-component capabilities as menu rows.
@@ -68,9 +69,10 @@ if has_detail then
 end
 -- The floating card's chrome is never a window's.
 local card=ui.resolve_for_check(ui.bind("view.detached"))==true and ui.resolve_for_check(ui.bind("view.form"))~="window"
--- A window fills its given size down to the minimum; the 474 px quick card needs the docked height.
+-- A window fills its given size down to the minimum; the 474 px quick card needs the docked height under its header.
 local given_w,given_h=Panel.given("width"),Panel.given("height")
-local panel={edge="bottom",id="launcher",width=given_w and M.width(given_w) or 1100,height=given_h and math.max(given_h,show_quick and 590 or M.min_height) or 590,
+local window=M.window()
+local panel={edge="bottom",id="launcher",width=given_w and M.width(given_w) or 1100,height=given_h and math.max(given_h,show_quick and 590+(window and M.window_header or 0) or M.min_height) or 590,
     max_width=not given_w and "90%" or nil,max_height=not given_h and "90%" or nil,
     open=ui.bind("panel.open"),fade=false,reveal=true,
     -- Lacquer (locked 2026-11-17): the floating card has a 1 px rim, a lit top edge and a short contact shadow; the drawer stays flush.
@@ -107,11 +109,13 @@ local body={
         ui.Column{grow=1,gap=8,table.unpack(content)},
         show_quick and ui.Box{width=M.quick_width+M.quick_gap,height=0,shrink=0} or nil,
     },
-    show_quick and ui.memo("launcher.quick",{},function() return Quick{} end) or ui.Box{id="quick",position="absolute",visible=false,width=0,height=0},
+    -- The form is an input: a window's card sits under its header.
+    show_quick and ui.memo("launcher.quick",{window=window},function() return Quick{} end) or ui.Box{id="quick",position="absolute",visible=false,width=0,height=0},
     kit.TextInput{id="search",text=ui.bind("launcher.search.text"),placeholder=ui.tr("bead.launcher.search-placeholder"),
         height=49,padding=15,radius=12,font_size=16,width="fill",fill=ui.tint("surface","onSurface",.07),border_width=1.5,border_color=ui.alpha("primaryVivid",.55)},
     ui.memo("launcher.hints",{},HintRow),
 }
+if window then table.insert(body,1,Header.Header{width="fill",title=ui.tr("bead.launcher.window-title"),edge="bottom"}) end
 for index,child in ipairs(body) do panel[index]=child end
 if card then panel[#panel+1]=ui.Box{id="lit-edge",position="absolute",left=7,right=7,top=0,height=1,fill=ui.alpha("surfaceBright",.6)} end
 return Panel.Panel(panel)

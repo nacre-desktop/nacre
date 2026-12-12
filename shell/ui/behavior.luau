@@ -24,6 +24,8 @@ return {
     select_app = function(s,id) s["launcher.selection"] = id s["launcher.chooser"]="" end,
     toggle_favorite = function(s,id) s["launcher.selection"] = id end,
     ["launcher.quick"] = function(_) end,
+    -- The window header's Dock button (components/window-header.luau); the host docks the window.
+    ["view.dock"] = function(_) end,
     -- B0208: `>plugin` mode; the host installs, enables and updates (spec 0203 plugin state).
     ["launcher.app"] = function(_) end,
     ["plugins.do"] = function(_) end,

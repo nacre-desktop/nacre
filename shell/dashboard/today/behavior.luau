@@ -116,10 +116,13 @@ local dashboard={stores={
 },actions={close=function(s) s["panel.open"]=false end},computed={}}
 
 for key,value in pairs(dashboard.stores) do base.stores[key]=value end
+-- The window header's Dock button (ui/components/window-header.luau); the host docks the window.
+base.actions["view.dock"]=function(_) end
 base.actions["dashboard.select"]=function(s,id)
     local tabs=s["dashboard.tabs"]
     local count=math.max(1,#tabs)
-    local width=936/count
+    -- The strip main.luau draws: a window's header keeps 160 px each for its title and Dock button.
+    local width=(s["view.form"]=="window" and 936-2*160 or 936)/count
     local caption_offset=width>=94 and (19+7)/2 or 0
     if not s["dashboard.pearl.moving"] then
         for index,tab in ipairs(tabs) do

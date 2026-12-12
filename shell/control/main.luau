@@ -9,7 +9,7 @@ local T=kit.tokens
 local function get(name) return ui.resolve_for_check(ui.bind(name)) end
 local popup=get("view.edge")=="top"
 -- The design's control centre: the host gives its width (`Frame::side_width`, 380..520 px) and, without a frame, `cc.sheet` for the floating card's chrome.
-local sheet=not popup and get("cc.sheet")
+local sheet=not popup and get("cc.sheet") and get("view.form")~="window" -- a window has no card chrome (D1 section 5)
 local width=get("view.width")
 local wide=not popup and type(width)=="number" and width>0 and width
 local W,PAD,GAP=popup and 410 or (wide or reg.layout.width),popup and 15 or T.spacing.xl,popup and 12 or T.spacing.sm
@@ -30,6 +30,9 @@ local TAB_OF={network="connect",bluetooth="connect",vpn="connect",audio="sound",
 local TAB_PAGE={connect="network",sound="audio",system="battery",alerts="notifications"}
 local HOME_TAB="connect" -- the overview (`home`, where the dock opens) is the Connect tab; the host feeds it the network page's data
 local window=get("view.form")=="window"
+-- A window's header (title and Dock button) is the status row on the tabs and its own row over every other page.
+local Header=require("../ui/components/window-header")
+local HEAD_ROW=window and not popup and HEAD+GAP or 0
 local tabbed=not popup and (page=="home" or (page=="detail" and detail_id~="session" and detail_id~="updates"))
 local tab=tabbed and (page=="detail" and TAB_OF[detail_id] or HOME_TAB) or nil
 -- The dock is as tall as its content (about 580 px) and no taller than the frame; a window takes the tile's height.
@@ -364,13 +367,16 @@ local function quick_row()
     return {ui.Row(row),QUICK_H}
 end
 local function status_row()
-    local status_w=INNER-3*HEAD-3*STATUS_GAP
+    local title=window and ui.tr("bead.panel.control-window-title")
+    -- In a window: the title, a gap, the battery, the three tools and the Dock button.
+    local status_w=window and INNER-4*HEAD-6*STATUS_GAP-T.spacing.sm-Header.title_width(title) or INNER-3*HEAD-3*STATUS_GAP
     local estimate=get("cc.battery_estimate")
     -- QML: glyph 15 pt, percentage 10 pt medium, estimate 9 pt muted, 5 px apart
     local percent=get("cc.battery")
     local pct,note=T.text.caption*4/3,(T.text.caption-1)*4/3
     local pct_w=textw(percent,pct)
-    return {ui.Row{id="status",width=INNER,height=HEAD,gap=STATUS_GAP,align="center",
+    if window and textw(estimate,note)>status_w-27-pct_w-5 then estimate="" end
+    local parts={
         kit.Button{id="battery-status",width=status_w,height=HEAD,padding=0,fill="transparent",hover_fill="transparent",
             aria_label=ui.tr("bead.panel.control-battery-details"),on_activate=views.battery and ui.action("detail","battery") or nil,
             ui.Row{id="battery-row",width=status_w,height=HEAD,gap=5,align="center",
@@ -379,7 +385,11 @@ local function status_row()
                 estimate~="" and ui.Text{id="battery-estimate",text=estimate,width=status_w-27-pct_w-5,height=24,font_size=note,color="onSurfaceVariant"} or nil}},
         tool("edit","edit",ui.tr("bead.panel.control-edit"),ui.action("begin",table.concat(order,",")),page=="edit"),
         tool("settings","settings",ui.tr("bead.panel.control-settings"),ui.action("cc.do","open:settings")),
-        tool("power","power_settings_new",ui.tr("bead.panel.control-power"),views.session and ui.action("view.open","session") or nil,false)},HEAD}
+        tool("power","power_settings_new",ui.tr("bead.panel.control-power"),views.session and ui.action("view.open","session") or nil,false)}
+    if window then
+        return {Header.Header{width=INNER,gap=STATUS_GAP,title=title,edge="right",ui.Box{width=T.spacing.sm,height=1,shrink=0},table.unpack(parts)},HEAD}
+    end
+    return {ui.Row{id="status",width=INNER,height=HEAD,gap=STATUS_GAP,align="center",table.unpack(parts)},HEAD}
 end
 -- The tab strip in the dashboard's pearl style: the label, accent when selected, and the pearl under it.
 local TABS={{id="connect",label="bead.panel.control-tab-connect"},{id="sound",label="bead.panel.control-tab-sound"},
@@ -638,7 +648,7 @@ local function detail()
         local count=ui.model_count(model)
         if count>0 then
             local row_h,gap=ROW,T.spacing.xs
-            local used=TOP+PAD+(#items+3)*GAP+buttons[2]+system[2]
+            local used=TOP+PAD+HEAD_ROW+(#items+3)*GAP+buttons[2]+system[2]
             for _,item in ipairs(items) do used=used+item[2] end
             local fit=DOCK_H-used
             local list_h=math.min(count*(row_h+gap)-gap,math.max(row_h,fit))
@@ -683,8 +693,8 @@ else body,content=detail() end
 local height=popup and math.min(max,content+TOP+PAD) or DOCK_H
 if not tabbed then
     local inner,inner_height=body,content
-    if content+TOP+PAD>height then
-        inner_height=height-TOP-PAD
+    if content+TOP+PAD+HEAD_ROW>height then
+        inner_height=height-TOP-PAD-HEAD_ROW
         inner=ui.Scroll{id="scroll",scrollbar=false,scroll=ui.bind("cc.scroll"),width=INNER,height=inner_height,body}
     end
     if wide then
@@ -694,6 +704,7 @@ if not tabbed then
         if offset>0 then inner=ui.Column{id="slide",width=INNER,height=inner_height,padding_left=offset,shrink=0,inner} end
     end
     children={inner}
+    if HEAD_ROW>0 then table.insert(children,1,Header.Header{width=INNER,title=ui.tr("bead.panel.control-window-title"),edge="right"}) end
 end
 -- The sheet slides in its whole width from the right edge, no fade (the AI sidebar's card, and the cold fallback it replaces mid-slide); the duration is the panel profile's, panel views author none.
 -- Docked: the frame drawer (fillets come from the chrome); window: flush and square, the compositor draws the border.
@@ -702,6 +713,8 @@ local panel={id="control-center",edge=get("view.edge"),open=ui.bind("panel.open"
     gap=GAP,radius=window and 0 or T.radii.medium,fill="surface",
     -- Lacquer sheet (locked 2026-11-17): a 1 px rim, a lit top edge and a short contact shadow on the floating card.
     border_width=sheet and 1 or nil,border_color=sheet and ui.alpha("onSurface",.05) or nil,shadow=sheet and {blur=4,spread=0,dy=1,alpha=.6} or nil}
+-- A window has no shadow either (a Panel's default): the buffer is exactly the window.
+if window then panel.shadow=false end
 for _,child in ipairs(children) do table.insert(panel,child) end
 if sheet then table.insert(panel,ui.Box{id="lit-edge",position="absolute",left=T.radii.medium*.6,right=T.radii.medium*.6,top=0,height=1,fill=ui.alpha("surfaceBright",.6)}) end
 return kit.Panel(panel)

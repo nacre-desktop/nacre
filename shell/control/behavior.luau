@@ -25,6 +25,8 @@ local behavior={stores={
     close=function(s) s["panel.open"]=false s["network.secret"]="" s["bluetooth.secret"]="" end,
     -- The control-center runtime authorizes and handles this host action (verb:source[:argument]).
     ["cc.do"]=function(_) end,
+    -- The window header's Dock button (ui/components/window-header.luau); the host docks the window.
+    ["view.dock"]=function(_) end,
     -- Every page change alternates `cc.flip`, which the view turns into the 220 ms slide (also set by the host).
     page=function(s,name) s["network.secret"]="" s["bluetooth.secret"]="" s["cc.page"]=name s["cc.drag"]="" s["cc.scroll"]=0 s["cc.flip"]=1-s["cc.flip"] end,
     detail=function(s,id)

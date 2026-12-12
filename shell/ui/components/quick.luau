@@ -52,7 +52,7 @@ return ui.component("LauncherQuick",{},function(_)
     for _,id in ipairs(M.quick_order) do
         if by_id[id] then table.insert(controls,row(by_id[id])) end
     end
-    return kit.Card{id="quick",position="absolute",right=S.xl,top=M.quick_top,width=M.quick_width,height=M.quick_height,
+    return kit.Card{id="quick",position="absolute",right=S.xl,top=M.quick_top+(M.window() and M.window_header or 0),width=M.quick_width,height=M.quick_height,
         padding=pad,gap=0,radius=0,fill="transparent",
         ui.Box{id="edge",position="absolute",left=0,top=0,width=1,height=M.quick_height,fill=ui.alpha("onSurface",.07)},
         ui.Text{id="title",text=ui.tr("bead.launcher.quick-title"),font_size=body,height=S.xl,color="onSurface"},

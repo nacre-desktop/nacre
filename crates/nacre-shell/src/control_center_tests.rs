@@ -1646,6 +1646,57 @@ fn session_page_matches_goldens() -> bead_test::Result<()> {
     Ok(())
 }
 
+/// D1 sections 5 and 9: the control centre as a window, at its 400 x 480 minimum and taller. On the tabs its header
+/// is the status row (title, battery, Edit, Settings, Power, Dock) and the tab body takes the height; on another
+/// page the header is a row of its own over the page.
+#[test]
+fn control_centre_window_header_is_its_status_row_on_the_tabs() -> bead_test::Result<()> {
+    let model = |page: &str| {
+        let mut out = base();
+        out.insert("cc.page".into(), Value::Text(page.into()));
+        out.insert("cc.battery".into(), Value::Text("87%".into()));
+        out.insert(
+            "cc.battery_estimate".into(),
+            Value::Text("3 h 20 min left".into()),
+        );
+        // A window draws no card chrome, even when the host also says no-border card.
+        out.insert("cc.sheet".into(), Value::Bool(true));
+        out
+    };
+    crate::headless::panel_stage_tests::header(
+        "control",
+        "control/main.luau",
+        "control-center",
+        "bead.panel.control-window-title",
+        &[(400., 480.), (400., 760.)],
+        |_| model("home"),
+        &BTreeMap::new(),
+        |h| {
+            let ids = node_ids(h);
+            assert!(!ids.iter().any(|i| i == "control-center.status"), "{ids:?}");
+            for tool in ["battery-status", "edit", "settings", "power"] {
+                let id = format!("control-center.window-header.{tool}");
+                assert!(ids.contains(&id), "{id} in {ids:?}");
+            }
+            assert!(ids.iter().any(|i| i.contains("tab-strip")), "{ids:?}");
+            crate::icon_centre_tests::assert_buttons(h, 1., false).unwrap();
+        },
+    )?;
+    crate::headless::panel_stage_tests::header(
+        "control-edit",
+        "control/main.luau",
+        "control-center",
+        "bead.panel.control-window-title",
+        &[(400., 480.)],
+        |_| model("edit"),
+        &BTreeMap::new(),
+        |h| {
+            let ids = node_ids(h);
+            assert!(ids.iter().any(|i| i.contains(".slot-1")), "{ids:?}");
+        },
+    )
+}
+
 /// The no-border control centre: the overview and a detail page in the 480 px card, with the "Control centre"
 /// chip that returns to the overview (the frame drawer has the same layout without the card chrome).
 #[test]

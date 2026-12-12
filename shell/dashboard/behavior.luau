@@ -23,10 +23,13 @@ return {stores={
     ["dashboard.customize"]=false,["dashboard.state"]="unavailable",["dashboard.progress"]=0,["dashboard.progress.sweep"]=0,["dashboard.minutes"]=25,
 },actions={close=function(s) s["panel.open"]=false end,
     ["dashboard.do"]=function(_) end,
+    -- The window header's Dock button (ui/components/window-header.luau); the host docks the window.
+    ["view.dock"]=function(_) end,
     ["dashboard.select"]=function(s,id)
         local tabs=s["dashboard.tabs"]
         local count=math.max(1,#tabs)
-        local width=936/count
+        -- The strip main.luau draws: a window's header keeps 160 px each for its title and Dock button.
+        local width=(s["view.form"]=="window" and 936-2*160 or 936)/count
         local caption_offset=width>=94 and (19+7)/2 or 0
         if not s["dashboard.pearl.moving"] then
             for index,tab in ipairs(tabs) do

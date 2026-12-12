@@ -75,6 +75,35 @@ fn launcher_window_keeps_its_layout_in_a_scroll_stage_below_its_minimum() -> Res
     )
 }
 
+/// D1 section 5: the launcher as a window at its minimum and at a size that shows the quick card, which starts
+/// under the header.
+#[test]
+fn launcher_window_header_has_its_title_and_a_dock_button() -> Result<()> {
+    super::panel_stage_tests::header(
+        "launcher",
+        "ui/main.luau",
+        "launcher",
+        "bead.launcher.window-title",
+        &[(720., 480.), (1100., 700.)],
+        |_| model("", 0.),
+        &BTreeMap::from([("fixture".into(), root().join("tests/icon.svg"))]),
+        |h| {
+            let rect = |id: &str| {
+                h.session
+                    .view_nodes()
+                    .iter()
+                    .find(|n| n.id == id)
+                    .map(|n| bead::ui::rect(&n.draw))
+            };
+            let header = rect("launcher.window-header.dock").expect("dock");
+            // At 720 px the card is a hidden empty box.
+            if let Some(quick) = rect("launcher.quick").filter(|r| r.h > 0.) {
+                assert!(quick.y >= header.y + header.h, "{quick:?} under {header:?}");
+            }
+        },
+    )
+}
+
 #[test]
 fn files_hint_keeps_first_result_at_the_same_pixel_row() -> Result<()> {
     for scale in [1., 1.5] {

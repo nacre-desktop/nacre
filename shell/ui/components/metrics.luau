@@ -44,6 +44,9 @@ M.quick_icons={
 }
 -- A window's minimum (D1 section 5): narrower or shorter, the panel's scroll stage shows this much.
 M.min_width,M.min_height=720,480
+-- A window's header row (window-header.luau) and the panel's 15 px gap under it, which push the quick card down.
+M.window=function() return ui.resolve_for_check(ui.bind("view.form"))=="window" end
+M.window_header=S.huge+15
 -- A window's given width, at least the minimum; docked, the spec's 1100 within 90 % of the output.
 M.width=function(viewport)
     local given=Panel.given("width")
