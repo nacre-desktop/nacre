@@ -87,7 +87,7 @@ Review the removal plan first, then remove Nacre's files and the packages:
 ```sh
 nacre uninstall --plan
 nacre uninstall --purge
-sudo pacman -Rns $(pacman -Qq | grep -E '^(nacre|orient$)')
+sudo pacman -Rns $(pacman -Qq | grep -E '^(nacre|clasp$|orient$)')
 systemctl --user daemon-reload
 ```
 

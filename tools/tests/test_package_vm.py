@@ -4,6 +4,7 @@ import contextlib
 import importlib.util
 import io
 from pathlib import Path
+import re
 import shlex
 import subprocess
 import sys
@@ -148,6 +149,35 @@ class VMGateTests(unittest.TestCase):
                 "core dump",
             ],
         )
+
+    def test_sessions_start_from_the_installed_login_entry(self):
+        sessions = vm.ROOT / "config/uwsm/sessions"
+        for tier, entry in (
+            ("niri", "nacre-niri-package"),
+            ("hyprland", "nacre-hyprland-package"),
+        ):
+            profile = vm.login_profile(tier).replace(
+                "/usr/share/wayland-sessions/$entry.desktop",
+                str(sessions / (entry + ".desktop")),
+            )
+            # The profile's own lookup, with echo in place of exec and tty1.
+            script = profile.replace('"$(tty)" = /dev/tty1', "x = x").replace(
+                "exec $(", "echo $("
+            )
+            script = script.replace("-e /tmp/start-session", "-n x")
+            ran = subprocess.run(
+                ["bash", "-ec", script], capture_output=True, text=True, check=True
+            )
+            self.assertEqual(ran.stdout.split("\n")[0], "nacre session " + tier)
+        fork = vm.login_profile("nacre-niri")
+        self.assertIn("in nacre-niri-fork;", fork)
+        self.assertNotIn("nacre session", fork)
+
+    def test_package_removal_covers_clasp(self):
+        pattern = vm.PACKAGES.strip("'")
+        names = ["nacre", "nacre-niri", "nacre-session-niri", "clasp", "orient"]
+        self.assertTrue(all(re.search(pattern, name) for name in names))
+        self.assertFalse(re.search(pattern, "claspx") or re.search(pattern, "nacres"))
 
     def test_upgrade_source_is_a_url_or_a_directory(self):
         self.assertEqual(

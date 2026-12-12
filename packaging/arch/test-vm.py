@@ -33,6 +33,15 @@ QEMU = """nice -n 10 qemu-system-x86_64 -machine q35,accel=kvm
 MARKER = "kitty --config NONE -o background=#ff00ff -o foreground=#ff00ff"
 ENVIRONMENT = 'export XDG_RUNTIME_DIR=/run/user/$(id -u); eval "$(systemctl --user show-environment | sed "s/^/export /" )"; '
 
+# The login entries a display manager lists, newest name first (r406 named niri's nacre-niri).
+ENTRIES = {
+    "nacre-niri": "nacre-niri-fork",  # shipped by the nacre-niri compositor package
+    "niri": "nacre-session-niri nacre-niri",
+    "hyprland": "nacre-hyprland",
+}
+# Nacre's own packages; setup installs clasp by name, so -Rns of the rest keeps it.
+PACKAGES = "'^(nacre($|-)|clasp$|orient$)'"
+
 # A file setup seeds once and then leaves to the user (0101: kept when edited).
 USER_EDIT = {
     "nacre-niri": ".config/nacre/niri/custom.kdl",
@@ -144,6 +153,18 @@ def run(command, *args, **kwargs):
         text=True,
         stderr=subprocess.STDOUT,
         **kwargs,
+    )
+
+
+def login_profile(tier):
+    """tty1's ~/.bash_profile: run the installed entry's Exec line, as a display manager does."""
+    return (
+        'if [ -e /tmp/start-session ] && [ "$(tty)" = /dev/tty1 ]; then\n'
+        f"  for entry in {ENTRIES[tier]}; do\n"
+        "    entry=/usr/share/wayland-sessions/$entry.desktop\n"
+        '    [ -e "$entry" ] && exec $(sed -n \'s/^Exec=//p\' "$entry")\n'
+        "  done\n"
+        "fi\n"
     )
 
 
@@ -724,9 +745,7 @@ bootcmd:
                     time.sleep(5)
             finish("inventory")
             # Harness fixtures live outside HOME, apart from this pre-baselined profile.
-            guest(
-                f"printf '%s\\n' 'if [ -e /tmp/start-session ] && [ \"$(tty)\" = /dev/tty1 ]; then exec nacre session {args.tier}; fi' > ~/.bash_profile"
-            )
+            guest("cat > ~/.bash_profile", input=login_profile(args.tier))
             guest("""sudo mkdir -p /etc/systemd/system/getty@tty1.service.d
 printf '[Service]\\nExecStart=\\nExecStart=-/usr/bin/agetty --autologin tester --noclear %%I linux\\n' | sudo tee /etc/systemd/system/getty@tty1.service.d/vm-gate.conf
 """)
@@ -959,11 +978,11 @@ printf '%s\\n' 'Server = https://mirror.osbeck.com/archlinux/$repo/os/$arch' 'Se
             )
             finish("package-removal")
             guest(
-                "pacman -Qq | grep -E '^(nacre($|-)|orient$)' | xargs -r sudo pacman -Rns --noconfirm",
+                f"pacman -Qq | grep -E {PACKAGES} | xargs -r sudo pacman -Rns --noconfirm",
                 timeout=300,
             )
             guest(
-                "pacman -Qq >/tmp/packages-after; ! grep -E '^(nacre($|-)|orient$)' /tmp/packages-after"
+                f"pacman -Qq >/tmp/packages-after; ! grep -E {PACKAGES} /tmp/packages-after"
             )
             finish("leftovers")
             after = inventory("after")

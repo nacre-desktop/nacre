@@ -133,7 +133,7 @@ changed, log out and back in.
 ```sh
 nacre uninstall --plan
 nacre uninstall --purge               # add --purge-data to drop chats and AI/Brain state too
-sudo pacman -Rns $(pacman -Qq | grep -E '^(nacre|orient$)')
+sudo pacman -Rns $(pacman -Qq | grep -E '^(nacre|clasp$|orient$)')
 systemctl --user daemon-reload
 ```
 

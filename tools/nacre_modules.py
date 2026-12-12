@@ -661,7 +661,7 @@ def main(argv, home, root):
         uninstall(home, apply=True, **options)
         print(
             "Removed. Remove the packages, then reload your user units:\n"
-            "  sudo pacman -Rns $(pacman -Qq | grep -E '^(nacre|orient$)')\n"
+            "  sudo pacman -Rns $(pacman -Qq | grep -E '^(nacre|clasp$|orient$)')\n"
             "  systemctl --user daemon-reload"
         )
         return 0
