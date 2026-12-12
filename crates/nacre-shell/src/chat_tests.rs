@@ -1779,6 +1779,40 @@ fn chat_states_match_goldens() -> bead_test::Result<()> {
     Ok(())
 }
 
+/// D1 Addendum B: the chat as a window at its 470 x 480 minimum and at 0.9 and 0.6 of it. Its height is the window's
+/// (`view.height`, at least the minimum), not the screen's.
+#[test]
+fn chat_window_keeps_its_layout_in_a_scroll_stage_below_its_minimum() -> bead_test::Result<()> {
+    let _guard = serial();
+    let (_s, chat) = offline(topic(
+        &[
+            ("u1", "user", "Why does the release build fail on CI?"),
+            (
+                "a1",
+                "assistant",
+                "The linker runs out of memory; limit the job to two.",
+            ),
+        ],
+        state(false, "", None),
+    ));
+    crate::headless::panel_stage_tests::check(
+        "chat",
+        "chat/main.luau",
+        "chat",
+        (WIDTH as f32, WINDOW_MIN_HEIGHT as f32),
+        |size| {
+            let given = f64::from(size.1);
+            let out = chat.project(&stores(&[("view.height", Value::Number(given))]));
+            assert_eq!(
+                out["chat.height"],
+                Value::Number(given.max(WINDOW_MIN_HEIGHT))
+            );
+            out
+        },
+        &BTreeMap::new(),
+    )
+}
+
 #[test]
 fn streaming_at_fifty_tokens_per_second_stays_inside_the_frame_budget() -> bead_test::Result<()> {
     let _guard = serial();

@@ -193,6 +193,8 @@ end
 local exports = {
   stores = {
     ["panel.open"] = false, ["extras.kind"] = "overview", ["extras.windows"] = {},
+    -- Form, given size (0: docked at the spec size) and scroll stage (ui/components/panel.luau).
+    ["view.form"] = "docked", ["view.width"] = 0, ["view.height"] = 0, ["view.stage.x"] = 0, ["view.stage.y"] = 0,
     ["extras.workspaces"] = {}, ["extras.rows"] = {}, ["extras.available"] = true,
     ["extras.per_output"] = false, ["extras.workspace_count"] = 7,
     ["extras.message"] = "", ["extras.query"] = "", ["extras.scroll"] = 0,

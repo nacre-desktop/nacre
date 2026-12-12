@@ -2,6 +2,7 @@
 -- QML launcher detail geometry, expressed with the shared theme scale.
 local T=require("bead.kit").tokens
 local ui=require("bead.ui")
+local Panel=require("./panel")
 local S=T.spacing
 local M={}
 function M.hovered(id)
@@ -41,7 +42,13 @@ M.quick_icons={
     ["actions.controls.night-light"]="bedtime",
     ["actions.controls.stay-awake"]="coffee",
 }
-M.width=function(viewport) return math.min(1100,viewport*.9) end
+-- A window's minimum (D1 section 5): narrower or shorter, the panel's scroll stage shows this much.
+M.min_width,M.min_height=720,480
+-- A window's given width, at least the minimum; docked, the spec's 1100 within 90 % of the output.
+M.width=function(viewport)
+    local given=Panel.given("width")
+    return given and math.max(given,M.min_width) or math.min(1100,viewport*.9)
+end
 M.show=function(viewport,allowed) return M.width(viewport)>=T.icons.hero*30-S.xl-S.hairline and allowed~=false end
 M.content_width=function(viewport,allowed)
     return M.width(viewport)-12-20-152-18-6-(M.show(viewport,allowed) and M.quick_width+M.quick_gap or 0)

@@ -1,1 +1,1 @@
-{"modules":["dashboard/components.luau","bar/pearl.luau"]}
+{"modules":["dashboard/components.luau","bar/pearl.luau","ui/components/panel.luau"]}

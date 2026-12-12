@@ -2,6 +2,8 @@
 return {
   stores = {
     ["view.detached"]=false,["panel.open"] = true, ["launcher.apps"] = {},
+    -- Form, given size (0: docked at the spec size) and scroll stage (components/panel.luau).
+    ["view.form"]="docked", ["view.width"]=0, ["view.height"]=0, ["view.stage.x"]=0, ["view.stage.y"]=0,
     ["launcher.mode"]="apps", ["launcher.error"]="", ["launcher.pending"]=false, ["launcher.icon_placeholder"]=false, ["launcher.result_count"]=0, ["launcher.total_count"]=0,
     ["launcher.rail.scroll"]=0, ["launcher.rail.order"]={}, ["launcher.rail.hidden"]={}, ["launcher.groups"]={},
     ["launcher.selection"] = "", ["launcher.route"] = "apps", ["launcher.engine_route"]="",

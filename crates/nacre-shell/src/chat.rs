@@ -26,6 +26,8 @@ use std::{
 
 /// Default panel width; callers may pass another to `Chat::new`.
 pub const WIDTH: f64 = 470.;
+/// The window form's minimum height (D1 section 5); its minimum width is `WIDTH`.
+const WINDOW_MIN_HEIGHT: f64 = 480.;
 const SANS: &str = "IBM Plex Sans";
 const MONO: &str = "JetBrainsMono Nerd Font";
 const HEARTBEAT: Duration = Duration::from_secs(10);
@@ -837,6 +839,12 @@ impl Chat {
             Some(Value::Text(s)) => s.clone(),
             _ => String::new(),
         };
+        // Window form (D1 section 5): the window's height, at least its minimum (below it the view's scroll stage
+        // shows the minimum). Docked (0), the height follows the screen as below.
+        let window_height = match stores.get("view.height") {
+            Some(Value::Number(h)) if *h > 0. => Some(h.max(WINDOW_MIN_HEIGHT)),
+            _ => None,
+        };
         let wake = self.waker();
         let mut out = BTreeMap::new();
         out.insert("chat.missing".into(), Value::Bool(self.missing()));
@@ -1043,7 +1051,9 @@ impl Chat {
             let scale = self.transcript.borrow().style().scale.clone();
             let preferred = (f64::from(st.viewport.1) - 150.)
                 .clamp(105. * f64::from(scale.xs), 202.5 * f64::from(scale.xs));
-            let height = preferred.min((f64::from(st.viewport.1) - 2. * self.metrics.edge).max(1.));
+            let height = window_height.unwrap_or(
+                preferred.min((f64::from(st.viewport.1) - 2. * self.metrics.edge).max(1.)),
+            );
             out.insert("chat.height".into(), number(height));
             out.insert("chat.edge".into(), number(self.metrics.edge));
             out.insert("chat.button".into(), number(self.metrics.button));
@@ -1083,7 +1093,8 @@ impl Chat {
         let meter = transcript.meter();
         let scale = transcript.style().scale.clone();
         let unit = f64::from(scale.xs);
-        let height = (f64::from(st.viewport.1) - 150.).clamp(105. * unit, 202.5 * unit);
+        let height = window_height
+            .unwrap_or((f64::from(st.viewport.1) - 150.).clamp(105. * unit, 202.5 * unit));
         let bottom = height - m.edge;
         let composer_h = meter.height(&draft, SANS, m.body, m.inner - 2. * scale.md) as f64
             + 2. * f64::from(scale.md);

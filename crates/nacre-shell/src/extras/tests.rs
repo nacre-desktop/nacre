@@ -2568,6 +2568,30 @@ fn extras_goldens() -> bead_test::Result<()> {
     }
     Ok(())
 }
+/// D1 Addendum B: the palette as a window at its 860 x 562 minimum and at 0.9 and 0.6 of it.
+#[test]
+fn palette_window_keeps_its_layout_in_a_scroll_stage_below_its_minimum() -> bead_test::Result<()> {
+    let rows = [
+        ("settings", "Open Nacre Settings", "settings"),
+        ("files", "Open files…", "folder_open"),
+    ]
+    .map(|(id, name, icon)| json!({"id":id,"name":name,"description":"Action","icon":icon,"kind":"action"}))
+    .to_vec();
+    crate::headless::panel_stage_tests::check(
+        "palette",
+        "extras/main.luau",
+        "extras",
+        (860., 562.),
+        |_| {
+            BTreeMap::from([
+                ("panel.open".into(), Value::Bool(true)),
+                ("extras.kind".into(), Value::Text("palette".into())),
+                ("extras.rows".into(), Value::list(rows.clone())),
+            ])
+        },
+        &BTreeMap::new(),
+    )
+}
 /// Twelve distinct 320x200 gradients stand in for the catalogue's thumbnails.
 fn strand_thumbnails(dir: &std::path::Path, count: usize) -> BTreeMap<String, std::path::PathBuf> {
     std::fs::create_dir_all(dir).unwrap();

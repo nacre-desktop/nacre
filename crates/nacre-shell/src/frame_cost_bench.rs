@@ -78,9 +78,7 @@ fn scenes() -> Vec<(&'static str, Scene)> {
                     &colors,
                 )
             })
-            .expect("dashboard runtime")
-            .with_panel_geometry(1920., 1200.)
-            .expect("dashboard geometry");
+            .expect("dashboard runtime");
     let launcher = crate::reload::Runtime::new(harness("ui/main.luau", BTreeMap::new()).session)
         .with_frame(
             crate::placement::Attachment::Attached(bead::core::Edge::Bottom),

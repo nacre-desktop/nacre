@@ -318,7 +318,7 @@ fn tab_navigation_keeps_runtime_open_and_releases_previous_page_sources() -> Res
             .session
             .resource_counts()
             .split_whitespace()
-            .any(|part| part == "sources=13")
+            .any(|part| part == "sources=14")
     );
     assert_eq!(
         runtime.session.stores.get("panel.open"),
@@ -1094,13 +1094,13 @@ fn dashboard_pages_have_deterministic_pixels_and_only_navigation_actions() -> Re
                     .split_whitespace()
                     .any(|part| part
                         == if page == Page::Today {
-                            "sources=13"
+                            "sources=14"
                         } else if page == Page::Weather {
-                            "sources=28"
+                            "sources=29"
                         } else if page == Page::Media {
-                            "sources=9"
+                            "sources=10"
                         } else {
-                            "sources=8"
+                            "sources=9"
                         }),
                 "selected-page modules and image snapshots remain lazy: {}",
                 h.session.resource_counts()
@@ -1196,6 +1196,20 @@ fn dashboard_light_card_matches_golden() -> Result<()> {
         )?;
     }
     Ok(())
+}
+
+/// D1 Addendum B: the dashboard as a window at its 984 x 650 minimum and at 0.9 and 0.6 of it.
+#[test]
+fn dashboard_window_keeps_its_layout_in_a_scroll_stage_below_its_minimum() -> Result<()> {
+    let model = view(Page::System, fixture("system"), Some(fixture("updates"))).project();
+    crate::headless::panel_stage_tests::check(
+        "dashboard",
+        "dashboard/system/main.luau",
+        "dashboard",
+        (984., 650.),
+        |_| model.clone(),
+        &BTreeMap::new(),
+    )
 }
 
 #[test]

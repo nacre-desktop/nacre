@@ -1,1 +1,1 @@
-{"modules":["ui/components/empty-state.luau","bar/pearl.luau"]}
+{"modules":["ui/components/empty-state.luau","bar/pearl.luau","ui/components/panel.luau"]}

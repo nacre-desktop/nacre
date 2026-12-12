@@ -2454,16 +2454,20 @@ fn every_panel_follows_one_motion_rule_out_of_the_frame() -> Result<()> {
                 }
                 continue;
             }
-            // The standalone sound view only tests load; the sound popout is sound/core.luau.
-            if !name.ends_with(".luau") || name == "sound/main.luau" {
+            // The standalone sound view only tests load; the sound popout is sound/core.luau. The panel apps' shared
+            // root passes their own props to kit.Panel, so they are checked where they call it (`Panel.Panel`).
+            if !name.ends_with(".luau")
+                || name == "sound/main.luau"
+                || name == "ui/components/panel.luau"
+            {
                 continue;
             }
             let text = std::fs::read_to_string(&path)?;
-            if !text.contains("kit.Panel") {
+            if !text.contains(".Panel{") && !text.contains(".Panel(") {
                 continue;
             }
             let ids: Vec<&str> = text
-                .match_indices("kit.Panel{id=\"")
+                .match_indices(".Panel{id=\"")
                 .filter_map(|(at, start)| text[at + start.len()..].split('"').next())
                 .collect();
             if EXCLUDED

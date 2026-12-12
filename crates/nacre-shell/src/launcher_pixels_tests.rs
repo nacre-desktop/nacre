@@ -24,33 +24,49 @@ fn harness_in(query: &str, scroll: f64, scale: f32, palette: &Path) -> Result<Ha
         return Err("reference bundle requires explicit golden capture".into());
     }
     let root = selected.map(PathBuf::from).unwrap_or_else(root);
-    let rows=(0..320).map(|i|serde_json::json!({"id":format!("app-{i}"),"name":format!("Example application {i}"),"description":format!("Description {i}"),"icon":"fixture","selected":i==0,"disabled":i%3==2,"favorite":i%7==0,"favoriteId":format!("app-{i}"),"emoji":if i%4==0 {"A"}else{""}})).collect();
     Harness::load_with_icons(
         &root,
         Path::new("ui/main.luau"),
         palette,
-        BTreeMap::from([
-            ("launcher.apps".into(), Value::list(rows)),
-            ("launcher.groups".into(), crate::launcher::fixture_groups()),
-            ("launcher.result_count".into(), Value::Number(320.)),
-            ("launcher.search.text".into(), Value::Text(query.into())),
-            ("launcher.scroll.y".into(), Value::Number(scroll)),
-            (
-                "launcher.quick".into(),
-                Value::list(vec![
-                    serde_json::json!({"id":"actions.controls.dnd","label":"Do not disturb","reason":"Silence notification popups","status":"Off","icon":"notifications","on":false,"enabled":true}),
-                    serde_json::json!({"id":"actions.controls.night-light","label":"Night light","reason":"Make the screen warmer","status":"On","icon":"nightlight","on":true,"enabled":true}),
-                    serde_json::json!({"id":"actions.controls.stay-awake","label":"Stay awake","reason":"Prevent automatic sleep","status":"Off","icon":"coffee","on":false,"enabled":true}),
-                ]),
-            ),
-            ("launcher.updates.count".into(), Value::Number(7.)),
-        ]),
+        model(query, scroll),
         Config {
             width: 1920,
             height: 1200,
             scale,
         },
         BTreeMap::from([("fixture".into(), root.join("tests/icon.svg"))]),
+    )
+}
+fn model(query: &str, scroll: f64) -> BTreeMap<String, Value> {
+    let rows=(0..320).map(|i|serde_json::json!({"id":format!("app-{i}"),"name":format!("Example application {i}"),"description":format!("Description {i}"),"icon":"fixture","selected":i==0,"disabled":i%3==2,"favorite":i%7==0,"favoriteId":format!("app-{i}"),"emoji":if i%4==0 {"A"}else{""}})).collect();
+    BTreeMap::from([
+        ("launcher.apps".into(), Value::list(rows)),
+        ("launcher.groups".into(), crate::launcher::fixture_groups()),
+        ("launcher.result_count".into(), Value::Number(320.)),
+        ("launcher.search.text".into(), Value::Text(query.into())),
+        ("launcher.scroll.y".into(), Value::Number(scroll)),
+        (
+            "launcher.quick".into(),
+            Value::list(vec![
+                serde_json::json!({"id":"actions.controls.dnd","label":"Do not disturb","reason":"Silence notification popups","status":"Off","icon":"notifications","on":false,"enabled":true}),
+                serde_json::json!({"id":"actions.controls.night-light","label":"Night light","reason":"Make the screen warmer","status":"On","icon":"nightlight","on":true,"enabled":true}),
+                serde_json::json!({"id":"actions.controls.stay-awake","label":"Stay awake","reason":"Prevent automatic sleep","status":"Off","icon":"coffee","on":false,"enabled":true}),
+            ]),
+        ),
+        ("launcher.updates.count".into(), Value::Number(7.)),
+    ])
+}
+
+/// D1 Addendum B: the launcher as a window at its 720 x 480 minimum and at 0.9 and 0.6 of it.
+#[test]
+fn launcher_window_keeps_its_layout_in_a_scroll_stage_below_its_minimum() -> Result<()> {
+    super::panel_stage_tests::check(
+        "launcher",
+        "ui/main.luau",
+        "launcher",
+        (720., 480.),
+        |_| model("", 0.),
+        &BTreeMap::from([("fixture".into(), root().join("tests/icon.svg"))]),
     )
 }
 

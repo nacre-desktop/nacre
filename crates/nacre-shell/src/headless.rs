@@ -8,6 +8,9 @@ mod launcher_form_view_tests;
 #[path = "launcher_pixels_tests.rs"]
 mod launcher_pixels_tests;
 #[cfg(test)]
+#[path = "panel_stage_tests.rs"]
+pub(crate) mod panel_stage_tests;
+#[cfg(test)]
 #[path = "service_views_tests.rs"]
 mod service_views_tests;
 #[cfg(test)]
