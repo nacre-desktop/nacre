@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 
 # Clasp 0.1.0, reviewed by the Bead lead.
-SOURCE = "29d9c75b1ef76cefa02ef2b4e453b88165da2a44"
+SOURCE = "3da9156bad4ecd19d2c5dbf9fa73866a9d063c25"
 URL = "https://github.com/nacre-desktop/clasp.git"
 
 
