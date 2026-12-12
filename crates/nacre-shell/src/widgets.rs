@@ -870,6 +870,7 @@ pub(crate) fn canvas_spec_with_root(
     fallback.motion = None;
     let cold = fallback.clone();
     Ok(PanelSpec {
+        app: None,
         position: Some(
             crate::placement::Frame::default().positioner(crate::placement::Attachment::Popout),
         ),

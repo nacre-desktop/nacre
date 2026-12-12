@@ -2707,6 +2707,7 @@ pub fn panel(
         }
     }
     Ok(bead::wayland::PanelSpec {
+        app: None,
         position: Some(if kind == Kind::Wallpaper {
             // Strand lies over the frame's whole opening (no-border: everything under the bar), never inside a
             // card's insets: centred in the inset viewport it sat 13 px in from the left edge, cut off at the right.

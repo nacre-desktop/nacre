@@ -369,6 +369,7 @@ pub fn spec(
         })
     };
     Ok(bead::wayland::PanelSpec {
+        app: None,
         position: Some(crate::placement::Frame::default().positioner(attachment)),
         engages_decorations: true,
         overlay: false,

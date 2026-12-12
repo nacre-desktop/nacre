@@ -284,6 +284,7 @@ pub fn panel(
     crate::placement::grow_fallback(&mut fallback);
     let cold = fallback.clone();
     Ok(bead::wayland::PanelSpec {
+        app: None,
         position: Some(crate::placement::Frame::default().positioner(
             crate::placement::Attachment::Attached(bead::core::Edge::Bottom),
         )),

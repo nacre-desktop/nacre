@@ -9383,6 +9383,10 @@ impl SceneSource for Runtime {
             | UiEvent::CanvasTranslate { .. }
             | UiEvent::CompanionAction { .. }
             | UiEvent::CompanionMotionAction { .. }
+            // B0518 app groups: no view sets `app` yet, so these never arrive.
+            | UiEvent::PanelOpened { .. }
+            | UiEvent::PanelClosed { .. }
+            | UiEvent::CompanionView { .. }
             | UiEvent::HostModel(_)
             | UiEvent::ShellHidden(_)
             | UiEvent::LivePalette(_)

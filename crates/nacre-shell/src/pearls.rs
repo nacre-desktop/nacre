@@ -706,6 +706,7 @@ pub fn guide_spec(colors: &Palette) -> Result<PanelSpec, Box<dyn Error>> {
         _ => std::env::var_os("NIRI_SOCKET").is_none(),
     };
     Ok(PanelSpec {
+        app: None,
         position: Some(Arc::new(|scene, _, output| guide_origin(scene, output))),
         engages_decorations: false,
         overlay: false,

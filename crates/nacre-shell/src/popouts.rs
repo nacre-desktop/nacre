@@ -71,6 +71,7 @@ pub fn calendar(
     }
     let cold = fallback.clone();
     Ok(PanelSpec {
+        app: None,
         position: Some(
             crate::placement::Frame::default().positioner(crate::placement::Attachment::Popout),
         ),
@@ -132,6 +133,7 @@ pub fn collection_switcher(
     }
     let cold = fallback.clone();
     Ok(PanelSpec {
+        app: None,
         position: Some(
             crate::placement::Frame::default().positioner(crate::placement::Attachment::Popout),
         ),
@@ -234,6 +236,7 @@ pub(crate) fn core_sound_with_root(
     }
     let cold = fallback.clone();
     Ok(PanelSpec {
+        app: None,
         position: Some(
             crate::placement::Frame::default().positioner(crate::placement::Attachment::Popout),
         ),
@@ -303,6 +306,7 @@ pub fn session(
     }
     let cold = fallback.clone();
     Ok(PanelSpec {
+        app: None,
         position: Some(
             crate::placement::Frame::default().positioner(crate::placement::Attachment::Popout),
         ),
@@ -445,6 +449,7 @@ fn status_at_root_mode(
     }
     let cold = fallback.clone();
     Ok(PanelSpec {
+        app: None,
         position: Some(
             crate::placement::Frame::default().positioner(crate::placement::Attachment::Popout),
         ),
@@ -594,6 +599,7 @@ pub fn chat(
     crate::placement::grow_fallback(&mut fallback);
     let cold = fallback.clone();
     Ok(PanelSpec {
+        app: None,
         position: Some(crate::placement::Frame::default().positioner(
             crate::placement::Attachment::Attached(bead::core::Edge::Left),
         )),
@@ -671,6 +677,7 @@ pub fn control_center(
     // The real body is as tall as the framed viewport; a 300 px card would jump at the hand-over.
     let sized = fallback.clone();
     Ok(PanelSpec {
+        app: None,
         position: Some(
             crate::placement::Frame::default()
                 .positioner(crate::placement::Attachment::ControlCenter),
@@ -790,6 +797,7 @@ fn notification_panel(
     }
     let cold = fallback.clone();
     Ok(PanelSpec {
+        app: None,
         position: Some(
             crate::placement::Frame::default().positioner(crate::placement::Attachment::Popout),
         ),

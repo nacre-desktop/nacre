@@ -53,6 +53,7 @@ fn spec(owner: Owner, style: Style, geometry: Geometry, interactive: bool) -> Pa
     let cold = fallback.clone();
     let entry = geometry.entry;
     PanelSpec {
+        app: None,
         position: geometry.position,
         engages_decorations: false,
         overlay: false,
