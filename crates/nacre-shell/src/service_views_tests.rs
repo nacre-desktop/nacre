@@ -5633,3 +5633,247 @@ fn a_notification_count_change_reruns_no_bar_luau() -> Result<()> {
     );
     Ok(())
 }
+
+/// The owner's coexistence rules for every ordered pair of the dashboard, the control centre, the AI sidebar,
+/// the launcher and a popout: the shell's half. Bead stacks the panels, hands the keyboard on, owns the one
+/// outside-click catcher and draws the frames (its B0518 and B0519 suites; Platform's capture checks them on a
+/// compositor). What the shell must do for those to hold is asserted here against the real routes and the real
+/// bar runtime: every key addresses its own panel only, the shell never closes or even messages one panel
+/// because another opened or closed, and it keeps the whole open set.
+mod panel_pairs {
+    use super::*;
+    use bead::wayland::{CommandContext, Remote, SceneSource, UiEvent};
+    use std::sync::{Arc, Mutex};
+
+    /// (name, view, the key or IPC route that toggles it)
+    type Panel = (
+        &'static str,
+        &'static str,
+        (&'static str, &'static str, &'static [&'static str]),
+    );
+    const PANELS: [Panel; 5] = [
+        (
+            "dashboard",
+            "dashboard-today",
+            ("drawers", "toggle", &["dashboard"]),
+        ),
+        ("control", "control", ("drawers", "toggle", &["right"])),
+        ("chat", "chat", ("drawers", "toggle", &["left"])),
+        ("launcher", "launcher", ("nacre", "launcher", &[""])),
+        (
+            "popout",
+            "calendar",
+            ("nacre", "popout", &["calendar", "100"]),
+        ),
+    ];
+    const POPOUT: &str = "calendar";
+
+    struct Desk {
+        runtime: crate::reload::Runtime,
+        events: Arc<Mutex<Vec<UiEvent>>>,
+        gate: Arc<crate::shell_control::Gate>,
+        woken: Arc<std::sync::atomic::AtomicU32>,
+        /// The popout Bead shows (its resident panel), which it reports with every command.
+        popout: bool,
+    }
+    impl Desk {
+        fn new() -> Result<Self> {
+            use bead::wayland::ShellControl;
+            let gate = crate::shell_control::Gate::new();
+            let woken = Arc::new(std::sync::atomic::AtomicU32::new(0));
+            let counter = woken.clone();
+            gate.watch(Box::new(move || {
+                counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }));
+            let mut runtime = crate::reload::Runtime::new(calendar(2024, 2, 1, 1.)?.session)
+                .with_launcher_trigger(Default::default())?
+                .with_popout_trigger()?
+                .with_groups(gate.groups());
+            let events = Arc::new(Mutex::new(Vec::new()));
+            runtime.services(routed(&events));
+            events.lock().unwrap().clear();
+            Ok(Self {
+                runtime,
+                events,
+                gate,
+                woken,
+                popout: false,
+            })
+        }
+        /// What a panel's key asks for: (the view it addresses, "open" | "toggle" | "close" | "model").
+        fn key(&mut self, panel: Panel) -> Result<Vec<(String, &'static str)>> {
+            let (_, _, (target, method, args)) = panel;
+            let args: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
+            let call = crate::commands::from_strings(target.into(), method.into(), &args)?;
+            let call = crate::commands::map_views(call)
+                .map_err(|reply| format!("{:?}", reply.error.map(|error| error.message)))?;
+            // Routes the command map hands straight to Bead, which resolves the view, then its app's group.
+            if call.target == "bead.panel" {
+                let view = call.args[0].as_str().unwrap_or_default().to_owned();
+                let kind = if call.method == "toggle" {
+                    "toggle"
+                } else {
+                    "open"
+                };
+                return Ok(vec![(view, kind)]);
+            }
+            let (reply, received) = std::sync::mpsc::sync_channel(1);
+            self.events.lock().unwrap().clear();
+            self.runtime.stage(UiEvent::Remote(Arc::new(Remote {
+                call,
+                reply,
+                context: CommandContext {
+                    panel_open: self.popout,
+                    panel_configured: true,
+                    panel_view: Some(POPOUT.into()),
+                    hidden: false,
+                },
+            })))?;
+            let reply = received.recv_timeout(std::time::Duration::from_secs(1))?;
+            assert!(reply.error.is_none(), "{:?}", reply.error);
+            let events = std::mem::take(&mut *self.events.lock().unwrap());
+            Ok(events.into_iter().filter_map(effect).collect())
+        }
+        /// What Bead tells the bar once the panel is open or closed.
+        fn bead(&mut self, panel: Panel, open: bool) -> Result<()> {
+            let view = panel.1.to_owned();
+            let event = match (panel.0 == "popout", open) {
+                (true, true) => UiEvent::PanelSelected(view),
+                (true, false) => UiEvent::PanelDismissed,
+                (false, true) => UiEvent::PanelOpened { view },
+                (false, false) => UiEvent::PanelClosed { view },
+            };
+            if panel.0 == "popout" {
+                self.popout = open;
+            }
+            use bead::wayland::ShellControl;
+            let before = (
+                self.woken.load(std::sync::atomic::Ordering::SeqCst),
+                self.gate.decoration_variant(),
+            );
+            self.events.lock().unwrap().clear();
+            let scene = self.runtime.stage(event)?;
+            // Rule 6, the shell's half: a panel opening or closing redraws no bar, wakes no frame watcher,
+            // changes no frame art and sends no panel anything.
+            assert!(scene.is_none(), "{}: the bar redrew", panel.0);
+            let after = (
+                self.woken.load(std::sync::atomic::Ordering::SeqCst),
+                self.gate.decoration_variant(),
+            );
+            assert_eq!(before, after, "{}: the frame was rebuilt", panel.0);
+            let sent = std::mem::take(&mut *self.events.lock().unwrap());
+            assert!(sent.is_empty(), "{}: the shell sent {sent:?}", panel.0);
+            Ok(())
+        }
+        fn open_groups(&self) -> Vec<String> {
+            let mut open = self.gate.groups().open();
+            open.sort();
+            open
+        }
+    }
+    /// The view an event addresses and what it asks of it; `None` for events that address no panel.
+    fn effect(event: UiEvent) -> Option<(String, &'static str)> {
+        Some(match event {
+            UiEvent::CompanionSelect { view, toggle, .. } => {
+                (view, if toggle { "toggle" } else { "open" })
+            }
+            UiEvent::CompanionView { view, event } => match *event {
+                UiEvent::CompanionVisibility(false) => (view, "close"),
+                UiEvent::CompanionModel(_) => (view, "model"),
+                other => panic!("{view}: {other:?}"),
+            },
+            // Unaddressed transactions are the resident panel's: Bead opens its default view (the launcher, in
+            // its own group) and closes only the popout.
+            UiEvent::CompanionVisibility(true) => ("launcher".into(), "open"),
+            UiEvent::CompanionVisibility(false) => (POPOUT.into(), "close"),
+            UiEvent::CompanionModel(_) => (POPOUT.into(), "model"),
+            UiEvent::ShellHidden(Some(false)) => return None,
+            other => panic!("unexpected {other:?}"),
+        })
+    }
+
+    #[test]
+    fn every_ordered_pair_of_panels_coexists() -> Result<()> {
+        // Each app has its own group; the popout stays in Bead's one resident panel.
+        let apps: Vec<_> = PANELS
+            .iter()
+            .map(|panel| crate::popouts::panel_app(panel.1))
+            .collect();
+        assert_eq!(
+            apps,
+            [
+                Some("dashboard"),
+                Some("control"),
+                Some("chat"),
+                Some("bottom"),
+                None
+            ]
+        );
+        for a in PANELS {
+            for b in PANELS.into_iter().filter(|b| b.0 != a.0) {
+                let pair = format!("{} then {}", a.0, b.0);
+                let groups = |open: &[Panel]| {
+                    let mut views: Vec<String> = open
+                        .iter()
+                        .filter(|panel| panel.0 != "popout")
+                        .map(|panel| panel.1.to_owned())
+                        .collect();
+                    views.sort();
+                    views
+                };
+                let mut desk = Desk::new()?;
+                // Open A, then B: each key addresses its own view only, and never closes anything.
+                for (panel, open) in [(a, vec![a]), (b, vec![a, b])] {
+                    let asked = desk.key(panel)?;
+                    assert!(!asked.is_empty(), "{pair}: {} asked nothing", panel.0);
+                    for (view, kind) in &asked {
+                        assert_eq!(view, panel.1, "{pair}: {} addressed {view}", panel.0);
+                        assert_ne!(*kind, "close", "{pair}: {} closed {view}", panel.0);
+                    }
+                    desk.bead(panel, true)?;
+                    // Rules 1 and 5: A stays open beside B, panel or popout.
+                    assert_eq!(desk.open_groups(), groups(&open), "{pair}");
+                    assert_eq!(desk.popout, open.iter().any(|p| p.0 == "popout"), "{pair}");
+                }
+                // Rule 2: Escape closes the focused panel, B, in Bead; the shell keeps A and sends nothing.
+                desk.bead(b, false)?;
+                assert_eq!(desk.open_groups(), groups(&[a]), "{pair}: Escape on B");
+                desk.bead(b, true)?;
+                // Rule 4: A's key closes A only (a toggle of its own view, or its own close).
+                let asked = desk.key(a)?;
+                assert!(!asked.is_empty(), "{pair}: A's key asked nothing");
+                for (view, kind) in &asked {
+                    assert_eq!(view, a.1, "{pair}: A's key addressed {view}");
+                    assert!(
+                        matches!(*kind, "toggle" | "close"),
+                        "{pair}: A's key asked {kind}"
+                    );
+                }
+                desk.bead(a, false)?;
+                assert_eq!(desk.open_groups(), groups(&[b]), "{pair}: A's key");
+                desk.bead(a, true)?;
+                // Rule 3: one outside press closes both in Bead; the shell follows and reopens neither.
+                desk.bead(a, false)?;
+                desk.bead(b, false)?;
+                assert!(desk.open_groups().is_empty() && !desk.popout, "{pair}");
+                // `nacre close` asks for every open panel, each by its own address.
+                desk.bead(a, true)?;
+                desk.bead(b, true)?;
+                let mut closed: Vec<String> = desk
+                    .key(("close", "", ("nacre", "close", &[])))?
+                    .into_iter()
+                    .map(|(view, kind)| {
+                        assert_eq!(kind, "close", "{pair}");
+                        view
+                    })
+                    .collect();
+                closed.sort();
+                let mut expected = groups(&[a, b]);
+                expected.push(POPOUT.into());
+                expected.sort();
+                assert_eq!(closed, expected, "{pair}: nacre close");
+            }
+        }
+        Ok(())
+    }
+}
