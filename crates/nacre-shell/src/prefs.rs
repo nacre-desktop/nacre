@@ -86,6 +86,9 @@ pub struct Prefs {
     pub status_percent: bool,
     /// N0213 `modules`: the default top-bar instances to show; empty shows them all.
     pub bar_modules: Vec<String>,
+    /// `moduleOrder`: the modules' order once Settings moved one; empty keeps every saved place.
+    /// `modules` never orders: an older shell appended a module shown again to its end.
+    pub bar_module_order: Vec<String>,
     /// `interfaceFont`: empty means Nacre's default family (the shell has no monospace; `monoFont` is the terminal's).
     pub interface_font: String,
     /// `textSize` minus Nacre's body size (12): added to every text token.
@@ -247,6 +250,7 @@ impl Prefs {
             status_badges: on("statusBadges"),
             status_percent: flag("statusPercentages").or(flag("batteryPercent")) == Some(true),
             bar_modules: strings(desktop.get("modules"), false),
+            bar_module_order: strings(desktop.get("moduleOrder"), false),
             interface_font: family("interfaceFont"),
             text_offset: size - BODY_SIZE,
             reduce_motion: flag("reduceMotion") == Some(true) || flag("animations") == Some(false),
@@ -379,10 +383,20 @@ impl Prefs {
             (
                 "bar.modules".into(),
                 bead::core::Value::list(
-                    self.bar_modules
-                        .iter()
-                        .map(|m| json!({ "id": m }))
-                        .collect(),
+                    // `at` is a shown module's place in the order; with no shown list, all of it shows.
+                    (if self.bar_modules.is_empty() {
+                        &self.bar_module_order
+                    } else {
+                        &self.bar_modules
+                    })
+                    .iter()
+                    .map(
+                        |m| match self.bar_module_order.iter().position(|o| o == m) {
+                            Some(at) => json!({ "id": m, "at": at + 1 }),
+                            None => json!({ "id": m }),
+                        },
+                    )
+                    .collect(),
                 ),
             ),
         ]
@@ -858,6 +872,26 @@ mod tests {
                 json!({"id": "launcher"}),
                 json!({"id": "clock"}),
                 json!({"id": "wifi"}),
+            ])
+        );
+        // Only `moduleOrder` places a module: each shown one carries its place in it.
+        let ordered = Prefs::decode(
+            &json!({"modules": ["clock", "wifi"], "moduleOrder": ["wifi", "launcher", "clock"]}),
+            &Json::Null,
+        );
+        assert_eq!(
+            ordered.bar_stores()["bar.modules"],
+            bead::core::Value::list(vec![
+                json!({"id": "clock", "at": 3}),
+                json!({"id": "wifi", "at": 1}),
+            ])
+        );
+        let all = Prefs::decode(&json!({"moduleOrder": ["wifi", "clock"]}), &Json::Null);
+        assert_eq!(
+            all.bar_stores()["bar.modules"],
+            bead::core::Value::list(vec![
+                json!({"id": "wifi", "at": 1}),
+                json!({"id": "clock", "at": 2}),
             ])
         );
     }

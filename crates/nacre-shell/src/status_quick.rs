@@ -83,9 +83,10 @@ pub fn power(
         radius,
         trace,
     )?;
-    // Without the daemon the read-only popout stays as it is.
+    // Without the daemon the read-only popout stays as it is: it has no "Open control centre" row
+    // (there is no control centre), so nothing to focus.
     let Some(client) = client else {
-        return Ok(focused(spec, FOCUS_STATUS));
+        return Ok(spec);
     };
     let cold = spec.fallback.clone();
     spec.factory = Arc::new(move |open| {

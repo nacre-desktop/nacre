@@ -28,19 +28,25 @@ return function(width, selected_modules, source_document)
     if type(selected_modules)~="table" or #selected_modules==0 then
         return document
     end
-    -- Settings > Top bar: the list shows the stock modules. Once it is reordered it places them too: those before
-    -- the window title sit left of it, the rest right of it (without the title each keeps its side). A list in the
-    -- stock order only hides, so saved places (a drag's offset) stay. Other saved widgets keep their places, and the
-    -- bar packs everything in order (registry.normalise).
-    local home,rank={},{}
-    for index,item in stock() do home[item.iid]=item.slot.region; rank[item.iid]=index end
-    local order,reordered,last={},false,0
-    for index,item in ipairs(selected_modules) do
-        if type(item)=="table" and type(item.id)=="string" and rank[item.id] then
-            order[item.id]=index
-            reordered=reordered or rank[item.id]<last
-            last=rank[item.id]
+    -- Settings > Top bar: the list shows the stock modules, and listing one shows it. Only `at`, a module's place in
+    -- the saved order (`desktop.moduleOrder`, written once Settings moves one), places them: those before the window
+    -- title sit left of it, the rest right of it (without the title each keeps its side). The list's own order never
+    -- does (an older shell appended a module shown again), so without a changed order every saved place stays. Other
+    -- saved widgets keep their places, and the bar packs everything in order (registry.normalise).
+    local home={}
+    for _,item in stock() do home[item.iid]=item.slot.region end
+    -- The stop button has no switch: it shows while recording whatever the list holds (older lists never name it).
+    home.recorder=nil
+    local order={}
+    for _,item in ipairs(selected_modules) do
+        if type(item)=="table" and type(item.id)=="string" and home[item.id] then
+            order[item.id]=tonumber(item.at) or false
         end
+    end
+    local reordered,last=false,0
+    for _,item in stock() do
+        local at=order[item.iid]
+        if at then reordered=reordered or at<last; last=at end
     end
     local function shown(item) return not home[item.iid] or order[item.iid]~=nil end
     -- Shallow copies only (store tables cannot be table.clone'd); the saved document is never mutated.
@@ -56,7 +62,9 @@ return function(width, selected_modules, source_document)
     host.instances={}
     for _,item in ipairs(document.hosts.top_bar.instances) do
         if home[item.iid] then
-            if order[item.iid] and not reordered then
+            -- A module a drag placed (an offset) stays where it was dropped.
+            local dropped=type(item.slot)=="table" and item.slot.offset~=nil
+            if order[item.iid]~=nil and (dropped or not (reordered and order[item.iid])) then
                 table.insert(host.instances,item)
             elseif order[item.iid] then
                 local placed=copy(item)

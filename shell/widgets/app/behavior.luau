@@ -338,19 +338,33 @@ local function anchor_slot(left,w,width)
 end
 -- A packed (offset-less) widget leaving its row would let the ones beyond it slide toward the
 -- anchor; they are pinned where they stand instead, so a move never shifts its neighbours.
+-- D.1: status modules side by side share one pill, drawn for those at the same offset (registry.luau's
+-- status_modules), so a run of them is pinned as one, at its outer edge.
+local STATUS={recorder=true,updates=true,sound=true,wifi=true,bluetooth=true,battery=true,notifications=true,clock=true}
 local function pin_row(doc,moved,context,width)
     if moved.slot.offset~=nil then return end
     local rects={}
     for _,r in context.geometry or {} do if type(r.iid)=="string" then rects[r.iid]=r end end
+    local region,run=moved.slot.region,{}
+    local function pin()
+        if #run==0 then return end
+        local first,last=rects[run[1].iid],rects[run[#run].iid]
+        local offset=region=="left" and first.x or region=="right" and width-last.x-last.w
+            or (first.x+last.x+last.w)/2-width/2
+        for _,other in run do other.slot.offset=math.round(offset) end
+        run={}
+    end
     for _,other in doc.hosts.top_bar.instances do
-        local r=rects[other.iid]
         local slot=other.slot
-        if other~=moved and slot.offset==nil and slot.region==moved.slot.region and other.widget~="title" and r then
-            if slot.region=="left" and slot.start>moved.slot.start then slot.offset=math.round(r.x)
-            elseif slot.region=="right" and slot.start<moved.slot.start then slot.offset=math.round(width-r.x-r.w)
-            elseif slot.region=="centre" then slot.offset=math.round(r.x+r.w/2-width/2) end
+        if other==moved then pin()
+        elseif slot.offset==nil and slot.region==region and other.widget~="title" and rects[other.iid]
+            and (region=="centre" or region=="left" and slot.start>moved.slot.start
+                or region=="right" and slot.start<moved.slot.start) then
+            if not (STATUS[other.widget] and run[1] and STATUS[run[1].widget]) then pin() end
+            table.insert(run,other)
         end
     end
+    pin()
 end
 -- Insert by pointer order among the measured siblings; ties and unmeasured rows keep order.
 local function insert_ordered(list,item,x,context)

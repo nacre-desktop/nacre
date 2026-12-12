@@ -336,8 +336,11 @@ function M.bar_layout(layout,render,width)
     local gap=context.t.status_gap or 12
     local flow,placed,before,after={},{},{},{}
     local title
+    local count={0}
     for _,item in layout.instances do
         if item.widget=="title" and item.slot.region=="centre" and item.slot.offset==nil then title=item end
+        -- A saved pill that kept the name (it also holds another widget, widgets.rs) keeps it to itself.
+        if item.iid=="status-pill" then count[1]=1 end
     end
     for _,item in layout.instances do
         if type(item.slot.offset)=="number" then table.insert(placed,item)
@@ -345,7 +348,6 @@ function M.bar_layout(layout,render,width)
             table.insert(title and item.slot.start<title.slot.start and before or after,item)
         else table.insert(flow,item) end
     end
-    local count={0}
     flow=grouped(flow,same_side,count)
     placed=grouped(placed,same_place,count)
     before=grouped(before,same_side,count)

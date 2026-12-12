@@ -1300,11 +1300,13 @@ fn a_saved_status_pill_split_on_load_draws_todays_bar() -> Result<()> {
 /// module standing alone, here the clock at the left edge, gets its own small pill.
 #[test]
 fn moved_status_modules_share_a_pill_where_they_stand() -> Result<()> {
+    // As `prefs` publishes a saved order (`desktop.moduleOrder`): each module with its place in it.
     let modules = |order: &[&str]| {
         Value::list(
             order
                 .iter()
-                .map(|id| serde_json::json!({ "id": id }))
+                .enumerate()
+                .map(|(at, id)| serde_json::json!({ "id": id, "at": at + 1 }))
                 .collect(),
         )
     };
@@ -1318,7 +1320,6 @@ fn moved_status_modules_share_a_pill_where_they_stand() -> Result<()> {
             "sound",
             "wifi",
             "title",
-            "recorder",
             "updates",
             "bluetooth",
             "battery",
@@ -1379,7 +1380,6 @@ fn moved_status_modules_share_a_pill_where_they_stand() -> Result<()> {
             "sound",
             "wifi",
             "title",
-            "recorder",
             "updates",
             "bluetooth",
             "battery",
@@ -1394,6 +1394,235 @@ fn moved_status_modules_share_a_pill_where_they_stand() -> Result<()> {
         pills[0].w < 120.,
         "the lone clock's pill is small: {pills:?}"
     );
+    Ok(())
+}
+
+/// The real bar at 1920 px with the parity models and `extra` stores on top.
+fn status_bar(extra: BTreeMap<String, Value>) -> Result<Harness> {
+    let mut values = super::initial_models()?;
+    values.extend(parity_models());
+    values.extend(extra);
+    let mut h = Harness::load(
+        &root(),
+        Path::new("bar/main.luau"),
+        &root().join("palette.json"),
+        values,
+        Config {
+            width: 1920,
+            height: 50,
+            scale: 1.,
+        },
+    )?;
+    settle_harness_animations(&mut h)?;
+    Ok(h)
+}
+
+/// A list an older shell saved after Wi-Fi was hidden and shown again: it appended the module to
+/// the end, and it never named the recorder. A switch off and on still appends.
+const OLD_MODULES: [&str; 11] = [
+    "launcher",
+    "workspaces",
+    "title",
+    "updates",
+    "sound",
+    "bluetooth",
+    "battery",
+    "notifications",
+    "clock",
+    "power",
+    "wifi",
+];
+
+fn module_list(ids: &[&str]) -> Value {
+    Value::list(
+        ids.iter()
+            .map(|id| serde_json::json!({ "id": id }))
+            .collect(),
+    )
+}
+
+/// Review 1: the shown list (`desktop.modules`) only shows and hides, whatever its order. The
+/// older shell's list draws exactly the default bar, and a saved layout keeps its drag offsets
+/// under it; so does a saved order (`at`) that is the bar's own.
+#[test]
+fn a_saved_module_list_never_reorders_the_bar() -> Result<()> {
+    let primitives = |h: &Harness| serde_json::to_value(&h.scene().primitives);
+    let old = module_list(&OLD_MODULES);
+    let default = status_bar(BTreeMap::new())?;
+    let listed = status_bar(BTreeMap::from([("bar.modules".into(), old.clone())]))?;
+    assert_eq!(
+        primitives(&listed)?,
+        primitives(&default)?,
+        "the older list draws the default bar"
+    );
+    let stock = [
+        "launcher",
+        "workspaces",
+        "title",
+        "updates",
+        "sound",
+        "wifi",
+        "bluetooth",
+        "battery",
+        "notifications",
+        "clock",
+        "power",
+    ];
+    let ordered = Value::list(
+        OLD_MODULES
+            .iter()
+            .map(|id| {
+                let at = stock.iter().position(|s| s == id).unwrap() + 1;
+                serde_json::json!({ "id": id, "at": at })
+            })
+            .collect(),
+    );
+    let ordered = status_bar(BTreeMap::from([("bar.modules".into(), ordered)]))?;
+    assert_eq!(
+        primitives(&ordered)?,
+        primitives(&default)?,
+        "the bar's own order moves nothing"
+    );
+    // The pill a drag stood 200 px from the right edge (`widgets::values` hands each module the offset).
+    let mut document: serde_json::Value =
+        serde_json::from_str(include_str!("../tests/widgets-default.json"))?;
+    for at in 3..=10 {
+        document["hosts"]["top_bar"]["instances"][at]["slot"]["offset"] = 200.into();
+    }
+    let layout = Value::list(vec![document]);
+    let placed = status_bar(BTreeMap::from([("widgets.layout".into(), layout.clone())]))?;
+    assert_ne!(primitives(&placed)?, primitives(&default)?);
+    let listed = status_bar(BTreeMap::from([
+        ("widgets.layout".into(), layout),
+        ("bar.modules".into(), old),
+    ]))?;
+    assert_eq!(
+        primitives(&listed)?,
+        primitives(&placed)?,
+        "the drag offsets stay"
+    );
+    Ok(())
+}
+
+/// Review 2: the recording stop button has no switch. It shows while recording for every saved
+/// list, the older ones (which never named it) included.
+#[test]
+fn the_stop_button_shows_while_recording_whatever_the_module_list_holds() -> Result<()> {
+    for list in [&OLD_MODULES[..], &["clock"][..]] {
+        let mut values = BTreeMap::from([("bar.modules".into(), module_list(list))]);
+        values.extend(crate::bar_recording::values(true, 42));
+        let h = status_bar(values)?;
+        assert!(
+            bar_texts(&h).iter().any(|(text, _)| text == "0:42"),
+            "the elapsed time shows with {list:?}"
+        );
+    }
+    Ok(())
+}
+
+/// Review 5: a stock module a Widgets-editor drag placed (an offset) stays where it was dropped
+/// when Settings > Top bar orders the others (here Wi-Fi before sound).
+#[test]
+fn a_dragged_module_stays_where_it_was_dropped_under_a_changed_order() -> Result<()> {
+    let mut document: serde_json::Value =
+        serde_json::from_str(include_str!("../tests/widgets-default.json"))?;
+    let clock = &mut document["hosts"]["top_bar"]["instances"][10];
+    assert_eq!(clock["iid"], "clock");
+    clock["slot"] = serde_json::json!({"region":"left","start":2,"span":1,"offset":300});
+    let layout = Value::list(vec![document]);
+    let dropped = status_bar(BTreeMap::from([("widgets.layout".into(), layout.clone())]))?;
+    let order = [
+        "launcher",
+        "workspaces",
+        "title",
+        "updates",
+        "wifi",
+        "sound",
+        "bluetooth",
+        "battery",
+        "notifications",
+        "clock",
+        "power",
+    ];
+    let ordered = Value::list(
+        order
+            .iter()
+            .enumerate()
+            .map(|(at, id)| serde_json::json!({ "id": id, "at": at + 1 }))
+            .collect(),
+    );
+    let moved = status_bar(BTreeMap::from([
+        ("widgets.layout".into(), layout),
+        ("bar.modules".into(), ordered),
+    ]))?;
+    let lone = status_pills(&dropped)[0];
+    assert!(
+        lone.x < 400. && lone.w < 120.,
+        "the dropped clock: {lone:?}"
+    );
+    assert_eq!(status_pills(&moved)[0], lone, "the clock stays");
+    let x = |h: &Harness, label: &str| {
+        h.session
+            .view_nodes()
+            .iter()
+            .find(|node| node.label == label && node.action.is_some())
+            .map(|node| bead::ui::rect(&node.draw).x)
+    };
+    let (wifi, sound) = ("Open network status", "Open sound panel");
+    assert!(x(&dropped, sound) < x(&dropped, wifi));
+    assert!(
+        x(&moved, wifi) < x(&moved, sound),
+        "the order still applies"
+    );
+    Ok(())
+}
+
+/// Review 6: a saved status pill that also holds another widget (the Widgets app adds new ones to
+/// the first pill) is not split apart: it stays the container it was, in its order, and only the
+/// recorder joins it, so the stop button shows there too.
+#[test]
+fn a_saved_status_pill_holding_another_widget_stays_one_container() -> Result<()> {
+    use bead::core::source::Source;
+    let item = |iid: &str, host: &str, region: &str, start: u32| serde_json::json!({"iid":iid,"widget":iid,"host":host,"slot":{"region":region,"start":start,"span":1},"settings":{}});
+    let mut pill = item("status-pill", "top_bar", "right", 0);
+    pill["widget"] = "pill".into();
+    pill["children"] = serde_json::json!([
+        item("sound", "status-pill", "centre", 0),
+        item("wifi", "status-pill", "centre", 1),
+        item("weather", "status-pill", "centre", 2),
+        item("clock", "status-pill", "right", 0),
+    ]);
+    let saved = serde_json::json!({"version":1,"preset":"Mine","hosts":{"top_bar":{"tiles":60,"mode":"content",
+        "regions":{"left":{"start":0,"span":60},"centre":{"start":0,"span":60},"right":{"start":0,"span":60}},
+        "instances":[item("workspaces","top_bar","left",0),item("title","top_bar","centre",0),pill,
+            item("power","top_bar","right",1)]}}});
+    let source = bead_test::source::FakeSource::new(
+        serde_json::json!({"store":"widgets","rev":2,"data":{"layout":saved},"error":null}),
+    )?;
+    let loaded = crate::widgets::values(&source.snapshot());
+    let Value::List(documents) = &loaded["widgets.layout"] else {
+        panic!("the layout loads");
+    };
+    let top = documents[0]["hosts"]["top_bar"]["instances"]
+        .as_array()
+        .unwrap();
+    let iids = |items: &[serde_json::Value]| -> Vec<String> {
+        items
+            .iter()
+            .map(|item| item["iid"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(iids(top), ["workspaces", "title", "status-pill", "power"]);
+    assert_eq!(
+        iids(top[2]["children"].as_array().unwrap()),
+        ["recorder", "sound", "wifi", "weather", "clock"]
+    );
+    // The bar draws it as the one pill it was, with the stop button while recording.
+    let mut values = BTreeMap::from([("widgets.layout".into(), loaded["widgets.layout"].clone())]);
+    values.extend(crate::bar_recording::values(true, 42));
+    let h = status_bar(values)?;
+    assert_eq!(status_pills(&h).len(), 1);
+    assert!(bar_texts(&h).iter().any(|(text, _)| text == "0:42"));
     Ok(())
 }
 

@@ -383,6 +383,53 @@ fn moving_a_packed_widget_pins_the_ones_beyond_it() {
     assert!((centre(after["title"]) - WIDTH as f32 / 2.).abs() <= 1.);
 }
 
+/// Review 4: a status module dragged out of the shared pill leaves the others in one pill. The run
+/// beyond it is pinned at one shared offset (each at its own would draw six single pills), within
+/// the pill's end padding of where it stood.
+#[test]
+fn moving_a_status_module_out_keeps_the_rest_of_its_pill_together() {
+    let doc: Json = serde_json::from_str(include_str!("../../tests/widgets-default.json")).unwrap();
+    let before = bar_rects_after(&doc);
+    let doc = real_drag(&doc, "clock", 433.).expect("lands on the left");
+    let rest = [
+        "updates",
+        "sound",
+        "wifi",
+        "bluetooth",
+        "battery",
+        "notifications",
+    ];
+    let offsets: Vec<_> = doc["hosts"]["top_bar"]["instances"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|item| rest.contains(&item["iid"].as_str().unwrap()))
+        .map(|item| item["slot"]["offset"].clone())
+        .collect();
+    assert_eq!(offsets.len(), 6);
+    assert!(
+        offsets[0].is_number() && offsets.iter().all(|offset| *offset == offsets[0]),
+        "one shared offset: {offsets:?}"
+    );
+    let harness = bar_harness(&doc, false);
+    let pills = harness
+        .scene()
+        .layers
+        .iter()
+        .filter(|layer| layer.id.ends_with("system-pill"))
+        .count();
+    assert_eq!(pills, 2, "the rest in one pill, the clock in its own");
+    let after = instance_rects(&harness);
+    for iid in rest {
+        assert!(
+            (after[iid].x - before[iid].x).abs() <= 20.,
+            "{iid} stays: {:?} was {:?}",
+            after[iid],
+            before[iid]
+        );
+    }
+}
+
 #[test]
 fn bar_motion_changes_no_layout_until_the_drop() {
     let doc = owner_layout();

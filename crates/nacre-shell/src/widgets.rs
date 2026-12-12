@@ -281,6 +281,47 @@ fn split_status_pill(layout: &mut serde_json::Value) {
     else {
         return;
     };
+    let recorded = |item: &Json| item["widget"] == "recorder" || item["iid"] == "recorder";
+    let unrecorded = !items.iter().any(|item| {
+        recorded(item)
+            || item["children"]
+                .as_array()
+                .is_some_and(|nested| nested.iter().any(recorded))
+    });
+    // A pill that also holds another widget (the Widgets app adds new ones to the first pill, so
+    // "weather in the status pill" is common) stays the container it was; only the recorder joins.
+    let status = |child: &Json| {
+        [
+            "recorder",
+            "updates",
+            "sound",
+            "wifi",
+            "bluetooth",
+            "battery",
+            "notifications",
+            "clock",
+            "power",
+        ]
+        .iter()
+        .any(|widget| child["widget"] == *widget)
+    };
+    if !items[at]["children"]
+        .as_array()
+        .is_some_and(|children| children.iter().all(status))
+    {
+        if let Some(children) = items[at]
+            .get_mut("children")
+            .and_then(Json::as_array_mut)
+            .filter(|_| unrecorded)
+        {
+            children.insert(
+                0,
+                serde_json::json!({"iid":"recorder","widget":"recorder","host":"status-pill",
+                    "slot":{"region":"left","start":0,"span":1},"settings":{}}),
+            );
+        }
+        return;
+    }
     let pill = items.remove(at);
     let order = |item: &Json| {
         let region = ["left", "centre", "right"]
@@ -297,13 +338,7 @@ fn split_status_pill(layout: &mut serde_json::Value) {
             .unwrap_or(std::cmp::Ordering::Equal)
     });
     children.sort_by_key(|child| child["iid"] == "power");
-    let recorded = |item: &Json| item["widget"] == "recorder" || item["iid"] == "recorder";
-    if !items.iter().chain(&children).any(|item| {
-        recorded(item)
-            || item["children"]
-                .as_array()
-                .is_some_and(|nested| nested.iter().any(recorded))
-    }) {
+    if unrecorded {
         children.insert(
             0,
             serde_json::json!({"iid":"recorder","widget":"recorder","settings":{}}),

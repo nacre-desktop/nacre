@@ -334,16 +334,20 @@ mod startup_choice_tests {
             "settings.store.desktop".into(),
             "settings.store.launcher-layout".into(),
         ]);
-        // The only module left (first: the list is ordered) cannot go, as an empty list means all of
-        // them; another joins it at the end.
+        // The only module left cannot go (an empty list means all of them); another joins it. The
+        // rows stay in the bar's order: the shown list never orders.
         let modules = settings
             .registry
-            .setting("panels/top-bar.panel.modules")
+            .setting("panels/top-bar.panel.order")
             .unwrap();
-        assert!(settings.switch_op(modules, "flip:0").is_none());
+        assert!(settings.switch_op(modules, "flip:9").is_none());
+        let (target, value) = settings.switch_op(modules, "flip:0").unwrap();
         assert_eq!(
-            settings.switch_op(modules, "flip:1").unwrap().1,
-            json!(["clock", "launcher"])
+            (&target["id"], value),
+            (
+                &json!("panels/top-bar.panel.modules"),
+                json!(["clock", "launcher"])
+            )
         );
         // Showing a hidden category writes the hidden list; a move writes the order; Home stays.
         let order = settings.registry.setting("launcher.sidebar.order").unwrap();
@@ -379,15 +383,20 @@ mod startup_choice_tests {
         settings.retain(&["settings.store.desktop".into()]);
         let modules = settings
             .registry
-            .setting("panels/top-bar.panel.modules")
+            .setting("panels/top-bar.panel.order")
             .unwrap();
+        // A switch never writes an order: off, the shown list loses Wi-Fi and nothing else moves.
+        let (target, value) = settings.switch_op(modules, "flip:5").unwrap();
+        assert_eq!(target["id"], "panels/top-bar.panel.modules");
+        assert_eq!(value.as_array().unwrap().len(), 10);
+        let (target, value) = settings.switch_op(modules, "up:5").unwrap();
+        assert_eq!(target["id"], "panels/top-bar.panel.order");
         assert_eq!(
-            settings.switch_op(modules, "up:6").unwrap().1,
+            value,
             json!([
                 "launcher",
                 "workspaces",
                 "title",
-                "recorder",
                 "updates",
                 "wifi",
                 "sound",
@@ -409,7 +418,8 @@ mod startup_choice_tests {
             .split("instance(\"")
             .skip(1)
             .filter_map(|rest| rest.split('"').next())
-            .filter(|id| *id != "status-pill")
+            // The stop button has no switch: it shows while recording.
+            .filter(|id| *id != "recorder")
             .collect();
         bar.sort_unstable();
         let settings = super::Settings::new(None, &root).unwrap();
@@ -1227,10 +1237,15 @@ impl Settings {
             None => None,
         };
         let ordered = self.registry.ordered.iter().any(|o| o == id);
-        let marked = list["toggles"]
+        let toggles = list["toggles"]
             .as_str()
-            .and_then(|t| self.registry.setting(t))
-            .map(|t| array(&self.current(t)));
+            .and_then(|t| self.registry.setting(t));
+        let marked = toggles.map(|t| self.marked(t));
+        // An empty list would mean the defaults (or every choice) again.
+        let closed = match toggles {
+            Some(t) => t.get("choices").is_some(),
+            None => closed,
+        };
         let mut rows: Vec<Switch> = Vec::new();
         let off = known
             .iter()
@@ -1261,19 +1276,34 @@ impl Settings {
                 movable: ordered && !locked && (on || marked.is_some()),
             });
         }
-        if marked.is_none() {
-            if !ordered {
-                // Order means nothing to the reader of an unordered list: rows keep their place.
-                rows.sort_by_key(|r| known.iter().position(|k| k["value"] == r.value));
-            }
-            // An empty list would mean the defaults again, so the last one stays on.
-            if closed && rows.iter().filter(|r| r.on).count() == 1 {
-                rows.iter_mut()
-                    .filter(|r| r.on)
-                    .for_each(|r| r.locked = true);
-            }
+        if marked.is_none() && !ordered {
+            // Order means nothing to the reader of an unordered list: rows keep their place.
+            rows.sort_by_key(|r| known.iter().position(|k| k["value"] == r.value));
+        }
+        // So the last one stays on.
+        if closed && rows.iter().filter(|r| r.on).count() == 1 {
+            rows.iter_mut()
+                .filter(|r| r.on)
+                .for_each(|r| r.locked = true);
         }
         (rows, values)
+    }
+    /// The on/off half of a `list.toggles` pair. Like any list with known choices, an empty one
+    /// shows them all (the top bar's modules), so its first switch writes the others (D4).
+    fn marked(&self, toggles: &Json) -> Vec<Json> {
+        let stored = self
+            .current(toggles)
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        if stored.is_empty() {
+            return self
+                .registry
+                .array(toggles, "choices")
+                .map(|c| c["value"].clone())
+                .collect();
+        }
+        stored
     }
     fn switch_rows(&self, setting: &Json, state: &State) -> Vec<Json> {
         let id = setting["id"].as_str().unwrap_or("");
@@ -1313,7 +1343,7 @@ impl Settings {
                     .and_then(|t| self.registry.setting(t))
                 {
                     target = other;
-                    values = self.current(other).as_array().cloned().unwrap_or_default();
+                    values = self.marked(other);
                 }
                 match at(&values, row) {
                     Some(i) => {

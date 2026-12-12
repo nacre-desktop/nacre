@@ -3310,8 +3310,7 @@
       "page": "top-bar",
       "section": "panels/top-bar.panel",
       "key": "modules",
-      "labelId": "settings.registry.panels.top-bar.panel.modules.label",
-      "descriptionId": "settings.registry.panels.top-bar.panel.modules.description",
+      "labelId": "settings.registry.panels.top-bar.panel.modules.shown.label",
       "type": "array",
       "default": [],
       "store": {
@@ -3322,6 +3321,7 @@
       },
       "apply": "instant",
       "synonyms": [],
+      "partOf": "panels/top-bar.panel.order",
       "choices": [
         {
           "value": "launcher",
@@ -3334,10 +3334,6 @@
         {
           "value": "title",
           "labelId": "settings.registry.panels.top-bar.modules.title"
-        },
-        {
-          "value": "recorder",
-          "labelId": "settings.registry.panels.top-bar.modules.recorder"
         },
         {
           "value": "updates",
@@ -3372,6 +3368,73 @@
           "labelId": "settings.registry.panels.top-bar.modules.power"
         }
       ]
+    },
+    {
+      "id": "panels/top-bar.panel.order",
+      "page": "top-bar",
+      "section": "panels/top-bar.panel",
+      "key": "moduleOrder",
+      "labelId": "settings.registry.panels.top-bar.panel.modules.label",
+      "descriptionId": "settings.registry.panels.top-bar.panel.modules.description",
+      "type": "array",
+      "default": [],
+      "store": {
+        "id": "desktop",
+        "key": [
+          "moduleOrder"
+        ]
+      },
+      "apply": "instant",
+      "synonyms": [],
+      "choices": [
+        {
+          "value": "launcher",
+          "labelId": "settings.registry.panels.top-bar.modules.launcher"
+        },
+        {
+          "value": "workspaces",
+          "labelId": "settings.registry.panels.top-bar.modules.workspaces"
+        },
+        {
+          "value": "title",
+          "labelId": "settings.registry.panels.top-bar.modules.title"
+        },
+        {
+          "value": "updates",
+          "labelId": "settings.registry.panels.top-bar.modules.updates"
+        },
+        {
+          "value": "sound",
+          "labelId": "settings.registry.panels.top-bar.modules.sound"
+        },
+        {
+          "value": "wifi",
+          "labelId": "settings.registry.panels.top-bar.modules.wifi"
+        },
+        {
+          "value": "bluetooth",
+          "labelId": "settings.registry.panels.top-bar.modules.bluetooth"
+        },
+        {
+          "value": "battery",
+          "labelId": "settings.registry.panels.top-bar.modules.battery"
+        },
+        {
+          "value": "notifications",
+          "labelId": "settings.registry.panels.top-bar.modules.notifications"
+        },
+        {
+          "value": "clock",
+          "labelId": "settings.registry.panels.top-bar.modules.clock"
+        },
+        {
+          "value": "power",
+          "labelId": "settings.registry.panels.top-bar.modules.power"
+        }
+      ],
+      "list": {
+        "toggles": "panels/top-bar.panel.modules"
+      }
     },
     {
       "id": "panels/top-bar.panel.clockFormat",
