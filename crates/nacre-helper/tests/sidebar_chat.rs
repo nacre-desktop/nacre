@@ -189,7 +189,7 @@ while True:
 "##;
 
 const FAKE_CLAUDE: &str = r##"#!/usr/bin/python3
-import json, os, signal, sys, time
+import json, os, re, signal, sys, time
 log = os.environ['FAKE_PROVIDER_LOG']
 count_path = os.environ['FAKE_CLAUDE_COUNT']
 signal.alarm(35)
@@ -212,7 +212,23 @@ record({'kind':'pid','pid':os.getpid(),'executable':os.path.realpath(sys.argv[0]
 sys.stdin.read()
 session_flag = '--resume' if '--resume' in args else '--session-id'
 session = args[args.index(session_flag) + 1]
-if count == 1:
+if os.environ.get('FAKE_SCENARIO') == 'first-stop':
+    # Claude Code 2.1.346: the transcript exists before any reply, and --session-id then fails
+    # with "Session ID ... is already in use".
+    config = os.environ.get('CLAUDE_CONFIG_DIR') or os.path.join(os.environ['HOME'], '.claude')
+    project = os.path.join(config, 'projects', re.sub('[^A-Za-z0-9]', '-', os.path.realpath(os.getcwd())))
+    transcript = os.path.join(project, session + '.jsonl')
+    if session_flag == '--session-id' and os.path.exists(transcript):
+        sys.exit(1)
+    os.makedirs(project, exist_ok=True)
+    open(transcript, 'a').close()
+    if count == 1:
+        emit({'type':'stream_event','event':{'type':'message_start','message':{'id':'claude-stopped'}}})
+        emit({'type':'stream_event','event':{'type':'content_block_delta','delta':{'type':'text_delta','text':'waiting to stop'}}})
+        time.sleep(25)
+    else:
+        emit({'type':'assistant','message':{'content':[{'type':'text','text':'after the stop'}]},'session_id':session})
+elif count == 1:
     emit({'type':'stream_event','event':{'type':'message_start','message':{'id':'claude-message-one'}}})
     emit({'type':'stream_event','event':{'type':'content_block_delta','delta':{'type':'text_delta','text':'streamed first'}}})
     emit({'type':'assistant','message':{'content':[{'type':'text','text':'streamed first'}]},'session_id':session})
@@ -1090,6 +1106,44 @@ fn native_claude_peer_preserves_streams_resume_usage_errors_and_cancellation() {
         .unwrap()
         .iter()
         .any(|row| { row["role"] == "user" && row["text"] == "cancel prompt" }));
+}
+
+#[test]
+fn native_claude_first_reply_stopped_resumes_the_same_session() {
+    let fixture =
+        Fixture::new_with_provider_and_scenario("claude-first-stop", "claude", "first-stop");
+    let mut client = fixture.connect();
+    client.history();
+    client.send(json!({"action":"send","text":"first prompt"}));
+    client.matching(Duration::from_secs(60), |event| {
+        event["type"] == "delta" && event["text"] == "waiting to stop"
+    });
+    client.send(json!({"action":"stop"}));
+    client.matching(Duration::from_secs(60), |event| {
+        event["type"] == "state" && event["error"] == "Response interrupted"
+    });
+    client.send(json!({"action":"send","text":"second prompt"}));
+    client.matching(Duration::from_secs(60), |event| {
+        event["type"] == "message" && event["text"] == "after the stop"
+    });
+    let starts: Vec<Value> = fs::read_to_string(&fixture.log)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .filter(|row| row["kind"] == "claude-start")
+        .collect();
+    let flag = |row: &Value, name: &str| {
+        let args = row["args"].as_array().unwrap();
+        args.iter()
+            .position(|arg| arg == name)
+            .map(|at| args[at + 1].clone())
+    };
+    assert_eq!(starts.len(), 2);
+    assert_eq!(
+        flag(&starts[1], "--resume"),
+        flag(&starts[0], "--session-id")
+    );
+    assert!(flag(&starts[0], "--session-id").is_some());
 }
 
 #[test]

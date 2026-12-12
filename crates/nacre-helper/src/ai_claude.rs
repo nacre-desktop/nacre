@@ -102,7 +102,7 @@ fn normalized_workspace(directory: &Path) -> PathBuf {
     let resolved = fs::canonicalize(directory).unwrap_or_else(|_| directory.to_path_buf());
     PathBuf::from(resolved.to_string_lossy().nfc().collect::<String>())
 }
-fn project_directory(config: &Path, directory: &Path) -> PathBuf {
+pub(crate) fn project_directory(config: &Path, directory: &Path) -> PathBuf {
     let projects = config.join("projects");
     let name = sanitized(&normalized_workspace(directory).to_string_lossy());
     let exact = projects.join(&name);

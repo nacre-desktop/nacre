@@ -1931,13 +1931,20 @@ fn send_claude(
     }
     c.args(["--append-system-prompt", INSTRUCTIONS]);
     let session = meta["id"].as_str().unwrap_or("");
-    if meta["started"] == true {
+    let account = meta["account"].as_str().unwrap_or("");
+    // Claude Code writes the transcript before it replies and then refuses that --session-id,
+    // so a first reply that was stopped or timed out must resume too.
+    let transcript = ai_core::account_home("claude", Some(account)).is_ok_and(|config| {
+        crate::ai_claude::project_directory(&config, std::path::Path::new(cwd))
+            .join(format!("{session}.jsonl"))
+            .is_file()
+    });
+    if meta["started"] == true || transcript {
         c.args(["--resume", session]);
     } else {
         c.args(["--session-id", session]);
     }
-    command_env(&mut c, "claude", meta["account"].as_str().unwrap_or(""))
-        .map_err(|e| e.to_string())?;
+    command_env(&mut c, "claude", account).map_err(|e| e.to_string())?;
     c.stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
