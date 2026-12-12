@@ -1605,18 +1605,85 @@
       ]
     },
     {
-      "id": "power.idle.sleep",
+      "id": "power.idle.sleepBattery",
       "page": "power",
       "section": "power.idle",
-      "key": "sleep",
-      "labelId": "settings.registry.power.idle.sleep.label",
-      "descriptionId": "settings.registry.power.idle.sleep.description",
+      "key": "sleepBattery",
+      "labelId": "settings.registry.power.idle.sleepBattery.label",
+      "descriptionId": "settings.registry.power.idle.sleepBattery.description",
       "type": "integer",
       "store": {
         "id": "power",
         "key": [
           "idle",
-          "sleep"
+          "sleep_battery"
+        ]
+      },
+      "default": 30,
+      "apply": "instant",
+      "synonyms": [],
+      "range": {
+        "min": 0,
+        "max": 60,
+        "step": 1
+      },
+      "unit": "min",
+      "unavailableId": "settings.registry.power.idle.unavailable",
+      "visibleWhen": {
+        "capability": "powerIdle"
+      },
+      "options": [
+        {
+          "value": 0,
+          "labelId": "settings.registry.duration.never"
+        },
+        {
+          "value": 1,
+          "labelId": "settings.registry.duration.min1"
+        },
+        {
+          "value": 2,
+          "labelId": "settings.registry.duration.min2"
+        },
+        {
+          "value": 5,
+          "labelId": "settings.registry.duration.min5"
+        },
+        {
+          "value": 10,
+          "labelId": "settings.registry.duration.min10"
+        },
+        {
+          "value": 15,
+          "labelId": "settings.registry.duration.min15"
+        },
+        {
+          "value": 30,
+          "labelId": "settings.registry.duration.min30"
+        },
+        {
+          "value": 45,
+          "labelId": "settings.registry.duration.min45"
+        },
+        {
+          "value": 60,
+          "labelId": "settings.registry.duration.hour1"
+        }
+      ]
+    },
+    {
+      "id": "power.idle.sleepAc",
+      "page": "power",
+      "section": "power.idle",
+      "key": "sleepAc",
+      "labelId": "settings.registry.power.idle.sleepAc.label",
+      "descriptionId": "settings.registry.power.idle.sleepAc.description",
+      "type": "integer",
+      "store": {
+        "id": "power",
+        "key": [
+          "idle",
+          "sleep_ac"
         ]
       },
       "default": 0,

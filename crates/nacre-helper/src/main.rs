@@ -622,6 +622,9 @@ fn run() -> Result<i32> {
     if tool == "idle-brightness" {
         return nacre_helper::idle_brightness::run(&arguments);
     }
+    if tool == "idle-sleep" {
+        return nacre_helper::daemon::power_policy::idle_sleep(&arguments);
+    }
     if (tool == "serve" || tool == "helper-service") && arguments.is_empty() {
         if let Some(code) = nacre_helper::daemon::serve_bridge::run()? {
             return Ok(code);

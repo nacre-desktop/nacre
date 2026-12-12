@@ -15,7 +15,7 @@ fn valid(data: &Value) -> bool {
 
 fn policy(data: &Value) -> Value {
     serde_json::json!({
-        "idle": {"dim": minutes(data, "dim"), "sleep": minutes(data, "sleep")},
+        "idle": {"dim": minutes(data, "dim"), "sleep": super::settings_validation::power_idle_sleep(data)},
         "lid": data["lid"].as_str().unwrap_or("suspend"),
         "button": data["button"].as_str().unwrap_or("lock")
     })
@@ -27,23 +27,74 @@ fn quote(value: &str) -> String {
 
 fn idle_listeners(data: &Value, helper: &Path) -> String {
     let dim = minutes(data, "dim");
-    let sleep = minutes(data, "sleep");
+    let (ac, battery) = super::settings_validation::power_idle_sleep(data);
+    let helper = quote(&helper.to_string_lossy());
     let mut text = String::new();
     if dim > 0 {
         text.push_str(&format!(
-            "\nlistener {{\n    timeout = {}\n    on-timeout = {} idle-brightness dim\n    on-resume = {} idle-brightness restore\n}}\n",
-            dim * 60,
-            quote(&helper.to_string_lossy()),
-            quote(&helper.to_string_lossy())
+            "\nlistener {{\n    timeout = {}\n    on-timeout = {helper} idle-brightness dim\n    on-resume = {helper} idle-brightness restore\n}}\n",
+            dim * 60
         ));
     }
-    if sleep > 0 {
+    // Lock before sleep stays with hypridle's before_sleep_cmd; the helper only checks the power source.
+    let sleeps = if ac == battery {
+        vec![(ac, "systemctl suspend".to_owned())]
+    } else {
+        vec![
+            (ac, format!("{helper} idle-sleep ac")),
+            (battery, format!("{helper} idle-sleep battery")),
+        ]
+    };
+    for (sleep, command) in sleeps.into_iter().filter(|(sleep, _)| *sleep > 0) {
         text.push_str(&format!(
-            "\nlistener {{\n    timeout = {}\n    on-timeout = systemctl suspend\n}}\n",
+            "\nlistener {{\n    timeout = {}\n    on-timeout = {command}\n}}\n",
             sleep * 60
         ));
     }
     text
+}
+
+/// `nacre-helper idle-sleep ac|battery`, a split sleep listener: suspends only while that source
+/// powers the machine. Another source, or one that cannot be read, leaves it awake.
+pub fn idle_sleep(arguments: &[String]) -> Result<i32> {
+    let suspend = || {
+        crate::process::checked(
+            "systemctl",
+            &["suspend".into()],
+            None,
+            Duration::from_secs(10),
+        )
+        .map(drop)
+    };
+    idle_sleep_with(
+        arguments,
+        Path::new(super::system_power::POWER_SUPPLY),
+        suspend,
+    )
+}
+
+fn idle_sleep_with(
+    arguments: &[String],
+    power_supply: &Path,
+    suspend: impl FnOnce() -> Result<()>,
+) -> Result<i32> {
+    let battery = match arguments {
+        [source] if source == "ac" => false,
+        [source] if source == "battery" => true,
+        _ => return Err("Expected idle-sleep ac|battery".into()),
+    };
+    match super::system_power::on_battery_now(power_supply) {
+        Some(now) if now == battery => suspend()?,
+        Some(_) => eprintln!(
+            "idle-sleep {}: another power source is in use; not suspending",
+            arguments[0]
+        ),
+        None => eprintln!(
+            "idle-sleep {}: the power source cannot be read; not suspending",
+            arguments[0]
+        ),
+    }
+    Ok(0)
 }
 
 /// The power menu cannot open over the lock screen (Hyprlock or Clasp); a locked press suspends instead.
@@ -316,6 +367,91 @@ mod tests {
             .count(),
             0
         );
+    }
+
+    #[test]
+    fn split_idle_sleep_asks_the_helper_and_equal_values_suspend_directly() {
+        let helper = std::path::Path::new("/bin/nacre-helper");
+        let sleep = |idle: Value| {
+            let text = idle_listeners(&json!({ "idle": idle }), helper);
+            text.split("listener {")
+                .skip(1)
+                .map(|block| block.lines().map(str::trim).collect::<Vec<_>>()[1..3].join(" "))
+                .collect::<Vec<_>>()
+        };
+        let ask = |source: &str, minutes: u64| {
+            format!(
+                "timeout = {} on-timeout = '/bin/nacre-helper' idle-sleep {source}",
+                minutes * 60
+            )
+        };
+        // New installs: never plugged in, 30 minutes on battery.
+        assert_eq!(sleep(json!({})), [ask("battery", 30)]);
+        assert_eq!(
+            sleep(json!({"sleep_ac":0,"sleep_battery":30})),
+            [ask("battery", 30)]
+        );
+        assert_eq!(
+            sleep(json!({"sleep_ac":20,"sleep_battery":30})),
+            [ask("ac", 20), ask("battery", 30)]
+        );
+        assert_eq!(
+            sleep(json!({"sleep_ac":30,"sleep_battery":30})),
+            ["timeout = 1800 on-timeout = systemctl suspend"]
+        );
+        assert!(sleep(json!({"sleep_ac":0,"sleep_battery":0})).is_empty());
+        // A legacy choice applies to both sources until either new key is set.
+        assert_eq!(
+            sleep(json!({"sleep":15})),
+            ["timeout = 900 on-timeout = systemctl suspend"]
+        );
+        assert!(sleep(json!({"sleep":0})).is_empty());
+        assert_eq!(
+            sleep(json!({"sleep":15,"sleep_ac":20})),
+            [ask("ac", 20), ask("battery", 30)]
+        );
+        // The dim listener is unchanged and comes first.
+        let text = idle_listeners(&json!({"idle":{"dim":5,"sleep_ac":20}}), helper);
+        assert!(text.find("idle-brightness dim").unwrap() < text.find("idle-sleep").unwrap());
+        let home = tempfile::tempdir().unwrap();
+        let invalid = json!({"idle":{"dim":20,"sleep_ac":20}});
+        assert!(write_policy(&Paths::new(home.path()), &invalid).is_err());
+    }
+
+    #[test]
+    fn idle_sleep_suspends_only_on_its_own_readable_power_source() {
+        use super::super::system_power::fake_power_supply;
+        type Entry = (&'static str, &'static [(&'static str, &'static str)]);
+        const BATTERY: Entry = ("BAT0", &[("type", "Battery"), ("status", "Discharging")]);
+        const MOUSE: Entry = (
+            "hidpp_battery_0",
+            &[("type", "Battery"), ("scope", "Device")],
+        );
+        let plugged = fake_power_supply(&[("AC0", &[("type", "Mains"), ("online", "1")]), BATTERY]);
+        let unplugged =
+            fake_power_supply(&[("AC0", &[("type", "Mains"), ("online", "0")]), BATTERY]);
+        let desktop = fake_power_supply(&[MOUSE]);
+        // A Mains supply whose `online` cannot be read, and no power-supply class at all.
+        let unreadable = fake_power_supply(&[("AC0", &[("type", "Mains")]), BATTERY]);
+        let missing = desktop.path().join("missing");
+        for (root, source) in [
+            (plugged.path(), Some("ac")),
+            (unplugged.path(), Some("battery")),
+            (desktop.path(), Some("ac")),
+            (unreadable.path(), None),
+            (missing.as_path(), None),
+        ] {
+            for argument in ["ac", "battery"] {
+                let mut suspended = false;
+                let code = idle_sleep_with(&[argument.into()], root, || {
+                    suspended = true;
+                    Ok(())
+                });
+                assert_eq!(code.unwrap(), 0);
+                assert_eq!(suspended, source == Some(argument), "{root:?} {argument}");
+            }
+        }
+        assert!(idle_sleep_with(&["both".into()], plugged.path(), || panic!("suspended")).is_err());
     }
 
     #[test]

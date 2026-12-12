@@ -101,6 +101,28 @@ fn read_kernel(root: &Path) -> Option<Kernel> {
     Some(Kernel { plugged, status })
 }
 
+/// On battery (Some(true)) or AC (Some(false)) right now, for `nacre-helper idle-sleep`: no laptop
+/// battery is AC, otherwise the Mains supply decides as in `read_kernel`; anything else is None.
+// shortcut: a laptop without a Mains supply (USB-C only) reads None and never sleeps on a split
+// timer; ask UPower's OnBattery here if one needs it.
+pub fn on_battery_now(root: &Path) -> Option<bool> {
+    let laptop_battery = std::fs::read_dir(root)
+        .ok()?
+        .flatten()
+        .take(64)
+        .any(|entry| {
+            std::fs::read_to_string(entry.path().join("type"))
+                .is_ok_and(|kind| kind.trim() == "Battery")
+                && crate::process::read_firmware_file(&entry.path().join("scope"), LAST_KNOWN)
+                    .as_deref()
+                    != Some("Device")
+        });
+    if !laptop_battery {
+        return Some(false);
+    }
+    read_kernel(root).map(|kernel| !kernel.plugged)
+}
+
 const READ_TIMEOUT: Duration = Duration::from_millis(500);
 const LAST_KNOWN: Duration = Duration::from_secs(60);
 

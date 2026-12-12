@@ -1307,7 +1307,7 @@ mod tests {
         let first = service
             .set(SettingsSet {
                 store: "power".into(),
-                key: vec!["idle".into(), "sleep".into()],
+                key: vec!["idle".into(), "sleep_battery".into()],
                 value: json!(30),
                 rev: before["rev"].as_u64().unwrap(),
             })

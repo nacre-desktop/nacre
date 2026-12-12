@@ -14,8 +14,17 @@ in the registry and `power.json`; no root configuration or new system service.
   Saved display and animation preferences are not rewritten. A
   session-scoped rate journal restores the prior rate on AC/disable and survives
   daemon restarts; a new compositor session uses its normal display configuration.
-- Idle dim and sleep use Hypridle. Zero means never and remains the default to
-  preserve the previous no-timeout policy. Nonzero dim must precede nonzero sleep.
+- Idle dim and sleep use Hypridle. Zero means never; dim defaults to never.
+  Sleep is split by power source (owner 2026-12-12): `idle.sleep_battery`
+  defaults to 30 minutes and `idle.sleep_ac` to never; a legacy `idle.sleep`
+  applies to both until either is set. Equal values give one plain
+  `systemctl suspend` listener; otherwise each runs `nacre-helper idle-sleep
+  ac|battery`, which suspends only while the kernel's Mains supply says that
+  source is current (no laptop battery counts as AC; an unreadable source never
+  suspends). Hypridle's `before_sleep_cmd` still locks first. Known edge:
+  Hypridle timers don't re-arm when the source changes, so unplugging after
+  idling past 30 minutes sleeps only after the next input plus 30 minutes.
+  Nonzero dim must precede each chosen nonzero sleep.
   Dimming reuses guarded backlight/DDC controls, saves the previous brightness,
   and restores it on activity. Displays without writable brightness remain unchanged.
   Existing private idle listeners and sleep-lock policy are preserved; there is

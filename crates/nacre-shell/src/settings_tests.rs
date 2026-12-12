@@ -190,7 +190,8 @@ fn power_controls_follow_their_backend_capabilities() {
         for id in [
             "power.saver.batterySaver",
             "power.idle.dim",
-            "power.idle.sleep",
+            "power.idle.sleepBattery",
+            "power.idle.sleepAc",
             "power.hardware.lid",
             "power.hardware.button",
         ] {
