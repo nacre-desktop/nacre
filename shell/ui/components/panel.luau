@@ -24,7 +24,8 @@ function P.Panel(p)
     if math.abs(w-p.width)<=.5 then w=p.width end
     if math.abs(h-p.height)<=.5 then h=p.height end
     if w==p.width and h==p.height then return kit.Panel(p) end
-    -- The layout box has no id, so the children keep their ids (only a stage Scroll adds `stage-y.`/`stage-x.`).
+    -- The layout box has no id and the stage Scrolls are transparent scopes (`scoped=false`), so the children keep
+    -- the ids the host focuses by.
     -- shortcut: a child of auto height grows in a Panel but not here; no panel app has one at its root, give it grow=1 if one does.
     local layout={width=p.width,height=p.height,shrink=0,gap=kit.tokens.spacing.sm}
     for _,key in LAYOUT do layout[key],p[key]=p[key] or layout[key],nil end
@@ -32,11 +33,9 @@ function P.Panel(p)
     while p[i]~=nil do layout[i],p[i]=p[i],nil i+=1 end
     local body=ui.Column(layout)
     -- x inside y, so the y stage's scrollbar stays at the window's edge; an x Scroll lays its content out as a row.
-    if w<p.width then body=ui.Scroll{id="stage-x",axis="x",direction="row",scroll=ui.bind("view.stage.x"),width=w,height=p.height,shrink=0,body} end
+    if w<p.width then body=ui.Scroll{id="stage-x",scoped=false,axis="x",direction="row",scroll=ui.bind("view.stage.x"),width=w,height=p.height,shrink=0,body} end
     -- No overscan: no raster larger than the given size.
-    -- shortcut: Bead sets no taffy overflow on a Scroll, so a nested Scroll's content (a long list) counts in a stage's
-    -- limit and the stage scrolls past the layout into blank space; exact once Bead keeps a Scroll's extent inside it.
-    if h<p.height then body=ui.Scroll{id="stage-y",scroll=ui.bind("view.stage.y"),overscan=0,width=w,height=h,align="center",body} end
+    if h<p.height then body=ui.Scroll{id="stage-y",scoped=false,scroll=ui.bind("view.stage.y"),overscan=0,width=w,height=h,align="center",body} end
     p.width,p.height,p.max_width,p.max_height,p.padding,p.align,p.justify=w,h,nil,nil,0,"center","center"
     p[1]=body
     return kit.Panel(p)

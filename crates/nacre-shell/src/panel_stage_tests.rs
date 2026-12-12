@@ -63,7 +63,7 @@ pub(crate) fn check(
             "{name}: a stage at its minimum {nudge:+}"
         );
     }
-    let controls = whole(&at_min, panel, body);
+    let controls = whole(&at_min, body);
     assert!(!controls.is_empty(), "{name}: no controls");
     for factor in [0.9_f32, 0.6] {
         let size = ((min.0 * factor).floor(), (min.1 * factor).floor());
@@ -112,7 +112,7 @@ fn fits(h: &Harness, panel: &str, size: (f32, f32)) -> Result<Rect> {
 
 /// The stage Scrolls: (horizontal, limit).
 fn stages(h: &Harness, panel: &str) -> Vec<(bool, f64)> {
-    let ids = ["stage-y", "stage-x", "stage-y.stage-x"].map(|s| format!("{panel}.{s}"));
+    let ids = ["stage-y", "stage-x"].map(|s| format!("{panel}.{s}"));
     h.session
         .view_nodes()
         .iter()
@@ -121,10 +121,10 @@ fn stages(h: &Harness, panel: &str) -> Vec<(bool, f64)> {
         .collect()
 }
 
-/// Controls (not scroll viewports) drawn whole inside their clip and the panel, by id without the stage's part. On an
-/// axis where a control is larger than its clip, covering the whole clip counts.
-fn whole(h: &Harness, panel: &str, body: Rect) -> BTreeMap<String, Rect> {
-    let staged = ["stage-y.stage-x.", "stage-y.", "stage-x."].map(|s| format!("{panel}.{s}"));
+/// Controls (not scroll viewports) drawn whole inside their clip and the panel, by id: a stage adds nothing to an id
+/// (its Scrolls are transparent scopes). On an axis where a control is larger than its clip, covering the whole clip
+/// counts.
+fn whole(h: &Harness, body: Rect) -> BTreeMap<String, Rect> {
     let fits = |r: f32, len: f32, c: f32, clen: f32| {
         (r >= c - 0.5 && r + len <= c + clen + 0.5)
             || (len > clen && r <= c + 0.5 && r + len >= c + clen - 0.5)
@@ -136,11 +136,7 @@ fn whole(h: &Harness, panel: &str, body: Rect) -> BTreeMap<String, Rect> {
         .filter_map(|n| {
             let r = bead::ui::rect(&n.draw);
             let c = n.clip.map_or(body, |c| c.intersect(body));
-            let id = staged
-                .iter()
-                .find_map(|p| n.id.strip_prefix(p.as_str()))
-                .map_or_else(|| n.id.clone(), |rest| format!("{panel}.{rest}"));
-            (fits(r.x, r.w, c.x, c.w) && fits(r.y, r.h, c.y, c.h)).then_some((id, r))
+            (fits(r.x, r.w, c.x, c.w) && fits(r.y, r.h, c.y, c.h)).then_some((n.id.clone(), r))
         })
         .collect()
 }
@@ -160,11 +156,10 @@ fn reachable(
     let stages = stages(h, panel);
     for (horizontal, expected) in [(false, rest_y), (true, rest_x)] {
         let limit = stages.iter().find(|s| s.0 == horizontal).map(|s| s.1);
-        // At least the rest: a nested Scroll's content (the launcher's 320-app grid) counts in a stage's limit too
-        // (the shortcut in panel.luau); assert equality once Bead keeps a Scroll's extent inside it.
+        // Exactly the rest: a nested Scroll (the launcher's 320-app grid) keeps its extent inside itself.
         assert!(
             match (limit, expected) {
-                (Some(l), Some(e)) => l.round() >= e.round(),
+                (Some(l), Some(e)) => l.round() == e.round(),
                 (l, e) => l.is_none() && e.is_none(),
             },
             "{name} at {size:?}, horizontal {horizontal}: {stages:?} for {expected:?}"
@@ -182,7 +177,7 @@ fn reachable(
                 ("view.stage.y".into(), Value::Number(y)),
                 ("view.stage.x".into(), Value::Number(x)),
             ]))?;
-            for id in whole(h, panel, body).keys() {
+            for id in whole(h, body).keys() {
                 missing.remove(id);
             }
         }
