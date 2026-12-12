@@ -44,7 +44,7 @@ struct State {
     connected: bool,
     connects: usize,
     fail_connect: bool,
-    /// What the paired device's `Trusted` was last set to; unset means trusted, as paired.
+    /// What a device's `Trusted` was last set to; unset means the paired one is trusted.
     trusted: Option<bool>,
     /// The object paths `RemoveDevice` was called with.
     removed: Vec<String>,
@@ -161,9 +161,7 @@ impl Device {
     }
     #[zbus(property)]
     fn set_trusted(&mut self, trusted: bool) {
-        if self.1 {
-            self.0.state().trusted = Some(trusted);
-        }
+        self.0.state().trusted = Some(trusted);
     }
     #[zbus(property, name = "RSSI")]
     fn rssi(&self) -> i16 {
@@ -584,6 +582,42 @@ fn rejection_and_cancellation_are_distinct_permission_errors() -> Result<()> {
             json!({"changed":false}),
             "nothing left to cancel"
         );
+        Ok(())
+    })
+}
+
+#[test]
+fn only_a_successful_pairing_trusts_and_connects_the_device() -> Result<()> {
+    local(async {
+        let f = Fixture::ready(Mode::Pin).await?;
+        // A wrong PIN, then a cancel: the device is neither trusted nor connected.
+        let paired = f.pair(ID);
+        f.wait_prompt(PairingKind::Pin).await;
+        f.call(
+            "bluetooth.pair.respond",
+            json!({"device":ID,"accept":true,"pin":"0000"}),
+        )
+        .await?;
+        assert!(paired.await?.is_err());
+        f.backend.state().mode = Mode::Confirm;
+        let paired = f.pair(ID);
+        f.wait_prompt(PairingKind::Confirm).await;
+        f.call("bluetooth.pair.cancel", json!({"device":ID}))
+            .await?;
+        assert!(paired.await?.is_err());
+        {
+            let state = f.backend.state();
+            assert_eq!((state.trusted, state.connects), (None, 0));
+        }
+        // Success: Trusted is set and Connect sent, and a failed Connect keeps the pairing.
+        f.backend.state().fail_connect = true;
+        let paired = f.pair(ID);
+        f.wait_prompt(PairingKind::Confirm).await;
+        f.call("bluetooth.pair.respond", json!({"device":ID,"accept":true}))
+            .await?;
+        assert_eq!(paired.await??, json!({"changed":true}));
+        let state = f.backend.state();
+        assert_eq!((state.trusted, state.connects), (Some(true), 1));
         Ok(())
     })
 }

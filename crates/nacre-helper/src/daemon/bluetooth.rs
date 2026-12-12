@@ -4,7 +4,8 @@
 //! system-bus connection for the duration of one pairing, publishes what the agent is waiting for
 //! on the `bluetooth.pairing` topic and relays `bluetooth.pair.respond` / `.cancel` back to BlueZ.
 //! The agent is registered for this client only, never as the default agent, so a remote
-//! device's own pairing request is not intercepted. Nothing is stored, trusted or logged.
+//! device's own pairing request is not intercepted. Nothing is stored or logged. AUDIT-1212: a
+//! device this client paired is then trusted and connected, so it can reconnect by itself.
 use super::hub::Shared;
 use crate::Result;
 use nacre_protocol::{
@@ -774,6 +775,7 @@ impl Service {
         hub: &Shared,
         id: EntityId,
     ) -> std::result::Result<Value, Failure> {
+        let deadline = tokio::time::Instant::now() + PAIR_TIMEOUT;
         let (path, name, paired) = self.lookup(&id).await?;
         if paired {
             return Ok(json!({"changed":false}));
@@ -794,7 +796,7 @@ impl Service {
             }
             inner.owner = Some(owner.to_string());
             inner.session = Some(Session {
-                id,
+                id: id.clone(),
                 path: path.clone(),
                 name,
                 pending: None,
@@ -808,7 +810,22 @@ impl Service {
         let outcome = self.finish(&path, false).await;
         self.publish(hub);
         match (outcome, result) {
-            (Outcome::Open, Ok(changed)) => Ok(json!({"changed":changed})),
+            (Outcome::Open, Ok(changed)) => {
+                // As GNOME and blueman do: Trusted lets the device reconnect by itself later, when
+                // no agent is registered, and Connect brings it up now (the Settings page's own
+                // Connect then finds it connected). Neither fails the pairing, and both stop at the
+                // pairing's deadline so the reply keeps its method timeout; a device that does not
+                // connect shows as paired and not connected on the `bluetooth` topic.
+                let set_up = tokio::time::timeout_at(deadline, async {
+                    let trusted = self.set_trusted(id.clone(), true).await.is_ok();
+                    let connected = self.link(id, true).await.is_ok();
+                    trusted && connected
+                });
+                if changed && !set_up.await.unwrap_or(false) {
+                    tracing::info!("Paired Bluetooth device was not trusted and connected");
+                }
+                Ok(json!({"changed":changed}))
+            }
             (Outcome::Open, Err(failure)) => Err(failure),
             (outcome, _) => Err(failed(outcome)),
         }

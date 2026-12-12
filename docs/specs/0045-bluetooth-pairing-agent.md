@@ -49,7 +49,9 @@ connection. Choice: it is registered (`RegisterAgent`, capability `KeyboardDispl
 default agent: BlueZ routes a pairing started by this client to this client's agent, and not claiming the default means a
 nearby device's own pairing request, or another desktop's agent, is never intercepted or replaced. Consequence: incoming
 (remote-initiated) pairing and service authorization for already paired devices are not handled by this unit.
-BlueZ owns the link keys; the daemon never trusts a device automatically (`Trusted` is not set).
+BlueZ owns the link keys. AUDIT-1212: after a successful `Pair` the daemon sets `Trusted` and calls `Connect`, as GNOME and
+blueman do, so the device can reconnect by itself with no agent registered; a failed `Connect` leaves it paired. A device
+the user did not pair is never trusted.
 
 ## Security note
 

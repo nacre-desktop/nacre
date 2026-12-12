@@ -161,7 +161,8 @@ The private socket checks the same UID; it does not grant system authority.
 NetworkManager, BlueZ, power-profiles-daemon and PipeWire keep their existing
 authorization and session policy. Network connect uses the configured native
 secret/authentication agent. Bluetooth pairing uses the existing interactive
-agent and can be cancelled. Do not auto-accept pairing, auto-trust devices,
+agent and can be cancelled. Do not auto-accept pairing, trust a device the user
+did not pair (a successful `bluetooth.pair` sets `Trusted` and connects),
 persist passwords/PINs, pass credentials over this link, or add passwordless
 polkit rules. Policy/agent denial or cancellation returns `permission_denied`;
 missing backend/agent returns `unavailable`. Only IDs published by that service
