@@ -223,28 +223,30 @@ local exports = {
     ["extras.empty_message"] = function(s)
       if s["extras.available"] == false then
         if s["extras.message"] ~= "" then return s["extras.message"] end
-        return "Unavailable"
+        return tr("bead.extras.unavailable")
       end
       if s["extras.kind"] == "wallpaper" then
-        if s["extras.wallpaper.loading"] == true then return "Loading wallpapers…" end
-        if not any_match(s) then return #(s["extras.rows"] or {}) == 0 and tr("bead.dashboard.wallpaper-empty", {folder = s["extras.wallpaper.folder"]}) or "No matching wallpapers" end
+        if s["extras.wallpaper.loading"] == true then return tr("bead.extras.wallpapers-loading") end
+        if not any_match(s) then return #(s["extras.rows"] or {}) == 0 and tr("bead.dashboard.wallpaper-empty", {folder = s["extras.wallpaper.folder"]}) or tr("bead.extras.no-wallpapers") end
       end
-      if s["extras.kind"] == "keybindings" then return "No matching shortcuts" end
-      return "No matching items"
+      if s["extras.kind"] == "keybindings" then return tr("bead.extras.no-shortcuts") end
+      return tr("bead.extras.no-items")
     end,
     ["extras.status_message"] = function(s)
       if s["extras.message"] ~= "" then return s["extras.message"] end
-      if s["extras.available"] == false then return "Unavailable" end
+      if s["extras.available"] == false then return tr("bead.extras.unavailable") end
       return ""
     end,
     ["extras.status_visible"] = function(s)
       return s["extras.message"] ~= "" or s["extras.available"] == false
     end,
     ["extras.title"] = function(s)
-      return ({overview="Windows", palette="Commands", keybindings="Keyboard shortcuts", wallpaper="Wallpapers"})[s["extras.kind"]] or "Extras"
+      local titles = {overview="bead.extras.title-windows", palette="bead.extras.title-commands", keybindings="bead.extras.title-shortcuts", wallpaper="bead.dashboard.wallpapers"}
+      return tr(titles[s["extras.kind"]] or "bead.extras.title-default")
     end,
     ["extras.placeholder"] = function(s)
-      return ({overview="Search windows or applications", palette="Actions, apps, windows, or brain: something", keybindings="Search a shortcut or action", wallpaper="Search wallpapers"})[s["extras.kind"]] or "Search"
+      local holders = {overview="bead.extras.search-windows", palette="bead.extras.search-commands", keybindings="bead.extras.search-shortcuts", wallpaper="bead.settings.wallpaper-pick"}
+      return tr(holders[s["extras.kind"]] or "bead.brain.search")
     end,
   },
   actions = {

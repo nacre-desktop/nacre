@@ -129,7 +129,7 @@ local function pill(id,label,glyph,action,armed)
     return kit.Button{id=id,width=inner+18,height=34,padding=0,radius=T.radii.full,shrink=0,
         fill=ui.alpha("surfaceContainerHigh",armed and 1 or .4),aria_label=label,on_activate=armed and action or nil,
         ui.Row{id=id.."-row",width=inner+18,height=34,padding_left=9,gap=T.spacing.xs,align="center",
-            glyph and ui.Text{id="glyph",text=glyph,family="Material Symbols Rounded",width=T.icons.small*4/3,height=T.icons.small*4/3*LINE,font_size=T.icons.small*4/3,color=ink,shrink=0} or nil,
+            ui.Text{id="glyph",text=glyph,family="Material Symbols Rounded",width=T.icons.small*4/3,height=T.icons.small*4/3*LINE,font_size=T.icons.small*4/3,color=ink,shrink=0},
             ui.Text{id="label",text=label,width=math.ceil(text_width(label,CAPTION)*1.4),height=CAPTION*LINE,font_size=CAPTION,color=ink,shrink=0}}}
 end
 local link_count=0

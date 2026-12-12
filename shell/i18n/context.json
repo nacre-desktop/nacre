@@ -1112,5 +1112,18 @@
   "bead.settings.displays-size": "Settings window, Displays page: label of the menu of screen resolutions of one monitor.",
   "bead.settings.displays-rate": "Settings window, Displays page: label of the menu of refresh rates for the chosen resolution.",
   "bead.settings.more": "Settings window, device rows: accessible name of the button that shows the less common actions of a device (Trust, Forget).",
-  "bead.settings.sound-level": "Settings window, Sound page: accessible name of the microphone level meter."
+  "bead.settings.sound-level": "Settings window, Sound page: accessible name of the microphone level meter.",
+  "bead.settings.wallpaper-open": "Settings window, Appearance page: accessible name of the button that opens the wallpaper picker.",
+  "bead.extras.unavailable": "Extras panel (windows, commands, shortcuts, wallpapers): status when the source is not available.",
+  "bead.extras.wallpapers-loading": "Extras panel, wallpaper picker: shown while the wallpaper list loads.",
+  "bead.extras.no-wallpapers": "Extras panel, wallpaper picker: shown when the search matches no wallpaper.",
+  "bead.extras.no-shortcuts": "Extras panel, keyboard shortcuts: shown when the search matches no shortcut.",
+  "bead.extras.no-items": "Extras panel: shown when the search matches nothing.",
+  "bead.extras.title-windows": "Extras panel: title of the window overview.",
+  "bead.extras.title-commands": "Extras panel: title of the command palette.",
+  "bead.extras.title-shortcuts": "Extras panel: title of the keyboard shortcuts list.",
+  "bead.extras.title-default": "Extras panel: fallback title when no kind is chosen.",
+  "bead.extras.search-windows": "Extras panel, window overview: placeholder of the search field.",
+  "bead.extras.search-commands": "Extras panel, command palette: placeholder of the search field; the text after the colon is an example query.",
+  "bead.extras.search-shortcuts": "Extras panel, keyboard shortcuts: placeholder of the search field."
 }

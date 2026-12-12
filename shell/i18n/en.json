@@ -1133,5 +1133,18 @@
   "bead.settings.displays-size": "Resolution",
   "bead.settings.displays-rate": "Refresh rate",
   "bead.settings.more": "More actions",
-  "bead.settings.sound-level": "Input level"
+  "bead.settings.sound-level": "Input level",
+  "bead.settings.wallpaper-open": "Open wallpaper picker",
+  "bead.extras.unavailable": "Unavailable",
+  "bead.extras.wallpapers-loading": "Loading wallpapers…",
+  "bead.extras.no-wallpapers": "No matching wallpapers",
+  "bead.extras.no-shortcuts": "No matching shortcuts",
+  "bead.extras.no-items": "No matching items",
+  "bead.extras.title-windows": "Windows",
+  "bead.extras.title-commands": "Commands",
+  "bead.extras.title-shortcuts": "Keyboard shortcuts",
+  "bead.extras.title-default": "Extras",
+  "bead.extras.search-windows": "Search windows or applications",
+  "bead.extras.search-commands": "Actions, apps, windows, or brain: something",
+  "bead.extras.search-shortcuts": "Search a shortcut or action"
 }

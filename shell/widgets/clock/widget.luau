@@ -202,11 +202,11 @@ local function desktop(props,_settings,_data)
             ui.Image{id="dial-ticks",position="absolute",left=dial_left,top=dial_top,width=dial_size,height=dial_size,path="widgets/clock/assets/analog-ticks.themed.svg"},
             hand("hour-hand",hour_angle,.26,7,"onSurface"),
             hand("minute-hand",minute_angle,.37,4.5,"onSurface"),
-            with_seconds and hand("second-hand",second_angle,.42,2,"primaryVivid") or nil,
             ui.Box{id="hand-pin",position="absolute",left=dial_left+dial_size/2-5,top=dial_top+dial_size/2-5,width=10,height=10,radius=5,fill="primaryVivid"},
             ui.Text{id="dial-date",position="absolute",left=dial_left,top=dial_top+dial_size*.72,width=dial_size,height=24,
                 text=day and (string.upper(string.sub(weekday,1,3)).." "..day) or date_line,
-                font_size=kit.tokens.text.body*4/3,color="onSurfaceVariant",text_align="center"}}
+                font_size=kit.tokens.text.body*4/3,color="onSurfaceVariant",text_align="center"},
+            with_seconds and hand("second-hand",second_angle,.42,2,"primaryVivid") or nil}
     elseif style=="minimal" then
         local hour,minute=string.match(visible_time,"^(%d%d?):(%d%d)")
         local compact=h<=120

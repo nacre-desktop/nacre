@@ -130,10 +130,10 @@ pub(crate) fn launch_app_at(argv: &[String], cwd: Option<PathBuf>) -> Result<(),
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    command
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| format!("{}: {e}", argv[0]))
+    let mut child = command.spawn().map_err(|e| format!("{}: {e}", argv[0]))?;
+    // The helper exits once the app is started: reap it so it doesn't linger as a zombie.
+    std::thread::spawn(move || child.wait());
+    Ok(())
 }
 fn run(argv: Vec<String>) -> Act {
     Act::Run {

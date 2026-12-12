@@ -32,7 +32,7 @@ local Row=ui.component("ResultRow",{item={id="string",name="string",icon="string
         on_activate=ui.action("toggle_favorite",item.id),
         ui.Image{path=item.favorite and "ui/components/assets/favorite-1.themed.svg" or "ui/components/assets/favorite-0.themed.svg",width=11*4/3,height=11*4/3},
       },
-      -- Optional children stay last: a nil in the middle of the child list ends it.
+      -- Optional children stay last: a nil in the middle of the child list ends it (nil-ok: the two toggle children come and go together).
       toggle and ui.Text{id="toggle-state",position="absolute",right=67,top=19,width=34,height=18,text=item.status,font_size=11.333,text_align="right",color="onSurfaceVariant"} or nil,
       toggle and kit.Switch{id="toggle-switch",position="absolute",right=10,top=14,width=44,height=28,checked=item.checked,aria_label=item.name..". "..item.status,on_activate=not item.disabled and ui.action("select_app",item.id) or nil} or nil,
     }

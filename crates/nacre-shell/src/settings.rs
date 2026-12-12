@@ -161,6 +161,10 @@ fn number_step(setting: &Json) -> (f64, f64, f64) {
         range["step"].as_f64().filter(|s| *s > 0.).unwrap_or(1.),
     )
 }
+/// Drops the float noise a step multiple leaves (0.05 * 1 - 1 + ...), as stored and as shown.
+fn tidy(n: f64) -> f64 {
+    (n * 1e6).round() / 1e6
+}
 fn hex_color(text: &str) -> Option<[u8; 4]> {
     let hex = text.strip_prefix('#')?;
     if !(hex.len() == 6 || hex.len() == 8) || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -1567,7 +1571,7 @@ impl Settings {
                 row["number"] = shown.clone();
                 row["text"] = shown
                     .as_f64()
-                    .map(|n| format!("{n}"))
+                    .map(|n| format!("{}", tidy(n)))
                     .unwrap_or_default()
                     .into();
                 row["integer"] = (kind == "integer").into();
@@ -2314,7 +2318,7 @@ impl Settings {
                     if kind == "integer" {
                         json!(snapped.round() as i64)
                     } else {
-                        json!(snapped)
+                        json!(tidy(snapped))
                     }
                 })
             }

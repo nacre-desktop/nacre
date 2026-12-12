@@ -261,7 +261,7 @@ fn open_changes(stores: &Stores, id: &str, path: &str) -> BTreeMap<String, Value
         _ => Vec::new(),
     };
     history.push(json!({"screen":get("brain.screen"),"note":get("brain.note"),"path":get("brain.note_path"),"scope":get("brain.graph_scope")}));
-    history.truncate(64);
+    history.drain(..history.len().saturating_sub(64));
     BTreeMap::from([
         ("brain.history".into(), Value::list(history)),
         ("brain.screen".into(), Value::Text("note".into())),

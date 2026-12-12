@@ -207,7 +207,7 @@ function control(item,inside)
                     ui.Text{id="scene-kind",text=item.scene_kind,width="fill",height=16,font_size=tx.caption*4/3,color="onSurfaceVariant"}},
                 kit.Button{id="open-picker",width=picker_w,shrink=0,height=picker_h,padding_left=sp.huge/2,padding_right=sp.huge/2,
                     radius=kit.tokens.radii.full,fill="surfaceContainerHigh",hover_fill="surfaceContainerHighest",
-                    aria_label="Open wallpaper picker",activate_on_release=true,on_activate=on and act("do:open|wallpaper") or nil,
+                    aria_label=ui.tr("bead.settings.wallpaper-open"),activate_on_release=true,on_activate=on and act("do:open|wallpaper") or nil,
                     ui.Row{width=picker_w-sp.huge,height="fill",align="center",gap=sp.sm,
                         ui.Text{id="picker-icon",text="wallpaper",family="Material Symbols Rounded",
                             width=icon_w,height=icon_w,font_size=icon_w,color="onSurface"},

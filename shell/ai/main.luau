@@ -153,6 +153,7 @@ local function chats()
     local options={}
     for _,p in ipairs(providers) do if p.chat then table.insert(options,{id=p.id,label=p.label,selected=provider~=nil and p.id==provider.id}) end end
     local kids={header(ui.tr("bead.panel.ai-chats"),{
+        -- nil-ok: header() skips holes (table.maxn).
         #options>0 and kit.Segment{id="provider",options=options,on_change="ai.provider",aria_label=ui.tr("bead.panel.ai-provider")} or nil,
         icon_button("refresh","refresh",ui.tr("bead.panel.chat-refresh"),get("ai.connected") and act("refresh") or nil)}),
         new_chat()}

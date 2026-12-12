@@ -280,6 +280,14 @@ fn shared_scroll_setting_defaults_and_preserves_a_saved_value() {
 }
 
 #[test]
+fn number_rows_show_no_float_noise() {
+    let (settings, _) = fixture(json!({"scrollSpeed": 0.35 + 0.05 * 17.0}));
+    let rows = items(&settings.project(&stores("keyboard-mouse", "")));
+    let speed = row(&rows, "keyboard-mouse.scrolling.scrollSpeed");
+    assert_eq!(speed["text"], "1.2");
+}
+
+#[test]
 fn mouse_scroll_control_is_visible_without_a_touchpad() {
     let (settings, _) = fixture_with(
         json!({}),
