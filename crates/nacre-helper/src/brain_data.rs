@@ -220,6 +220,14 @@ fn note_path(root: &Path, name: &str) -> Result<PathBuf> {
     Ok(at)
 }
 fn notes(root: &Path) -> Result<BTreeMap<String, String>> {
+    let (notes, refused) = scan(root)?;
+    match refused.into_iter().next() {
+        Some(finding) => Err(error(finding)),
+        None => Ok(notes),
+    }
+}
+/// Every readable managed note, plus a `name: reason` line for each one a snapshot must refuse.
+fn scan(root: &Path) -> Result<(BTreeMap<String, String>, Vec<String>)> {
     let mut paths: Vec<PathBuf> = ROOT_FILES.iter().map(|n| root.join(n)).collect();
     for kind in KINDS {
         let dir = root.join(kind);
@@ -238,7 +246,7 @@ fn notes(root: &Path) -> Result<BTreeMap<String, String>> {
         }
     }
     paths.sort();
-    let mut result = BTreeMap::new();
+    let (mut result, mut refused) = (BTreeMap::new(), Vec::new());
     for p in paths {
         let relative = p.strip_prefix(root)?;
         if relative
@@ -251,11 +259,17 @@ fn notes(root: &Path) -> Result<BTreeMap<String, String>> {
             continue;
         }
         let name = relative.to_string_lossy().into_owned();
-        let body = fs::read_to_string(note_path(root, &name)?)?;
-        safe_note(&body)?;
-        result.insert(name, body);
+        match fs::read_to_string(note_path(root, &name)?) {
+            Ok(body) => {
+                if let Err(e) = safe_note(&body) {
+                    refused.push(format!("{name}: {e}"));
+                }
+                result.insert(name, body);
+            }
+            Err(e) => refused.push(format!("{name}: {e}")),
+        }
     }
-    Ok(result)
+    Ok((result, refused))
 }
 fn sha(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
@@ -1132,8 +1146,7 @@ fn check_status(findings: &[String]) -> i32 {
 }
 
 fn check(root: &Path) -> Result<Vec<String>> {
-    let ns = notes(root)?;
-    let mut findings = Vec::new();
+    let (ns, mut findings) = scan(root)?;
     let stems = ns
         .keys()
         .map(|n| {
@@ -1594,6 +1607,23 @@ mod tests {
             assert!(safe_note(s).is_err())
         }
         assert!(safe_note("Credential reference: secret-service://nacre-brain/development").is_ok())
+    }
+    #[test]
+    fn credential_note_is_named_and_reported_by_check() {
+        let root = std::env::temp_dir().join(format!("nacre-brain-named-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(root.join("inbox")).unwrap();
+        fs::write(root.join("inbox/ok.md"), "fine").unwrap();
+        fs::write(root.join("inbox/secret.md"), "password: ask Bob").unwrap();
+        fs::write(root.join("inbox/binary.md"), [0xff, 0xfe]).unwrap();
+        let refused = notes(&root).unwrap_err().to_string();
+        assert!(refused.starts_with("inbox/binary.md: "), "{refused}");
+        let findings = check(&root).unwrap();
+        assert!(findings
+            .iter()
+            .any(|f| f.starts_with("inbox/secret.md: Possible credential found")));
+        assert!(findings.iter().any(|f| f == "inbox/ok.md: missing Source:"));
+        assert_eq!(check_status(&findings), 1);
+        let _ = fs::remove_dir_all(root);
     }
     #[test]
     fn paths_reject_traversal_hidden_and_symlink() {
