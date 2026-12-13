@@ -537,9 +537,17 @@ def main(argv=None, quiesced=False):
                     tr("setup.cancelled", "Setup cancelled; no configuration changed.")
                 )
                 return 0
-            result = deploy_package(
-                ROOT, profile, keyboard, selected_backends, modules=chosen, adopt=adopt
-            )
+            # A notification may have D-Bus-activated the daemon (and its writer
+            # lease) while the prompt waited; stop it again before the deploy.
+            with daemon_stopped():
+                result = deploy_package(
+                    ROOT,
+                    profile,
+                    keyboard,
+                    selected_backends,
+                    modules=chosen,
+                    adopt=adopt,
+                )
             print(
                 tr(
                     "setup.applied",

@@ -11,7 +11,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from functools import partial
 
 TOOLS = Path(__file__).parents[1]
@@ -2073,6 +2073,51 @@ class DaemonStoppedTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "stop"):
                     setup.main(["--yes"])
                 stopped.assert_called_once()
+
+    def test_daemon_activated_while_waiting_is_stopped_before_deploy(self):
+        daemon = {"service": False}
+
+        def run(command, check=False, **_):
+            verb, unit = command[2], command[-1]
+            service = unit == "nacre-daemon.service"
+            if verb == "stop" and service:
+                daemon["service"] = False
+            elif verb == "start" and service:
+                daemon["service"] = True
+            active = verb == "is-active" and service and daemon["service"]
+            denied = verb == "is-active" and not active
+            return subprocess.CompletedProcess(command, 3 if denied else 0)
+
+        def select(args, *_):
+            daemon["service"] = True  # D-Bus activation while "Apply this plan?" waits
+            return {"id": "p", "components": []}, {}, "hyprland"
+
+        def deploy(*_, **__):
+            if daemon["service"]:  # the daemon holds the writer lease
+                raise setup._writer.WriterLeaseError("destination busy or unsafe")
+            return {"release": "r"}
+
+        with tempfile.TemporaryDirectory() as root:
+            (Path(root) / "package.json.installed").write_text("{}")
+            with (
+                patch.object(setup.subprocess, "run", side_effect=run),
+                patch.object(setup.os, "geteuid", return_value=1000),
+                patch.object(setup, "ROOT", Path(root)),
+                patch.object(setup.Path, "home", return_value=Path(root)),
+                patch.object(setup, "selection", side_effect=select),
+                patch.object(setup, "missing_packages", return_value=[]),
+                patch.object(
+                    setup._writer,
+                    "writer_lease",
+                    lambda *_: contextlib.nullcontext(MagicMock()),
+                ),
+                patch("nacre_modules.resolve", return_value={}),
+                patch.object(releases, "package_plan", return_value=[]),
+                patch.object(releases, "deploy_package", side_effect=deploy),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(setup.main(["--non-interactive", "--yes"]), 0)
+        self.assertTrue(daemon["service"])  # restored afterwards
 
 
 class ArchPackageLayoutTests(unittest.TestCase):
