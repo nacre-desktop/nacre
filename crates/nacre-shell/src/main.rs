@@ -704,7 +704,6 @@ fn start(
                 std::sync::Arc::new(move |p: &prefs::Prefs| {
                     motion_policy.apply_user(p.reduce_motion);
                     theme::apply(p);
-                    placement::set_sheen(p.frame_sheen);
                     // The live frame first: the gate's watchers rebuild from it.
                     placement::Frame::set_current(placement::Frame::from_settings(
                         &p.frame_settings(),

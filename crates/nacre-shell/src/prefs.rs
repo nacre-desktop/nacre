@@ -55,8 +55,6 @@ pub struct Prefs {
     /// The QML header renders no SNI tray. An explicit desktop.tray opt-in
     /// enables Bead's existing tray without an application-ID blacklist.
     pub tray_visible: bool,
-    /// Always false: the lip is plain (owner pick 2026-12-12), and a saved `frameSheen` is ignored.
-    pub frame_sheen: bool,
     /// `interfaceGradients` (`!== false`): kit fills blend the accent into the secondary role.
     pub interface_gradients: bool,
     /// B0047 frame: `frameWidth` (`?? 10`), `frameRounding` (`?? 25`), the four side
@@ -223,7 +221,6 @@ impl Prefs {
             top_bar_enabled: on("topBarEnabled"),
             bar_updates_enabled: on("barUpdatesEnabled"),
             tray_visible: flag("tray") == Some(true),
-            frame_sheen: false,
             interface_gradients: on("interfaceGradients"),
             // JS `value ?? fallback`, bounded to the ranges Nacre's settings helper accepts
             // (frameWidth 0..30, frameRounding 0..40, lipHoverDelay 0..800).
@@ -643,23 +640,21 @@ mod tests {
         );
     }
     #[test]
-    fn panel_flags_sheen_fonts_and_text_size_follow_qml_defaults() {
+    fn panel_flags_fonts_and_text_size_follow_qml_defaults() {
         let d = Prefs::default();
         assert!(d.dashboard_enabled && d.control_center_enabled && d.top_bar_enabled);
         assert!(d.interface_font.is_empty() && d.text_offset == 0);
-        // The lip is plain: no saved value turns the rim on.
-        assert!(!Prefs::decode(&json!({"frameSheen": true}), &Json::Null).frame_sheen);
         assert_eq!(d.text_style().aliases[LEGACY_FONTS[0]], INTERFACE_FONT);
         // `!== false` semantics: only a real false disables.
         let odd = Prefs::decode(
-            &json!({"dashboardEnabled": 0, "topBarEnabled": null, "frameSheen": "no",
+            &json!({"dashboardEnabled": 0, "topBarEnabled": null,
                     "interfaceFont": 7, "monoFont": "  ", "textSize": "14"}),
             &Json::Null,
         );
         assert_eq!(odd, d);
         let set = Prefs::decode(
             &json!({"dashboardEnabled": false, "controlCenterEnabled": false,
-                    "topBarEnabled": false, "frameSheen": false,
+                    "topBarEnabled": false,
                     "interfaceFont": " DejaVu Sans ", "monoFont": "DejaVu Sans Mono", "textSize": 14}),
             &Json::Null,
         );

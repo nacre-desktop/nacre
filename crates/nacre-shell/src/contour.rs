@@ -23,24 +23,9 @@ struct Edge {
 #[derive(Debug, Default)]
 pub struct Geometry {
     pub body: String,
-    pub rim: String,
 }
 fn round(n: f64) -> f64 {
     (n * 1000.).round() / 1000.
-}
-fn area(points: &[Point]) -> f64 {
-    points
-        .iter()
-        .enumerate()
-        .map(|(i, p)| {
-            let n = points[(i + 1) % points.len()];
-            p.0 * n.1 - n.0 * p.1
-        })
-        .sum::<f64>()
-        / 2.
-}
-fn outer(a: Point, b: Point, width: f64, height: f64) -> bool {
-    a.0 == b.0 && (a.0 == 0. || a.0 == width) || a.1 == b.1 && (a.1 == 0. || a.1 == height)
 }
 fn path(points: &[Point], closed: bool, width: f64, height: f64, radius: f64) -> String {
     if points.len() < 2 {
@@ -216,44 +201,7 @@ pub fn geometry(
         .map(|p| path(p, true, width, height, radius))
         .collect::<Vec<_>>()
         .join(" ");
-    let mut rim = Vec::new();
-    for points in &loops {
-        let excluded = points
-            .iter()
-            .enumerate()
-            .map(|(i, &p)| outer(p, points[(i + 1) % points.len()], width, height))
-            .collect::<Vec<_>>();
-        if area(points) < 0. || !excluded.contains(&true) {
-            rim.push(path(points, true, width, height, radius));
-            continue;
-        }
-        let start = excluded
-            .iter()
-            .position(|&e| e)
-            .ok_or("Missing frame outer edge")?;
-        let mut chain = Vec::new();
-        for step in 1..=points.len() {
-            let i = (start + step) % points.len();
-            if excluded[i] {
-                if chain.len() > 1 {
-                    rim.push(path(&chain, false, width, height, radius));
-                }
-                chain.clear();
-            } else {
-                if chain.is_empty() {
-                    chain.push(points[i]);
-                }
-                chain.push(points[(i + 1) % points.len()]);
-            }
-        }
-        if chain.len() > 1 {
-            rim.push(path(&chain, false, width, height, radius));
-        }
-    }
-    Ok(Geometry {
-        body,
-        rim: rim.join(" "),
-    })
+    Ok(Geometry { body })
 }
 
 #[cfg(test)]
@@ -297,7 +245,6 @@ mod tests {
             ];
             let result = geometry(1920., 1200., &rects, 25.).unwrap();
             assert_eq!(result.body, case["body"].as_str().unwrap(), "body {name}");
-            assert_eq!(result.rim, case["rim"].as_str().unwrap(), "rim {name}");
         }
     }
 }

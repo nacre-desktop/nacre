@@ -106,8 +106,6 @@ fn all_popout_and_launcher_placement_masks_match_qml() -> Result<()> {
         "../../../shell/tests/fixtures/placement-qt.json"
     ))?;
     let update = std::env::var("BEAD_UPDATE_GOLDENS").as_deref() == Ok("1");
-    // The Qt references draw the frame's rim line: compare with the sheen on (it is off by default).
-    crate::placement::SHEEN_TEST.set(Some(true));
     let golden = root.join("tests/goldens/placement");
     let artifacts = std::env::temp_dir().join("bead-placement-pixel-diffs");
     for scale in [1.5] {
@@ -234,9 +232,11 @@ fn all_popout_and_launcher_placement_masks_match_qml() -> Result<()> {
             )?;
             pixels.compare(
                 &golden.join(format!("qml-{name}-{scale}.png")),
+                // The Qt references still carry the frame's 1 px rim line, which the shell no longer draws
+                // (about 0.35% of the pixels); everything else stays within the old 0.1%.
                 Tolerance {
                     channel: 4,
-                    changed_fraction: 0.001,
+                    changed_fraction: 0.005,
                 },
                 &artifacts.join(format!("qml-{name}")),
             )?;
@@ -331,7 +331,6 @@ fn compose(
         .tiles(
             frame,
             OUTPUT,
-            open_panel,
             panel.map(|origin| bead::wayland::DecorationPanel {
                 scene: &scene,
                 origin,
@@ -611,7 +610,6 @@ fn the_joined_art_leaves_the_frame_strip_rows_to_the_strip() -> Result<()> {
         .tiles(
             frame,
             OUTPUT,
-            true,
             Some(bead::wayland::DecorationPanel {
                 scene: &scene,
                 origin,
@@ -654,13 +652,7 @@ fn the_joined_art_leaves_the_frame_strip_rows_to_the_strip() -> Result<()> {
         "the docked control centre covers a corner tile"
     );
     for decoration in &corners {
-        let frame_only = chrome.svg(
-            frame,
-            (w, h),
-            &frame.material((w, h)),
-            decoration.rect,
-            true,
-        )?;
+        let frame_only = chrome.svg(frame, (w, h), &frame.material((w, h)), decoration.rect)?;
         assert!(
             *decoration.svg == *frame_only.as_bytes(),
             "the corner tile {:?} is drawn from the final join",
@@ -736,7 +728,7 @@ fn a_grown_panel_covers_the_frame_rim_only_where_it_reaches() -> Result<()> {
                 *pixel = fill;
             }
             for decoration in chrome
-                .tiles(frame, OUTPUT, true, panel)
+                .tiles(frame, OUTPUT, panel)
                 .map_err(|e| -> Box<dyn std::error::Error> { e.into() })?
             {
                 tile(&mut pixels, decoration.rect, &decoration.svg, SCALE, None)?;

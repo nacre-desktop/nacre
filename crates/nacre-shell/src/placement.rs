@@ -454,25 +454,6 @@ fn fillets(r: Rect, edge: Edge, f: f32, fill: [u8; 4]) -> [bead::render::Primiti
     })
 }
 
-// Off until prefs apply: the default bar's lip has no rim line, so none may draw before the first settings.
-static SHEEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-/// `frameSheen` (B0036): the 1 px gradient rim along the frame. Off draws no rim.
-pub fn set_sheen(on: bool) {
-    SHEEN.store(on, std::sync::atomic::Ordering::SeqCst);
-}
-fn sheen() -> bool {
-    #[cfg(test)]
-    if let Some(on) = SHEEN_TEST.get() {
-        return on;
-    }
-    SHEEN.load(std::sync::atomic::Ordering::SeqCst)
-}
-#[cfg(test)]
-thread_local! {
-    /// A test's own sheen (the Qt reference masks carry the rim), so no other test's frame changes with it.
-    pub(crate) static SHEEN_TEST: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
-}
-
 /// Worker-owned and transient. No module, raster or generated asset survives the
 /// existing panel worker's close/idle retirement. Renderer caches remain capped.
 #[derive(Clone)]
@@ -493,7 +474,6 @@ struct RevealContourInput {
     panel: Rect,
     body: Rect,
     top_inset: f32,
-    engaged: bool,
     edge: Edge,
 }
 
@@ -530,9 +510,8 @@ impl Chrome {
         output: (f32, f32),
         rectangles: &[Rect],
         crop: Rect,
-        engaged: bool,
     ) -> Result<String, Box<dyn std::error::Error>> {
-        let [fill, primary, secondary] = LIVE_COLORS
+        let [fill, ..] = LIVE_COLORS
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .unwrap_or([self.fill, self.primary, self.secondary]);
@@ -540,22 +519,6 @@ impl Chrome {
         let contour =
             crate::contour::geometry(output.0 as f64, output.1 as f64, rectangles, radius)?;
         let rgb = |c: [u8; 4]| format!("rgb({},{},{})", c[0], c[1], c[2]);
-        let highlight = std::array::from_fn::<_, 4, _>(|i| {
-            if i == 3 {
-                255
-            } else {
-                (primary[i] as f32 * 0.78 + [255., 249., 241.][i] * 0.22).round() as u8
-            }
-        });
-        let rim = if sheen() {
-            format!(
-                r#"<path d="{}" fill="none" stroke="url(#rim)" stroke-width="1" stroke-opacity="{}" stroke-linecap="butt"/>"#,
-                contour.rim,
-                if engaged { 0.25 } else { 0.16 }
-            )
-        } else {
-            String::new()
-        };
         let holes = if crate::app::configured() {
             bead::wayland::EdgeChrome {
                 lips: FRAME_LIPS
@@ -572,21 +535,15 @@ impl Chrome {
         };
         let cutouts = crate::contour::geometry(output.0 as f64, output.1 as f64, &holes, 0.)?.body;
         Ok(format!(
-            r#"<svg xmlns="http://www.w3.org/2000/svg" width="{}" height="{}" viewBox="{} {} {} {}"><defs><linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="{}" y2="{}"><stop stop-color="{}"/><stop offset=".38" stop-color="{}"/><stop offset="1" stop-color="{}"/></linearGradient></defs><path d="{}{cutouts}" fill="{}" fill-rule="evenodd"/>{}</svg>"#,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="{}" height="{}" viewBox="{} {} {} {}"><path d="{}{cutouts}" fill="{}" fill-rule="evenodd"/></svg>"#,
             crop.w,
             crop.h,
             crop.x,
             crop.y,
             crop.w,
             crop.h,
-            output.0,
-            output.1,
-            rgb(highlight),
-            rgb(primary),
-            rgb(secondary),
             contour.body,
-            rgb(fill),
-            rim
+            rgb(fill)
         ))
     }
     /// Exact compositor-side description of the same compound silhouette drawn by `svg`.
@@ -597,14 +554,13 @@ impl Chrome {
         frame: Frame,
         input: RevealContourInput,
     ) -> bead::render::layer_motion::RevealContour {
-        use bead::render::layer_motion::{RevealContour, RevealCornerMode, RevealMode, RevealRim};
+        use bead::render::layer_motion::{RevealContour, RevealCornerMode, RevealMode};
 
         let RevealContourInput {
             output,
             panel,
             body,
             top_inset,
-            engaged,
             edge,
         } = input;
 
@@ -702,35 +658,10 @@ impl Chrome {
             ),
         };
 
-        let [fill, primary, secondary] = LIVE_COLORS
+        let [fill, ..] = LIVE_COLORS
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .unwrap_or([self.fill, self.primary, self.secondary]);
-        let highlight = std::array::from_fn::<_, 4, _>(|i| {
-            if i == 3 {
-                255
-            } else {
-                (primary[i] as f32 * 0.78 + [255., 249., 241.][i] * 0.22).round() as u8
-            }
-        });
-        let colors = [
-            highlight,
-            [primary[0], primary[1], primary[2], 255],
-            [secondary[0], secondary[1], secondary[2], 255],
-        ];
-        let gradient_start = (output_bounds.x, output_bounds.y);
-        let gradient_end = (
-            output_bounds.x + output_bounds.w,
-            output_bounds.y + output_bounds.h,
-        );
-        let rim = sheen().then_some(RevealRim {
-            colors,
-            stops: [0., 0.38, 1.],
-            start: gradient_start,
-            end: gradient_end,
-            width: 1.,
-            opacity: if engaged { 0.25 } else { 0.16 },
-        });
 
         let holes = if crate::app::configured() {
             bead::wayland::EdgeChrome {
@@ -764,7 +695,7 @@ impl Chrome {
             corner_mode: RevealCornerMode::QuadraticCut,
             square_edges: 0b1111,
             fill: [fill[0], fill[1], fill[2], 255],
-            rim,
+            rim: None,
             mode: RevealMode::Visible,
             // `decorate_with` removes the body shadow from joined-frame reveals; any
             // separate compositor decoration remains owned by the compositor.
@@ -775,7 +706,7 @@ impl Chrome {
     /// The static frame tiles. The factory reads [`Frame::current`] on every call, so a
     /// settings change (and a decoration variant bump) redraws them with the new frame.
     pub fn decorations(self) -> bead::wayland::DecorationFactory {
-        Arc::new(move |(w, h), engaged, panel| self.tiles(Frame::current(), (w, h), engaged, panel))
+        Arc::new(move |(w, h), _engaged, panel| self.tiles(Frame::current(), (w, h), panel))
     }
     /// Tiles for an explicit frame: only the strips that carry material are made, each
     /// including the rim's half pixel on both sides (disjoint crops, even coordinates).
@@ -783,7 +714,6 @@ impl Chrome {
         &self,
         frame: Frame,
         (w, h): (u32, u32),
-        engaged: bool,
         panel: Option<bead::wayland::DecorationPanel<'_>>,
     ) -> Result<Vec<bead::wayland::Decoration>, String> {
         if !frame.bordered {
@@ -875,7 +805,6 @@ impl Chrome {
                         (w, h),
                         &material[..material.len() - usize::from(inside)],
                         rect,
-                        engaged,
                     )
                     .map_err(|e| e.to_string())?;
                 Ok(bead::wayland::Decoration {
@@ -987,9 +916,6 @@ impl Chrome {
             );
         }
         let attachment = scene_attachment(self.attachment, scene);
-        let engaged = self.engaged
-            || (matches!(self.attachment, Attachment::SceneEdge(_))
-                && matches!(attachment, Attachment::Attached(Edge::Left | Edge::Right)));
         let body = body(scene);
         let output = (self.output.0 as f32, self.output.1 as f32);
         let panel = frame.panel(attachment, output, (body.w, body.h), self.center);
@@ -1015,7 +941,6 @@ impl Chrome {
                 body.w + 64.,
                 body.h + 32. + top_inset,
             ),
-            engaged,
         )?;
         let mut hash = std::collections::hash_map::DefaultHasher::new();
         svg.hash(&mut hash);
@@ -1111,7 +1036,6 @@ impl Chrome {
                     panel,
                     body,
                     top_inset,
-                    engaged,
                     edge,
                 },
             );
@@ -1147,7 +1071,7 @@ impl Chrome {
                     let local = |r: Rect| {
                         Rect::new(body.x + r.x - panel.x, body.y + r.y - panel.y, r.w, r.h)
                     };
-                    match chrome.svg(frame, output, &rectangles, trimmed, engaged) {
+                    match chrome.svg(frame, output, &rectangles, trimmed) {
                         Ok(svg) => (local(trimmed), Arc::from(svg.into_bytes())),
                         Err(error) => {
                             eprintln!("FRAME_REVEAL_FAILED {error}");
@@ -1437,7 +1361,6 @@ mod tests {
         assert_eq!(contour.content_clip_from.h, 4096.);
         assert_eq!(contour.content_clip_to.h, 4096. + full_body.h);
         assert_eq!(contour.square_edges, 0b1111);
-        // No rim line without the sheen (off by default).
         assert!(contour.rim.is_none());
         assert!(contour.shadow.is_none());
         // The compositor samples geometry from the same shared eased progress used by
@@ -1635,7 +1558,7 @@ mod tests {
             "Never allocate an output-sized frame raster"
         );
         assert!(tiles.iter().all(|t| t.svg.len() < 16384));
-        // The frame has no rim line until prefs ask for the sheen (off by default), at rest or engaged.
+        // The frame has no rim line, at rest or engaged.
         let active = factory((1920, 1200), true, None).unwrap();
         assert!(
             tiles
@@ -1659,7 +1582,7 @@ mod tests {
     fn rects(frame: Frame, size: (u32, u32)) -> Vec<(f32, f32, f32, f32)> {
         let chrome = Chrome::new(Attachment::Attached(Edge::Top), &colors()).unwrap();
         chrome
-            .tiles(frame, size, false, None)
+            .tiles(frame, size, None)
             .unwrap()
             .iter()
             .map(|t| (t.rect.x, t.rect.y, t.rect.w, t.rect.h))
@@ -1790,7 +1713,7 @@ mod tests {
                 width,
                 ..settings()
             });
-            let tiles = chrome.tiles(frame, (2560, 1440), true, None).unwrap();
+            let tiles = chrome.tiles(frame, (2560, 1440), None).unwrap();
             let bytes: usize = tiles
                 .iter()
                 .map(|t| (t.rect.w * 1.5).ceil() as usize * (t.rect.h * 1.5).ceil() as usize * 4)
@@ -1816,7 +1739,7 @@ mod tests {
         scene.bounds = Rect::new(0., 0., w as f32 - 20., h as f32 - 60.);
         let svgs = |panel| {
             chrome
-                .tiles(frame, (w, h), false, panel)
+                .tiles(frame, (w, h), panel)
                 .unwrap()
                 .into_iter()
                 .map(|tile| tile.svg)

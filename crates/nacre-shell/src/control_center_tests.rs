@@ -1582,13 +1582,12 @@ fn no_frame_rim_crosses_an_open_control_centre() -> bead_test::Result<()> {
     let open = frame.tiles(
         Frame::DEFAULT,
         output,
-        true,
         Some(bead::wayland::DecorationPanel {
             scene: &scene,
             origin,
         }),
     )?;
-    let bare = frame.tiles(Frame::DEFAULT, output, true, None)?;
+    let bare = frame.tiles(Frame::DEFAULT, output, None)?;
     assert!(
         open.len() == bare.len()
             && open

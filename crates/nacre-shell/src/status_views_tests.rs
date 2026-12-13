@@ -2436,7 +2436,7 @@ fn every_panel_follows_one_motion_rule_out_of_the_frame() -> Result<()> {
     let colors = bead::render::Palette::read(&root().join("palette.json"))?;
     let frame = Chrome::new(Attachment::Attached(Edge::Top), &colors)?;
     let tiles = |panel: Option<bead::wayland::DecorationPanel<'_>>| -> Result<Vec<Arc<[u8]>>> {
-        let tiles = frame.tiles(Frame::DEFAULT, (1920, 1200), true, panel)?;
+        let tiles = frame.tiles(Frame::DEFAULT, (1920, 1200), panel)?;
         Ok(tiles.into_iter().map(|tile| tile.svg).collect())
     };
     let idle = tiles(None)?;

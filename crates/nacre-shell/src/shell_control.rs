@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! B0036: the owner's panel enable flags and frame sheen as the shell loop's live
-//! switches. Nacre keys stay in `prefs`; this maps decoded values onto the generic
+//! B0036: the owner's panel enable flags as the shell loop's live switches. Nacre keys stay in `prefs`; this maps decoded values onto the generic
 //! `ShellControl` answers (bar present, panel allowed, decoration variant).
 use crate::{
     frame_config::{FrameConfig, LipConfig},
@@ -66,7 +65,6 @@ pub struct Gate {
     bar: AtomicBool,
     dashboard: AtomicBool,
     controls: AtomicBool,
-    sheen: AtomicBool,
     ai: AtomicBool,
     pearls: AtomicBool,
     pearl_drag: AtomicBool,
@@ -371,7 +369,6 @@ impl Gate {
             bar: AtomicBool::new(true),
             dashboard: AtomicBool::new(true),
             controls: AtomicBool::new(true),
-            sheen: AtomicBool::new(true),
             ai: AtomicBool::new(true),
             pearls: AtomicBool::new(true),
             pearl_drag: AtomicBool::new(true),
@@ -470,8 +467,7 @@ impl Gate {
             moved
         };
         crate::placement::set_frame_lips(&self.visible_frame_lips());
-        if self.sheen.swap(p.frame_sheen, SeqCst) != p.frame_sheen || frame_changed || lips_changed
-        {
+        if frame_changed || lips_changed {
             self.variant.fetch_add(1, SeqCst);
             // Open panels carry their own frame art: rebuild them too.
             bead::ui::text_style::refresh();
@@ -659,9 +655,6 @@ mod tests {
         assert!(gate.bar_enabled() && gate.panel_allowed("dashboard-today"));
         // Count this gate's settings rebuilds independently of external app
         // visibility revisions changed by other tests in the same process.
-        assert_eq!(gate.variant.load(SeqCst), 2);
-        // The lip is plain: a saved `frameSheen` changes nothing.
-        gate.apply(&Prefs::decode(&json!({"frameSheen": true}), &json!(null)));
         assert_eq!(gate.variant.load(SeqCst), 2);
     }
 

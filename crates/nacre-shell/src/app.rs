@@ -922,7 +922,6 @@ pub fn run(cli: &[String]) -> Result<(), Box<dyn Error>> {
                     prefs_gate.apply(p);
                     motion_policy.apply_user(p.reduce_motion);
                     crate::theme::apply(p);
-                    placement::set_sheen(p.frame_sheen);
                     placement::Frame::set_current(placement::Frame::from_settings(
                         &p.frame_settings(),
                     ));
