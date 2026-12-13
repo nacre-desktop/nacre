@@ -10,6 +10,7 @@ import nacre_state as _state
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 
@@ -130,9 +131,10 @@ def environment():
 
 def main():
     if not shutil.which("dolphin"):
-        print(
-            "Dolphin is not installed. Install it or choose another file manager in Nacre app settings.",
-            file=sys.stderr,
+        message = "Dolphin is not installed. Install it or choose another file manager in Nacre app settings."
+        print(message, file=sys.stderr)
+        subprocess.run(
+            ["notify-send", "--app-name=Nacre", "Nacre", message], check=False
         )
         return 127
     setup()

@@ -29,10 +29,13 @@ class DolphinFilesTests(unittest.TestCase):
         with (
             patch.object(dolphin.shutil, "which", return_value=None),
             patch.object(dolphin, "setup") as setup,
+            patch.object(dolphin.subprocess, "run") as notify,
             redirect_stderr(output),
         ):
             self.assertEqual(dolphin.main(), 127)
         setup.assert_not_called()
+        self.assertEqual(notify.call_args.args[0][0], "notify-send")
+        self.assertIn("Dolphin is not installed", notify.call_args.args[0][-1])
         self.assertIn("Dolphin is not installed", output.getvalue())
 
     def test_setup_skips_cleanly_when_dolphin_is_not_installed(self):

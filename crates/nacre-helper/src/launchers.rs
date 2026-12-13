@@ -246,14 +246,46 @@ fn host_terminal_argv(
     command
 }
 
+const MISSING_APP: &str = "Install the selected application or edit ~/.config/nacre/apps.json";
+const SYSTEM_XDG_OPEN: &str = "/usr/bin/xdg-open";
+
+/// The command to exec. An unconfigured browser or mail route whose program is missing opens
+/// through the system default instead; an explicit apps.json choice never falls back.
+fn app_command(
+    paths: &Paths,
+    name: &str,
+    extra: &[String],
+    installed: impl Fn(&str) -> bool,
+) -> Result<Vec<String>> {
+    let mut argv = app_route(paths, name)?;
+    argv.extend(extra.iter().cloned());
+    if installed(&argv[0]) {
+        return Ok(argv);
+    }
+    let configured = fs::read(paths.config.join("apps.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .is_some_and(|value| value.get(name).is_some());
+    let target = match name {
+        "browser" => extra.first().map_or("about:blank", String::as_str),
+        "mail" => "mailto:",
+        _ => return Err(MISSING_APP.into()),
+    };
+    if configured || !installed(SYSTEM_XDG_OPEN) {
+        return Err(MISSING_APP.into());
+    }
+    Ok(vec![SYSTEM_XDG_OPEN.into(), target.into()])
+}
+
 pub fn app(arguments: &[String]) -> Result<i32> {
     let paths = Paths::environment()?;
     let name = arguments.first().map(String::as_str).unwrap_or("browser");
-    let mut argv = app_route(&paths, name)?;
-    argv.extend(arguments.iter().skip(1).cloned());
-    if !which(&argv[0]) {
-        return Err("Install the selected application or edit ~/.config/nacre/apps.json".into());
-    }
+    let argv = app_command(&paths, name, arguments.get(1..).unwrap_or_default(), which)
+        .inspect_err(|error| {
+            let _ = Command::new("notify-send")
+                .args(["--app-name=Nacre", "Nacre", &error.to_string()])
+                .status();
+        })?;
     if name == "terminal" && restricted_niri_session() {
         host_terminal(&argv)?;
         return Ok(0);
@@ -1591,6 +1623,39 @@ mod tests {
                 "dolphin".into()
             ]
         );
+        Ok(())
+    }
+    #[test]
+    fn missing_default_browser_and_mail_fall_back_to_the_system_opener() -> Result<()> {
+        let home = tempfile::tempdir()?;
+        let paths = Paths::new(home.path());
+        let xdg = |program: &str| program == SYSTEM_XDG_OPEN;
+        assert_eq!(
+            app_command(&paths, "browser", &["https://a.example/".into()], xdg)?,
+            [SYSTEM_XDG_OPEN, "https://a.example/"]
+        );
+        assert_eq!(
+            app_command(&paths, "browser", &[], xdg)?,
+            [SYSTEM_XDG_OPEN, "about:blank"]
+        );
+        assert_eq!(
+            app_command(&paths, "mail", &[], xdg)?,
+            [SYSTEM_XDG_OPEN, "mailto:"]
+        );
+        // Nothing installed at all, or an unrelated route: the caller notifies.
+        assert!(app_command(&paths, "browser", &[], |_| false).is_err());
+        assert!(app_command(&paths, "terminal", &[], xdg).is_err());
+        Ok(())
+    }
+    #[test]
+    fn explicitly_configured_missing_browser_does_not_fall_back() -> Result<()> {
+        let home = tempfile::tempdir()?;
+        let paths = Paths::new(home.path());
+        fs::create_dir_all(&paths.config)?;
+        fs::write(paths.config.join("apps.json"), r#"{"browser":["firefox"]}"#)?;
+        let error =
+            app_command(&paths, "browser", &[], |program| program == SYSTEM_XDG_OPEN).unwrap_err();
+        assert_eq!(error.to_string(), MISSING_APP);
         Ok(())
     }
     #[test]
