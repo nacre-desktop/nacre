@@ -12,7 +12,7 @@ pearls, no startup apps and no app-to-workspace assignments. AI and Brain open o
 the current workspace unless `aiWorkspace` or `brainWorkspace` is set. The bar
 keeps extra occupied workspaces visible; scroll over the pearls to switch, or
 click a window symbol to focus it. Turn off **Window hints** in
-**Settings → Panels → Top bar** for a quieter bar.
+**Settings → Top bar** for a quieter bar.
 
 Pass `--profile default` or `--profile /path/to/profile.json` to `nacre setup`.
 Source installs accept the same choices through `./install.sh --profile`.
@@ -128,8 +128,8 @@ a different action, then reload with Super+Shift+R. Keyboard overrides live in
 overrides load after the managed base, with host overrides last. Niri uses KDL;
 Hyprland Lua overrides are not translated or executed by its preparation path.
 The [shortcut tables](usage.md#hyprland-shortcuts) describe generated defaults.
-Hyprland's shortcut list reads session bindings; niri cannot inspect private
-binding overrides.
+The shortcut list (Super+K) reads the bindings your session loaded, including
+your overrides.
 
 On Niri, Super+Tab opens the overview. Super+Shift+1–9 (0 for workspace 10)
 moves the selected tile to that workspace on the current output, keeping the

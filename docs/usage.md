@@ -4,10 +4,11 @@ Nacre uses the Bead shell. If its normal restart attempts fail, the managed
 fallback tries a previous healthy Bead copy, then stops with a journal recovery
 hint if none works. See [recovery](recovery.md).
 
-Settings groups pages under **Look & feel**, **Desktop**, **Devices**, **System**
-and **Add-ons**. Wallpaper, Colors and Appearance have separate pages. Panels
-shows every edge; its Dashboard and Control center pages use the same editors
-as Customize and Edit inside those panels. The window shares the rounded tile
+Settings groups pages under **Look & feel**, **Desktop**, **Devices** and
+**System**; **Add-ons** is a page in System. Wallpaper, Colors and Appearance have
+separate pages. **Panels & edges** covers every edge; its Dashboard page uses the
+same editor as Customize in the dashboard, and **Edit tiles in the control center**
+opens the control center's Edit. The window shares the rounded tile
 shape, and resizing it narrows navigation to a page selector.
 
 Type to search individual preferences, their synonyms and page breadcrumbs.
@@ -17,9 +18,9 @@ Changes apply immediately; display changes still require confirmation or revert.
 
 `nacre-settings panels/dashboard#pages` opens a specific preference. IPC callers
 use `nacrectl ui nacre settings panels/dashboard#pages`; the old desktop, workflows,
-lock, time, ai and maintenance page IDs continue to resolve. AI assistant and
-Notes appear when their add-ons are installed; otherwise Add-ons offers the
-existing setup entry point. Hardware pages and controls follow detected support.
+lock, time, ai and maintenance page IDs continue to resolve. The **Add-ons**
+page shows AI assistant and Brain settings when those add-ons are installed, and
+how to install them when they are not. Hardware pages and controls follow detected support.
 
 Launcher source switches control `#` notes, `:` files, `=` calculations, `>`
 actions and `?` AI. Web search offers DuckDuckGo, Google and Brave. Automatic
@@ -107,46 +108,27 @@ space without changing configured gaps. Super+Q closes the current window;
 put-away/undo is a separate Hyprland profile opt-in. Super+L locks, and
 Super+Escape or Super+X opens the power menu.
 
-The control center groups volume, supported brightness controls and everyday
-toggles on one compact page. Media stays outside the control center. Ethernet
-connections show a cable icon and wired status; click to view connection details.
-Wi-Fi, Bluetooth and power tiles open their detail pages with one full-card
-button; their switches and profile choices stay inside those pages. Click other
-toggle tiles to switch them; action tiles open their tool. Right-click or long-press
-a toggle tile for details (keyboard: Menu or Shift+F10). Back or Escape returns to the overview. Light, Dark and Auto share
-one appearance selector. The attached panel shares the right wall's surface.
-The overview includes the two newest notifications below the controls; expand
-individual cards or open the full history with its arrow. History fills the panel
-with one scrolling list; long summary-only messages can also expand fully. The top battery row
-includes edit, settings and power. Lock, log out, restart
-and power off stay on its Power page; the bar power button and session shortcuts
-open that page too. Log out, restart and power off require inline confirmation.
-Wi-Fi passwords, Bluetooth devices, audio inputs/outputs and the
-application mixer stay inside the panel. Power details show supported display
-and keyboard brightness controls only.
-Unsupported night light is hidden. Edit can add, remove, and reorder every tile,
-slider, and the appearance selector, with a Reset action. Sound, microphone, display
-brightness and keyboard-backlight sliders appear by default when their devices are
-available. All supported controls are included by default: connectivity, airplane
-mode and VPN first, then power, stay awake and notification/microphone toggles.
-Light / Dark / Auto stays full-width above a compact grid of capture, clipboard,
-wallpaper, update, display and notification shortcuts. VPN opens its saved
-connection list. Removing any control in Edit stays remembered, and incomplete
-rows expand evenly when unsupported features are hidden.
-Edit lists detected microphone and keyboard sliders first; adding one places it
-beside its related output or display slider. Layouts are saved separately from
-the main desktop settings and keep their order across sessions; existing optional
-tile preferences migrate automatically. The same controls work in a detached pearl.
-The top, left and right edge charge-up lines disappear immediately when their
-panels open. While a clicked control page is open, hovering other status icons
-keeps the pointing cursor and hover highlight without opening quick-info or changing
-pages. Click another icon to change pages. Moving the pointer away
-closes the panel; quick-info hover peeks then work again.
+The control center is a compact card on the right edge and opens on **Connect**.
+Its top row shows battery status with Edit, Settings and Power. Below it are the
+volume and brightness sliders and up to four round quick toggles. Four tabs follow:
+**Connect** (Wi-Fi, Bluetooth and VPN, plus Airplane mode), **Sound & display**
+(sound devices, microphone, keyboard light, Light / Dark / Auto, Displays),
+**System** (power mode, Stay awake, capture and clipboard tools, Updates and the
+wallpaper) and **Alerts** (Do not disturb, Clear and the notification history).
+Ethernet connections show a cable icon and wired status. Unsupported controls are
+hidden. **Edit** reorders, removes and adds quick toggles; the first four appear on
+the quick row, and Reset restores the defaults. Layouts are saved separately from
+the main desktop settings. Power opens a page with Lock, Log out, Suspend, Restart
+and Power off; the bar power button and session shortcuts open that page too. Log
+out, Restart and Power off ask you to confirm. The same controls work in a detached
+pearl.
 
 Hover a bar status icon or the clock for a dropdown after 350 ms. Status
 summaries are small, read-only panels anchored beneath the triggering icon.
-Clicking an icon, including while its summary is showing, opens the corresponding
-control-panel-width page attached to the right edge. The calendar keeps its month
+Clicking an icon, including while its summary is showing, opens its own quick
+dropdown under it; the Wi-Fi, Bluetooth, power and sound dropdowns end in **Open
+control centre**, which opens the control center on the matching tab. Each status
+icon is its own bar module: order them in **Settings → Top bar**. The calendar keeps its month
 controls. Clicking the clock opens Calendar in the shared control surface, with month navigation, day selection, Today and the configured agenda. Status hover
 highlights fill their segment of the shared pill, following its rounded ends.
 A palette-colored
@@ -156,14 +138,17 @@ fill; clicks open or close their panels immediately. The middle title and top li
 350 ms before opening the dashboard; leaving cancels it, while a click opens
 immediately. The fill follows display frames and stays complete briefly before the panel
 unfolds; delayed frames cannot skip the remaining fill. The underline spans the displayed title and hides immediately when the dashboard opens. Reduced motion keeps the delay with a static highlight. Dropdowns
-unfold from the bar using the same frame and motion as other Nacre popups. Clicking
-a status icon opens a compact detail page downward from the bar; the bell opens notification history. The Full panel button expands the overview to the full right edge. The right-edge arrow opens that full sidebar directly, sliding in from the right, with controls above notification history. Battery status, Edit, Settings and Power appear only on the overview. The top system icons, clock and power button share one pill; their opening cues stay idle while the full sidebar is open. Notification history can also be added as a tile in Edit, or opened by
+unfold from the bar using the same frame and motion as other Nacre popups. The bell
+opens notification history. The right-edge arrow opens the control center, sliding
+in from the right. Neighboring status icons, the clock and the power button share
+one pill; their opening cues stay idle while the control center is open.
+Notification history is on the control center's **Alerts** tab, or opened by
 right-clicking Do Not Disturb. Pointer-opened controls
 close after leaving the panel; keyboard-opened controls keep their focus. Wi-Fi
 shows cached networks immediately and refreshes passively; use Scan for a fresh
 scan without waiting for one on every open. Scroll sound for volume
-or battery for brightness. Right-click sound, Wi-Fi or Bluetooth for a quick
-toggle. Sound details include microphone volume; brightness details include
+or battery for brightness. Right-click sound to
+mute. Sound details include microphone volume; brightness details include
 keyboard backlight. Power mode opens the three profile choices without changing
 the active profile, and session actions use a compact inline page.
 
@@ -223,9 +208,8 @@ you add `--purge`). See [installation](installation.md).
 ## Shortcut reference
 
 **Super** is usually the Windows key. These tables are generated defaults; private
-overrides may differ. Hyprland's launcher shortcut list reads current session
-bindings; niri shows generated bindings because private binding introspection is
-unavailable. Hardware keys need the corresponding device and installed tools.
+overrides may differ. The shortcut list (Super+K) reads the bindings your session
+loaded, on both compositors. Hardware keys need the corresponding device and installed tools.
 For custom bindings and the trash opt-in, see [configuration](configuration.md).
 
 <!-- BEGIN GENERATED KEYBINDINGS -->
@@ -396,8 +380,8 @@ deadline, a window that resists closing can be forcibly terminated; save work fi
 
 ### Optional dashboard pages
 
-The default dashboard tabs are Dashboard, Media, Weather and System. Press
-**Ctrl+,** in the dashboard or open Settings → Panels → Dashboard → Pages to enable
+The default dashboard tabs are Today, Media, Weather and System. Press
+**Customize pages** in the dashboard or open Settings → Panels → Dashboard → Pages to enable
 Focus, Notifications, Clipboard, Devices, Network, AI usage, Screenshots or Brain.
 Extras start off and load only while selected. Settings shows a live preview of
 the tab strip: add a page, remove one, or move enabled pages with the up/down
@@ -420,22 +404,18 @@ The hourly weather timeline pairs its temperature curve with condition icons and
 precipitation chances at labelled times. A percentage is the chance of rain/snow,
 not its amount. Storage uses compact Main/Boot filesystem choices when needed.
 
-Focus presets select a duration; **Start focus** begins the timer. Media shows
-measured PC audio activity while visible and motion is enabled. The album cover
-pulses gently with the selected app’s measured audio levels. Starting playback
-in another player automatically follows that player; choosing a player manually
-still works. Mixed-output frequency bars are hidden when multiple known local players
-are playing. The cover always uses its selected app’s audio level. Without local audio—including phone
-playback—the cover stays still and grows, and the audio bars are hidden. Reduced
-motion disables the pulse. Volume and connections remain in the right-side
-controls. Optional pages stay off by default; Focus can be enabled without adding the other extras to the top strip.
+Focus presets select a duration; **Start focus** begins the timer. Starting
+playback in another player automatically follows that player; choosing a player
+manually still works. The bar's media strip can show an audio visualizer; it is
+off by default and you turn it on in that widget's settings. Volume and
+connections remain in the right-side controls. Optional pages stay off by default; Focus can be enabled without adding the other extras to the top strip.
 
 Weather comes from [Open-Meteo](https://open-meteo.com/) and stays offline until you set
 **Weather location** in Settings (empty on a new install). Then the daemon sends the place name
 to Open-Meteo's geocoding service once per location, and its coordinates to the forecast and
 air-quality services every 30 minutes.
 
-**City photos in Weather**, in Customize or Settings → Panels → Dashboard, is enabled
+**City photos in Weather**, in **Settings → Privacy → Online lookups**, is enabled
 by default for new settings; an existing off preference is preserved.
 It sends the city name to Wikipedia/Wikimedia, checks the place against the
 existing weather coordinates locally, and caches one bounded raster photo for
@@ -474,7 +454,7 @@ Settings provides graphical font and wallpaper-folder choices, searchable time
 zones and keyboard layouts, and pointer/repeat/touchpad controls where supported.
 Appearance → **Interface gradients** switches the decorative desktop blends to
 solid colors.
-Colors → **Automatic mode** switches light and dark at sunrise and sunset.
+Colors → **Automatic light and dark** switches at sunrise and sunset.
 Launcher → **Sidebar** controls category order and visibility; hidden sidebar
 categories stay searchable. **Brain** opens the installed knowledge add-on.
 

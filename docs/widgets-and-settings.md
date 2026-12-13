@@ -7,7 +7,8 @@ Super+I opens Settings. `nacre-settings` opens it from a terminal;
 
 <!-- media: media/settings.png — Super+I, type "border", Enter highlights Window border width, change it, the window border updates behind -->
 
-- Groups: **Look & feel**, **Desktop**, **Devices**, **System**, **Add-ons**.
+- Groups: **Look & feel**, **Desktop**, **Devices**, **System**. Add-ons is a page
+  under System.
   Wallpaper, Colors and Appearance have their own pages.
 - Type to search. Results show the current value; Enter opens and highlights the
   row. Escape clears the search, then closes Settings.
@@ -21,7 +22,7 @@ Pages worth knowing early:
 | --- | --- |
 | Appearance | fonts, interface gradients |
 | Windows & workspaces | window border width, niri monitor workspace policy |
-| Panels | every edge; Dashboard pages and Control center layout |
+| Panels & edges | every edge and its handles, Dashboard pages, a button to edit the control center's toggles |
 | Launcher | sidebar categories, web search engine, sources |
 | Power & battery | automatic AC/battery profiles |
 | Displays | scale, mode, position, with a revert timeout |
@@ -35,14 +36,15 @@ while the shell runs; see [Configuration](configuration.md) and the
 
 ## Control center layout
 
-Open the control center and press **Edit** (top row). You can add, remove and
-reorder every tile and slider, including the Light / Dark / Auto selector, and
-there is a Reset. Notification history can be added as a tile. The layout is
-saved separately from the main settings and keeps its order across sessions.
+Open the control center and press **Edit** in its top row. Drag to reorder
+toggles, remove them, or add more; the first four appear on the quick row.
+**Reset** restores the defaults. Sliders and tabs keep fixed places, and
+notification history is on the **Alerts** tab. The layout is saved separately
+from the main settings.
 
 ## Dashboard pages
 
-Default tabs: Dashboard, Media, Weather, System. Press Ctrl+, in the dashboard,
+Default tabs: Today, Media, Weather, System. Click **Customize pages** in the dashboard,
 or open Settings → Panels → Dashboard → Pages, to enable Focus, Notifications,
 Clipboard, Devices, Network, AI usage, Screenshots or Brain. Number keys 1–9 and
 0 select tabs; Ctrl+Tab cycles.

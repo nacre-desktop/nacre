@@ -31,10 +31,11 @@ Super is usually the Windows key. The complete table is in [Keybindings](keybind
 
 1. A new install puts four demo wallpapers in `~/Pictures/Wallpapers`. Copy your
    own images there too; Nacre watches that folder, subfolders included.
-2. Press Super+W, choose one, and look at the preview. **Natural** keeps the
-   image's balance; **Pop** brings out contrasting details. Dark and light are
-   separate choices.
-3. Apply. The bar, frame, launcher and terminal recolor at once.
+2. Press Super+W and move along the strand with the arrow keys or the wheel.
+   The desktop stays as it is until you pick.
+3. Press Enter or click a wallpaper. The bar, frame, launcher and terminal
+   recolor at once. To try another palette style (Natural, Pop and others) or
+   switch dark and light, open Settings → Colors → Open Colors studio.
 
 More in [Theming from a wallpaper](theming.md).
 
@@ -49,12 +50,15 @@ More in [Theming from a wallpaper](theming.md).
 
 ## The panels
 
-- **Control center** (right edge, or click any status icon): Wi-Fi, Bluetooth,
-  sound, brightness, power profile, Do Not Disturb, night light. Right-click the
-  sound, Wi-Fi or Bluetooth icon for the quick toggle. Scroll on the sound icon
-  for volume.
-- **Dashboard** (top lip, or Super+O): media, weather, system load. Press Ctrl+,
-  inside it to add pages.
+- **Control center** (Super+C, or the middle of the right edge): a compact card
+  with quick toggles over the Connect, Sound & display, System and Alerts tabs:
+  Wi-Fi, Bluetooth, sound, brightness, power profile, Do Not Disturb, night light.
+  Click a status icon in the bar for its own quick menu; the Wi-Fi, Bluetooth,
+  sound and battery menus end in **Open control centre**, which opens the
+  matching tab. Right-click the sound icon to mute. Scroll on the sound icon for
+  volume.
+- **Dashboard** (top lip, or Super+O): media, weather, system load. Click
+  **Customize pages** at the bottom of the dashboard to add pages.
 - **Notifications**: the bell in the bar opens the history.
 - Hold Super and drag inside an open panel to lift it off its edge and use it as
   a window. Drag it back to dock. See [Detachable panels](detachable-panels.md).
@@ -62,7 +66,8 @@ More in [Theming from a wallpaper](theming.md).
 ## Lock, log out, power
 
 Super+L locks. Super+Escape (or Super+X, or the bar's power button) opens the
-power page: lock, log out, restart, power off. The last three ask once.
+power menu: lock, sleep, log out, restart and shut down. Log out, restart and
+shut down ask once first.
 
 The login screen keeps SDDM's own theme until you install Nacre's: Settings →
 Lock & login → Install login theme (it asks for your password once).
