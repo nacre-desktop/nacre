@@ -12,7 +12,9 @@ use std::{
     sync::OnceLock,
 };
 const MAX_SOURCE_PIXELS: u64 = 100_000_000;
-const MAX_OUTPUT_RGBA_BYTES: usize = 64 * 1024 * 1024;
+/// The wallpaper frame cap: 160 MiB holds an 8K output (7680 x 4320 RGBA is about 126.6 MiB). This module is also
+/// its own binary, so the cache's and daemon's copy (`wallpaper_cache::MAX_OUTPUT_RGBA_BYTES`) is kept equal by a test.
+pub(crate) const MAX_OUTPUT_RGBA_BYTES: usize = 160 * 1024 * 1024;
 const MAX_OUTPUT_DIMENSION: u32 = 16_384;
 const MAX_NATIVE_ENCODED_BYTES: usize = 32 * 1024 * 1024;
 

@@ -1844,7 +1844,7 @@ fn decode_in_worker(pair: &ActiveWallpaper, width: u32, height: u32) -> Result<V
     let expected = (width as usize)
         .checked_mul(height as usize)
         .and_then(|n| n.checked_mul(4))
-        .filter(|n| *n > 0 && *n <= 64 * 1024 * 1024)
+        .filter(|n| *n > 0 && *n <= crate::wallpaper_cache::MAX_OUTPUT_RGBA_BYTES)
         .ok_or("output dimensions exceed wallpaper bound")?;
     if width > 16_384 || height > 16_384 {
         return Err("output dimensions exceed wallpaper bound".into());

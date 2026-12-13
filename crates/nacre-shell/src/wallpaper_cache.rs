@@ -52,6 +52,10 @@ fn identity(pair: &ActiveWallpaper) -> Result<(u64, i64, u32, u32, u32), String>
 #[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 
+/// The wallpaper frame cap of the cache and the daemon: 160 MiB holds an 8K output (7680 x 4320 RGBA is about
+/// 126.6 MiB). The decoder's own bound (`wallpaper_decode`, also its own binary) must equal it; a test checks.
+pub(crate) const MAX_OUTPUT_RGBA_BYTES: usize = 160 * 1024 * 1024;
+
 fn entry_path(
     root: &Path,
     pair: &ActiveWallpaper,
@@ -73,7 +77,11 @@ fn load_from(root: &Path, pair: &ActiveWallpaper, width: u32, height: u32) -> Op
     let expected = (width as usize)
         .checked_mul(height as usize)?
         .checked_mul(4)?;
-    if width == 0 || height == 0 || expected > 64 * 1024 * 1024 || width > 16_384 || height > 16_384
+    if width == 0
+        || height == 0
+        || expected > MAX_OUTPUT_RGBA_BYTES
+        || width > 16_384
+        || height > 16_384
     {
         return None;
     }
@@ -133,7 +141,7 @@ pub(crate) fn load_or_decode(
         || height == 0
         || width > 16_384
         || height > 16_384
-        || output_bytes.is_none_or(|bytes| bytes > 64 * 1024 * 1024)
+        || output_bytes.is_none_or(|bytes| bytes > MAX_OUTPUT_RGBA_BYTES)
     {
         return Err("output dimensions exceed wallpaper bound".into());
     }
@@ -425,6 +433,19 @@ fn evict(root: &Path, limit: u64, keep: &Path) -> std::io::Result<()> {
 mod tests {
     use super::*;
     use nacre_protocol::wallpaper::WallpaperFileIdentity;
+
+    #[test]
+    fn an_8k_output_frame_fits_the_wallpaper_bound() {
+        // 7680 x 4320 RGBA is about 126.6 MiB: under the shared 160 MiB cap, as are the 16 384 px axes.
+        let frame = |width: usize, height: usize| width * height * 4;
+        assert!(frame(7680, 4320) > 64 * 1024 * 1024);
+        assert!(frame(7680, 4320) <= MAX_OUTPUT_RGBA_BYTES);
+        assert!(frame(16_384, 2_560) <= MAX_OUTPUT_RGBA_BYTES);
+        assert_eq!(
+            MAX_OUTPUT_RGBA_BYTES,
+            crate::wallpaper_decode::MAX_OUTPUT_RGBA_BYTES
+        );
+    }
 
     fn fixture() -> (PathBuf, ActiveWallpaper) {
         let root = std::env::temp_dir().join(format!(
