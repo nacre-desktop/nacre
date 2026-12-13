@@ -57,11 +57,13 @@ contain paths.
 ## A setting change broke something
 
 - Change it back in Settings; that is always safe.
-- A managed update went wrong: `nacre rollback` restores Nacre's managed private
-  files. It does not undo system packages, and it refuses to overwrite files you
+- A managed update went wrong: log out, switch to a TTY and run `nacre rollback`.
+  It restores Nacre's managed private files. It won't run while your session is
+  open, it does not undo system packages, and it refuses to overwrite files you
   edited since.
-- To reset one stored preference file, stop the shell first (`systemctl --user
-  is-active nacre-shell.service` must say `inactive` or `failed`), back up
+- To reset one stored preference file, log out first and work from a TTY
+  (`systemctl --user is-active nacre-shell.service nacre-daemon.service` must say
+  `inactive` or `failed` for both), back up
   `~/.config/nacre`, then follow the
   [safe reset steps](recovery.md#how-do-i-reset-settings-safely). Never delete
   the whole directory: profiles and panel layouts live there too.

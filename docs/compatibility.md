@@ -7,7 +7,7 @@ features. Some shared features use a fallback or have reduced behavior.
 | Feature | nacre-niri | Stock niri | Hyprland |
 | --- | --- | --- | --- |
 | **Desktop basics** | | | |
-| Session, lock and idle | Partly: idle lock is opt-in (see below) | Partly: idle lock is opt-in, and the lock can finish just after waking (see below) | Yes |
+| Session, lock and idle | Partly: idle lock and idle sleep are opt-in (see below) | Partly: idle lock and idle sleep are opt-in, and the lock can finish just after waking (see below) | Yes |
 | Wallpaper and backdrop | Yes | Yes | Yes |
 | Wallpaper picker (Strand) | Yes: windows fade out while you browse | Partly: switches the focused screen to an empty workspace instead (not yet checked in a session) | Partly: switches to an empty workspace if one exists, else the windows stay (not yet checked in a session) |
 | Notifications and on-screen feedback | Yes | Yes | Yes |
@@ -36,8 +36,8 @@ before the lock screen is up; it locks within about a second of waking.
 nacre-niri is the tier that guarantees the screen is locked before the machine
 sleeps.
 
-On both niri tiers, idle lock stays off until you confirm that password unlock
-works: lock with Super+L, unlock with your password, then create
+On both niri tiers, idle dimming, idle lock and idle sleep (including sleep after
+30 minutes on battery) stay off until you confirm that password unlock works: lock with Super+L, unlock with your password, then create
 `~/.config/nacre/niri-on-pc/acceptance.json` containing
 `{"phase":"nacre","backendReady":true,"unlockVerified":true}`. It takes effect
 at your next login, or at once after

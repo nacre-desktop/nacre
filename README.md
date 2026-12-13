@@ -158,7 +158,7 @@ Nacre's packages ship only freely licensed wallpapers.
 - Autumn Gate Sun: [Shuu Illust](https://twitter.com/shuu_Illust/status/1876965799279366201)
 - Mirror (Green Aquarium Room): [Lifeline](https://www.pixiv.net/en/artworks/80440526)
 - Kitsune Festival Poster: [Akiakane (per wallhaven tag)](https://wallhaven.cc/w/vgvezm)
-- Neon Jinx (Arcane): artist unknown, [via motionbgs](https://motionbgs.com/neon-jinx-arcane-4k)
+- Neon Jinx (Arcane): artist unknown, [via motionbgs](https://motionbgs.com/neon-jinx-arcane)
 - Lantern Sky: [Y_Y](https://www.pixiv.net/artworks/73634202)
 - Leaf Spirit Garden: artist unknown, [via lofter](https://bpdqhbs.lofter.com/post/309690_2b9d45feb)
 - Yae Miko: [Shade of a Cat (matched by eye)](https://www.pixiv.net/en/artworks/99049667)
