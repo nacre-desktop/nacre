@@ -74,6 +74,11 @@ pub struct AccessPoint {
     #[schemars(range(min = 0, max = 100))]
     pub strength: u8,
     pub secured: bool,
+    /// What joining asks for: `open`, `wep`, `wpa_psk`, `sae`, `eap`, `owe` or `other`.
+    /// Only `open`, `wpa_psk` and `sae` can be joined without a saved profile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 16))]
+    pub security: Option<String>,
     pub active: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connection: Option<EntityId>,

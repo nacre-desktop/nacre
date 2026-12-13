@@ -28,18 +28,28 @@ const SCAN_WAIT: Duration = Duration::from_secs(7);
 const SCAN_POLL: Duration = Duration::from_millis(250);
 /// Stable text clients use to re-prompt; the code is the existing `validation`.
 pub const SECRET_REQUIRED: &str = "Network secret required";
+const UNSUPPORTED_SECURITY: &str =
+    "This network's security is not supported here; use nmtui or nm-connection-editor";
 const WIFI_SETTINGS: &str = "802-11-wireless";
 const SECURITY_SETTINGS: &str = "802-11-wireless-security";
 const TIMEOUT: u32 = 10_000;
+/// Device state reason "no secrets": NetworkManager's wrong or missing password.
+pub(super) const NO_SECRETS: u32 = 7;
+
+type ByDevice<T> = Rc<std::cell::RefCell<BTreeMap<EntityId, T>>>;
 
 #[derive(Clone)]
 pub struct Requests {
     sender: mpsc::Sender<Action>,
     capabilities: Rc<Cell<u8>>,
     owner_boundary: Rc<Cell<bool>>,
-    /// Profiles this daemon just created with a secret, by device. A profile that
-    /// fails authentication is deleted again so a wrong password is never saved.
-    created: Rc<std::cell::RefCell<BTreeMap<EntityId, String>>>,
+    /// Profiles this daemon just created with a secret, by device, and the saved profile each
+    /// replaces once it works. A profile that fails is deleted again so a wrong password or
+    /// SSID is never saved.
+    created: ByDevice<(String, Option<String>)>,
+    /// The saved profile and access point (paths) of the last join this daemon started, by
+    /// device, until the device connects.
+    joined: ByDevice<(String, String)>,
     pub(super) vpn: Rc<VpnTracking>,
 }
 
@@ -65,6 +75,7 @@ pub(super) fn channel(owner_boundary: Rc<Cell<bool>>) -> (Requests, mpsc::Receiv
             capabilities: Rc::new(Cell::new(0)),
             owner_boundary,
             created: Rc::default(),
+            joined: Rc::default(),
             vpn: Rc::default(),
         },
         receiver,
@@ -196,7 +207,7 @@ pub async fn dispatch(
 pub(super) fn observe_failure(
     message: &zbus::Message,
     devices: &HashMap<String, EntityId>,
-    failures: &mut BTreeMap<EntityId, Rc<()>>,
+    failures: &mut BTreeMap<EntityId, Rc<u32>>,
 ) {
     let header = message.header();
     if header.interface().map(|name| name.as_str()) != Some("org.freedesktop.NetworkManager.Device")
@@ -213,8 +224,9 @@ pub(super) fn observe_failure(
     let Some(id) = devices.get(path) else {
         return;
     };
-    if state == 120 && reason == 7 {
-        failures.insert(id.clone(), Rc::new(()));
+    // Every failure ends an attempt; only NO_SECRETS asks the user for a password again.
+    if state == 120 {
+        failures.insert(id.clone(), Rc::new(reason));
     } else if state == 100 {
         failures.remove(id);
     }
@@ -263,7 +275,7 @@ pub(super) fn apply_vpn_failures(state: &mut VpnState, vpn: &VpnTracking) {
     }
 }
 
-pub(super) fn apply_failures(state: &mut NetworkState, failures: &mut BTreeMap<EntityId, Rc<()>>) {
+pub(super) fn apply_failures(state: &mut NetworkState, failures: &mut BTreeMap<EntityId, Rc<u32>>) {
     failures.retain(|id, _| {
         state.wireless_enabled
             && state
@@ -272,7 +284,7 @@ pub(super) fn apply_failures(state: &mut NetworkState, failures: &mut BTreeMap<E
                 .get(id)
                 .is_some_and(|device| !device.connected)
     });
-    if !failures.is_empty() {
+    if failures.values().any(|reason| **reason == NO_SECRETS) {
         state.health.error = Some(Failure::new(
             ErrorCode::Unavailable,
             "Network authentication required or cancelled",
@@ -336,16 +348,17 @@ fn wifi_settings(
     Ok(settings)
 }
 
-/// Delete a profile this daemon created when its first activation failed
-/// authentication, so a wrong password is not left saved. Failures are ignored:
-/// the profile is only a convenience copy and the next attempt creates a new one.
+/// Delete a profile this daemon created when its first activation failed for any reason
+/// before it worked, so a wrong password or mistyped hidden SSID is not left saved.
+/// Failures are ignored: the profile is only a convenience copy and the next attempt
+/// creates a new one.
 pub(super) async fn settle_created(
     connection: &zbus::Connection,
     owner: &str,
     requests: &Requests,
     ids: &IdentityTable,
     state: &NetworkState,
-    failures: &BTreeMap<EntityId, Rc<()>>,
+    failures: &BTreeMap<EntityId, Rc<u32>>,
 ) {
     let entries: Vec<_> = requests.created.borrow().clone().into_iter().collect();
     let delete = |profile: String| async move {
@@ -362,7 +375,7 @@ pub(super) async fn settle_created(
         )
         .await;
     };
-    for (device, profile) in entries {
+    for (device, (profile, replaces)) in entries {
         let failed = failures.contains_key(&device);
         let new = ids.live.get(&identity_key("connection", &profile));
         // A profile is `active` from the moment its activation starts; only the device's
@@ -377,28 +390,30 @@ pub(super) async fn settle_created(
             });
         if failed {
             delete(profile).await;
-        } else if let Some(new) = new
-            .and_then(|id| state.connections.items.get(id))
-            .filter(|_| proven)
-        {
-            // It works, so it replaces older profiles of the same network (a changed password).
-            for (key, id) in &ids.live {
-                let old = state.connections.items.get(id).filter(|old| {
-                    !old.active
-                        && old.ssid.is_some()
-                        && old.ssid == new.ssid
-                        && (old.security.as_deref() == Some("open"))
-                            == (new.security.as_deref() == Some("open"))
-                });
-                if let (Some(path), Some(_)) = (key.strip_prefix("connection\0"), old) {
-                    delete(path.to_owned()).await;
-                }
+        } else if proven {
+            // It works, so it replaces the profile that just failed authentication on this
+            // access point (a changed password). Other profiles of the SSID may be other places.
+            let saved = |path: &String| {
+                ids.live
+                    .get(&identity_key("connection", path))
+                    .and_then(|id| state.connections.items.get(id))
+            };
+            if let Some(old) = replaces.filter(|old| saved(old).is_some_and(|old| !old.active)) {
+                delete(old).await;
             }
         }
         if failed || proven || !state.devices.items.contains_key(&device) {
             requests.created.borrow_mut().remove(&device);
         }
     }
+    // A connected device ends the join: a later failure is not that profile's.
+    requests.joined.borrow_mut().retain(|device, _| {
+        state
+            .devices
+            .items
+            .get(device)
+            .is_some_and(|d| !d.connected)
+    });
 }
 
 fn action_device(action: &Action) -> Option<&EntityId> {
@@ -412,8 +427,8 @@ fn action_device(action: &Action) -> Option<&EntityId> {
 
 pub(super) fn prior_failure(
     action: &Action,
-    failures: &BTreeMap<EntityId, Rc<()>>,
-) -> Option<Rc<()>> {
+    failures: &BTreeMap<EntityId, Rc<u32>>,
+) -> Option<Rc<u32>> {
     action_device(action)
         .and_then(|device| failures.get(device))
         .cloned()
@@ -421,8 +436,8 @@ pub(super) fn prior_failure(
 
 pub(super) fn clear_admitted_failure(
     action: &Action,
-    previous: Option<&Rc<()>>,
-    failures: &mut BTreeMap<EntityId, Rc<()>>,
+    previous: Option<&Rc<u32>>,
+    failures: &mut BTreeMap<EntityId, Rc<u32>>,
 ) {
     let Some(device) = action_device(action) else {
         return;
@@ -458,6 +473,9 @@ fn read_error(error: CoreError) -> Failure {
 }
 fn invalid() -> Failure {
     Failure::new(ErrorCode::Validation, "Invalid network parameters", false).dispatch_state(false)
+}
+fn unsupported() -> Failure {
+    Failure::new(ErrorCode::Validation, UNSUPPORTED_SECURITY, false).dispatch_state(false)
 }
 fn secret_required() -> Failure {
     Failure::new(ErrorCode::Validation, SECRET_REQUIRED, true).dispatch_state(false)
@@ -729,6 +747,7 @@ pub(super) async fn execute(
     ids: &mut IdentityTable,
     requests: &Requests,
     action: &Action,
+    auth_failed: bool,
 ) -> std::result::Result<Value, Failure> {
     require_network_manager_owner(connection, owner)
         .await
@@ -806,17 +825,16 @@ pub(super) async fn execute(
                     if device.kind != 2 || fresh.device != p.device {
                         return Err(stale());
                     }
+                    // A new profile takes only a password: 802.1X, WEP and OWE need more.
+                    let supported =
+                        matches!(fresh.security.as_deref(), Some("open" | "wpa_psk" | "sae"));
                     match p.secret.as_deref() {
                         Some(secret) => {
-                            let raw_point = device
-                                .access_points
-                                .iter()
-                                .find(|candidate| candidate.path == point)
-                                .ok_or_else(stale)?;
-                            let key_mgmt = match raw_point.wpa_flags | raw_point.rsn_flags {
-                                flags if flags & 0x100 != 0 => "wpa-psk",
-                                flags if flags & 0x400 != 0 => "sae",
-                                _ => return Err(invalid()),
+                            let key_mgmt = match fresh.security.as_deref() {
+                                Some("wpa_psk") => "wpa-psk",
+                                Some("sae") => "sae",
+                                _ if supported => return Err(invalid()),
+                                _ => return Err(unsupported()),
                             };
                             let settings = wifi_settings(None, Some(key_mgmt), Some(secret))?;
                             Mutation::Add(settings, "disk", device_path, path(point)?)
@@ -829,6 +847,7 @@ pub(super) async fn execute(
                                 device_path,
                                 path(point)?,
                             ),
+                            None if !supported => return Err(unsupported()),
                             None if fresh.secured => return Err(secret_required()),
                             None => Mutation::Add(
                                 Settings::new(),
@@ -959,6 +978,7 @@ pub(super) async fn execute(
             .await?;
         }
         Mutation::Activate(profile, device, point) => {
+            let joined = (profile.as_str().to_owned(), point.as_str().to_owned());
             let reply = mutate(
                 connection,
                 owner,
@@ -972,8 +992,17 @@ pub(super) async fn execute(
                 .body()
                 .deserialize()
                 .map_err(|_| unavailable().dispatch_state(true))?;
+            if let Some(device) = action_device(action) {
+                requests.joined.borrow_mut().insert(device.clone(), joined);
+            }
         }
         Mutation::Add(settings, persist, device, point) => {
+            // A typed password replaces only the profile that just failed authentication at this
+            // access point (never on a hidden join), also after a mistyped retry.
+            let replaces = action_device(action)
+                .and_then(|device| requests.joined.borrow().get(device).cloned())
+                .filter(|(_, at)| auth_failed && at != "/" && *at == point.as_str())
+                .map(|(old, _)| old);
             let options = HashMap::from([("persist", zbus::zvariant::Value::new(persist))]);
             let reply = mutate(
                 connection,
@@ -997,7 +1026,7 @@ pub(super) async fn execute(
                     requests
                         .created
                         .borrow_mut()
-                        .insert(device.clone(), profile.as_str().to_owned());
+                        .insert(device.clone(), (profile.as_str().to_owned(), replaces));
                 }
             }
         }

@@ -679,7 +679,8 @@ fn project(
                 return Err(CoreError::Invalid);
             }
             let active = active_point.as_deref() == Some(point.path.as_str());
-            let secured = point.flags & 1 != 0 || point.wpa_flags != 0 || point.rsn_flags != 0;
+            let security = access_point_security(&point);
+            let secured = security != "open";
             // An access point in range of a saved network joins through that profile.
             let saved = saved_wifi.get(&(point.ssid.clone(), secured));
             access_points.order.push(id.clone());
@@ -690,6 +691,7 @@ fn project(
                     name: display_text(&String::from_utf8_lossy(&point.ssid), 32),
                     strength: point.strength,
                     secured,
+                    security: Some(security.into()),
                     active,
                     connection: if active {
                         profile_id.clone()
@@ -811,6 +813,20 @@ fn identity_key(kind: &str, source: &str) -> String {
 
 fn optional_path(path: zbus::zvariant::OwnedObjectPath) -> Option<String> {
     (path.as_str() != "/").then(|| path.as_str().to_owned())
+}
+
+/// NetworkManager's AP Flags (privacy) and WPA/RSN key management, in the saved-profile
+/// vocabulary plus `owe`. Mixed PSK/SAE access points join with WPA-PSK.
+fn access_point_security(point: &RawAccessPoint) -> &'static str {
+    match point.wpa_flags | point.rsn_flags {
+        0 if point.flags & 1 != 0 => "wep",
+        0 => "open",
+        flags if flags & 0x100 != 0 => "wpa_psk",
+        flags if flags & 0x400 != 0 => "sae",
+        flags if flags & 0x2200 != 0 => "eap",
+        flags if flags & 0x1800 != 0 => "owe",
+        _ => "other",
+    }
 }
 
 fn device_kind(kind: u32) -> &'static str {
@@ -1346,7 +1362,8 @@ async fn observe_on_connection(
                             return Err("NetworkManager watcher ended during action".into());
                         }
                         result = tokio::time::timeout_at(action.deadline,
-                            controls::execute(&connection, &expected_owner, &mut projection.ids, &requests, &action)) => {
+                            controls::execute(&connection, &expected_owner, &mut projection.ids, &requests, &action,
+                                previous_failure.as_deref() == Some(&controls::NO_SECRETS))) => {
                             result.unwrap_or_else(|_| Err(controls::unavailable().dispatch_state(true)))
                         }
                     };
@@ -2192,6 +2209,33 @@ mod core_tests {
         assert!(state.devices.items.contains_key(&point.device));
         assert_eq!(point.connection.as_ref(), state.primary_connection.as_ref());
         assert_eq!(point.frequency_mhz, Some(5180));
+    }
+
+    #[test]
+    fn core_network_access_point_publishes_its_security_kind() {
+        // (Flags, WpaFlags, RsnFlags) as NetworkManager reports them.
+        for (flags, wpa, rsn, kind) in [
+            (0, 0, 0, "open"),
+            (1, 0, 0, "wep"),
+            (1, 0x108, 0, "wpa_psk"),
+            (1, 0, 0x508, "wpa_psk"),
+            (1, 0, 0x408, "sae"),
+            (1, 0, 0x208, "eap"),
+            (1, 0, 0x2000, "eap"),
+            (0, 0, 0x808, "owe"),
+            (1, 0, 0x8, "other"),
+        ] {
+            let mut raw = raw_fixture();
+            let point = &mut raw.devices[0].access_points[0];
+            (point.flags, point.wpa_flags, point.rsn_flags) = (flags, wpa, rsn);
+            let state = project(raw, &mut IdentityTable::new(1)).unwrap();
+            let point = &state.access_points.items[&state.access_points.order[0]];
+            assert_eq!(
+                (point.security.as_deref(), point.secured),
+                (Some(kind), kind != "open"),
+                "{flags:#x} {wpa:#x} {rsn:#x}"
+            );
+        }
     }
 
     #[test]

@@ -45,6 +45,8 @@ struct State {
     last_scan: i64,
     too_soon: bool,
     deleted: Vec<String>,
+    /// The access point's RsnFlags; WPA2-Personal (PSK) when unset.
+    rsn: Option<u32>,
 }
 #[derive(Clone, Default)]
 struct Backend {
@@ -326,7 +328,7 @@ impl Wireless {
         }
     }
 }
-struct Point;
+struct Point(Backend);
 #[zbus::interface(name = "org.freedesktop.NetworkManager.AccessPoint")]
 impl Point {
     #[zbus(property)]
@@ -348,7 +350,7 @@ impl Point {
     #[zbus(property)]
     fn rsn_flags(&self) -> u32 {
         // PSK key management, as a WPA2-Personal access point reports it.
-        0x100
+        self.0.state.lock().unwrap().rsn.unwrap_or(0x100)
     }
 }
 struct Settings(Backend);
@@ -476,7 +478,7 @@ impl Fixture {
             .serve_at(DEVICE, DeviceFixture(backend.clone(), false))?
             .serve_at(SECOND, DeviceFixture(backend.clone(), true))?
             .serve_at(DEVICE, Wireless(backend.clone()))?
-            .serve_at(AP, Point)?
+            .serve_at(AP, Point(backend.clone()))?
             .serve_at(
                 "/org/freedesktop/NetworkManager/Settings",
                 Settings(backend.clone()),
@@ -1196,20 +1198,23 @@ async fn network_secrets_join_saved_list_forget_and_needs_secret() -> crate::Res
                 })
                 .await;
             assert_eq!(created_profiles(&f), 0, "a working profile is kept");
-            // It replaces the older saved profile of the same network (a changed password).
-            assert_eq!(f.backend.state.lock().unwrap().deleted, [PROFILE]);
+            // The older profile of the same SSID never failed here: it may be another place's.
+            assert!(f.backend.state.lock().unwrap().deleted.is_empty());
             f.call("network.disconnect", json!({"device":f.device()}))
                 .await?;
-            f.wait(|s| s.connections.items.len() == 1).await;
-            // Forget the saved profile.
+            f.wait(|s| s.devices.items.values().all(|d| !d.connected))
+                .await;
+            // Forget both saved profiles.
             let created = id_named(&joined, "Hidden");
-            assert_eq!(
-                f.call("network.forget", json!({"connection":created}))
-                    .await?,
-                json!({"changed":true})
-            );
+            for saved in [created.clone(), id_named(&joined, "Fixture")] {
+                assert_eq!(
+                    f.call("network.forget", json!({"connection":saved}))
+                        .await?,
+                    json!({"changed":true})
+                );
+            }
             f.wait(|s| s.connections.items.is_empty()).await;
-            assert_eq!(f.backend.state.lock().unwrap().deleted, [PROFILE, CREATED]);
+            assert_eq!(f.backend.state.lock().unwrap().deleted, [CREATED, PROFILE]);
             // Stale, wrong-kind and malformed targets.
             for (params, code) in [
                 (json!({"connection":created}), ErrorCode::StaleRevision),
@@ -1224,7 +1229,7 @@ async fn network_secrets_join_saved_list_forget_and_needs_secret() -> crate::Res
                     code
                 );
             }
-            assert_eq!(f.backend.state.lock().unwrap().deleted, [PROFILE, CREATED]);
+            assert_eq!(f.backend.state.lock().unwrap().deleted, [CREATED, PROFILE]);
             // Secured access point without saved profile or secret: the UI must prompt.
             let calls = f.backend.state.lock().unwrap().calls.len();
             let error = f
@@ -1490,6 +1495,172 @@ async fn network_secrets_wrong_password_after_the_profile_went_active_deletes_it
             f.wait(|s| s.health.error.is_some()).await;
             assert_eq!(f.backend.state.lock().unwrap().deleted, [CREATED]);
             assert_eq!(created_profiles(&f), 0);
+            Ok::<(), crate::Error>(())
+        }),
+    )
+    .await??;
+    Ok(())
+}
+
+/// NetworkManager's device signals for an attempt that failed with `reason`.
+async fn fail(f: &Fixture, reason: u32) -> crate::Result<()> {
+    for transition in [(120u32, 60u32, reason), (30, 120, 0)] {
+        f.server
+            .emit_signal(
+                None::<&str>,
+                DEVICE,
+                "org.freedesktop.NetworkManager.Device",
+                "StateChanged",
+                &transition,
+            )
+            .await?;
+    }
+    Ok(())
+}
+
+/// A mistyped hidden SSID is never found: NetworkManager fails the device with a reason other
+/// than "no secrets" (53, SSID not found), and the new profile must not stay saved.
+#[tokio::test(flavor = "current_thread")]
+async fn network_secrets_failed_hidden_join_deletes_the_new_profile_for_any_reason(
+) -> crate::Result<()> {
+    tokio::time::timeout(
+        Duration::from_secs(20),
+        tokio::task::LocalSet::new().run_until(async {
+            let f = Fixture::new().await?;
+            f.call("network.set_wifi", json!({"enabled":true})).await?;
+            f.wait(|s| s.wireless_enabled).await;
+            f.backend.state.lock().unwrap().mode = 5;
+            f.call(
+                "network.connect",
+                connect_params(
+                    &f,
+                    json!({"kind":"hidden_ssid","id":"Hiddne Net"}),
+                    json!({"secret":SECRET}),
+                ),
+            )
+            .await?;
+            f.wait(|s| s.connections.items.len() == 2).await;
+            assert_eq!(created_profiles(&f), 1);
+            fail(&f, 53).await?;
+            // No password prompt follows this reason, so watch NetworkManager for the deletion.
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while f.backend.state.lock().unwrap().deleted.is_empty() {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await?;
+            assert_eq!(f.backend.state.lock().unwrap().deleted, [CREATED]);
+            f.signal().await?;
+            let state = f.wait(|s| s.connections.items.len() == 1).await;
+            assert_eq!(created_profiles(&f), 0);
+            assert!(state.health.error.is_none(), "only reason 7 asks again");
+            Ok::<(), crate::Error>(())
+        }),
+    )
+    .await??;
+    Ok(())
+}
+
+/// A changed password: the saved profile fails authentication on this access point, a typed
+/// password works after one typo, and only that failed profile is replaced.
+#[tokio::test(flavor = "current_thread")]
+async fn network_secrets_new_password_replaces_the_profile_that_failed_here() -> crate::Result<()> {
+    tokio::time::timeout(
+        Duration::from_secs(20),
+        tokio::task::LocalSet::new().run_until(async {
+            let f = Fixture::new().await?;
+            f.call("network.set_wifi", json!({"enabled":true})).await?;
+            f.wait(|s| s.wireless_enabled).await;
+            let point = json!({"kind":"access_point","id":f.snapshot().access_points.order[0]});
+            f.backend.state.lock().unwrap().mode = 5;
+            f.call(
+                "network.connect",
+                connect_params(&f, point.clone(), json!({})),
+            )
+            .await?;
+            fail(&f, 7).await?;
+            f.wait(|s| s.health.error.is_some()).await;
+            f.call(
+                "network.connect",
+                connect_params(&f, point.clone(), json!({"secret":"definitely wrong"})),
+            )
+            .await?;
+            f.wait(|s| s.health.error.is_none() && s.connections.items.len() == 2)
+                .await;
+            fail(&f, 7).await?;
+            f.wait(|s| s.health.error.is_some()).await;
+            assert_eq!(f.backend.state.lock().unwrap().deleted, [CREATED]);
+            f.backend.state.lock().unwrap().mode = 0;
+            f.call(
+                "network.connect",
+                connect_params(&f, point, json!({"secret":SECRET})),
+            )
+            .await?;
+            f.wait(|s| {
+                s.devices.items.values().any(|d| d.connected)
+                    && s.connections
+                        .items
+                        .values()
+                        .any(|c| c.name == "Hidden" && c.active)
+            })
+            .await;
+            assert_eq!(f.backend.state.lock().unwrap().deleted, [PROFILE]);
+            assert_eq!(created_profiles(&f), 0);
+            Ok::<(), crate::Error>(())
+        }),
+    )
+    .await??;
+    Ok(())
+}
+
+/// 802.1X (and WEP, OWE) need settings this control cannot take: a join without a saved
+/// profile is refused before NetworkManager is asked, and the access point says why.
+#[tokio::test(flavor = "current_thread")]
+async fn network_unsupported_security_is_published_and_refused() -> crate::Result<()> {
+    tokio::time::timeout(
+        Duration::from_secs(20),
+        tokio::task::LocalSet::new().run_until(async {
+            let f = Fixture::new().await?;
+            f.call("network.set_wifi", json!({"enabled":true})).await?;
+            let state = f.wait(|s| s.wireless_enabled).await;
+            let point = state.access_points.order[0].clone();
+            f.backend.state.lock().unwrap().rsn = Some(0x200);
+            f.call(
+                "network.forget",
+                json!({"connection":id_named(&state, "Fixture")}),
+            )
+            .await?;
+            let state = f.wait(|s| s.connections.items.is_empty()).await;
+            let calls = f.backend.state.lock().unwrap().calls.len();
+            for extra in [json!({"secret":SECRET}), json!({})] {
+                let error = f
+                    .call(
+                        "network.connect",
+                        connect_params(&f, json!({"kind":"access_point","id":point}), extra),
+                    )
+                    .await
+                    .unwrap_err();
+                assert_eq!(
+                    (
+                        error.code,
+                        error.message.as_str(),
+                        error.retry,
+                        error.dispatched
+                    ),
+                    (
+                        ErrorCode::Validation,
+                        UNSUPPORTED_SECURITY,
+                        false,
+                        Some(false)
+                    )
+                );
+            }
+            assert_eq!(f.backend.state.lock().unwrap().calls.len(), calls);
+            let published = &state.access_points.items[&point];
+            assert_eq!(
+                (published.security.as_deref(), published.secured),
+                (Some("eap"), true)
+            );
             Ok::<(), crate::Error>(())
         }),
     )

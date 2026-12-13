@@ -502,6 +502,14 @@
         "secured": {
           "type": "boolean"
         },
+        "security": {
+          "description": "What joining asks for: `open`, `wep`, `wpa_psk`, `sae`, `eap`, `owe` or `other`.\nOnly `open`, `wpa_psk` and `sae` can be joined without a saved profile.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 16
+        },
         "active": {
           "type": "boolean"
         },
