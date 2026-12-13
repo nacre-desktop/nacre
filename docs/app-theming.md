@@ -1,6 +1,6 @@
 # App theming
 
-Open **Settings → Colors → App theming** to choose which apps follow your Nacre
+Open **Settings → Colors → Applications** to choose which apps follow your Nacre
 palette. Enable a target, then apply a palette to create its theme files. These
 steps work with Nacre installations and dotfiles setups that use its palette publisher.
 The app-theming feature does not install or patch app clients; you perform the setup below.
@@ -84,7 +84,7 @@ Nacre never edits browser flags files or profiles.
 
 ## Turn a target off
 
-Turn off its switch in **Settings → Colors → App theming**. Future palette changes
+Turn off its switch in **Settings → Colors → Applications**. Future palette changes
 leave that target's generated files and current colors alone. This does not uninstall
 a theme or restore the app's defaults: disable **Nacre** in Vencord, select another
 Spicetify theme, or remove the browser theme/flag yourself if you want to stop using it.

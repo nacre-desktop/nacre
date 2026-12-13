@@ -68,7 +68,7 @@ If you used Matugen (caelestia, Noctalia) or Omarchy themes:
   Matugen expressions (loops, filters, conditions). Your existing Matugen
   templates are a short edit away; scripts and includes are not executed.
 - Nacre applies the palette to its own UI and to GTK, Qt, Kitty, Chromium,
-  Discord and Spotify through Settings → Colors → App theming. For anything else,
+  Discord and Spotify through Settings → Colors → Applications. For anything else,
   `orient export palette.json ./themes` writes the bundled templates (Waybar,
   mako, fuzzel, foot, Ghostty, Helix, Zed, Starship, tmux, fish, …) and you
   include what you want.
@@ -84,8 +84,8 @@ More in [Theming from a wallpaper](theming.md).
 - Widgets are Luau plugins with a `plugin.toml`; Bead's
   [hello plugin](https://github.com/nacre-desktop/bead/tree/main/examples/plugins/hello)
   is the starting point. Add one from the launcher with `>plugin <folder>`.
-- Layout of the control center and dashboard is edited in place (Edit button,
-  Ctrl+, in the dashboard). No CSS.
+- Layout of the control center and dashboard is edited in place (Edit in the
+  control center, Customize pages in the dashboard). No CSS.
 
 ## Running Nacre next to your old setup
 
@@ -96,8 +96,8 @@ shows exactly what would go if you leave.
 ## What Nacre does not do yet
 
 - No installer ISO; Arch and CachyOS only, through the signed repository.
-- Monitor mirroring is unavailable on niri.
+- Monitor mirroring is unavailable on every tier, niri and Hyprland.
 - Stock niri and Hyprland: collections, edge cues and native panel motion are
   hidden; see the [compatibility table](compatibility.md).
-- The login screen is an SDDM theme; Clasp (a greetd greeter on Bead) is in
-  development.
+- The login screen is an SDDM theme. Clasp, Nacre's lock screen, is built on
+  Bead; its greetd greeter is still in development.

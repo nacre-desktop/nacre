@@ -7,9 +7,9 @@ palette; the bar, frame, panels, launcher and the apps you theme all use it.
 
 Put images and videos in `~/Pictures/Wallpapers`; subfolders are fine. Press
 Super+W for the wallpaper picker, a strand of pearls: move along it and the
-real wallpaper and the shell colours follow once you rest; **Enter** or a click
-on the centre pearl keeps it, **Esc** puts the old wallpaper back. Switch between
-**Static** and **Dynamic** (animated) scenes, shuffle, or search by name.
+real wallpaper and the shell colors follow once you rest; **Enter** or a click
+on the center pearl keeps it, **Esc** puts the old wallpaper back. Images and
+videos share one strand; shuffle, or search by name.
 
 **Settings → Wallpaper** has **Wallpaper rotation** (a new scene at an interval,
 optionally shuffled) and **Wallpaper motion** (Full, Still on battery or Always
@@ -22,7 +22,6 @@ still). **Covered scenes** pauses motion while windows cover the wallpaper.
 | Style | launcher **Style → Orient personality**, **Settings → Colors → Palette style** | see below |
 | Light or dark | control center, launcher **Style → Light and dark** | Light, Dark, or Auto (follows the wallpaper) |
 | Background tint | launcher **Style → Background tint** | Accent tint (a restrained tint of the main accent) or Wallpaper shadows (dark or bright tones from the image) |
-| Contrast | **Settings → Colors → Contrast** | stronger separation between surfaces and text |
 
 Styles: **Natural** keeps the wallpaper's original balance. **Pigment** puts more
 weight on the subject and small details. **Harmony** uses related hues for a
@@ -37,7 +36,7 @@ compare styles, lock accent colors, check readability, then apply or export.
 
 ## 3. Theme your apps
 
-**Settings → Colors → App theming** lists every target with its own switch: GTK 3,
+**Settings → Colors → Applications** lists every target with its own switch: GTK 3,
 GTK 4, Qt 5 & Qt 6, KDE applications, Dolphin, Thunar, Kitty, Rofi, Lock screen,
 Login screen, Chrome/Brave/Chromium, Discord (Vencord) and Spotify (Spicetify).
 While a target is on, each palette change rewrites its theme. Some apps need a
@@ -45,14 +44,13 @@ one-time setup, such as `adw-gtk-theme` for GTK file choosers, loading the
 browser theme once, or enabling the Vencord and Spicetify themes. See
 [App theming](app-theming.md) for the exact steps.
 
-## 4. Save and share palettes
+## 4. Share palettes and themes
 
 Launcher → **Software → Themes** previews and applies saved palettes, imports a
 Nacre theme file, and **Create a theme** opens Settings → Colors, where **Open
-Colors studio** fine-tunes and saves one. **Settings → Colors → Theme bundles**
-previews a theme's dark and light palettes with its original wallpapers before
-you apply it. Apply another theme
-before removing the one in use.
+Colors studio** fine-tunes a palette, then applies or exports it. Theme bundles
+such as Catppuccin and Rosé Pine are in the same list; applying one sets both its
+palette and its wallpaper. Apply another theme before removing the one in use.
 
 ## Related settings
 
