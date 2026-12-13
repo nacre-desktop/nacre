@@ -218,9 +218,7 @@ fn views(mut call: Call) -> Result<Call, Reply> {
                 "unknown panel app: expected dashboard, control or chat",
             ));
         };
-        call.target = "bead.panel".into();
-        call.args = form_args(&view);
-        return Ok(call);
+        return Ok(window_call(call, view, crate::popouts::WINDOW_FORM));
     }
     if call.target == "nacre"
         && call.method == "menu"
@@ -540,7 +538,8 @@ fn map_pearls(mut call: Call) -> Result<Call, Reply> {
             use bead::wayland::ShellControl;
             let gate = crate::shell_control::live();
             // detachablePanels=false turns off the detach gestures; docking a window back stays.
-            let detachable = gate.as_ref().is_none_or(|gate| gate.pearls_enabled());
+            let detachable =
+                crate::popouts::detachable(gate.as_ref().is_none_or(|gate| gate.pearls_enabled()));
             let groups = gate.map(|gate| gate.groups()).unwrap_or_default();
             match detach(crate::app::focused_panel_app(), &groups, detachable) {
                 // niri floats the window before the dock (`app::dock_window`).
@@ -633,6 +632,17 @@ fn window_view(app: &str, groups: &crate::popouts::Groups) -> Option<String> {
         "control" | "chat" => Some(app.into()),
         _ => None,
     }
+}
+/// `panel window` on `view`: a window with the window form, else the app opens docked.
+fn window_call(mut call: Call, view: String, window_form: bool) -> Call {
+    call.target = "bead.panel".into();
+    if window_form {
+        call.args = form_args(&view);
+    } else {
+        call.method = "open".into();
+        call.args = vec![Value::String(view)];
+    }
+    call
 }
 /// A window or dock call's args for `view`.
 fn form_args(view: &str) -> Vec<Value> {
@@ -757,12 +767,25 @@ mod tests {
             ("chat", "chat"),
         ] {
             let call = panel(app).unwrap();
+            // The window form ships off: the entry opens the app docked.
             assert_eq!(
                 (call.target.as_str(), call.method.as_str()),
-                ("bead.panel", "window")
+                ("bead.panel", "open")
             );
             assert_eq!(call.args, vec![Value::String(view.into())]);
+            let call = from_strings("panel".into(), "window".into(), &[app.into()]).unwrap();
+            let call = window_call(call, view.into(), true);
+            assert_eq!(call.method, "window");
+            assert_eq!(call.args.first(), Some(&Value::String(view.into())));
         }
+        // No window form: no Detach button and Super+Ctrl+D is the pearl detach.
+        assert!(!crate::popouts::detachable(true));
+        let groups = crate::popouts::Groups::default();
+        groups.set("control", true);
+        assert_eq!(
+            detach(None, &groups, crate::popouts::detachable(true)),
+            ("detach", None)
+        );
         for app in ["launcher", "settings", ""] {
             let error = panel(app).unwrap_err().error.unwrap();
             assert_eq!(error.code, "invalid-route", "{app}");

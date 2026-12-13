@@ -355,14 +355,14 @@ fn tab_navigation_keeps_runtime_open_and_releases_previous_page_sources() -> Res
         runtime.session.stores.get("dashboard.page"),
         Some(&Value::Text("weather".into()))
     );
-    // The second of four 226 px slots (the docked strip less its Detach button), at its caption's centre.
+    // The second of four 234 px slots (the docked strip; no Detach button while the window form is off), at its caption's centre.
     assert_eq!(
         runtime.session.stores.get("dashboard.pearl.target"),
-        Some(&Value::Number(346.))
+        Some(&Value::Number(358.))
     );
     assert_eq!(
         runtime.session.stores.get("dashboard.pearl.x"),
-        Some(&Value::Number(346.))
+        Some(&Value::Number(358.))
     );
     assert_eq!(
         runtime.session.stores.get("dashboard.pearl.moving"),
@@ -1088,8 +1088,8 @@ fn dashboard_pages_have_deterministic_pixels_and_only_navigation_actions() -> Re
                     .iter()
                     .filter(|node| node.action.is_some())
                     .count(),
-                if page == Page::Today { 6 } else { 4 },
-                "three other core pages and Detach, plus two calendar controls on Today"
+                if page == Page::Today { 5 } else { 3 },
+                "three other core pages (no Detach while the window form is off), plus two calendar controls on Today"
             );
             assert!(
                 h.session
@@ -1769,8 +1769,8 @@ fn dashboard_extras_have_deterministic_pixels_and_only_navigation_actions() -> R
                     .iter()
                     .filter(|n| n.action.is_some())
                     .count(),
-                5,
-                "four core tabs and Detach; the selected extra tab is not an action"
+                4,
+                "four core tabs (no Detach while the window form is off); the selected extra tab is not an action"
             );
             let frame = h.render()?;
             assert!(h.scene().primitives.iter().any(|p| matches!(

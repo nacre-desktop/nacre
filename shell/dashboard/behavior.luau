@@ -2,7 +2,7 @@
 return {stores={
     ["view.detached"]=false,["panel.open"]=true,["view.edge"]="top",
     -- Form, given size (0: docked at the spec size) and scroll stage (ui/components/panel.luau).
-    ["view.form"]="docked",["view.width"]=0,["view.height"]=0,["view.stage.x"]=0,["view.stage.y"]=0,["view.detachable"]=true,
+    ["view.form"]="docked",["view.width"]=0,["view.height"]=0,["view.stage.x"]=0,["view.stage.y"]=0,["view.detachable"]=false,
     ["dashboard.weather.metrics"]={},["dashboard.weather.sun_times"]="—",["dashboard.weather.photos_enabled"]=true,["dashboard.weather.photo"]=false,["dashboard.weather.photo_w"]=0,["dashboard.weather.photo_h"]=0,["dashboard.weather.photo_author"]="",["dashboard.weather.photo_license"]="",["dashboard.weather.photo_link"]=false,["dashboard.weather.city"]="",["dashboard.weather.code"]=-1,["dashboard.weather.day"]=true,["dashboard.weather.scroll"]=0,
     ["dashboard.notifications.scroll"]=0,
     ["dashboard.clipboard.scroll"]=0,

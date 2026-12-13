@@ -4510,6 +4510,11 @@ async fn docking_back_follows_the_panel_windows_setting() -> bead_test::Result<(
     centre.viewport(1920, 1200);
     centre.stage(UiEvent::Reload)?;
     centre.commit();
+    // The window form ships off: the default has no Detach button.
+    assert!(!detach(&centre));
+    let on = BTreeMap::from([("view.detachable".into(), Value::Bool(true))]);
+    centre.stage(UiEvent::Model(on))?;
+    centre.commit();
     assert!(detach(&centre));
     // Opened while the setting was off, then made a window and the setting turned on.
     let off = BTreeMap::from([("view.detachable".into(), Value::Bool(false))]);
@@ -4523,8 +4528,8 @@ async fn docking_back_follows_the_panel_windows_setting() -> bead_test::Result<(
     centre.stage(UiEvent::PanelDetached(false))?;
     centre.commit();
     assert!(
-        detach(&centre),
-        "the docked centre shows the setting of now"
+        !detach(&centre),
+        "the docked centre shows the host's value of now (no window form: off)"
     );
     drop(lab);
     Ok(())

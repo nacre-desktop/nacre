@@ -26,8 +26,10 @@ mod launcher_quick_keyboard_tests;
 /// names its tab's status page. `alerts` has none (notifications are the host's own data).
 /// Settings' panel windows (`detachablePanels`): a docked app view shows its Detach button only while they are on.
 fn detachable() -> bool {
-    crate::shell_control::live()
-        .is_none_or(|gate| bead::wayland::ShellControl::pearls_enabled(&*gate))
+    crate::popouts::detachable(
+        crate::shell_control::live()
+            .is_none_or(|gate| bead::wayland::ShellControl::pearls_enabled(&*gate)),
+    )
 }
 fn status_page(detail: &str) -> &str {
     match detail {
@@ -8646,7 +8648,8 @@ impl SceneSource for Runtime {
             self.actions.authorize(name)?;
             let gate = crate::shell_control::live();
             // detachablePanels=false turns off the Detach button too (its view hides it).
-            let detachable = gate.as_ref().is_none_or(|gate| gate.pearls_enabled());
+            let detachable =
+                crate::popouts::detachable(gate.as_ref().is_none_or(|gate| gate.pearls_enabled()));
             let groups = gate.map(|gate| gate.groups());
             if let Some(view) = self.form_app.and_then(|app| groups?.last(app)) {
                 if name == "view.dock" {

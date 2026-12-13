@@ -11,7 +11,7 @@ local function edit(s,order) s["cc.order"]=store(order) s["cc.edited"]=true end
 local behavior={stores={
     ["view.detached"]=false,["panel.open"]=true,["view.edge"]="right",
     -- The tab body is always inside `body-scroll`, so a Wi-Fi form field is `<prefix>status-popout.<field>`.
-    ["cc.detail_focus_prefix"]="control-center.body-scroll.tab-connect.",["view.form"]="docked",["view.detachable"]=true,
+    ["cc.detail_focus_prefix"]="control-center.body-scroll.tab-connect.",["view.form"]="docked",["view.detachable"]=false,
     ["cc.page"]="home",["cc.detail"]="",["cc.back_tab"]="network",["cc.scroll"]=0,["cc.max_height"]=800,["cc.flip"]=0,["cc.sheet"]=false,
     -- The Session page's menu (the host's session-menu handler fills these in).
     ["session.enabled"]=false,["session.busy"]=false,["session.confirm"]="",["session.confirm_action"]="",["session.message"]="",

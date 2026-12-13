@@ -3,7 +3,7 @@
 return {stores={
     ["panel.open"]=true,["panel.hover_opened"]=false,["panel.anchor_hovered"]=false,["view.detached"]=false,["view.edge"]="left",
     -- Form, given size (0: docked at the spec size) and scroll stage (ui/components/panel.luau).
-    ["view.form"]="docked",["view.width"]=0,["view.height"]=0,["view.stage.x"]=0,["view.stage.y"]=0,["view.detachable"]=true,
+    ["view.form"]="docked",["view.width"]=0,["view.height"]=0,["view.stage.x"]=0,["view.stage.y"]=0,["view.detachable"]=false,
     -- False through the sidebar's slides and while it is parked (reload.rs): the running dots pulse only when true.
     ["panel.settled"]=true,
     ["chat.labels"]={},["chat.section"]="launcher",["chat.pinned"]=false,["chat.height"]=0,["chat.edge"]=0,["chat.button"]=0,["chat.inner"]=0,

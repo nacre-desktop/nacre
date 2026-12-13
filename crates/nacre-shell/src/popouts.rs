@@ -70,7 +70,18 @@ pub(crate) fn window_app_id(app: &str) -> &'static str {
 /// The window form of an app's views (D1 section 5): its app_id, its title (fixed when the window is made) and the
 /// compositor's size hints. The bottom edge's extras share the launcher's.
 pub(crate) fn window_form(view: &str) -> Option<bead::wayland::WindowForm> {
-    let app = panel_app(view)?;
+    window_form_for(view, WINDOW_FORM)
+}
+/// shortcut: the window form ships off until its two defects are fixed: the window content doesn't follow the window's
+/// size (the CC lays out at 458 in a 400 window, the chat composer and Dock icons are clipped) and the detach handoff
+/// shows the panel twice (a 32 px drop, a double during the lift and the glide). Flip it once both are fixed.
+pub(crate) const WINDOW_FORM: bool = false;
+/// Whether the docked Detach button and Super+Ctrl+D's window detach are on: Settings' panel windows, and a window form.
+pub(crate) fn detachable(pearls_enabled: bool) -> bool {
+    WINDOW_FORM && pearls_enabled
+}
+fn window_form_for(view: &str, enabled: bool) -> Option<bead::wayland::WindowForm> {
+    let app = panel_app(view).filter(|_| enabled)?;
     let (title, min, max) = match app {
         "dashboard" => ("bead.dashboard.window-title", (984, 650), None),
         "control" => (
@@ -1177,7 +1188,7 @@ mod tests {
     #[test]
     fn each_app_view_has_its_window_form() {
         let form = |view| {
-            let form = window_form(view).unwrap();
+            let form = window_form_for(view, true).unwrap();
             (form.app_id, form.title, form.min, form.max)
         };
         let chat = (crate::chat::WIDTH as u32, 480);
@@ -1221,6 +1232,18 @@ mod tests {
             );
         }
         for view in ["wallpaper", "calendar", "session", "tray", "peek-network"] {
+            assert!(window_form_for(view, true).is_none(), "{view}");
+        }
+        // The shipped value: no view has a window form.
+        for view in [
+            "dashboard-today",
+            "dashboard-media",
+            "control",
+            "chat",
+            "launcher",
+            "overview",
+            "keybindings",
+        ] {
             assert!(window_form(view).is_none(), "{view}");
         }
         let rules = include_str!("../../../config/niri/window-rules.kdl");
