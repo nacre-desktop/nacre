@@ -64,7 +64,7 @@ return require("../../ui/components/panel").Panel{id="dashboard",edge="top",open
     ui.Box{id="stage",position="absolute",left=22,top=68,width=940,height=562,content()},
     ui.Text{id="state",position="absolute",left=24,top=632,width=936,height=16,font_size=12,text_align="right",
         text=preview and (stale and ui.tr("bead.dashboard.state-preview-stale") or ui.tr("bead.dashboard.state-preview")) or stale and ui.tr("bead.dashboard.state-stale") or "",color=stale and not preview and "error" or "ink3"},
-    -- One last child (a nil child ends Bead's child list): the message, else the customize button.
+    -- The message, else the customize button.
     message~="" and ui.Text{id="message",position="absolute",left=24,top=632,width=600,height=16,font_size=12,text=ui.bind("dashboard.message"),color="error"}
     or customize and kit.Button{id="customize",position="absolute",left=24,top=626,width=170,height=24,padding=0,radius=8,fill="transparent",
         aria_label=ui.tr("bead.dashboard.customize-pages"),on_activate=ui.action("view.open","dashboard-customize"),

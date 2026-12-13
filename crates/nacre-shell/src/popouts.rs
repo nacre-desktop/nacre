@@ -123,6 +123,7 @@ pub fn calendar(
     let cold = fallback.clone();
     Ok(PanelSpec {
         app: None,
+        window: None,
         position: Some(
             crate::placement::Frame::default().positioner(crate::placement::Attachment::Popout),
         ),
@@ -185,6 +186,7 @@ pub fn collection_switcher(
     let cold = fallback.clone();
     Ok(PanelSpec {
         app: None,
+        window: None,
         position: Some(
             crate::placement::Frame::default().positioner(crate::placement::Attachment::Popout),
         ),
@@ -288,6 +290,7 @@ pub(crate) fn core_sound_with_root(
     let cold = fallback.clone();
     Ok(PanelSpec {
         app: None,
+        window: None,
         position: Some(
             crate::placement::Frame::default().positioner(crate::placement::Attachment::Popout),
         ),
@@ -358,6 +361,7 @@ pub fn session(
     let cold = fallback.clone();
     Ok(PanelSpec {
         app: None,
+        window: None,
         position: Some(
             crate::placement::Frame::default().positioner(crate::placement::Attachment::Popout),
         ),
@@ -501,6 +505,7 @@ fn status_at_root_mode(
     let cold = fallback.clone();
     Ok(PanelSpec {
         app: None,
+        window: None,
         position: Some(
             crate::placement::Frame::default().positioner(crate::placement::Attachment::Popout),
         ),
@@ -651,6 +656,7 @@ pub fn chat(
     let sized = fallback.clone();
     Ok(PanelSpec {
         app: None,
+        window: None,
         position: Some(crate::placement::Frame::default().positioner(
             crate::placement::Attachment::Attached(bead::core::Edge::Left),
         )),
@@ -741,6 +747,7 @@ pub fn control_center(
     let sized = fallback.clone();
     Ok(PanelSpec {
         app: None,
+        window: None,
         position: Some(crate::placement::Frame::default().positioner(
             crate::placement::Attachment::Attached(bead::core::Edge::Right),
         )),
@@ -868,6 +875,7 @@ fn notification_panel(
     let cold = fallback.clone();
     Ok(PanelSpec {
         app: None,
+        window: None,
         position: Some(
             crate::placement::Frame::default().positioner(crate::placement::Attachment::Popout),
         ),

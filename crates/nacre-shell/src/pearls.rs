@@ -707,6 +707,7 @@ pub fn guide_spec(colors: &Palette) -> Result<PanelSpec, Box<dyn Error>> {
     };
     Ok(PanelSpec {
         app: None,
+        window: None,
         position: Some(Arc::new(|scene, _, output| guide_origin(scene, output))),
         engages_decorations: false,
         overlay: false,

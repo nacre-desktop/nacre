@@ -54,6 +54,7 @@ fn spec(owner: Owner, style: Style, geometry: Geometry, interactive: bool) -> Pa
     let entry = geometry.entry;
     PanelSpec {
         app: None,
+        window: None,
         position: geometry.position,
         engages_decorations: false,
         overlay: false,

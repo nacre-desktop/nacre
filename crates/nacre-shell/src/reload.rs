@@ -10403,6 +10403,8 @@ impl SceneSource for Runtime {
                 }
             }
             UiEvent::PanelNavigated(_) => None,
+            // shortcut: a group's window form is not mapped yet (no view opens as a window); the host wiring adds it.
+            UiEvent::PanelForm { .. } => None,
             UiEvent::PanelSelected(view) => {
                 self.selected_view = Some(view.clone());
                 self.popout_open = true;

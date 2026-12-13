@@ -149,6 +149,7 @@ pub fn spec(
     let cold = fallback.clone();
     Ok(bead::wayland::PanelSpec {
         app: None,
+        window: None,
         position: Some(
             crate::placement::Frame::default().positioner(crate::placement::Attachment::Popout),
         ),

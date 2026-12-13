@@ -4124,6 +4124,43 @@ fn live_palette_overlay_recolors_panel_views_without_reload_or_file_write() -> R
     Ok(())
 }
 
+/// B0541: `kit.Panel` without an edge opens from the top (it was the left). The desk switcher and the session menu
+/// pass `view.edge`: their behaviours always declare it, so it is set before the host's, and the host's edge wins.
+#[test]
+fn view_edge_popouts_always_have_an_edge() -> Result<()> {
+    use bead::core::Edge;
+    for entry in ["popouts/collections.luau", "session/main.luau"] {
+        for (given, edge) in [(None, Edge::Top), (Some("bottom"), Edge::Bottom)] {
+            let mut stores = super::initial_models()?;
+            if let Some(given) = given {
+                stores.insert("view.edge".into(), Value::Text(given.into()));
+            }
+            let h = Harness::load(
+                &root(),
+                Path::new(entry),
+                &root().join("palette.json"),
+                stores,
+                Config {
+                    width: 380,
+                    height: 380,
+                    scale: 1.,
+                },
+            )?;
+            assert_eq!(
+                h.session.stores.get("view.edge"),
+                Some(&Value::Text(given.unwrap_or("top").into())),
+                "{entry}"
+            );
+            assert_eq!(
+                h.scene().motion.as_ref().map(|m| m.edge),
+                Some(edge),
+                "{entry} {given:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn panel_retirement_releases_launcher_mirror_but_bar_does_not() -> Result<()> {
     let memory = crate::launcher::Memory::default();

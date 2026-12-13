@@ -72,7 +72,6 @@ return function()
     local page={id="system",width=940,height=562,
         ui.Box{id="metric-band",position="absolute",left=0,top=0,width=width,height=bandHeight,radius=20,fill="raised",
             ui.Row{id="metrics",width=width,height=bandHeight,gap=12,table.unpack(gauges)}}}
-    -- conditional children are appended (a nil in the middle of a child list ends it)
     if network then page[#page+1]=network end
     page[#page+1]=ui.Column{id="processes",position="absolute",left=processesLeft,top=274,width=processesWidth,height=212,padding=16,gap=4,radius=16,fill="raised",
             ui.Text{id="title",text=ui.bind("dashboard.heading"),width=processesInner,height=24,font_size=17.333,font_weight=600,color="onSurface"},

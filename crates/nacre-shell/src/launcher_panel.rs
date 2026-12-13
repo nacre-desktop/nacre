@@ -56,6 +56,7 @@ pub fn spec(
     let cold = fallback.clone();
     PanelSpec {
         app: None,
+        window: None,
         position: Some(position(
             crate::placement::Frame::default()
                 .positioner(crate::placement::Attachment::Attached(Edge::Bottom)),
