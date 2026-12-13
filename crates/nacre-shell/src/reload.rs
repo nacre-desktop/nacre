@@ -10601,13 +10601,6 @@ impl SceneSource for Runtime {
                 }
                 None
             }
-            // shortcut: remove when Bead B0550 is pinned. A window restarting in place on another view also sends
-            // PanelSelected for it, which is no popout opening.
-            UiEvent::PanelSelected(view)
-                if crate::popouts::panel_app(&view).is_some_and(|app| self.groups.window(app)) =>
-            {
-                None
-            }
             UiEvent::PanelSelected(view) => {
                 self.selected_view = Some(view.clone());
                 self.popout_open = true;

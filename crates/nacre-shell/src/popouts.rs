@@ -115,18 +115,14 @@ pub(crate) fn form_args(view: &str) -> Vec<String> {
     let slide = (niri() && !lifts()).then(|| "slide".to_owned());
     std::iter::once(view.to_owned()).chain(slide).collect()
 }
-/// A window's group switching views (a dashboard tab, a view.open inside it) is Bead's close of the old view and
-/// open of the new one: an open of another view this soon after a window's close keeps the window.
-/// shortcut: Bead ac5d1a21 sends no `PanelForm` with such a switch; drop this once the pin sends it (asked of Bead).
-pub(crate) const SWITCH: std::time::Duration = std::time::Duration::from_millis(100);
 /// One app's group: the view it shows (or showed last), whether it is open, its form (or the one a `PanelForm` gave
-/// it for its next open), when it last closed as a window, and when it last opened docked.
+/// it for its next open), whether its last close was a window's, and when it last opened docked.
 #[derive(Clone)]
 struct Group {
     view: String,
     open: bool,
     window: bool,
-    window_closed: Option<std::time::Instant>,
+    window_closed: bool,
     opened: u64,
 }
 impl Group {
@@ -153,36 +149,34 @@ impl Groups {
         self.0.lock().unwrap_or_else(|p| p.into_inner())
     }
     /// `view` opened in its group, or closed (a stale close of a view the group has left is ignored). The form is the
-    /// group's: an open takes a pending `PanelForm`, and a view switch inside a window (`SWITCH`) stays a window.
+    /// group's: an open takes a pending `PanelForm`, which Bead sends before it, also for a view switch inside a
+    /// window (B0549).
     pub fn set(&self, view: &str, open: bool) {
         let Some(app) = panel_app(view) else { return };
         let mut record = self.lock();
         record.seq += 1;
         let opened = record.seq;
         if open {
-            let switched = |group: &Group| {
-                let closed = group.window_closed.filter(|_| group.view != view);
-                closed.is_some_and(|at| at.elapsed() < SWITCH)
-            };
-            let group = record.apps.get(app);
-            let window = group.is_some_and(|group| group.window || switched(group));
-            let (view, window_closed) = (view.to_owned(), None);
+            let window = record.apps.get(app).is_some_and(|group| group.window);
             let group = Group {
-                view,
+                view: view.to_owned(),
                 open,
                 window,
-                window_closed,
+                window_closed: false,
                 opened,
             };
             record.apps.insert(app, group);
         } else if let Some(group) = (record.apps.get_mut(app)).filter(|group| group.view == view) {
-            let closed = group.open && group.window;
-            group.window_closed = closed.then(std::time::Instant::now);
+            group.window_closed = group.open && group.window;
             (group.open, group.window) = (false, false);
         }
     }
     /// B0521: `view`'s group became its window, or docked again (its newest docked open then). True when it has just
-    /// become a window (a fresh open, a detach): not a view switch inside a window (Bead B0549 announces those too).
+    /// become a window (a fresh open, a detach): not a view switch inside a window, which Bead B0549 announces as the
+    /// window's close, then this form for another view (a window reopened on its last view, as its launcher entry
+    /// does, is new).
+    /// shortcut: a dashboard window closed on Customize reopens on Today, which reads as such a switch and does not
+    /// glide; ask Bead to mark a switch's form if Platform sees it.
     pub fn set_window(&self, view: &str, window: bool) -> bool {
         let Some(app) = panel_app(view) else {
             return false;
@@ -194,14 +188,14 @@ impl Groups {
             view: view.to_owned(),
             open: false,
             window: false,
-            window_closed: None,
+            window_closed: false,
             opened,
         });
-        let switched = group.window_closed.is_some_and(|at| at.elapsed() < SWITCH);
+        let switched = group.window_closed && group.view != view;
         let was = group.window || switched;
         (group.view, group.window) = (view.to_owned(), window);
         if !window {
-            (group.opened, group.window_closed) = (opened, None);
+            (group.opened, group.window_closed) = (opened, false);
         }
         window && !was
     }
@@ -1136,13 +1130,10 @@ mod tests {
         // Docked again, the launcher is the newest docked open; the window's close ends its form.
         groups.set_window("launcher", false);
         assert_eq!(groups.newest_docked().as_deref(), Some("launcher"));
-        // A view switch inside the window (a tab, a view.open) is Bead's close of the old view and open of the new
-        // one: it stays a window, with no PanelForm (Bead ac5d1a21), or with one before the open (B0549), or before the
-        // close. Such a switch is no new window: nothing glides (a window the user floated stays floating).
+        // A view switch inside the window (a tab, a view.open) is Bead's close of the old view, a PanelForm for the
+        // new one (B0549), then its open; or a PanelForm before the close. It stays a window, and such a switch is no
+        // new window: nothing glides (a window the user floated stays floating).
         groups.set("dashboard-today", false);
-        groups.set("dashboard-media", true);
-        assert!(groups.window("dashboard"));
-        groups.set("dashboard-media", false);
         assert!(!groups.set_window("dashboard-weather", true));
         groups.set("dashboard-weather", true);
         assert!(groups.window("dashboard"));
@@ -1151,7 +1142,7 @@ mod tests {
         groups.set("dashboard-today", true);
         assert!(groups.window("dashboard"));
         assert_eq!(groups.last("dashboard").as_deref(), Some("dashboard-today"));
-        // The window's close ends its form: its next open of the same view, or of another one later, is docked.
+        // The window's close ends its form: an open with no PanelForm, of the same view or another one, is docked.
         groups.set("dashboard-today", false);
         assert!(!groups.window("dashboard"));
         groups.set("dashboard-today", true);
@@ -1162,7 +1153,12 @@ mod tests {
             "a detach glides again"
         );
         groups.set("dashboard-today", false);
-        std::thread::sleep(SWITCH);
+        assert!(
+            groups.set_window("dashboard-today", true),
+            "a closed window reopened as one on its last view (its launcher entry) glides"
+        );
+        groups.set("dashboard-today", true);
+        groups.set("dashboard-today", false);
         groups.set("dashboard-media", true);
         assert!(!groups.window("dashboard"));
         // Super+Ctrl+D's newest: a popout opened after the docked panels is newer.

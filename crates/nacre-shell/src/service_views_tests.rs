@@ -5918,8 +5918,8 @@ mod panel_pairs {
 
     /// B0521: windows are the compositor's. With each app a window, the dashboard key asks Bead for nothing (it
     /// focuses the window), the launcher key hands the launcher window its route and never closes it, `nacre close`
-    /// closes only the popout, and a view switch inside a window (Bead's close of one view, then the open of
-    /// another, with no form event) keeps all of that.
+    /// closes only the popout, and a view switch inside a window (Bead's close of one view, then the form and the
+    /// open of another: B0549) keeps all of that.
     #[test]
     fn windows_keep_out_of_the_docked_rules() -> Result<()> {
         let mut desk = Desk::new()?;
@@ -5945,17 +5945,22 @@ mod panel_pairs {
             Ok(())
         };
         keys(&mut desk)?;
-        // A tab inside the dashboard window.
-        desk.bead(dashboard, false)?;
-        let media = "dashboard-media".to_owned();
-        assert!(
-            desk.runtime
-                .stage(UiEvent::PanelOpened { view: media })?
-                .is_none()
-        );
+        // A tab inside the dashboard window, as Bead B0549 tells it.
+        let switch = |desk: &mut Desk, from: &str, to: &str| -> Result<()> {
+            let (view, window) = (to.to_owned(), true);
+            for event in [
+                UiEvent::PanelClosed { view: from.into() },
+                UiEvent::PanelForm { view, window },
+                UiEvent::PanelOpened { view: to.into() },
+            ] {
+                assert!(desk.runtime.stage(event)?.is_none());
+            }
+            Ok(())
+        };
+        switch(&mut desk, dashboard.1, "dashboard-media")?;
         keys(&mut desk)?;
-        // Until Bead B0550, a window restarting in place on another view also sends PanelSelected for it: that is no
-        // popout opening, so Super+Ctrl+D still finds the newest docked panel.
+        // A window restarting in place on another view is no popout opening (Bead B0550 sends no PanelSelected for
+        // it), so Super+Ctrl+D still finds the newest docked panel.
         let [_, control, _, _, popout] = PANELS;
         desk.bead(popout, false)?;
         let (view, window) = (control.1.to_owned(), false);
@@ -5966,9 +5971,9 @@ mod panel_pairs {
         );
         let newest = |desk: &Desk| desk.gate.groups().newest_docked();
         assert_eq!(newest(&desk).as_deref(), Some("control"));
-        let weather = UiEvent::PanelSelected("dashboard-weather".into());
-        assert!(desk.runtime.stage(weather)?.is_none());
+        switch(&mut desk, "dashboard-media", "dashboard-weather")?;
         assert_eq!(newest(&desk).as_deref(), Some("control"));
+        assert!(desk.gate.groups().window("dashboard"));
         Ok(())
     }
 }
