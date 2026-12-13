@@ -78,13 +78,19 @@ fn run(
     audio: super::audio::Handle,
     safe_mode: bool,
 ) -> crate::Result<()> {
+    let mut failing = false;
     loop {
         let (mut stream, _) = match listener.accept() {
             Ok(connection) => connection,
             Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(_) if stop.load(Ordering::Acquire) => break,
+            Err(error) if socket::retry_accept("fast", &error, &mut failing) => {
+                thread::sleep(socket::ACCEPT_RETRY);
+                continue;
+            }
             Err(error) => return Err(error.into()),
         };
+        failing = false;
         if stop.load(Ordering::Acquire) {
             break;
         }

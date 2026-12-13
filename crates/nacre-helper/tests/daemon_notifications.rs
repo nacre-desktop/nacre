@@ -782,11 +782,28 @@ fn takeover_scenario() {
     );
     assert!(managed.stop().success(), "daemon did not stop cleanly");
 
+    // AUDIT-1212 #9: a run that fails (no policy yet) is restarted by the supervisor, and a
+    // later run owns the name without a daemon restart.
+    let late = home.join("data/late-tools");
+    fs::create_dir_all(&late).unwrap();
+    let mut recovering = daemon_with_tools(&home, &endpoint, true, false, &late);
+    wait_for_notification_status(&home, "restarting");
+    fs::copy(
+        tools.join("notification-policy.json"),
+        late.join("notification-policy.json"),
+    )
+    .unwrap();
+    wait_owner(&connection, true);
+    assert!(
+        recovering.stop().success(),
+        "recovered daemon did not stop cleanly"
+    );
+
     // Managed notifications that cannot start (no policy) must not crash the daemon on stop.
     let empty = home.join("data/empty-tools");
     fs::create_dir_all(&empty).unwrap();
     let mut broken = daemon_with_tools(&home, &endpoint, true, false, &empty);
-    wait_for_notification_status(&home, "unavailable");
+    wait_for_notification_status(&home, "restarting");
     let status = broken.stop();
     assert!(
         status.code().is_some(),

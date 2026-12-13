@@ -3802,3 +3802,90 @@ fn a_lost_fast_socket_never_delays_daemon_exit() -> Result<()> {
     );
     Ok(())
 }
+
+/// AUDIT-1212 #8: with no free descriptor every accept fails with EMFILE. The daemon and its
+/// fast lane stay up, log the failure, and serve again once descriptors are free.
+#[test]
+fn accept_without_free_descriptors_never_stops_either_socket() -> Result<()> {
+    let home = tempfile::Builder::new().prefix("nd-").tempdir()?;
+    fs::set_permissions(home.path(), fs::Permissions::from_mode(0o700))?;
+    let source_path = home.path().join("niri.sock");
+    let _source = Source::new(source_path.clone())?;
+    let folder = home.path().join("private");
+    fs::create_dir(&folder)?;
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o700))?;
+    let endpoint = folder.join("daemon.sock");
+    let notify = home.path().join("notify.sock");
+    let notifications = UnixDatagram::bind(&notify)?;
+    notifications.set_read_timeout(Some(Duration::from_secs(10)))?;
+    let log = home.path().join("daemon.log");
+    let mut child = command(home.path(), &source_path, &endpoint);
+    child
+        .arg("daemon")
+        .env("NOTIFY_SOCKET", &notify)
+        .stdout(Stdio::null())
+        .stderr(fs::File::create(&log)?);
+    let mut child = Process(child.spawn()?);
+    let mut packet = [0; 256];
+    let size = recv(&notifications, &mut packet)?;
+    assert!(std::str::from_utf8(&packet[..size])?.contains("READY=1"));
+    // A soft limit of 0 leaves the daemon no descriptor to accept into.
+    let pid = rustix::process::Pid::from_child(&child.0);
+    let nofile = rustix::process::Resource::Nofile;
+    let exhausted = rustix::process::Rlimit {
+        current: Some(0),
+        maximum: rustix::process::getrlimit(nofile).maximum,
+    };
+    let limit = rustix::process::prlimit(Some(pid), nofile, exhausted)?;
+    let clients = [
+        UnixStream::connect(&endpoint)?,
+        UnixStream::connect(folder.join("fast.sock"))?,
+    ];
+    let both_logged = |text: &str| {
+        ["main", "fast"].iter().all(|socket| {
+            text.lines()
+                .any(|line| line.contains("accept failed") && line.contains(socket))
+        })
+    };
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut text = String::new();
+    while Instant::now() < deadline && child.0.try_wait()?.is_none() && !both_logged(&text) {
+        thread::sleep(Duration::from_millis(20));
+        text = fs::read_to_string(&log)?;
+    }
+    let exited = child.0.try_wait()?;
+    assert!(
+        exited.is_none(),
+        "the daemon exited ({exited:?}) when accept failed:\n{text}"
+    );
+    rustix::process::prlimit(Some(pid), nofile, limit)?;
+    drop(clients);
+    assert!(
+        both_logged(&text),
+        "both sockets log their accept failure:\n{text}"
+    );
+    assert!(status(home.path(), &source_path, &endpoint)?["boot"].is_string());
+    let mut fast = UnixStream::connect(folder.join("fast.sock"))?;
+    fast.set_read_timeout(Some(Duration::from_secs(5)))?;
+    fast.write_all(&nacre_protocol::framing::encode(
+        &nacre_protocol::Message::FastCall {
+            proto: nacre_protocol::VERSION,
+            id: nacre_protocol::Id::Integer(1),
+            m: "daemon.ping".into(),
+            p: json!({}),
+        },
+    )?)?;
+    let mut reply = String::new();
+    BufReader::new(fast).read_line(&mut reply)?;
+    assert!(
+        matches!(
+            nacre_protocol::framing::decode(reply.trim_end().as_bytes())?,
+            nacre_protocol::Message::Ret {
+                reply: nacre_protocol::Reply::Ok { .. },
+                ..
+            }
+        ),
+        "fast lane reply: {reply}"
+    );
+    Ok(())
+}

@@ -107,6 +107,24 @@ pub fn validate_endpoint(path: &Path) -> Result<()> {
     }
     Ok(())
 }
+/// The pause before the next accept after one failed for want of resources.
+pub(super) const ACCEPT_RETRY: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// Whether a failed accept left the listener usable: no free descriptor or kernel memory, or a
+/// client that left first. Logs the first failure of a burst; the caller clears `failing` once
+/// an accept succeeds and waits ACCEPT_RETRY before the next one.
+pub(super) fn retry_accept(name: &str, error: &std::io::Error, failing: &mut bool) -> bool {
+    use nix::errno::Errno::{ECONNABORTED, EINTR, EMFILE, ENFILE, ENOBUFS, ENOMEM};
+    let errno = nix::errno::Errno::from_raw(error.raw_os_error().unwrap_or(0));
+    let retry = matches!(
+        errno,
+        EMFILE | ENFILE | ENOBUFS | ENOMEM | ECONNABORTED | EINTR
+    );
+    if retry && !std::mem::replace(failing, true) {
+        tracing::warn!(socket = name, %error, "Daemon socket accept failed; retrying");
+    }
+    retry
+}
 pub fn check_uid(uid: u32) -> Result<()> {
     if uid != nix::unistd::getuid().as_raw() {
         Err("Daemon peer UID mismatch".into())
@@ -319,6 +337,20 @@ mod tests {
         let (connected, _peer) = std::os::unix::net::UnixStream::pair()?;
         assert!(validate_listener(&connected).is_err());
         Ok(())
+    }
+    #[test]
+    fn only_resource_and_aborted_accept_failures_are_retried() {
+        use nix::errno::Errno;
+        let mut failing = false;
+        for (errno, retry) in [
+            (Errno::EMFILE, true),
+            (Errno::ECONNABORTED, true),
+            (Errno::EINVAL, false),
+            (Errno::EBADF, false),
+        ] {
+            assert_eq!(retry_accept("test", &errno.into(), &mut failing), retry);
+        }
+        assert!(failing);
     }
     #[test]
     fn namespace_root_is_allowed_only_as_an_ancestor() {

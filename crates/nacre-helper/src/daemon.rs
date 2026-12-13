@@ -504,22 +504,29 @@ async fn serve(
         None
     };
     let mut notice_worker = None;
+    // Shutdown leaves a sender here, then stops the running instance. That instance reports
+    // whether its history flush succeeded and stays down instead of being restarted.
+    let notifications_stopped = Rc::new(RefCell::new(None::<tokio::sync::oneshot::Sender<bool>>));
     let notifications_service = if managed_notifications && !counter.safe {
-        let notifications_hub = hub.clone();
-        let notifications_paths = paths.clone();
-        Some(tokio::task::spawn_local(async move {
-            let result = notifications::run(notifications_hub.clone(), notifications_paths).await;
-            if let Err(error) = &result {
-                let _ = notifications_hub
-                    .borrow_mut()
-                    .service("notifications", "unavailable", 0);
-                tracing::warn!(
-                    reason = %error,
-                    "Managed notifications stopped; other daemon services remain available"
-                );
-            }
-            result
-        }))
+        let (factory_hub, factory_paths) = (hub.clone(), paths.clone());
+        let stopped = notifications_stopped.clone();
+        Some(tokio::task::spawn_local(supervisor::run(
+            "notifications",
+            hub.clone(),
+            move || {
+                let (hub, paths) = (factory_hub.clone(), factory_paths.clone());
+                let stopped = stopped.clone();
+                async move {
+                    let result = notifications::run(hub, paths).await;
+                    let confirm = stopped.borrow_mut().take();
+                    if let Some(confirm) = confirm {
+                        let _ = confirm.send(result.is_ok());
+                        std::future::pending::<()>().await;
+                    }
+                    result
+                }
+            },
+        )))
     } else {
         None
     };
@@ -601,14 +608,17 @@ async fn serve(
     let mut fast_calls = tokio::task::JoinSet::new();
     let watchdog = notify::watchdog();
     tokio::pin!(watchdog);
+    let mut accept_failing = false;
     loop {
         tokio::select! {
             result=&mut ready,if !is_ready=>{result?;is_ready=true;tracing::info!("Daemon ready");},
             result=&mut watchdog=>{result?;return Err("Watchdog task ended".into());},
             _=terminate.recv()=>break,
             _=interrupt.recv()=>break,
-            accepted=listener_socket.accept()=>{
-                let (stream,_)=accepted?;let hub=hub.clone();clients.spawn_local(async move {session::serve(stream,hub).await});
+            accepted=listener_socket.accept()=>match accepted {
+                Ok((stream,_))=>{accept_failing=false;let hub=hub.clone();clients.spawn_local(async move {session::serve(stream,hub).await});},
+                Err(error) if socket::retry_accept("main",&error,&mut accept_failing)=>tokio::time::sleep(socket::ACCEPT_RETRY).await,
+                Err(error)=>return Err(error.into()),
             },
             Some(request)=fast_rx.recv()=>{
                 let hub=hub.clone();
@@ -639,24 +649,27 @@ async fn serve(
     clients.abort_all();
     while clients.join_next().await.is_some() {}
     let mut notification_flush_failed = false;
-    if let Some(mut service) = notifications_service {
+    if let Some(service) = notifications_service {
+        let (confirm, confirmed) = tokio::sync::oneshot::channel();
         if let Some(requests) = &hub.borrow().notifications {
+            *notifications_stopped.borrow_mut() = Some(confirm);
             requests.stop();
+        } else {
+            drop(confirm); // Nothing is running that could flush.
         }
-        // A finished JoinHandle must not be polled again, so abort only on timeout.
-        match tokio::time::timeout(Duration::from_secs(10), &mut service).await {
-            Ok(Ok(Ok(()))) => {}
+        match tokio::time::timeout(Duration::from_secs(10), confirmed).await {
+            Ok(Ok(true)) => {}
             Ok(_) => {
                 notification_flush_failed = true;
                 tracing::warn!("Notification service had already failed before shutdown");
             }
             Err(_) => {
                 notification_flush_failed = true;
-                service.abort();
-                let _ = service.await;
                 tracing::warn!("Notification shutdown did not confirm its history flush");
             }
         }
+        service.abort();
+        let _ = service.await;
     }
     if let Some(service) = width_service {
         // A finished supervisor has nobody left to confirm, so finish() would only time out.
