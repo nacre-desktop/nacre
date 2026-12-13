@@ -4457,6 +4457,14 @@ async fn a_window_takes_its_own_width_and_docking_back_restores_the_side_width()
     );
     assert_eq!(store(&centre, "view.width"), Some(Value::Number(450.)));
     assert_eq!(store(&centre, "view.height"), Some(Value::Number(700.)));
+    // The tiling resizes it to its 400 px minimum: it lays out at 400, not at the side width it was docked at.
+    centre.viewport(400, 480);
+    centre.stage(UiEvent::Relayout)?;
+    centre.commit();
+    assert_eq!(store(&centre, "view.width"), Some(Value::Number(400.)));
+    centre.viewport(450, 700);
+    centre.stage(UiEvent::Relayout)?;
+    centre.commit();
     let thick = Frame::from_settings(&FrameSettings {
         width: 60.,
         rounding: 25.,

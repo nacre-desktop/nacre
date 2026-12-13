@@ -760,6 +760,16 @@ fn a_chat_window_follows_its_height() {
     runtime.viewport(470, 700);
     step(&mut runtime, UiEvent::PanelDetached(true));
     assert_eq!(height(&runtime), Some(bead::core::Value::Number(700.)));
+    // Bead's viewport came while the sidebar was still docked (side width of a 470 px output); the window's form
+    // then gives it its own width, so nothing is cut at the window's edges.
+    let number = |runtime: &Runtime, key: &str| match runtime.session.stores.get(key) {
+        Some(bead::core::Value::Number(n)) => *n,
+        other => panic!("{key}: {other:?}"),
+    };
+    assert_eq!(
+        number(&runtime, "chat.inner") + 2. * number(&runtime, "chat.edge"),
+        crate::chat::WIDTH
+    );
     for (window, chat) in [(900, 900.), (300, 480.)] {
         runtime.viewport(470, window);
         step(&mut runtime, UiEvent::Relayout);

@@ -4787,6 +4787,8 @@ impl Runtime {
         if let Some(control) = &self.control {
             control.set_window(window);
         }
+        // The chat's width is the side width docked and its own as a window; Bead's viewport can come before the form.
+        self.follow_frame(crate::placement::Frame::current());
     }
     /// The form stores outside a transaction: before an open's first one, or for a window's new size.
     fn commit_form(&mut self) {
