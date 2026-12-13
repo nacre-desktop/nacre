@@ -140,6 +140,50 @@ fn every_launcher_panel_open_returns_focus_to_search() {
     assert!(!panel_visibility_changes(true, false).contains_key("bead.focused"));
 }
 
+/// D1 section 5: Esc in a launcher window clears the query and never closes the window.
+#[test]
+fn esc_in_a_launcher_window_clears_the_query_and_keeps_it_open() {
+    crate::i18n::init();
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../shell");
+    let palette = root.join("palette.json");
+    let colors = bead::render::Palette::read(&palette).unwrap();
+    let fallback = crate::sound::fallback(colors.get("surface").unwrap());
+    let session = bead::ui::Session::new(root, "ui/main.luau".into(), palette, colors, fallback);
+    let source = std::sync::Arc::new(RecordingMenuSource {
+        fixture: crate::launcher::Fixture::new(serde_json::json!({
+            "queries": {"": crate::launcher::fixture_reply("", vec![])}
+        }))
+        .unwrap(),
+        queries: std::sync::Mutex::new(Vec::new()),
+        calls: std::sync::Mutex::new(Vec::new()),
+    });
+    let mut runtime = Runtime::new(session).with_launcher(Some(source)).unwrap();
+    runtime.state_file = None;
+    runtime.session.restore_on_start(BTreeMap::new());
+    runtime.viewport(900, 600);
+    runtime.panel_form(true);
+    let mut step = |event: UiEvent| {
+        runtime.stage(event).unwrap();
+        runtime.commit();
+        let store = |key: &str| runtime.session.stores.get(key).cloned();
+        (store("launcher.search.text"), store("panel.open"))
+    };
+    step(UiEvent::Reload);
+    let typed = step(UiEvent::Key {
+        text: "fire".into(),
+        backspace: false,
+    });
+    assert_eq!(typed.0, Some(bead::core::Value::Text("fire".into())));
+    for _ in 0..2 {
+        let escaped = step(UiEvent::Command {
+            command: "escape".into(),
+            shift: false,
+        });
+        let cleared = Some(bead::core::Value::Text(String::new()));
+        assert_eq!(escaped, (cleared, Some(bead::core::Value::Bool(true))));
+    }
+}
+
 #[test]
 fn runtime_scroll_over_launcher_actions_only_scrolls_and_click_still_activates() {
     crate::i18n::init();

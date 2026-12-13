@@ -936,6 +936,8 @@ pub struct Runtime {
     chat_floats: bool,
     /// B0521: this app view is its window form (Bead's `panel_form`, or a detach of a view that declares `view.form`).
     window_form: bool,
+    /// The panel app this runtime is a view of (`popouts::panel_app`), whose group `view.dock`/`view.detach` move.
+    form_app: Option<&'static str>,
     popup_anchor: Option<bead::wayland::PanelAnchor>,
     popup_anchor_changed: bool,
     host_release_pending: bool,
@@ -2888,6 +2890,7 @@ impl Runtime {
             side_frame: None,
             chat_floats: false,
             window_form: false,
+            form_app: None,
             popup_anchor: None,
             popup_anchor_changed: false,
             host_release_pending: false,
@@ -3395,6 +3398,7 @@ impl Runtime {
         self.actions.register("toggle_favorite", "launcher")?;
         self.actions.register("launcher.form", "launcher")?;
         self.actions.grant("launcher");
+        self.set_form_app("bottom")?;
         self.launcher = Some(menu);
         self.fonts = crate::font_sources::Selector::default().with_ascii();
         Ok(self)
@@ -3669,6 +3673,7 @@ impl Runtime {
         }));
         self.actions.register("extras.do", "extras.control")?;
         self.actions.grant("extras.control");
+        self.set_form_app("bottom")?;
         let focus = if extras.kind == crate::extras::Kind::Wallpaper {
             ""
         } else {
@@ -3766,6 +3771,7 @@ impl Runtime {
         self.session.set_projector_frames(false);
         self.actions.register("chat.do", "chat.control")?;
         self.actions.grant("chat.control");
+        self.set_form_app("chat")?;
         if let Some(chrome) = &mut self.chrome {
             chrome.set_engaged(true);
         }
@@ -3875,6 +3881,7 @@ impl Runtime {
         self.actions.grant("ui.popouts");
         self.actions.register("cc.do", "cc.control")?;
         self.actions.grant("cc.control");
+        self.set_form_app("control")?;
         if let Some(chrome) = &mut self.chrome {
             chrome.set_engaged(true);
         }
@@ -4151,6 +4158,7 @@ impl Runtime {
         self.actions.grant("ui.popouts");
         self.actions.register("dashboard.do", "dashboard.control")?;
         self.actions.grant("dashboard.control");
+        self.set_form_app("dashboard")?;
         if let Some(chrome) = &mut self.chrome {
             chrome.set_engaged(true);
         }
@@ -4716,6 +4724,14 @@ impl Runtime {
             ("view.width".into(), Number(width)),
             ("view.height".into(), Number(height)),
         ])
+    }
+    /// This runtime is a view of panel app `app`: its header buttons may move the app's group between its forms.
+    fn set_form_app(&mut self, app: &'static str) -> Result<(), String> {
+        self.actions.register("view.dock", "view.form")?;
+        self.actions.register("view.detach", "view.form")?;
+        self.actions.grant("view.form");
+        self.form_app = Some(app);
+        Ok(())
     }
     /// The form stores outside a transaction: before an open's first one, or for a window's new size.
     fn commit_form(&mut self) {
@@ -7346,6 +7362,8 @@ impl SceneSource for Runtime {
                     || name == "dashboard.do"
                     || name == "cc.do"
                     || name == "chat.do"
+                    || name == "view.dock"
+                    || name == "view.detach"
                     || name == "settings.do"
                     || name == "colors.do"
                     || name == "brain.do"
@@ -8554,6 +8572,24 @@ impl SceneSource for Runtime {
             let scene = self.session.update(BTreeMap::new())?;
             let scene = self.focus_network_form(scene, BTreeMap::new())?;
             return self.finish_scene(scene);
+        }
+        // B0521: a window header's Dock button, and a docked header's Detach: the app's group moves to its other form.
+        if let Some((_, name, _)) = &host_action
+            && matches!(name.as_str(), "view.dock" | "view.detach")
+            && (matches!(&event, UiEvent::Click { .. } | UiEvent::Release)
+                || matches!(&event, UiEvent::Command { command, .. } if command == "enter"))
+        {
+            self.actions.authorize(name)?;
+            let method = if name == "view.dock" {
+                "dock"
+            } else {
+                "window"
+            };
+            let groups = crate::shell_control::live().map(|gate| gate.groups());
+            if let Some(view) = self.form_app.and_then(|app| groups?.last(app)) {
+                crate::app::panel(method, vec![view]);
+            }
+            return self.finish_scene(None);
         }
         if let Some((_, name, bead::core::Value::Text(arg))) = &host_action
             && name == "dashboard.do"
@@ -10081,13 +10117,18 @@ impl SceneSource for Runtime {
                                 .wakeup
                                 .as_ref()
                                 .ok_or("control event channel unavailable")?;
-                            wakeup(UiEvent::CompanionSelect {
-                                view: "control".into(),
-                                output: call.output.clone(),
-                                toggle: false,
-                                center: None,
-                                origin: None,
-                            });
+                            // A window is focused, and its page changes all the same (D1 section 3.3).
+                            if self.groups.window("control") {
+                                crate::app::focus_window(crate::popouts::window_app_id("control"));
+                            } else {
+                                wakeup(UiEvent::CompanionSelect {
+                                    view: "control".into(),
+                                    output: call.output.clone(),
+                                    toggle: false,
+                                    center: None,
+                                    origin: None,
+                                });
+                            }
                             // The page is a patch to the control centre's own group, whatever else is open.
                             let model = BTreeMap::from([
                                 (
@@ -10145,8 +10186,13 @@ impl SceneSource for Runtime {
                                 .wakeup
                                 .as_ref()
                                 .ok_or("dashboard event channel unavailable")?;
-                            // Any open page closes: Bead's toggle closes the group only on the page it shows.
-                            if let Some(view) = self.groups.open_in("dashboard") {
+                            // Any open page closes: Bead's toggle closes the group only on the page it shows. A
+                            // window is focused instead (D1 section 3.3).
+                            if self.groups.window("dashboard") {
+                                crate::app::focus_window(crate::popouts::window_app_id(
+                                    "dashboard",
+                                ));
+                            } else if let Some(view) = self.groups.open_in("dashboard") {
                                 wakeup(UiEvent::CompanionSelect {
                                     view,
                                     output: call.output.clone(),
@@ -10185,7 +10231,15 @@ impl SceneSource for Runtime {
                                                 == view;
                                     let wallpaper_open =
                                         launch.target_view.as_deref() == Some("wallpaper");
-                                    self.open_launcher(launch, showing, call.output.clone())?;
+                                    // A launcher window is focused as it is (D1 section 3.3).
+                                    if crate::popouts::panel_app(view) == Some("bottom")
+                                        && self.groups.window("bottom")
+                                    {
+                                        let app_id = crate::popouts::window_app_id("bottom");
+                                        crate::app::focus_window(app_id);
+                                    } else {
+                                        self.open_launcher(launch, showing, call.output.clone())?;
+                                    }
                                     if wallpaper_open {
                                         eprintln!(
                                             "WALLPAPER_OPEN_REMOTE_ENQUEUED monotonic_ns={}",
@@ -10481,8 +10535,12 @@ impl SceneSource for Runtime {
                 }
             }
             UiEvent::PanelNavigated(_) => None,
-            // shortcut: a group's window form is not mapped yet (no view opens as a window); the host wiring adds it.
-            UiEvent::PanelForm { .. } => None,
+            // B0521: a group became its window or docked again. A window holds back no toasts.
+            UiEvent::PanelForm { view, window } => {
+                self.groups.set_window(&view, window);
+                self.notice_panels();
+                None
+            }
             UiEvent::PanelSelected(view) => {
                 self.selected_view = Some(view.clone());
                 self.popout_open = true;
@@ -10754,6 +10812,33 @@ impl SceneSource for Runtime {
                             .map(|prompt| prompt.act("cancel", &self.session.stores))
                             .unwrap_or_default();
                         self.session.update(changes)?
+                    }
+                    // D1 section 5: Esc in a window never closes it. It steps back (the control centre's header
+                    // back), else clears the launcher's query.
+                    "escape" if self.window_form => {
+                        let back = (self.session.view_nodes().iter())
+                            .find(|node| node.id == "back" || node.id.ends_with(".back"))
+                            .and_then(|node| Some((node.action.clone()?, node.action_arg.clone())));
+                        let values = match back {
+                            Some((action, argument)) => self.session.action_values(
+                                &action,
+                                argument.unwrap_or(bead::core::Value::Bool(true)),
+                            )?,
+                            None => match self.session.stores.get("launcher.search.text") {
+                                Some(bead::core::Value::Text(query)) if !query.is_empty() => {
+                                    BTreeMap::from([(
+                                        "launcher.search.text".into(),
+                                        bead::core::Value::Text(String::new()),
+                                    )])
+                                }
+                                _ => BTreeMap::new(),
+                            },
+                        };
+                        if values.is_empty() {
+                            None
+                        } else {
+                            self.session.update(values)?
+                        }
                     }
                     // Owner 2026-11-25: a dock page closes as it is, with no step back to the overview first.
                     // Bead closes the panel and then hands the view the key, so a page change here swapped a

@@ -189,7 +189,13 @@ pub fn helper_client(args: &[String]) -> Result<(), Box<dyn std::error::Error>> 
 }
 
 #[allow(clippy::result_large_err)]
-pub fn map_views(mut call: Call) -> Result<Call, Reply> {
+pub fn map_views(call: Call) -> Result<Call, Reply> {
+    let call = views(call)?;
+    focus_window_of(&call);
+    Ok(call)
+}
+#[allow(clippy::result_large_err)]
+fn views(mut call: Call) -> Result<Call, Reply> {
     // Owner-only child/app bridge for the Widgets drag lifecycle; never exposed through the daemon.
     if call.target == "bead.widgets" {
         return Err(crate::widgets::widget_drag::private_call(call));
@@ -198,14 +204,16 @@ pub fn map_views(mut call: Call) -> Result<Call, Reply> {
         validate(&call)?;
         return Err(crate::app::route(call.id, "widgets", "open", &call.args));
     }
-    // `panel window APP`: the launcher entries of the panel apps.
-    // shortcut: opens the app docked, as its key does, until Bead has the panel toplevel (BA-4); S-D makes this the window open.
+    // `panel window APP`: the launcher entries of the panel apps open them as windows (D1 section 7): a closed app
+    // opens as one, a docked one moves into one, a window is focused. The dashboard opens on the page it showed last.
     if call.target == "panel" && call.method == "window" {
         validate(&call)?;
+        let groups = crate::shell_control::live().map(|gate| gate.groups());
         let view = match call.args[0].as_str() {
-            Some("dashboard") => "dashboard-today",
-            Some("control") => "control",
-            Some("chat") => "chat",
+            Some("dashboard") => groups
+                .and_then(|groups| groups.last("dashboard"))
+                .unwrap_or_else(|| "dashboard-today".into()),
+            Some(app @ ("control" | "chat")) => app.into(),
             _ => {
                 return Err(Reply::error(
                     call.id,
@@ -215,8 +223,7 @@ pub fn map_views(mut call: Call) -> Result<Call, Reply> {
             }
         };
         call.target = "bead.panel".into();
-        call.method = "open".into();
-        call.args = vec![Value::String(view.into())];
+        call.args = vec![Value::String(view)];
         return Ok(call);
     }
     if call.target == "nacre"
@@ -533,7 +540,11 @@ pub fn map(mut call: Call) -> Result<Call, Reply> {
 fn map_pearls(mut call: Call) -> Result<Call, Reply> {
     let id = call.id;
     let (method, args) = match call.method.as_str() {
-        "detach" => ("detach", vec![]),
+        "detach" => {
+            let gate = crate::shell_control::live();
+            let groups = gate.map(|gate| gate.groups()).unwrap_or_default();
+            detach(crate::app::focused_panel_app(), &groups)
+        }
         "state" => ("pearls", vec![]),
         "close" if call.args.first().and_then(Value::as_str) == Some("all") => {
             ("pearls-reset", vec![])
@@ -586,6 +597,34 @@ fn map_pearls(mut call: Call) -> Result<Call, Reply> {
     call.method = method.into();
     call.args = args;
     Ok(call)
+}
+/// Super+Ctrl+D (`pearls detach`, D1 section 6) acts on what is in front: the focused panel app's window docks, else
+/// the newest docked app group becomes its window, else the open popout detaches into a pearl as before.
+/// shortcut: the newest docked open stands in for the focused panel; use Bead's own focus top once form-toggle has one.
+fn detach(window: Option<&str>, groups: &crate::popouts::Groups) -> (&'static str, Vec<Value>) {
+    match window.and_then(|app| groups.last(app)) {
+        Some(view) => ("dock", vec![Value::String(view)]),
+        None => match groups.newest_docked() {
+            Some(view) => ("form-toggle", vec![Value::String(view)]),
+            None => ("detach", vec![]),
+        },
+    }
+}
+/// D1 section 3.3: a key, lip or launcher entry of a panel app that is a window focuses that window (Bead leaves a
+/// window as it is).
+fn focus_window_of(call: &Call) {
+    let app = call
+        .args
+        .first()
+        .and_then(Value::as_str)
+        .and_then(crate::popouts::panel_app);
+    if call.target == "bead.panel"
+        && matches!(call.method.as_str(), "open" | "toggle" | "window")
+        && let Some(app) = app
+        && crate::shell_control::live().is_some_and(|gate| gate.groups().window(app))
+    {
+        crate::app::focus_window(crate::popouts::window_app_id(app));
+    }
 }
 #[cfg(test)]
 mod tests {
@@ -691,7 +730,7 @@ mod tests {
             let call = panel(app).unwrap();
             assert_eq!(
                 (call.target.as_str(), call.method.as_str()),
-                ("bead.panel", "open")
+                ("bead.panel", "window")
             );
             assert_eq!(call.args, vec![Value::String(view.into())]);
         }
@@ -701,6 +740,36 @@ mod tests {
             assert!(error.message.contains("unknown panel app"), "{app}");
         }
         assert!(from_strings("panel".into(), "window".into(), &[]).is_err());
+    }
+    /// Super+Ctrl+D: a focused panel-app window docks, else the newest docked app group detaches into its window,
+    /// else the popout's pearl as before (with no shell state, as here, that one).
+    #[test]
+    fn the_detach_key_docks_the_focused_window_else_detaches_the_newest_docked_panel() {
+        let view = |view: &str| vec![Value::String(view.into())];
+        let groups = crate::popouts::Groups::default();
+        assert_eq!(detach(None, &groups), ("detach", vec![]));
+        groups.set("control", true);
+        groups.set("dashboard-today", true);
+        assert_eq!(
+            detach(None, &groups),
+            ("form-toggle", view("dashboard-today"))
+        );
+        groups.set_window("dashboard-today", true);
+        assert_eq!(
+            detach(Some("dashboard"), &groups),
+            ("dock", view("dashboard-today"))
+        );
+        assert_eq!(detach(None, &groups), ("form-toggle", view("control")));
+        let call = from_strings("pearls".into(), "detach".into(), &[]).unwrap();
+        let mapped = map_views(call).unwrap();
+        assert_eq!(
+            (
+                mapped.target.as_str(),
+                mapped.method.as_str(),
+                mapped.args.len()
+            ),
+            ("bead.panel", "detach", 0)
+        );
     }
     #[test]
     fn updates_control_route_opens_the_status_popout() {

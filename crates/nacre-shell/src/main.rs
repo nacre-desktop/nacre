@@ -1599,14 +1599,33 @@ fn ai_installed(capabilities: &bead::core::source::Snapshot) -> bool {
 }
 /// Why a view's prewarm turn is skipped: a panel the prefs turn off (`panel_allowed`: Bead refuses to open it, and
 /// `aiSidebarEnabled` turns off the sidebar), or the sidebar without Nacre AI.
-fn prewarm_skip(view: &str, allowed: bool, ai: bool) -> Option<&'static str> {
+fn prewarm_skip(view: &str, allowed: bool, ai: bool, window: bool) -> Option<&'static str> {
     if !allowed {
         Some("disabled")
     } else if view == "chat" && !ai {
         Some("no_ai")
+    } else if window {
+        // Its app is a window already: warm, and a prepare must not touch it.
+        Some("window")
     } else {
         None
     }
+}
+/// From `bead.panel state`: whether the popout or a docked app group is open, which stops the prewarm (an unreachable
+/// host counts as open: stop rather than guess), and the apps that are windows. A window is no panel: one restored at
+/// start (BA-5) must not stop every prewarm.
+fn prewarm_panels_state(state: Option<serde_json::Value>) -> (bool, Vec<String>) {
+    let Some(state) = state else {
+        return (true, Vec::new());
+    };
+    let groups = state["groups"].as_array().cloned().unwrap_or_default();
+    let (windows, docked): (Vec<_>, Vec<_>) =
+        groups.iter().partition(|group| group["form"] == "window");
+    let open = state["target_open"] != false || docked.iter().any(|g| g["target_open"] != false);
+    let windows = windows
+        .iter()
+        .filter_map(|g| g["app"].as_str().map(String::from));
+    (open, windows.collect())
 }
 const PREWARM_SETTLE: std::time::Duration = std::time::Duration::from_secs(10);
 /// Bead parks each prepared panel after 2 s; a prepare while one still lives retires it.
@@ -1682,16 +1701,8 @@ fn prewarm_panels(
                 .and_then(|source| source.subscribe(std::sync::Arc::new(|_| {})).ok());
             loop {
                 let snapshot = session.snapshot();
-                // An unreachable host counts as busy: stop rather than guess.
-                let panel_open = call_panel("state", vec![])
-                    .ok()
-                    .and_then(|r| r.result)
-                    .is_none_or(|state| {
-                        // The popout, or any app group.
-                        let mut groups = state["groups"].as_array().into_iter().flatten();
-                        state["target_open"] != false
-                            || groups.any(|group| group["target_open"] != false)
-                    });
+                let state = call_panel("state", vec![]).ok().and_then(|r| r.result);
+                let (panel_open, windows) = prewarm_panels_state(state);
                 match next_prewarm(
                     start.elapsed(),
                     last_send,
@@ -1707,7 +1718,9 @@ fn prewarm_panels(
                             .as_ref()
                             .is_some_and(|source| ai_installed(&source.snapshot()));
                         let allowed = control.as_ref().is_none_or(|c| c.panel_allowed(view));
-                        if let Some(reason) = prewarm_skip(view, allowed, ai) {
+                        let window = popouts::panel_app(view)
+                            .is_some_and(|app| windows.iter().any(|window| window == app));
+                        if let Some(reason) = prewarm_skip(view, allowed, ai, window) {
                             eprintln!("PANEL_PREWARM skipped view={view} reason={reason}");
                         } else {
                             eprintln!("PANEL_PREWARM view={view}");
@@ -1835,14 +1848,15 @@ mod prewarm_tests {
             assert!(!ai_installed(&capabilities(true, data)));
         }
         // A panel the prefs turn off (aiSidebarEnabled for the sidebar) is never prewarmed, AI or not.
-        assert_eq!(prewarm_skip("chat", true, true), None);
-        assert_eq!(prewarm_skip("chat", false, true), Some("disabled"));
-        assert_eq!(prewarm_skip("chat", true, false), Some("no_ai"));
+        assert_eq!(prewarm_skip("chat", true, true, false), None);
+        assert_eq!(prewarm_skip("chat", false, true, false), Some("disabled"));
+        assert_eq!(prewarm_skip("chat", true, false, false), Some("no_ai"));
         assert_eq!(
-            prewarm_skip("dashboard-today", false, true),
+            prewarm_skip("dashboard-today", false, true, false),
             Some("disabled")
         );
-        assert_eq!(prewarm_skip("launcher", true, false), None);
+        assert_eq!(prewarm_skip("launcher", true, false, false), None);
+        assert_eq!(prewarm_skip("control", true, true, true), Some("window"));
         assert_eq!(
             step(13, Some(10), 1, &calm, true),
             Prewarm::Stop("panel_opened")
@@ -1871,5 +1885,26 @@ mod prewarm_tests {
             next_prewarm(Duration::from_secs(10), None, 0, 0, true, &calm, false),
             Prewarm::Done
         );
+    }
+
+    /// BA-5 brings windows back at start: an open window is no panel, so it stops no prewarm, but its own app is
+    /// not prepared under it. The popout or a docked group still stops the sequence, as does an unreachable host.
+    #[test]
+    fn a_window_does_not_stop_the_prewarm() {
+        let group = |app: &str, open: bool, form: &str| serde_json::json!({"app": app, "view": app, "target_open": open, "form": form});
+        let state = |popout: bool, groups: Vec<serde_json::Value>| {
+            Some(serde_json::json!({"target_open": popout, "groups": groups}))
+        };
+        let window = group("control", true, "window");
+        assert_eq!(
+            prewarm_panels_state(state(false, vec![window.clone()])),
+            (false, vec!["control".to_owned()])
+        );
+        let parked = group("dashboard", false, "dock");
+        let docked = group("chat", true, "dock");
+        assert!(!prewarm_panels_state(state(false, vec![window.clone(), parked])).0);
+        assert!(prewarm_panels_state(state(false, vec![window.clone(), docked])).0);
+        assert!(prewarm_panels_state(state(true, vec![window])).0);
+        assert!(prewarm_panels_state(None).0);
     }
 }

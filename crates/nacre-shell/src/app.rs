@@ -441,7 +441,7 @@ impl Host {
             match ipc::call(&self.socket(name), &call, Duration::from_millis(800)) {
                 Ok(reply) if reply.error.is_none() => {
                     if window {
-                        focus_app_window(name);
+                        focus_window(&format!("nacre-{name}"));
                     }
                     return Reply::ok(id, Value::Null);
                 }
@@ -643,27 +643,48 @@ fn peer_exe(socket: &Path) -> Option<String> {
         .flatten()
         .map(|path| path.to_string_lossy().into_owned())
 }
-/// The first window with the app's app_id, or None.
+/// The first window with this app_id, or None.
 fn app_window<'a>(
     windows: &'a [bead::backends::Window],
-    name: &str,
+    app_id: &str,
 ) -> Option<&'a bead::backends::Id> {
-    let app_id = format!("nacre-{name}");
     windows.iter().find(|w| w.app_id == app_id).map(|w| &w.id)
 }
-/// Bead cannot raise a window it already has, so the compositor focuses it (and switches to its workspace).
-/// No such window (a running app whose window is closed) leaves things as they were.
-fn focus_app_window(name: &str) {
+/// Bead cannot raise a window it already has, so the compositor focuses it (and switches to its workspace): an app's
+/// window, or a panel app's (D1 section 3.3). No such window (a running app whose window is closed) leaves things as
+/// they were.
+pub(crate) fn focus_window(app_id: &str) {
     use bead::backends::{Action, Backend};
     let Some(backend) = BACKEND.get() else { return };
     let snapshot = backend.snapshot();
-    if let Some(window) = app_window(&snapshot.windows, name)
+    if let Some(window) = app_window(&snapshot.windows, app_id)
         && let Err(error) = backend.action(Action::FocusWindow {
             window: window.clone(),
         })
     {
-        eprintln!("APP_FOCUS_ERROR name={name} {error}");
+        eprintln!("APP_FOCUS_ERROR app_id={app_id} {error}");
     }
+}
+/// The panel app whose window has the keyboard (Super+Ctrl+D docks it).
+pub(crate) fn focused_panel_app() -> Option<&'static str> {
+    use bead::backends::Backend;
+    let snapshot = BACKEND.get()?.snapshot();
+    let focused = snapshot.windows.iter().find(|w| w.focused)?;
+    let mut apps = ["dashboard", "control", "chat", "bottom"].into_iter();
+    apps.find(|app| crate::popouts::window_app_id(app) == focused.app_id)
+}
+/// `bead.panel <method> <args>` on the shell's own socket, from a thread of its own: a view's host action must not
+/// wait on the loop that answers it.
+pub(crate) fn panel(method: &'static str, args: Vec<String>) {
+    let call = move || {
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        if !shell_call("bead.panel", method, &args) {
+            eprintln!("PANEL_FORM_ERROR method={method} args={args:?}");
+        }
+    };
+    let _ = std::thread::Builder::new()
+        .name("panel-form".into())
+        .spawn(call);
 }
 
 /// The app process: `cli` is everything after `--app`.
@@ -1009,10 +1030,10 @@ mod tests {
         };
         let windows = [window("a", "kitty"), window("b", "nacre-brain")];
         assert_eq!(
-            app_window(&windows, "brain").map(|id| id.0.as_str()),
+            app_window(&windows, "nacre-brain").map(|id| id.0.as_str()),
             Some("b")
         );
-        assert_eq!(app_window(&windows, "settings"), None);
+        assert_eq!(app_window(&windows, "nacre-settings"), None);
     }
     #[test]
     fn widgets_private_relay_uses_the_app_mode_name() {

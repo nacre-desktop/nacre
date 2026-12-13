@@ -603,6 +603,17 @@ impl ShellControl for Gate {
         let frame = self.frame_lock();
         !open.any(|open| frame.config.blocked_by.iter().any(|b| b == open))
     }
+    /// D1 section 3.3: while its app is a window, a lip's panel is that window: the lip shows its free pill, its hover
+    /// opens nothing, and its click focuses the window.
+    fn external_panel_open(&self, view: &str, _output: &str) -> Option<bool> {
+        let app = crate::popouts::panel_app(view)?;
+        self.groups.window(app).then_some(false)
+    }
+    fn external_panel_request(&self, view: &str, _output: &str, toggle: bool) {
+        if let Some(app) = crate::popouts::panel_app(view).filter(|_| toggle) {
+            crate::app::focus_window(crate::popouts::window_app_id(app));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -797,6 +808,20 @@ mod tests {
         assert!(!gate.edge_hover_allowed(None) && !gate.edge_hover_allowed(Some("calendar")));
         gate.groups().set("launcher", false);
         assert!(gate.edge_hover_allowed(None));
+        // A launcher window blocks nothing. Its lip, and any lip of a windowed app, is the window's: never open, so it
+        // shows its free pill, and Bead hands its click to the window (`external_panel_request`).
+        gate.groups().set_window("launcher", true);
+        gate.groups().set("launcher", true);
+        assert!(gate.edge_hover_allowed(None));
+        gate.groups().set_window("dashboard-today", true);
+        assert_eq!(
+            gate.external_panel_open("dashboard-today", "DP-1"),
+            Some(false)
+        );
+        assert_eq!(gate.external_panel_open("control", "DP-1"), None);
+        assert_eq!(gate.external_panel_open("calendar", "DP-1"), None);
+        gate.groups().set("dashboard-today", false);
+        assert_eq!(gate.external_panel_open("dashboard-today", "DP-1"), None);
         // Changing only the delay wakes watchers without rebuilding frame tiles.
         let woke = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
         let counter = woke.clone();

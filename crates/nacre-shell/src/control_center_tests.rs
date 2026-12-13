@@ -4442,6 +4442,47 @@ async fn a_window_takes_its_own_width_and_docking_back_restores_the_side_width()
     Ok(())
 }
 
+/// D1 section 5: Esc in a centre window steps back from a sub-page (its header's back) and never closes the window,
+/// also with nothing left to step back from. The window header's Dock button is the centre's host action.
+#[tokio::test]
+async fn esc_in_a_window_steps_back_and_never_closes_it() -> bead_test::Result<()> {
+    use bead::wayland::{SceneSource, UiEvent};
+    let methods = ALL.to_vec();
+    let lab = lab(&methods).await;
+    let mut centre = lab_view(&lab, "control/main.luau", Some(control_for(&lab).await))?;
+    centre.isolate_state(&lab.dir.join("window-escape"));
+    centre.services(Box::new(|_| {}));
+    centre.viewport(450, 700);
+    centre.panel_form(true);
+    centre.stage(UiEvent::Reload)?;
+    centre.commit();
+    let power = BTreeMap::from([
+        ("cc.page".into(), Value::Text("detail".into())),
+        ("cc.detail".into(), Value::Text("session".into())),
+    ]);
+    centre.stage(UiEvent::Model(power))?;
+    centre.commit();
+    let store =
+        |centre: &crate::reload::Runtime, key: &str| centre.session.stores.get(key).cloned();
+    for _ in 0..2 {
+        centre.stage(UiEvent::Command {
+            command: "escape".into(),
+            shift: false,
+        })?;
+        centre.commit();
+        // The power page's back is the last tab shown.
+        assert_eq!(
+            store(&centre, "cc.detail"),
+            Some(Value::Text("network".into()))
+        );
+        assert_eq!(store(&centre, "panel.open"), Some(Value::Bool(true)));
+    }
+    click_node(&mut centre, "window-header.dock")?;
+    assert_eq!(store(&centre, "panel.open"), Some(Value::Bool(true)));
+    drop(lab);
+    Ok(())
+}
+
 /// Rule 3 for the control centre. Platform's soak on main 48ea7a415 pressed the desktop at (1700, 980) on a
 /// 1920x1080 output and the centre stayed open (3/3): main's dock is as tall as the frame (0280), so that press
 /// landed on the centre's own body, its hit region, and never reached the catcher. The right-middle dock ends

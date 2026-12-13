@@ -97,43 +97,95 @@ pub(crate) fn window_form(view: &str) -> Option<bead::wayland::WindowForm> {
 }
 /// How long a niri lift keeps the docked layer over its window once the window has drawn (D1 Addendum E.1).
 pub(crate) const LIFT_SETTLE: std::time::Duration = std::time::Duration::from_millis(150);
-/// What each app's group shows (or showed last) and whether it is open, from Bead's `PanelOpened`/`PanelClosed`.
+/// One app's group: the view it shows (or showed last), whether it is open, whether as its window, and when it last
+/// opened docked.
+#[derive(Clone)]
+struct Group {
+    view: String,
+    open: bool,
+    window: bool,
+    opened: u64,
+}
+impl Group {
+    fn docked(&self) -> bool {
+        self.open && !self.window
+    }
+}
+/// What each app's group shows (or showed last), whether it is open and in which form, from Bead's `PanelOpened`,
+/// `PanelClosed` and `PanelForm`. A window is the compositor's (D1 section 5): the docked-panel rules (`nacre close`,
+/// the lips' `blocked_by`, holding back toasts, the keys' toggles) leave it out.
 /// One per shell: a bar hears only its own output's groups, while a key or a lip may arrive on another.
 #[derive(Clone, Default)]
-pub(crate) struct Groups(
-    Arc<std::sync::Mutex<std::collections::BTreeMap<&'static str, (String, bool)>>>,
-);
+pub(crate) struct Groups(Arc<std::sync::Mutex<std::collections::BTreeMap<&'static str, Group>>>);
 impl Groups {
-    fn lock(
-        &self,
-    ) -> std::sync::MutexGuard<'_, std::collections::BTreeMap<&'static str, (String, bool)>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, std::collections::BTreeMap<&'static str, Group>> {
         self.0.lock().unwrap_or_else(|p| p.into_inner())
     }
-    /// `view` opened in its group, or closed (a stale close of a view the group has left is ignored).
+    /// `view` opened in its group, or closed (a stale close of a view the group has left is ignored). A window keeps
+    /// its form: Bead sends the form before the open.
     pub fn set(&self, view: &str, open: bool) {
         let Some(app) = panel_app(view) else { return };
         let mut groups = self.lock();
+        let opened = groups.values().map(|group| group.opened).max().unwrap_or(0) + 1;
         if open {
-            groups.insert(app, (view.to_owned(), true));
-        } else if let Some(group) = groups.get_mut(app).filter(|group| group.0 == view) {
-            group.1 = false;
+            let window = (groups.get(app)).is_some_and(|group| group.window && group.view == view);
+            let view = view.to_owned();
+            groups.insert(
+                app,
+                Group {
+                    view,
+                    open,
+                    window,
+                    opened,
+                },
+            );
+        } else if let Some(group) = groups.get_mut(app).filter(|group| group.view == view) {
+            (group.open, group.window) = (false, false);
         }
     }
-    /// Every open group's view.
+    /// B0521: `view`'s group became its window, or docked again (its newest docked open then).
+    pub fn set_window(&self, view: &str, window: bool) {
+        let Some(app) = panel_app(view) else { return };
+        let mut groups = self.lock();
+        let opened = groups.values().map(|group| group.opened).max().unwrap_or(0) + 1;
+        let group = groups.entry(app).or_insert_with(|| Group {
+            view: view.to_owned(),
+            open: false,
+            window,
+            opened,
+        });
+        (group.view, group.window) = (view.to_owned(), window);
+        if !window {
+            group.opened = opened;
+        }
+    }
+    /// Every open docked group's view.
     pub fn open(&self) -> Vec<String> {
         let groups = self.lock();
-        let open = groups.values().filter(|group| group.1);
-        open.map(|group| group.0.clone()).collect()
+        let open = groups.values().filter(|group| group.docked());
+        open.map(|group| group.view.clone()).collect()
     }
-    /// The view `app`'s group shows now.
+    /// The view `app`'s docked group shows now.
     pub fn open_in(&self, app: &str) -> Option<String> {
         let groups = self.lock();
-        let group = groups.get(app).filter(|group| group.1);
-        group.map(|group| group.0.clone())
+        let group = groups.get(app).filter(|group| group.docked());
+        group.map(|group| group.view.clone())
     }
-    /// The view `app`'s group shows or showed last: its live source, open or closed.
+    /// The view `app`'s group shows or showed last: its live source, open or closed, docked or a window.
     pub fn last(&self, app: &str) -> Option<String> {
-        self.lock().get(app).map(|group| group.0.clone())
+        self.lock().get(app).map(|group| group.view.clone())
+    }
+    /// `app` is a window now.
+    pub fn window(&self, app: &str) -> bool {
+        self.lock().get(app).is_some_and(|group| group.window)
+    }
+    /// The view of the docked group that opened last.
+    pub fn newest_docked(&self) -> Option<String> {
+        let groups = self.lock();
+        let docked = groups.values().filter(|group| group.docked());
+        docked
+            .max_by_key(|group| group.opened)
+            .map(|group| group.view.clone())
     }
 }
 pub fn calendar(
@@ -1011,6 +1063,32 @@ mod tests {
         assert_eq!(groups.open_in("dashboard"), None);
         assert_eq!(groups.last("dashboard").as_deref(), Some("dashboard-media"));
         assert_eq!(groups.last("bottom"), None);
+    }
+
+    /// B0521: a window is the compositor's. The docked-panel rules read `open()`/`open_in()`, which leave it out;
+    /// Bead sends a window's form before its open, a dock clears it, and so does its close.
+    #[test]
+    fn a_window_is_no_docked_group() {
+        let groups = Groups::default();
+        groups.set("control", true);
+        groups.set("launcher", true);
+        assert_eq!(groups.newest_docked().as_deref(), Some("launcher"));
+        // The launcher detaches; the dashboard opens straight as a window.
+        groups.set_window("launcher", true);
+        groups.set_window("dashboard-today", true);
+        groups.set("dashboard-today", true);
+        assert!(groups.window("bottom") && groups.window("dashboard") && !groups.window("control"));
+        assert_eq!(groups.open(), ["control"]);
+        assert_eq!(groups.open_in("bottom"), None);
+        assert_eq!(groups.last("bottom").as_deref(), Some("launcher"));
+        assert_eq!(groups.newest_docked().as_deref(), Some("control"));
+        // Docked again, the launcher is the newest docked open; the window's close ends its form.
+        groups.set_window("launcher", false);
+        assert_eq!(groups.newest_docked().as_deref(), Some("launcher"));
+        groups.set("dashboard-today", false);
+        assert!(!groups.window("dashboard"));
+        groups.set("dashboard-today", true);
+        assert_eq!(groups.open(), ["launcher", "control", "dashboard-today"]);
     }
 
     /// D1 section 5 and Addendum H: each app's window, by app_id (the niri rules match it), title and size hints.
