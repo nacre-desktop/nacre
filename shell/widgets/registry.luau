@@ -296,8 +296,9 @@ function M.bar_regions(layout)
     regions.left.props=context.island{id="left",height=34,gap=context.islands and 4 or 12,shrink=1,align="center",radius=context.islands and 17 or nil,
         padding_left=context.islands and 6 or nil,padding_right=context.islands and 1 or nil}
     regions.centre.inline=true
-    -- Owner 2026-11-14: the right strip (tray, pill, power) packs a little tighter (t.power_gap).
-    regions.right.props={id="right",height=34,gap=context.t.power_gap or 12,shrink=0,align="center"}
+    -- The right strip (tray, status icons, power): islands keep t.power_gap between them; the bare framed bar packs
+    -- them flush, as every icon carries its own 7 px side padding (equal gaps all along, owner 2026-12-13).
+    regions.right.props={id="right",height=34,gap=context.islands and context.t.power_gap or 0,shrink=0,align="center"}
     return regions
 end
 local function title_reserve(item)

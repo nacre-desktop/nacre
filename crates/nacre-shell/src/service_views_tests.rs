@@ -988,8 +988,8 @@ fn bar_counts_share_icon_hit_areas_and_centered_line_boxes() -> Result<()> {
             .ok_or("status pill layer missing")?;
         // No pill is drawn (owner pick 2026-12-12): the group's box is its layer.
         let pill_rect = pill.bounds;
-        // The end items' hit areas (and hovers) reach the pill's outer edge; they carry the 5 px end pad inside
-        // (12 px from the pill edge to the first glyph box).
+        // The end items' hit areas (and hovers) reach the group's outer edge; no end pad on the bare bar
+        // (7 px from the edge to the first glyph box, as between any two icons).
         assert!(
             (targets[0].1.x - pill_rect.x).abs() < 0.01,
             "first hit area starts at the pill's edge: {:?} in {pill_rect:?}",
@@ -1037,16 +1037,11 @@ fn bar_counts_share_icon_hit_areas_and_centered_line_boxes() -> Result<()> {
             .collect();
         glyphs.sort_by(|a, b| a.1.x.total_cmp(&b.1.x));
         assert_eq!(glyphs.len(), 6, "every status glyph is present: {glyphs:?}");
-        // the end items' extra pad moves their glyph box 2.5 px off the target's centre, inward
-        let end_pad = |i: usize, target: &bead::render::Rect| {
-            let shift =
-                if i == 0 { 2.5 } else { 0. } - if i == targets.len() - 1 { 2.5 } else { 0. };
-            target.x + target.w / 2. + shift
-        };
-        for (i, ((text, glyph), (_, target))) in glyphs.iter().zip(&targets).enumerate() {
+        // the bare bar has no end padding: every glyph is centred in its 38 px target alike
+        for ((text, glyph), (_, target)) in glyphs.iter().zip(&targets) {
             assert!((glyph.w - 24.).abs() < 0.01, "{text} box is 24 px");
             assert!(
-                (glyph.x + glyph.w / 2. - end_pad(i, target)).abs() < 0.51,
+                (glyph.x + glyph.w / 2. - (target.x + target.w / 2.)).abs() < 0.51,
                 "status glyph {text} is not centred in its target {target:?}: {glyph:?}"
             );
         }
@@ -1121,10 +1116,10 @@ fn bar_counts_share_icon_hit_areas_and_centered_line_boxes() -> Result<()> {
                 )
             })?;
         assert!(
-            (power.w - 34.).abs() < 0.01
+            (power.w - 38.).abs() < 0.01
                 && (power.h - 34.).abs() < 0.01
-                && power.x >= pill_rect.x + pill_rect.w + 9. - 0.01,
-            "power is a 34 px round button 9 px after the pill: {power:?} vs {pill_rect:?}"
+                && (power.x - (pill_rect.x + pill_rect.w)).abs() < 0.01,
+            "power is a 38 x 34 button flush after the group (equal gaps): {power:?} vs {pill_rect:?}"
         );
         assert_eq!(h.session.pointer_cursor(960., 25.), "pointer");
         assert!(h.session.allows_edge_hover(960., 25.));
@@ -1604,8 +1599,40 @@ fn a_saved_status_pill_holding_another_widget_stays_one_container() -> Result<()
     Ok(())
 }
 
-/// The first item can draw nothing (updates off): the first VISIBLE item takes the pill's end pad, so its hover
-/// reaches the pill's edge and its glyph keeps its place.
+#[test]
+fn the_title_trace_gives_way_to_the_top_handle() -> Result<()> {
+    // The trace is the palette accent; with the top lip's handle shown it is dropped (one cue, not two lines).
+    for (handle, painted) in [(false, true), (true, false)] {
+        let mut values = super::initial_models()?;
+        values.extend(parity_models());
+        values.insert("bar.title.handle".into(), Value::Bool(handle));
+        let mut h = Harness::load(
+            &root(),
+            Path::new("bar/main.luau"),
+            &root().join("palette.json"),
+            values,
+            Config {
+                width: 1920,
+                height: 50,
+                scale: 1.,
+            },
+        )?;
+        settle_harness_animations(&mut h)?;
+        let trace = h
+            .scene()
+            .layers
+            .iter()
+            .find(|l| l.id.ends_with("title-trace"));
+        assert_eq!(
+            trace.is_some_and(|l| !l.own.is_empty()),
+            painted,
+            "handle {handle}"
+        );
+    }
+    Ok(())
+}
+/// The first item can draw nothing (updates off): the first VISIBLE item reaches the group's edge, with its glyph
+/// its own 7 px padding in.
 #[test]
 fn bar_first_status_item_absent_the_next_one_reaches_the_pill_edge() -> Result<()> {
     let mut values = super::initial_models()?;
@@ -1648,8 +1675,8 @@ fn bar_first_status_item_absent_the_next_one_reaches_the_pill_edge() -> Result<(
         .ok_or("sound glyph missing")?
         .1;
     assert!(
-        (glyph.x - pill_rect.x - 12.).abs() < 0.51,
-        "the glyph stays 12 px from the pill edge: {glyph:?} in {pill_rect:?}"
+        (glyph.x - pill_rect.x - 7.).abs() < 0.51,
+        "the glyph is its own 7 px padding from the pill edge: {glyph:?} in {pill_rect:?}"
     );
     h.script([Input::Pointer {
         x: first.x + first.w / 2.,

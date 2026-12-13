@@ -14,10 +14,9 @@ local time_max=math.ceil(math.max(t.clock_min_width,ui.text_width("23:59",clock_
 local seconds_max=math.ceil(math.max(ui.text_width("23:59:59",clock_font,t.clock_font),ui.text_width("12:59:59 PM",clock_font,t.clock_font)))
 local date_max=math.ceil(math.max(ui.text_width("9999-12-31",clock_font,t.detail_font),ui.text_width("8888-88-88",clock_font,t.detail_font),ui.text_width("0000-00-00",clock_font,t.detail_font)))+kit.tokens.spacing.hairline
 local date_content_max=time_max+t.item_gap+date_max
--- D1: a 1 px separator, then the time in onSurface 500; no calendar glyph in the pill.
-local separator_gap=t.status_gap+2
+-- The time in onSurface 500; no calendar glyph and no divider (the item keeps the same 7 px padding as every status icon).
 local function reserve_clock(content_width)
-    return t.status_padding+t.status_count_padding+1+separator_gap+content_width
+    return t.status_padding+t.status_count_padding+content_width
 end
 local function clock_with_seconds(time,seconds)
     local suffix=string.match(seconds,"^%d%d:%d%d:(%d%d)$")
@@ -129,10 +128,10 @@ local function clock_content(style,instance_id,available_width)
 end
 local function bar(props,settings,_data)
     local style=props.form_style
-    local inner_capacity=props.available_width and math.max(0,props.available_width-t.status_padding-t.status_count_padding-1-separator_gap) or nil
+    local inner_capacity=props.available_width and math.max(0,props.available_width-t.status_padding-t.status_count_padding) or nil
     local content=clock_content(style,props.instance and props.instance.iid,inner_capacity)
-    return (popouts and kit.Button or ui.Row){id="clock",height=t.status_height,direction=popouts and "row" or nil,gap=separator_gap,padding=0,padding_left=t.status_padding,padding_right=t.status_count_padding,align="center",justify="start",fill="transparent",hover_fill="surfaceContainerHigh",radius=t.status_radius,aria_label=popouts and ui.tr("bead.bar.open-calendar") or nil,on_activate=popouts and ui.action("view.open","calendar") or nil,
-        ui.Box{id="separator",width=1,height=t.separator_height,shrink=0,fill="outlineVariant"},content,
+    return (popouts and kit.Button or ui.Row){id="clock",height=t.status_height,direction=popouts and "row" or nil,padding=0,padding_left=t.status_padding,padding_right=t.status_count_padding,align="center",justify="start",fill="transparent",hover_fill=c.hover_tint,radius=t.status_radius,aria_label=popouts and ui.tr("bead.bar.open-calendar") or nil,on_activate=popouts and ui.action("view.open","calendar") or nil,
+        content,
     }
 end
 local function desktop(props,_settings,_data)

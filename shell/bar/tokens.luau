@@ -27,5 +27,5 @@ return {
     -- the dim ones onSurfaceVariant at 30 %, at most 5 at rest; fanned, one 20 px numeral slot per stack (at most 8, then "+N").
     stack_circle=12, stack_dim=.3, stack_circles_max=5, stack_font=15, stack_slot=20, stack_gap=4, stack_fan_max=8,
     pearl_cream={255,249,241,255}, pearl_dark={24,24,28,255}, pearl_light={245,242,238,255},
-    title_height=30, title_font=15, title_ink="onSurface", title_icon=16, title_max_width=550, title_cue_max=560, title_gap=8, title_trace_height=2, title_trace_inset=5, title_trace_width=44,
+    title_height=30, title_font=15, title_ink="primary", title_icon=16, title_max_width=550, title_cue_max=560, title_gap=8, title_trace_height=2, title_trace_inset=5, title_trace_width=44,
 }

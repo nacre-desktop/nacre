@@ -378,6 +378,11 @@ impl Prefs {
                 "bar.workspace.overflow".into(),
                 Bool(self.workspace_overflow),
             ),
+            // The top lip's handle sits under the title: the title then drops its own standing trace.
+            (
+                "bar.title.handle".into(),
+                Bool(self.top_tab && self.edge_handles.top),
+            ),
             (
                 "bar.modules".into(),
                 bead::core::Value::list(

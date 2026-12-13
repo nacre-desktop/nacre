@@ -6,7 +6,8 @@ local t=c.t
 return {id="pill",title="Pill",icon="pill",category="containers",data={topics={},actions={}},settings={},defaults={},budget={fps_active=0,fps_idle=0,pause_on={"fullscreen","lock","battery_saver"}},forms={bar={default_style="pill",styles={pill={title="Pill",min_span=1,max_span=60,preferred_span=1,render=function(props,settings,data)
     -- D1: items tile with no seam (each carries half the 14 px gap); 12 px from the pill ends to the first glyph box.
     local gap=t.pill_gap
-    local end_pad=t.status_end_padding
+    -- Only an island has ends to pad to; the bare framed bar spaces every icon alike.
+    local end_pad=c.islands and t.status_end_padding or 0
     -- The pill's ends carry no padding: the first and last item's hover (a 17 px stadium, the pill's own rounding)
     -- reaches the pill's outer edge, and that item takes the end padding itself so its glyph keeps its place.
     local items=props.instance.children or {}

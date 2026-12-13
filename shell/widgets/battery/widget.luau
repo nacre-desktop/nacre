@@ -21,7 +21,7 @@ local function bar(props,settings,_data)
     local box=t.icon_font*t.line_height
     local content=(tone or shown or style=="icon+value") and value~="" and value.." %" or style=="icon+text" and "Battery" or nil
     local width=content and math.ceil(ui.text_width(content,"IBM Plex Sans",t.detail_font)) or 0
-    return (popouts and kit.StatusIcon or ui.Row){id="battery",direction="row",height=t.status_height,radius=t.status_radius,gap=content and t.item_gap or 0,padding=0,padding_left=t.status_padding,padding_right=t.status_count_padding,fill="transparent",hover_fill=ui.alpha("onSurface",t.status_hover),align="center",justify="center",
+    return (popouts and kit.StatusIcon or ui.Row){id="battery",direction="row",height=t.status_height,radius=t.status_radius,gap=content and t.item_gap or 0,padding=0,padding_left=t.status_padding,padding_right=t.status_count_padding,fill="transparent",hover_fill=c.hover_tint,align="center",justify="center",
         aria_label=ui.tr("bead.bar.open-battery"),on_activate=popouts and ui.action("status.pill.open","battery") or nil,
         status_glyph("glyph",ui.bind("bead.desktop.battery"),"battery",tone,nil,glyph~="battery_unknown"),
         -- Round 4: the level glyph keeps its fill in every state; the charger is a small bolt over its corner, in its own accent.

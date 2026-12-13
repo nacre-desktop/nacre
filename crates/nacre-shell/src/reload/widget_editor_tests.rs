@@ -500,21 +500,21 @@ fn drag_visuals_are_quiet_and_drag_surfaces_are_layer_canvases() {
 
 #[test]
 fn the_owner_layout_migrates_pixel_identically() {
-    // Geometry from N0237 (D1 status cluster, power outside the pill; the end items carry the pill's end padding so their hover reaches its edge); the hash pins the pixels, including the N0315 logo.
+    // Geometry from N0237 (D1 status cluster, power outside the pill; every icon carries its own 7 px side padding and the strip packs flush, so the gaps are equal); the hash pins the pixels, including the N0315 logo.
     // D.1: the layout loads as the shell loads it, its pill split into modules (`widgets::values`);
     // the bar draws them in one shared pill, so geometry and pixels stay as they were.
     let expected = [
         ("launcher", 15., 32.),
         ("workspaces", 59., 10.),
         ("title", 928., 65.),
-        ("updates", 1551., 43.),
-        ("sound", 1594., 38.),
-        ("wifi", 1632., 38.),
-        ("bluetooth", 1670., 38.),
-        ("battery", 1708., 38.),
-        ("notifications", 1746., 38.),
-        ("clock", 1784., 78.),
-        ("power", 1871., 34.),
+        ("updates", 1581., 38.),
+        ("sound", 1619., 38.),
+        ("wifi", 1657., 38.),
+        ("bluetooth", 1695., 38.),
+        ("battery", 1733., 38.),
+        ("notifications", 1771., 38.),
+        ("clock", 1809., 58.),
+        ("power", 1867., 38.),
     ];
     let source = bead_test::source::FakeSource::new(
         json!({"store":"widgets","rev":1,"data":{"layout":owner_layout()},"error":null}),
@@ -545,7 +545,7 @@ fn the_owner_layout_migrates_pixel_identically() {
     });
     assert_eq!(
         (actual, hash),
-        (expected.to_vec(), 12701915388615073977),
+        (expected.to_vec(), 16803656751042783673),
         "N0237 bar geometry and pixels"
     );
 }

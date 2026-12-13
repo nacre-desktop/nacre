@@ -35,8 +35,9 @@ local function follow(drive,rest,f)
     local lo,hi=math.min(from,to),math.max(from,to)
     return ui.track(drive,{lo,hi},{f(lo),f(hi)})
 end
--- Icon (the real themed app icon from the desktop entry, else the category glyph), bare, and the title, both in
--- ink (t.title_ink, owner pick 2026-12-12); `text_width` is the animated label box.
+-- Icon (the real themed app icon from the desktop entry, else the category glyph), bare, and the title; the
+-- glyph and the text wear the palette accent (t.title_ink, back to the pre-BAR-1 colour, owner 2026-12-13);
+-- `text_width` is the animated label box.
 local function title_children(shown,text_width,show_icon,show_text)
     local kids={}
     local visible=ui.bind("bead.desktop.titlevisible")
@@ -53,14 +54,14 @@ local function title_children(shown,text_width,show_icon,show_text)
     end
     return kids
 end
--- Inlay's pearl trace (owner pick 2026-12-12, replacing the transient flash of 2026-11-14): a standing 44 x 2
--- mint-lilac-rose line 5 px above the bar's bottom edge, centred under the title's text (the padding is the icon's
--- share of the row).
+-- Inlay's standing trace (owner pick 2026-12-12): a 44 x 2 line in the palette accent 5 px above the bar's bottom
+-- edge, centred under the title's text (the padding is the icon's share of the row). Gradients off: a flat accent
+-- line. With the top lip's handle shown (`bar.title.handle`) the handle is the cue and the trace is dropped, so the
+-- two never read as stacked lines.
 local function trace()
-    return ui.Row{id="title-trace-row",position="absolute",left=0,right=0,top=header-t.title_trace_inset-t.title_trace_height-(header-t.title_height)/2,height=t.title_trace_height,justify="center",padding_left=t.title_icon+t.title_gap,visible=ui.bind("bead.desktop.titlevisible"),
-        -- Gradients off: a flat ink line, like the thread and the pearls.
+    return ui.Row{id="title-trace-row",position="absolute",left=0,right=0,top=header-t.title_trace_inset-t.title_trace_height-(header-t.title_height)/2,height=t.title_trace_height,justify="center",padding_left=t.title_icon+t.title_gap,visible=not ui.resolve_for_check(ui.bind("bar.title.handle")) and ui.bind("bead.desktop.titlevisible"),
         kit.tokens.gradients and ui.Image{id="title-trace",width=t.title_trace_width,height=t.title_trace_height,shrink=0,path="bar/assets/title-trace.themed.svg"}
-            or ui.Box{id="title-trace",width=t.title_trace_width,height=t.title_trace_height,radius=t.title_trace_height/2,shrink=0,fill=ui.alpha(t.title_ink,.45)}}
+            or ui.Box{id="title-trace",width=t.title_trace_width,height=t.title_trace_height,radius=t.title_trace_height/2,shrink=0,fill="primaryVivid"}}
 end
 local function active_app()
     local title_app=ui.resolve_for_check(ui.bind("bead.title.app_id"))
