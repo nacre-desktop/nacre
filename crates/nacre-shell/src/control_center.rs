@@ -114,7 +114,7 @@ struct St {
     window: bool,
     /// The last VPN change was refused: the page says so until the next attempt (QML `NacreVpn.error`).
     vpn_failed: bool,
-    /// The viewport height; `cc.max_height` is what remains inside the live frame.
+    /// The viewport height; `cc.max_height` is the dock's height on it (`Frame::side_height`).
     max_height: f64,
 }
 impl Default for St {
@@ -1499,7 +1499,6 @@ impl ControlCenter {
             .unwrap_or_default();
         let saved = self.saved();
         let frame = crate::placement::Frame::current();
-        let frame_height = f64::from(frame.vertical_inset());
         let st = self.st.borrow();
         BTreeMap::from([
             ("cc.src".into(), Value::list(self.sources())),
@@ -1548,10 +1547,10 @@ impl ControlCenter {
                         .unwrap_or(0) as f64,
                 ),
             ),
-            // B0067: the dock is as tall as the framed viewport (QML: the sidebar keeps the full frame height).
+            // The dock is as tall as the docked AI chat on this output (`Frame::side_height`), inside the frame.
             (
                 "cc.max_height".into(),
-                Value::Number((st.max_height - frame_height).max(240.)),
+                Value::Number(f64::from(frame.side_height(st.max_height as f32)).max(240.)),
             ),
         ])
         .into_iter()

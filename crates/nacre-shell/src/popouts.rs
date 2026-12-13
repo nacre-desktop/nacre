@@ -850,7 +850,8 @@ pub fn chat(
 }
 
 /// Control center (B0049): the design's control centre, docked at the right-middle, `Frame::side_width` wide
-/// (458 until the output's size arrives). The topic leases behind its data sources exist only while the panel is open.
+/// (458 until the output's size arrives) and as tall as the docked chat (`Frame::side_height`). The topic leases
+/// behind its data sources exist only while the panel is open.
 const SHEET_WIDTH: f32 = 458.;
 pub fn control_center(
     client: crate::nacre_source::Client,
@@ -880,7 +881,7 @@ pub fn control_center(
         motion.reveal = true;
     }
     let cold = fallback.clone();
-    // The real body is the 580 px card (or the framed viewport when shorter); a 300 px one would jump at the hand-over.
+    // The real body is the chat's height (`Frame::side_height`); a 300 px one would jump at the hand-over.
     let sized = fallback.clone();
     Ok(PanelSpec {
         app: None,
@@ -899,7 +900,7 @@ pub fn control_center(
         fallback_factory: Some(Arc::new(move |(output_width, viewport)| {
             let frame = crate::placement::Frame::current();
             let width = frame.side_width(output_width as f32);
-            let height = (viewport as f32 - frame.vertical_inset()).clamp(240., 580.);
+            let height = frame.side_height(viewport as f32).max(240.);
             let mut scene = sized.clone();
             scene.width = width;
             if let Some(motion) = &mut scene.motion {

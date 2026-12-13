@@ -1200,7 +1200,8 @@ fn base() -> BTreeMap<String, Value> {
         .collect();
     out.insert("cc.src".into(), Value::list(armed));
     out.insert("cc.writable".into(), Value::Bool(true));
-    out.insert("cc.max_height".into(), Value::Number(640.));
+    // The dock's height on a 1920 x 1200 output (`Frame::side_height`, the docked chat's).
+    out.insert("cc.max_height".into(), Value::Number(810.));
     out.insert(
         "cc.saved".into(),
         ids(vec![
@@ -1231,7 +1232,7 @@ fn harness(mut out: BTreeMap<String, Value>, page: &str, scale: f32) -> bead_tes
         out,
         bead_test::Config {
             width,
-            height: 704,
+            height: 874,
             scale,
         },
     )
@@ -1298,7 +1299,7 @@ fn an_on_chip_fills_with_the_vivid_accent() -> bead_test::Result<()> {
         out,
         bead_test::Config {
             width: 544,
-            height: 704,
+            height: 874,
             scale: 1.,
         },
     );
@@ -1372,6 +1373,8 @@ async fn every_tab_matches_goldens_dark_and_light_at_three_widths() -> bead_test
         .with_docked_details(lab.client.clone())?;
     runtime.isolate_state(&lab.dir.join("tab-goldens"));
     runtime.services(Box::new(|_| {}));
+    // The laptop's 1920 x 1200 logical output: the host projects the dock's 810 px height.
+    runtime.viewport(1920, 1200);
     runtime.stage(UiEvent::Reload)?;
     runtime.commit();
     // A route to a tab id (what "Open control centre" rows send) projects that tab's status page data.
@@ -1399,7 +1402,6 @@ async fn every_tab_matches_goldens_dark_and_light_at_three_widths() -> bead_test
             for width in [380_f32, 458., 520.] {
                 let mut out = runtime.session.stores.values().clone();
                 out.insert("cc.page".into(), Value::Text("detail".into()));
-                out.insert("cc.max_height".into(), Value::Number(640.));
                 out.insert("cc.updates".into(), Value::Number(3.));
                 out.insert("view.width".into(), Value::Number(f64::from(width)));
                 let mut h = Harness::load(
@@ -1409,14 +1411,14 @@ async fn every_tab_matches_goldens_dark_and_light_at_three_widths() -> bead_test
                     out,
                     bead_test::Config {
                         width: 584,
-                        height: 704,
+                        height: 874,
                         scale: 1.,
                     },
                 )?;
                 let ids = node_ids(&h);
                 assert!(ids.iter().any(|i| i.contains("tab-strip")), "{ids:?}");
                 let panel = h.session.paint_bounds("control-center").unwrap();
-                assert_eq!((panel.w, panel.h), (width, 580.), "{tab}");
+                assert_eq!((panel.w, panel.h), (width, 810.), "{tab}");
                 golden(&format!("tab-{tab}-{mode}-{width}"), &mut h, 1.)?;
             }
         }
@@ -2207,7 +2209,7 @@ fn n0046_tiles_and_the_profile_picker_match_goldens() -> bead_test::Result<()> {
     }
     out.insert("cc.src".into(), Value::list(items));
     out.insert("cc.writable".into(), Value::Bool(true));
-    out.insert("cc.max_height".into(), Value::Number(900.));
+    out.insert("cc.max_height".into(), Value::Number(810.));
     out.insert(
         "cc.saved".into(),
         ids(vec![
@@ -4400,6 +4402,27 @@ async fn the_docked_width_follows_the_output_and_a_frame_settings_change() -> be
     Ok(())
 }
 
+/// CC-BIG (owner 2026-12-13, "comparable in size to the ai panel"): the dock is as tall as the docked AI chat on the
+/// same output, 810 on 1920 x 1200 and 1920 x 1080, shorter on a short output.
+#[test]
+fn the_dock_is_as_tall_as_the_docked_chat() {
+    let _serial = crate::chat::tests::serial();
+    let (_, chat) = crate::chat::tests::offline(json!({"available":true,"channels":{}}));
+    let docked_chat = stores(&[("chat.section", Value::Text("chat".into()))]);
+    let control = offline();
+    for (width, height, expected) in [(1920, 1200, 810.), (1920, 1080, 810.), (1366, 768, 618.)] {
+        control.set_viewport(width, height);
+        chat.set_viewport(width, height);
+        let dock = control.project(&Stores::default())["cc.max_height"].clone();
+        assert_eq!(dock, Value::Number(expected), "{width}x{height}");
+        assert_eq!(
+            chat.project(&docked_chat)["chat.height"],
+            dock,
+            "{width}x{height}"
+        );
+    }
+}
+
 /// B0521: as a window the centre is as wide as its window, a frame change leaves it alone, and docking back (Bead
 /// sends the output's viewport, then the dock) gives it the side width again.
 #[tokio::test]
@@ -4531,6 +4554,16 @@ async fn an_outside_press_may_close_the_control_centre() -> bead_test::Result<()
             && docked.x + docked.w > 1700.
             && docked.y + docked.h < 980.,
         "the soak's desktop press lands on the docked centre {docked:?}"
+    );
+    // The cold fallback is the live body's size, so nothing jumps at the hand-over.
+    let factory = spec
+        .fallback_factory
+        .as_ref()
+        .ok_or("no fallback factory")?;
+    let cold = factory((1920, 1080)).ok_or("no cold body")?;
+    assert_eq!(
+        (cold.width, crate::placement::body(&cold).h),
+        (body.w, body.h)
     );
     assert!(centre.outside_dismiss(), "opened by its key");
     for opened in [true, false] {
@@ -4909,9 +4942,9 @@ fn the_dock_keeps_one_height_and_never_renders_a_bare_back_row() -> bead_test::R
             .expect("panel layer")
             .h
     };
-    // The dock is as tall as its content (580), not the 640 frame height base() publishes.
+    // The dock is the height the host publishes (the docked chat's, 810 on 1920 x 1200), on every page.
     let max = panel_height(&harness(base(), "home", 1.)?);
-    assert_eq!(max, 580.);
+    assert_eq!(max, 810.);
     for detail in ["dnd", "updates", "", "nonsense"] {
         let mut out = base();
         out.insert("cc.detail".into(), Value::Text(detail.into()));

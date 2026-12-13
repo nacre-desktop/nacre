@@ -35,10 +35,15 @@ local Header=require("../ui/components/window-header")
 local HEAD_ROW=window and not popup and HEAD+GAP or 0
 local tabbed=not popup and (page=="home" or (page=="detail" and detail_id~="session" and detail_id~="updates"))
 local tab=tabbed and (page=="detail" and TAB_OF[detail_id] or HOME_TAB) or nil
--- The dock is as tall as its content (about 580 px) and no taller than the frame; a window takes the tile's height.
+-- The dock is as tall as the docked AI chat (`cc.max_height`, the host's `Frame::side_height`); a window takes the tile's height.
 local max=get("cc.max_height")
 local view_height=get("view.height")
-local DOCK_H=window and type(view_height)=="number" and view_height>0 and view_height or math.min(max,580)
+local DOCK_H=window and type(view_height)=="number" and view_height>0 and view_height or max
+-- A tall centre (the dock's 810 on a 1200 or 1080 px output, or a tall window) uses the room with the kit's 56 px
+-- slider rows and 56 px quick buttons; a short one keeps the compact 44 px rows and 48 px buttons. The tab body
+-- takes the rest of the height.
+local ROOMY=not popup and DOCK_H>=600
+local SLIDER_H=ROOMY and reg.layout.sizes.full.height or ROW
 local src,views={},{}
 for _,s in ipairs(get("cc.src")) do src[s.id]=s end
 for _,v in ipairs(get("cc.views")) do views[v.id]=true end
@@ -136,7 +141,9 @@ end
 -- Design review D4 (N0238) geometry: 56 px slider rows with a 28 px end button, 64 px tiles two per row,
 -- 36 px chips that wrap, and 72 px notification rows. Sections carry stable ids (sliders, tiles, chips,
 -- notices) so a later unit (D5) can scroll the grown peek to them.
-local TILE_GAP,END,CHIP_H=T.spacing.compact,28,36
+local TILE_GAP,END,CHIP_H=T.spacing.compact,ROOMY and T.spacing.huge or 28,36
+-- A slider row's mute button and value (larger in a roomy centre).
+local MUTE,MUTE_GLYPH,VALUE=ROOMY and HEAD+T.spacing.sm or HEAD,(ROOMY and 20 or 17)*4/3,ROOMY and BODY or CAPTION
 local function act(t,verb) return ui.action("cc.do",verb..":"..t.source) end
 -- A 28 px circle at the end of a slider row (the output device on volume, mic mute on brightness).
 local function end_button(id,icon,label,action,ink)
@@ -149,17 +156,17 @@ local function slider_row(t,w,h,tail)
     local label=ui.tr(t.label)
     local armed=s.set==true
     local tail_w=tail and END+T.spacing.sm or 0
-    local slider_w=w-4-HEAD-T.spacing.sm*2-48-tail_w
+    local slider_w=w-4-MUTE-T.spacing.sm*2-48-tail_w
     local slider_props={id="level",width=slider_w,value=s.value or 0,min=0,max=100,step=5,label=label,enabled=armed,
         on_change=armed and "cc.do" or nil,change_arg=function(n) return "set:"..t.source..":"..n end,
         echo_value=type(s.value_steps)=="number" and s.value_steps>0 and function(n) return math.floor(n/100*s.value_steps+.5)/s.value_steps*100 end or nil,
         pointer_format={prefix="set:"..t.source..":",precision=3},
         local_label=s.status and s.status~="" and {id="../value",format={prefix="",suffix="%",precision=0}} or nil}
     return ui.Row{id="tile-"..t.id,width=w,height=h,padding_left=2,padding_right=2,gap=T.spacing.sm,align="center",
-        kit.IconButton{id="toggle",text=s.icon or t.icon,aria_label=label,width=HEAD,height=HEAD,padding=0,radius=T.radii.full,shrink=0,font_size=17*4/3,
+        kit.IconButton{id="toggle",text=s.icon or t.icon,aria_label=label,width=MUTE,height=MUTE,padding=0,radius=T.radii.full,shrink=0,font_size=MUTE_GLYPH,
             fill="transparent",hover_fill=ui.alpha("onSurface",.08),color="primary",on_activate=s.toggle and act(t,"toggle") or nil},
         kit.Slider(slider_props),
-        ui.Text{id="value",text=kit.SliderValue(slider_props,s.status or ""),width=48,height=20,shrink=0,text_align="right",font_size=CAPTION,color="onSurfaceVariant"},
+        ui.Text{id="value",text=kit.SliderValue(slider_props,s.status or ""),width=48,height=ROOMY and 22 or 20,shrink=0,text_align="right",font_size=VALUE,color="onSurfaceVariant"},
         tail}
 end
 -- The appearance segment: Light | Dark | Auto in one pill (QML NacreControlAppearance), 4 px inside, 2 px between.
@@ -318,8 +325,9 @@ local function notices(limit,page)
 end
 -- A tile as a hairline row (sliders and the section rows); one that is supported but not available keeps its place under a veil.
 local function tile_row(t,w,embedded)
-    local node=build_tile(t,w,ROW,embedded)
-    local h=ROW+1
+    local row_h=t.kind=="slider" and SLIDER_H or ROW
+    local node=build_tile(t,w,row_h,embedded)
+    local h=row_h+1
     if t.kind=="slider" then
         node=ui.Column{id="row-"..t.id,width=w,height=h,gap=0,shrink=0,node,ui.Box{id="rule",width=w,height=1,shrink=0,fill=RULE}}
     end
@@ -340,7 +348,10 @@ end
 -- Only plain toggles sit in the quick row (VPN opens its tab instead).
 local function quick_ok(t) return t.kind=="toggle" and not t.navigate end
 local QUICK_MAX=4
-local QUICK_H=48+6+18+16
+-- The round button, its glyph and the gap under it; the labels keep the caption size, as wider ones would clip in
+-- the quarter-width slots.
+local Q=ROOMY and {button=T.spacing.huge+T.spacing.xxl,glyph=26,gap=T.spacing.sm} or {button=48,glyph=22,gap=6}
+local QUICK_H=Q.button+Q.gap+18+16
 -- Round toggles under the sliders: the first four usable quick tiles in the user's order.
 local function quick_row()
     local list={}
@@ -357,10 +368,10 @@ local function quick_row()
         local label=ui.tr(t.label)
         local opener=t.dock and ui.action("detail",t.dock) or t.page and ui.action("detail",t.page) or nil
         row[#row+1]=ui.Column{id="quick-"..t.id,width=slot,height=QUICK_H,gap=0,align="center",shrink=0,
-            kit.IconButton{id="button",text=s.icon or t.icon,aria_label=label,width=48,height=48,padding=0,radius=T.radii.full,
-                font_size=22,fill=on and "primaryVivid" or "surfaceContainerHigh",hover_fill=on and "primaryVivid" or "surfaceContainerHighest",
+            kit.IconButton{id="button",text=s.icon or t.icon,aria_label=label,width=Q.button,height=Q.button,padding=0,radius=T.radii.full,
+                font_size=Q.glyph,fill=on and "primaryVivid" or "surfaceContainerHigh",hover_fill=on and "primaryVivid" or "surfaceContainerHighest",
                 color=on and "onPrimaryVivid" or "onSurface",on_activate=s.toggle and act(t,"toggle") or opener},
-            ui.Box{id="gap",width=slot,height=6},
+            ui.Box{id="gap",width=slot,height=Q.gap},
             ui.Text{id="label",text=fit(label,slot,CAPTION),width=slot,height=18,text_align="center",font_size=CAPTION,font_weight=500,color="onSurface"},
             ui.Text{id="state",text=s.status or "",width=slot,height=16,text_align="center",font_size=(T.text.caption-1)*4/3,color="onSurfaceVariant"}}
     end

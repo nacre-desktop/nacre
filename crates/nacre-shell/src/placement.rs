@@ -1130,6 +1130,14 @@ impl Frame {
         };
         ((output_width - left - right - 984.) / 2.).clamp(380., 520.)
     }
+    /// Height of a docked side panel: the AI chat's (`chat.rs`: 150 px short of the output, 105..=202.5 spacing
+    /// units, so 810 on a 1200 or 1080 px output), so the control centre matches it; never taller than the frame.
+    pub fn side_height(self, output_height: f32) -> f32 {
+        let unit = bead::ui::transcript::Scale::builtin().xs;
+        (output_height - 150.)
+            .clamp(105. * unit, 202.5 * unit)
+            .min(output_height - self.vertical_inset())
+    }
     pub fn panel(
         self,
         attachment: Attachment,
@@ -1217,6 +1225,12 @@ mod tests {
             let dashboard = at(Edge::Top, (984., 650.));
             assert_eq!(left.x + side.0, dashboard.x, "{frame:?}");
             assert_eq!(dashboard.x + 984., right.x, "{frame:?}");
+        }
+    }
+    #[test]
+    fn side_height_is_the_chats_within_the_frame() {
+        for (output, height) in [(1200., 810.), (1080., 810.), (768., 618.), (460., 400.)] {
+            assert_eq!(Frame::DEFAULT.side_height(output), height, "{output}");
         }
     }
     fn colors() -> bead::render::Palette {
