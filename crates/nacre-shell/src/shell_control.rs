@@ -803,10 +803,10 @@ mod tests {
         assert!(gate.edge_hover_allowed(None));
         // A launcher window blocks nothing. Its lip, and any lip of a windowed app, is the window's: never open, so it
         // shows its free pill, and Bead hands its click to the window (`external_panel_request`).
-        gate.groups().set_window("launcher", true);
+        gate.groups().set_window("launcher", true, false);
         gate.groups().set("launcher", true);
         assert!(gate.edge_hover_allowed(None));
-        gate.groups().set_window("dashboard-today", true);
+        gate.groups().set_window("dashboard-today", true, false);
         assert_eq!(
             gate.external_panel_open("dashboard-today", "DP-1"),
             Some(false)

@@ -794,7 +794,7 @@ mod tests {
         groups.set_popout(true);
         assert_eq!(detach(None, true), ("detach", None));
         groups.set_popout(false);
-        groups.set_window("dashboard-today", true);
+        groups.set_window("dashboard-today", true, false);
         let dock = ("dock", view("dashboard-today"));
         assert_eq!(detach(Some("dashboard"), true), dock);
         assert_eq!(detach(None, true), ("form-toggle", view("control")));

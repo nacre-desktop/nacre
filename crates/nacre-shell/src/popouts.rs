@@ -116,13 +116,12 @@ pub(crate) fn form_args(view: &str) -> Vec<String> {
     std::iter::once(view.to_owned()).chain(slide).collect()
 }
 /// One app's group: the view it shows (or showed last), whether it is open, its form (or the one a `PanelForm` gave
-/// it for its next open), whether its last close was a window's, and when it last opened docked.
+/// it for its next open), and when it last opened docked.
 #[derive(Clone)]
 struct Group {
     view: String,
     open: bool,
     window: bool,
-    window_closed: bool,
     opened: u64,
 }
 impl Group {
@@ -162,22 +161,17 @@ impl Groups {
                 view: view.to_owned(),
                 open,
                 window,
-                window_closed: false,
                 opened,
             };
             record.apps.insert(app, group);
         } else if let Some(group) = (record.apps.get_mut(app)).filter(|group| group.view == view) {
-            group.window_closed = group.open && group.window;
             (group.open, group.window) = (false, false);
         }
     }
     /// B0521: `view`'s group became its window, or docked again (its newest docked open then). True when it has just
-    /// become a window (a fresh open, a detach): not a view switch inside a window, which Bead B0549 announces as the
-    /// window's close, then this form for another view (a window reopened on its last view, as its launcher entry
-    /// does, is new).
-    /// shortcut: a dashboard window closed on Customize reopens on Today, which reads as such a switch and does not
-    /// glide; ask Bead to mark a switch's form if Platform sees it.
-    pub fn set_window(&self, view: &str, window: bool) -> bool {
+    /// become a window (a fresh open, a restore, a detach): Bead B0554's `switched` marks a window that only showed
+    /// another view (a tab, an in-place restart, `window <sibling>`), which is no new window.
+    pub fn set_window(&self, view: &str, window: bool, switched: bool) -> bool {
         let Some(app) = panel_app(view) else {
             return false;
         };
@@ -188,16 +182,13 @@ impl Groups {
             view: view.to_owned(),
             open: false,
             window: false,
-            window_closed: false,
             opened,
         });
-        let switched = group.window_closed && group.view != view;
-        let was = group.window || switched;
         (group.view, group.window) = (view.to_owned(), window);
         if !window {
-            (group.opened, group.window_closed) = (opened, false);
+            group.opened = opened;
         }
-        window && !was
+        window && !switched
     }
     /// The resident popout opened (Bead's `PanelSelected`) or closed (`PanelDismissed`).
     pub fn set_popout(&self, open: bool) {
@@ -1122,8 +1113,8 @@ mod tests {
         groups.set("launcher", true);
         assert_eq!(groups.newest_docked().as_deref(), Some("launcher"));
         // The launcher detaches; the dashboard opens straight as a window. Both glide into the tiling on niri.
-        assert!(groups.set_window("launcher", true));
-        assert!(groups.set_window("dashboard-today", true));
+        assert!(groups.set_window("launcher", true, false));
+        assert!(groups.set_window("dashboard-today", true, false));
         groups.set("dashboard-today", true);
         assert!(groups.window("bottom") && groups.window("dashboard") && !groups.window("control"));
         assert_eq!(groups.open(), ["control"]);
@@ -1131,16 +1122,16 @@ mod tests {
         assert_eq!(groups.last("bottom").as_deref(), Some("launcher"));
         assert_eq!(groups.newest_docked().as_deref(), Some("control"));
         // Docked again, the launcher is the newest docked open; the window's close ends its form.
-        groups.set_window("launcher", false);
+        groups.set_window("launcher", false, false);
         assert_eq!(groups.newest_docked().as_deref(), Some("launcher"));
         // A view switch inside the window (a tab, a view.open) is Bead's close of the old view, a PanelForm for the
-        // new one (B0549), then its open; or a PanelForm before the close. It stays a window, and such a switch is no
-        // new window: nothing glides (a window the user floated stays floating).
+        // new one marked `switched` (B0549, B0554), then its open; or that form before the close. It stays a window,
+        // and such a switch is no new window: nothing glides (a window the user floated stays floating).
         groups.set("dashboard-today", false);
-        assert!(!groups.set_window("dashboard-weather", true));
+        assert!(!groups.set_window("dashboard-weather", true, true));
         groups.set("dashboard-weather", true);
         assert!(groups.window("dashboard"));
-        assert!(!groups.set_window("dashboard-today", true));
+        assert!(!groups.set_window("dashboard-today", true, true));
         groups.set("dashboard-weather", false);
         groups.set("dashboard-today", true);
         assert!(groups.window("dashboard"));
@@ -1152,13 +1143,23 @@ mod tests {
         assert!(!groups.window("dashboard"));
         assert_eq!(groups.open(), ["launcher", "control", "dashboard-today"]);
         assert!(
-            groups.set_window("dashboard-today", true),
+            groups.set_window("dashboard-today", true, false),
             "a detach glides again"
         );
         groups.set("dashboard-today", false);
         assert!(
-            groups.set_window("dashboard-today", true),
+            groups.set_window("dashboard-today", true, false),
             "a closed window reopened as one on its last view (its launcher entry) glides"
+        );
+        groups.set("dashboard-today", true);
+        // Switched to Customize, then closed there: the window reopens on Today as a new one (`switched` false).
+        groups.set("dashboard-today", false);
+        assert!(!groups.set_window("dashboard-customize", true, true));
+        groups.set("dashboard-customize", true);
+        groups.set("dashboard-customize", false);
+        assert!(
+            groups.set_window("dashboard-today", true, false),
+            "a window closed on Customize reopens on Today and glides"
         );
         groups.set("dashboard-today", true);
         groups.set("dashboard-today", false);

@@ -5918,19 +5918,20 @@ mod panel_pairs {
 
     /// B0521: windows are the compositor's. With each app a window, the dashboard key asks Bead for nothing (it
     /// focuses the window), the launcher key hands the launcher window its route and never closes it, `nacre close`
-    /// closes only the popout, and a view switch inside a window (Bead's close of one view, then the form and the
-    /// open of another: B0549) keeps all of that.
+    /// closes only the popout, and a view switch inside a window (Bead's close of one view, then the form, marked
+    /// `switched`, and the open of another: B0549, B0554) keeps all of that.
     #[test]
     fn windows_keep_out_of_the_docked_rules() -> Result<()> {
         let mut desk = Desk::new()?;
         for panel in PANELS {
             if panel.0 != "popout" {
-                let (view, window) = (panel.1.to_owned(), true);
-                assert!(
-                    desk.runtime
-                        .stage(UiEvent::PanelForm { view, window })?
-                        .is_none()
-                );
+                let (view, window, switched) = (panel.1.to_owned(), true, false);
+                let form = UiEvent::PanelForm {
+                    view,
+                    window,
+                    switched,
+                };
+                assert!(desk.runtime.stage(form)?.is_none());
             }
             desk.bead(panel, true)?;
         }
@@ -5953,12 +5954,16 @@ mod panel_pairs {
             Ok(())
         };
         keys(&mut desk)?;
-        // A tab inside the dashboard window, as Bead B0549 tells it.
+        // A tab inside the dashboard window, as Bead B0549 and B0554 tell it.
         let switch = |desk: &mut Desk, from: &str, to: &str| -> Result<()> {
-            let (view, window) = (to.to_owned(), true);
+            let (view, window, switched) = (to.to_owned(), true, true);
             for event in [
                 UiEvent::PanelClosed { view: from.into() },
-                UiEvent::PanelForm { view, window },
+                UiEvent::PanelForm {
+                    view,
+                    window,
+                    switched,
+                },
                 UiEvent::PanelOpened { view: to.into() },
             ] {
                 assert!(desk.runtime.stage(event)?.is_none());
@@ -5971,12 +5976,13 @@ mod panel_pairs {
         // it), so Super+Ctrl+D still finds the newest docked panel.
         let [_, control, _, _, popout] = PANELS;
         desk.bead(popout, false)?;
-        let (view, window) = (control.1.to_owned(), false);
-        assert!(
-            desk.runtime
-                .stage(UiEvent::PanelForm { view, window })?
-                .is_none()
-        );
+        let (view, window, switched) = (control.1.to_owned(), false, false);
+        let dock = UiEvent::PanelForm {
+            view,
+            window,
+            switched,
+        };
+        assert!(desk.runtime.stage(dock)?.is_none());
         let newest = |desk: &Desk| desk.gate.groups().newest_docked();
         assert_eq!(newest(&desk).as_deref(), Some("control"));
         switch(&mut desk, "dashboard-media", "dashboard-weather")?;

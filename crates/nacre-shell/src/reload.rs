@@ -10600,9 +10600,13 @@ impl SceneSource for Runtime {
             UiEvent::PanelNavigated(_) => None,
             // B0521: a group became its window or docked again. A window holds back no toasts. On niri the window
             // floats where its rule puts it, then glides into the tiling (D1 Addendum E.1).
-            UiEvent::PanelForm { view, window } => {
-                // Only a new window glides: a switch inside one (B0549) leaves it where the user put it.
-                let new_window = self.groups.set_window(&view, window);
+            UiEvent::PanelForm {
+                view,
+                window,
+                switched,
+            } => {
+                // Only a new window glides: a switch inside one (B0554) leaves it where the user put it.
+                let new_window = self.groups.set_window(&view, window, switched);
                 self.notice_panels();
                 if let Some(app) = crate::popouts::panel_app(&view)
                     && new_window
