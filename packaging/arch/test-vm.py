@@ -647,9 +647,12 @@ systemctl --user is-active nacre-shell.service
                 raise RuntimeError("The ScreenCast portal offers no sources")
         if not restart:  # an upgraded session still runs the old autostart (below)
             # Super+V history: the session's own `wl-paste --watch ... store` must have run.
+            # wl-copy's forked server keeps stdout/stderr, which holds the ssh channel open.
             guest(
-                ENVIRONMENT + "echo clip-$$ | wl-copy; for _ in $(seq 20); do"
-                " cliphist list | grep -q clip-$$ && exit 0; sleep 1; done; exit 1"
+                ENVIRONMENT
+                + "echo clip-$$ | wl-copy >/dev/null 2>&1; for _ in $(seq 20); do"
+                " cliphist list | grep -q clip-$$ && exit 0; sleep 1; done; exit 1",
+                timeout=60,
             )
         # An upgraded session (restart) still runs the old session files until `nacre update`.
         if args.tier in ("nacre-niri", "hyprland") and not restart:
