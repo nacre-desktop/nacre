@@ -663,6 +663,44 @@ fn nacre_close_leaves_a_pinned_sidebar_open() {
     }
 }
 
+/// Platform stage 6 (hover-open mode): a lip hover opens the in-shell sidebar without telling it (Bead sends a group
+/// no PanelHover), and Bead's leave keeps a hover-opened panel open while it reports a focused input. The composer
+/// focused ahead for the key must not count until the sidebar is used, or it never closes on leave. The key's open,
+/// a press or a key in it do count; and its own leave timer never closes a key- or click-opened sidebar.
+#[test]
+fn a_lip_opened_sidebar_holds_no_focused_input_until_it_is_used() {
+    let _guard = serial();
+    let (_, chat) = crate::chat::tests::offline(json!({"available":true,"channels":{}}));
+    let mut runtime = runtime(chat);
+    assert!(
+        runtime.session.surrounding_text().is_some(),
+        "the composer is focused ahead"
+    );
+    step(&mut runtime, UiEvent::PanelVisibility(true));
+    assert!(runtime.surrounding_text().is_none() && runtime.outside_dismiss());
+    step(
+        &mut runtime,
+        UiEvent::Key {
+            text: "a".into(),
+            backspace: false,
+        },
+    );
+    assert!(runtime.surrounding_text().is_some(), "typed in");
+    step(&mut runtime, UiEvent::PanelVisibility(false));
+    step(&mut runtime, UiEvent::PanelVisibility(true));
+    assert!(runtime.surrounding_text().is_none(), "reopened by the lip");
+    step(
+        &mut runtime,
+        UiEvent::PanelHover {
+            opened: Some(false),
+            anchor: false,
+        },
+    );
+    assert!(runtime.surrounding_text().is_some(), "opened by its key");
+    step(&mut runtime, UiEvent::PointerRegion(false));
+    assert!(runtime.session.hover_close_deadline().is_none());
+}
+
 /// B0419 U5a2: the runtime hands Bead its scroll viewports, or a worker-path scroll burst never
 /// sends ScrollSettled (no on_settle, no plane re-bake at rest).
 #[test]

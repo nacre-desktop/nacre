@@ -792,6 +792,9 @@ pub struct Runtime {
     /// Scalar view animations wait for the panel's independent compositor slide.
     panel_animation_hold_until: Option<std::time::Instant>,
     reattach_hover_grace_until: Option<std::time::Instant>,
+    /// The sidebar was opened by its key, or pressed or typed in, since it last opened: its focused composer then
+    /// holds a hover-opened sidebar on leave.
+    chat_engaged: bool,
     pending_panel_animation_duration: Option<std::time::Duration>,
     pending_panel_navigation: Option<String>,
     dashboard_subscription: Vec<bead::core::source::Subscription>,
@@ -2758,6 +2761,7 @@ impl Runtime {
             dashboard_pearl_deadline: None,
             panel_animation_hold_until: None,
             reattach_hover_grace_until: None,
+            chat_engaged: false,
             pending_panel_animation_duration: None,
             pending_panel_navigation: None,
             dashboard_subscription: Vec::new(),
@@ -6518,6 +6522,14 @@ impl SceneSource for Runtime {
         Some(self.session.state_revision())
     }
     fn surrounding_text(&self) -> Option<(String, i32, i32)> {
+        // Bead's lip opens an in-shell group without telling it (no PanelHover), and keeps a hover-opened panel
+        // open on leave while it reports a focused input. The sidebar's composer is focused ahead for its key, so
+        // it counts only once the sidebar is engaged; Bead pins a pressed or typed-in panel anyway.
+        // shortcut: the first key after a lip click reaches no input method; drop once Bead's lip open and lip
+        // click send PanelHover to the group (then `bead.focused` follows `opened` as for the old child).
+        if self.chat.is_some() && !self.chat_engaged {
+            return None;
+        }
         self.session.surrounding_text()
     }
     fn sensitive_input(&self) -> bool {
@@ -6638,6 +6650,20 @@ impl SceneSource for Runtime {
             .is_some_and(|deadline| now >= deadline)
         {
             self.reattach_hover_grace_until = None;
+        }
+        if self.chat.is_some() {
+            match &event {
+                UiEvent::PanelVisibility(true) => self.chat_engaged = false,
+                UiEvent::PanelHover {
+                    opened: Some(hover),
+                    ..
+                } => self.chat_engaged = !hover,
+                UiEvent::Click { .. }
+                | UiEvent::Command { .. }
+                | UiEvent::Key { .. }
+                | UiEvent::Ime { .. } => self.chat_engaged = true,
+                _ => {}
+            }
         }
         // Once the output's size is known, the side panel's width follows the live frame.
         if let UiEvent::PanelDetached(detached) = &event {
