@@ -24,6 +24,19 @@ local function dock(edge)
         path="ui/components/assets/dock-to-top.themed.svg"}
     return kit.Button(p)
 end
+-- The docked app's Detach button (D1 section 6), the Dock button's counterpart: `view.detach` opens the app as its
+-- window. A window (or a floating card) has none, nor has a docked app while Settings turns panel windows off
+-- (`view.detachable`, the host's copy of `detachablePanels`).
+function H.detachable()
+    local function get(name) return ui.resolve_for_check(ui.bind(name)) end
+    return get("view.form")~="window" and get("view.detached")~=true and get("view.detachable")~=false
+end
+function H.Detach()
+    if not H.detachable() then return nil end
+    return kit.IconButton{id="detach",text="open_in_new",font_size=GLYPH,width=H.height,height=H.height,padding=0,radius=T.radii.full,
+        shrink=0,fill="transparent",hover_fill="surfaceContainerHighest",color="onSurface",
+        aria_label=ui.tr("bead.panel.window-detach"),on_activate=ui.action("view.detach")}
+end
 -- p: `title`, `edge` (the app's home edge), optional `side` (the title and the Dock button each take this width, so
 -- the children centre between them), the Row's own props (width, height, gap, position...), then the children.
 function H.Header(p)

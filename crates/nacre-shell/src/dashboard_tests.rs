@@ -355,13 +355,14 @@ fn tab_navigation_keeps_runtime_open_and_releases_previous_page_sources() -> Res
         runtime.session.stores.get("dashboard.page"),
         Some(&Value::Text("weather".into()))
     );
+    // The second of four 226 px slots (the docked strip less its Detach button), at its caption's centre.
     assert_eq!(
         runtime.session.stores.get("dashboard.pearl.target"),
-        Some(&Value::Number(358.))
+        Some(&Value::Number(346.))
     );
     assert_eq!(
         runtime.session.stores.get("dashboard.pearl.x"),
-        Some(&Value::Number(358.))
+        Some(&Value::Number(346.))
     );
     assert_eq!(
         runtime.session.stores.get("dashboard.pearl.moving"),
@@ -1074,7 +1075,9 @@ fn dashboard_pages_have_deterministic_pixels_and_only_navigation_actions() -> Re
                 assert!(
                     matches!(
                         node.action.as_deref(),
-                        None | Some("view.open" | "dashboard.select" | "calendar_month")
+                        None | Some(
+                            "view.open" | "view.detach" | "dashboard.select" | "calendar_month"
+                        )
                     ),
                     "no hidden device/update/playback executor"
                 );
@@ -1085,8 +1088,8 @@ fn dashboard_pages_have_deterministic_pixels_and_only_navigation_actions() -> Re
                     .iter()
                     .filter(|node| node.action.is_some())
                     .count(),
-                if page == Page::Today { 5 } else { 3 },
-                "three other core pages, plus two calendar controls on Today"
+                if page == Page::Today { 6 } else { 4 },
+                "three other core pages and Detach, plus two calendar controls on Today"
             );
             assert!(
                 h.session
@@ -1533,7 +1536,10 @@ fn today_calendar_navigation_uses_real_input() -> Result<()> {
             .view_nodes()
             .iter()
             .filter_map(|n| n.action.as_deref())
-            .all(|a| matches!(a, "view.open" | "dashboard.select" | "calendar_month"))
+            .all(|a| matches!(
+                a,
+                "view.open" | "view.detach" | "dashboard.select" | "calendar_month"
+            ))
     );
     Ok(())
 }
@@ -1752,7 +1758,7 @@ fn dashboard_extras_have_deterministic_pixels_and_only_navigation_actions() -> R
                 assert!(
                     matches!(
                         node.action.as_deref(),
-                        None | Some("view.open" | "dashboard.select")
+                        None | Some("view.open" | "view.detach" | "dashboard.select")
                     ),
                     "extras execute nothing"
                 );
@@ -1763,8 +1769,8 @@ fn dashboard_extras_have_deterministic_pixels_and_only_navigation_actions() -> R
                     .iter()
                     .filter(|n| n.action.is_some())
                     .count(),
-                4,
-                "four core tabs; the selected extra tab is not an action"
+                5,
+                "four core tabs and Detach; the selected extra tab is not an action"
             );
             let frame = h.render()?;
             assert!(h.scene().primitives.iter().any(|p| matches!(

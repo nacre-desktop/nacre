@@ -6035,6 +6035,14 @@ impl SceneSource for Runtime {
     }
     /// B0534: told before an open's first transaction, so a window's first scene is already its form.
     fn panel_form(&mut self, window: bool) {
+        // The docked Detach button follows Settings' panel windows (`detachablePanels`) from each open on; a view that
+        // declares no `view.detachable` (not a panel app) refuses the commit.
+        let detachable = crate::shell_control::live()
+            .is_none_or(|gate| bead::wayland::ShellControl::pearls_enabled(&*gate));
+        let _ = self.session.stores.commit(BTreeMap::from([(
+            "view.detachable".into(),
+            bead::core::Value::Bool(detachable),
+        )]));
         if window != self.window_form {
             self.set_window_form(window);
             self.commit_form();

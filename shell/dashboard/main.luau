@@ -15,9 +15,11 @@ local window=ui.resolve_for_check(ui.bind("view.form"))=="window"
 local Header=require("../../ui/components/window-header")
 -- A window's header gives its title and its Dock button 160 px each (the behaviours' `dashboard.select` agrees).
 local SIDE=160
+-- Docked, the Detach button ends the strip (the behaviours' `dashboard.select` agrees).
+local detach=Header.Detach()
 -- Slots share the strip; labels drop out when a slot gets too narrow.
 local count=math.max(1,#tabs)
-local tw=(window and 936-2*SIDE or 936)/count
+local tw=(window and 936-2*SIDE or 936-(detach and Header.height or 0))/count
 local labeled=tw>=94
 local selected_slot=nil
 for index,tab in ipairs(tabs) do if tab.id==page then selected_slot=index break end end
@@ -45,6 +47,7 @@ for _,tab in ipairs(tabs) do
         aria_label=title,on_activate=interactive and ui.action("dashboard.select",tab.id) or nil,
         table.unpack(face)})
 end
+nav[#nav+1]=detach
 if pearl_left then
     nav[#nav+1]=ui.Box{id="tab-halo",position="absolute",left=pearl_left,top=29,width=12,height=12,radius=6,fill=ui.alpha("primaryVivid",0.12),
         -- The shared pearl recipe (bar/pearl.luau): the highlight over the accent fill marks the selected page.

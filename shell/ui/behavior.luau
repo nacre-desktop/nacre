@@ -3,7 +3,7 @@ return {
   stores = {
     ["view.detached"]=false,["panel.open"] = true, ["launcher.apps"] = {},
     -- Form, given size (0: docked at the spec size) and scroll stage (components/panel.luau).
-    ["view.form"]="docked", ["view.width"]=0, ["view.height"]=0, ["view.stage.x"]=0, ["view.stage.y"]=0,
+    ["view.form"]="docked", ["view.width"]=0, ["view.height"]=0, ["view.stage.x"]=0, ["view.stage.y"]=0, ["view.detachable"]=true,
     ["launcher.mode"]="apps", ["launcher.error"]="", ["launcher.pending"]=false, ["launcher.icon_placeholder"]=false, ["launcher.result_count"]=0, ["launcher.total_count"]=0,
     ["launcher.rail.scroll"]=0, ["launcher.rail.order"]={}, ["launcher.rail.hidden"]={}, ["launcher.groups"]={},
     ["launcher.selection"] = "", ["launcher.route"] = "apps", ["launcher.engine_route"]="",
@@ -24,8 +24,9 @@ return {
     select_app = function(s,id) s["launcher.selection"] = id s["launcher.chooser"]="" end,
     toggle_favorite = function(s,id) s["launcher.selection"] = id end,
     ["launcher.quick"] = function(_) end,
-    -- The window header's Dock button (components/window-header.luau); the host docks the window.
+    -- The window header's Dock button and the docked Detach button (components/window-header.luau); the host moves the app.
     ["view.dock"] = function(_) end,
+    ["view.detach"] = function(_) end,
     -- B0208: `>plugin` mode; the host installs, enables and updates (spec 0203 plugin state).
     ["launcher.app"] = function(_) end,
     ["plugins.do"] = function(_) end,

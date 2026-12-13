@@ -555,6 +555,7 @@
   "bead.panel.control-waiting": "Waiting for Nacre",
   "bead.panel.control-wallpaper": "Wallpaper",
   "bead.panel.control-window-title": "Control centre",
+  "bead.panel.window-detach": "Open as a window",
   "bead.panel.window-dock": "Dock",
   "bead.panel.network-auth-required": "Network authentication required or cancelled",
   "bead.panel.network-available": "Available",

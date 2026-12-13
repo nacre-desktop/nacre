@@ -11,7 +11,7 @@ local function edit(s,order) s["cc.order"]=store(order) s["cc.edited"]=true end
 local behavior={stores={
     ["view.detached"]=false,["panel.open"]=true,["view.edge"]="right",
     -- The tab body is always inside `body-scroll`, so a Wi-Fi form field is `<prefix>status-popout.<field>`.
-    ["cc.detail_focus_prefix"]="control-center.body-scroll.tab-connect.",["view.form"]="docked",
+    ["cc.detail_focus_prefix"]="control-center.body-scroll.tab-connect.",["view.form"]="docked",["view.detachable"]=true,
     ["cc.page"]="home",["cc.detail"]="",["cc.back_tab"]="network",["cc.scroll"]=0,["cc.max_height"]=800,["cc.flip"]=0,["cc.sheet"]=false,
     -- The Session page's menu (the host's session-menu handler fills these in).
     ["session.enabled"]=false,["session.busy"]=false,["session.confirm"]="",["session.confirm_action"]="",["session.message"]="",
@@ -25,8 +25,9 @@ local behavior={stores={
     close=function(s) s["panel.open"]=false s["network.secret"]="" s["bluetooth.secret"]="" end,
     -- The control-center runtime authorizes and handles this host action (verb:source[:argument]).
     ["cc.do"]=function(_) end,
-    -- The window header's Dock button (ui/components/window-header.luau); the host docks the window.
+    -- The window header's Dock button and the docked Detach button (ui/components/window-header.luau); the host moves the app.
     ["view.dock"]=function(_) end,
+    ["view.detach"]=function(_) end,
     -- Every page change alternates `cc.flip`, which the view turns into the 220 ms slide (also set by the host).
     page=function(s,name) s["network.secret"]="" s["bluetooth.secret"]="" s["cc.page"]=name s["cc.drag"]="" s["cc.scroll"]=0 s["cc.flip"]=1-s["cc.flip"] end,
     detail=function(s,id)

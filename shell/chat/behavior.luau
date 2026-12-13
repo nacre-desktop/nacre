@@ -3,7 +3,7 @@
 return {stores={
     ["panel.open"]=true,["panel.hover_opened"]=false,["panel.anchor_hovered"]=false,["view.detached"]=false,["view.edge"]="left",
     -- Form, given size (0: docked at the spec size) and scroll stage (ui/components/panel.luau).
-    ["view.form"]="docked",["view.width"]=0,["view.height"]=0,["view.stage.x"]=0,["view.stage.y"]=0,
+    ["view.form"]="docked",["view.width"]=0,["view.height"]=0,["view.stage.x"]=0,["view.stage.y"]=0,["view.detachable"]=true,
     -- False through the sidebar's slides and while it is parked (reload.rs): the running dots pulse only when true.
     ["panel.settled"]=true,
     ["chat.labels"]={},["chat.section"]="launcher",["chat.pinned"]=false,["chat.height"]=0,["chat.edge"]=0,["chat.button"]=0,["chat.inner"]=0,
@@ -25,8 +25,9 @@ return {stores={
     close=function(s) s["panel.open"]=false s["chat.pinned"]=false s["panel.anchor_hovered"]=false end,
     -- The chat Runtime authorizes and handles this host action.
     ["chat.do"]=function(_) end,
-    -- The window header's Dock button (ui/components/window-header.luau); the host docks the window.
+    -- The window header's Dock button and the docked Detach button (ui/components/window-header.luau); the host moves the app.
     ["view.dock"]=function(_) end,
+    ["view.detach"]=function(_) end,
     ["chat.menu.toggle"]=function(s) s["chat.menu.open"]=not s["chat.menu.open"] end,
     ["chat.menu.close"]=function(s) s["chat.menu.open"]=false end,
 },computed={

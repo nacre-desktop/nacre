@@ -191,7 +191,8 @@ fn reachable(
 
 /// D1 section 5: the view as a window at each size (its minimum and a larger one), dark and light. The panel is the
 /// given size and square, and its flush header holds the app's title (message `title`) and one Dock button
-/// (`view.dock`), which Tab reaches; `more` checks the view's own part of it. Goldens
+/// (`view.dock`), which Tab reaches; `more` checks the view's own part of it. Docked, the view has one Detach button
+/// (`view.detach`) instead, unless `view.detachable` is false. Goldens
 /// `window-<name>-<width>x<height>-<dark|light>`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn header(
@@ -240,9 +241,10 @@ pub(crate) fn header(
                 &mut h,
             )?;
             let nodes = h.session.view_nodes();
+            // A window has no Detach button.
             let docks: Vec<String> = nodes
                 .iter()
-                .filter(|n| n.action.as_deref() == Some("view.dock"))
+                .filter(|n| matches!(n.action.as_deref(), Some("view.dock" | "view.detach")))
                 .map(|n| n.id.clone())
                 .collect();
             assert_eq!(
@@ -277,6 +279,38 @@ pub(crate) fn header(
                 assert!(reached, "{name} {size:?}: Tab never reaches {}", docks[0]);
             }
         }
+    }
+    // Docked (D1 section 6): no Dock button but one Detach button, which Settings' panel windows off hides. The control
+    // centre's Edit page has no status row, so no Detach.
+    for detachable in [true, false] {
+        let shown = detachable && name != "control-edit";
+        let mut stores = model(sizes[0]);
+        stores.insert("view.detached".into(), Value::Bool(false));
+        stores.insert("view.detachable".into(), Value::Bool(detachable));
+        let h = Harness::load_with_icons(
+            &root(),
+            Path::new(entry),
+            &root().join("palette.json"),
+            stores,
+            Config {
+                width: 1200,
+                height: 800,
+                scale: 1.,
+            },
+            icons.clone(),
+        )?;
+        let actions: Vec<String> = h
+            .session
+            .view_nodes()
+            .iter()
+            .filter_map(|n| n.action.clone())
+            .filter(|a| matches!(a.as_str(), "view.dock" | "view.detach"))
+            .collect();
+        assert_eq!(
+            actions,
+            if shown { vec!["view.detach"] } else { vec![] },
+            "{name} docked, detachable {detachable}"
+        );
     }
     Ok(())
 }

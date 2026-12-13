@@ -528,6 +528,7 @@
   "bead.panel.control-waiting": "Bead control center: heading of the catalog section that lists tiles whose data or actions are not published yet.",
   "bead.panel.control-wallpaper": "Bead control center: name of the wallpaper action tile that opens appearance settings, shown under its icon and in the edit lists.",
   "bead.panel.control-window-title": "Control centre as a window: the app's name at the start of the window's header (before the battery and the tool buttons), also its window title. Keep it short.",
+  "bead.panel.window-detach": "Docked panel apps (control centre, dashboard, launcher, AI chat): accessible name of the button that opens the panel as a separate window.",
   "bead.panel.window-dock": "Panel apps as windows: accessible name of the header button that docks the window back to its screen edge as a panel.",
   "bead.panel.network-auth-required": "Status panel (network, Bluetooth, battery and sound popouts from the bar): message after connecting needed a password that was not given.",
   "bead.panel.network-available": "Network popout: heading of the nearby network group.",

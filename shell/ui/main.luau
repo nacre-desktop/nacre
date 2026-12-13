@@ -12,6 +12,9 @@ local Panel = require("./components/panel")
 local Header = require("./components/window-header")
 local plugin_active=ui.resolve_for_check(ui.bind("launcher.plugin.active"))
 local show_quick=not plugin_active and M.show(ui.resolve_for_check(ui.bind("bead.viewport.width")),ui.resolve_for_check(ui.bind("launcher.quick_allowed")))
+-- Docked, the Detach button ends the search row, beside the field.
+local detach=Header.Detach()
+local DETACH_ROOM=detach and Header.height+8 or 0
 -- Prefix chips follow the same optional-component capabilities as menu rows.
 local function HintRow()
     local hints={"> "..ui.tr("bead.launcher.hint-actions"),"= "..ui.tr("bead.launcher.hint-calculate"),": "..ui.tr("bead.launcher.hint-files")}
@@ -27,7 +30,7 @@ local function HintRow()
             ui.Text{position="absolute",left=0,top=3,width=math.floor(#label*6.1+14),height=18,text=label,font_size=11.333,text_align="center",color="onSurfaceVariant"}}
     end
     -- Inside the search field, from the bottom so they follow a window's height (31 = 590 - 535 - 24 when docked).
-    return ui.Row{id="hints",position="absolute",right=34,bottom=31,height=24,gap=6,visible=ui.bind("launcher.hints"),table.unpack(chips)}
+    return ui.Row{id="hints",position="absolute",right=34+DETACH_ROOM,bottom=31,height=24,gap=6,visible=ui.bind("launcher.hints"),table.unpack(chips)}
 end
 local function Chooser()
     local id=ui.resolve_for_check(ui.bind("launcher.chooser"))
@@ -111,8 +114,11 @@ local body={
     },
     -- The form is an input: a window's card sits under its header.
     show_quick and ui.memo("launcher.quick",{window=window},function() return Quick{} end) or ui.Box{id="quick",position="absolute",visible=false,width=0,height=0},
-    kit.TextInput{id="search",text=ui.bind("launcher.search.text"),placeholder=ui.tr("bead.launcher.search-placeholder"),
-        height=49,padding=15,radius=12,font_size=16,width="fill",fill=ui.tint("surface","onSurface",.07),border_width=1.5,border_color=ui.alpha("primaryVivid",.55)},
+    -- An anonymous row: the field keeps its `launcher.search` id.
+    ui.Row{width="fill",height=49,shrink=0,gap=8,align="center",
+        kit.TextInput{id="search",text=ui.bind("launcher.search.text"),placeholder=ui.tr("bead.launcher.search-placeholder"),
+            height=49,padding=15,radius=12,font_size=16,width=0,grow=1,fill=ui.tint("surface","onSurface",.07),border_width=1.5,border_color=ui.alpha("primaryVivid",.55)},
+        detach},
     ui.memo("launcher.hints",{},HintRow),
 }
 if window then table.insert(body,1,Header.Header{width="fill",title=ui.tr("bead.launcher.window-title"),edge="bottom"}) end

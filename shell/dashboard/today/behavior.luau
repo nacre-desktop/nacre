@@ -23,7 +23,7 @@ local base = {
     stores={
         ["view.detached"]=false,
         -- Form, given size (0: docked at the spec size) and scroll stage (ui/components/panel.luau).
-        ["view.form"]="docked",["view.width"]=0,["view.height"]=0,["view.stage.x"]=0,["view.stage.y"]=0,
+        ["view.form"]="docked",["view.width"]=0,["view.height"]=0,["view.stage.x"]=0,["view.stage.y"]=0,["view.detachable"]=true,
         ["panel.open"]=true,["view.edge"]="top",
         ["calendar.ready"]=false,["calendar.initialized"]=false,["calendar.follow_today"]=false,["calendar.year"]=1970,["calendar.month"]=1,
         ["calendar.first_weekday"]=0,["calendar.today"]="",
@@ -116,13 +116,16 @@ local dashboard={stores={
 },actions={close=function(s) s["panel.open"]=false end},computed={}}
 
 for key,value in pairs(dashboard.stores) do base.stores[key]=value end
--- The window header's Dock button (ui/components/window-header.luau); the host docks the window.
+-- The window header's Dock button and the docked Detach button (ui/components/window-header.luau); the host moves the app.
 base.actions["view.dock"]=function(_) end
+base.actions["view.detach"]=function(_) end
 base.actions["dashboard.select"]=function(s,id)
     local tabs=s["dashboard.tabs"]
     local count=math.max(1,#tabs)
-    -- The strip main.luau draws: a window's header keeps 160 px each for its title and Dock button.
-    local width=(s["view.form"]=="window" and 936-2*160 or 936)/count
+    -- The strip main.luau draws: a window's header keeps 160 px each for its title and Dock button; docked, the
+    -- Detach button takes 32 px at its end (`Header.detachable`).
+    local detach=s["view.detached"]~=true and s["view.detachable"]~=false
+    local width=(s["view.form"]=="window" and 936-2*160 or detach and 936-32 or 936)/count
     local caption_offset=width>=94 and (19+7)/2 or 0
     if not s["dashboard.pearl.moving"] then
         for index,tab in ipairs(tabs) do

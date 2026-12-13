@@ -368,8 +368,9 @@ local function quick_row()
 end
 local function status_row()
     local title=window and ui.tr("bead.panel.control-window-title")
-    -- In a window: the title, a gap, the battery, the three tools and the Dock button.
-    local status_w=window and INNER-4*HEAD-6*STATUS_GAP-T.spacing.sm-Header.title_width(title) or INNER-3*HEAD-3*STATUS_GAP
+    -- In a window: the title, a gap, the battery, the three tools and the Dock button. Docked: the Detach button ends it.
+    local detach=Header.Detach()
+    local status_w=window and INNER-4*HEAD-6*STATUS_GAP-T.spacing.sm-Header.title_width(title) or INNER-3*HEAD-3*STATUS_GAP-(detach and HEAD+STATUS_GAP or 0)
     local estimate=get("cc.battery_estimate")
     -- QML: glyph 15 pt, percentage 10 pt medium, estimate 9 pt muted, 5 px apart
     local percent=get("cc.battery")
@@ -385,7 +386,8 @@ local function status_row()
                 estimate~="" and ui.Text{id="battery-estimate",text=estimate,width=status_w-27-pct_w-5,height=24,font_size=note,color="onSurfaceVariant"} or nil}},
         tool("edit","edit",ui.tr("bead.panel.control-edit"),ui.action("begin",table.concat(order,",")),page=="edit"),
         tool("settings","settings",ui.tr("bead.panel.control-settings"),ui.action("cc.do","open:settings")),
-        tool("power","power_settings_new",ui.tr("bead.panel.control-power"),views.session and ui.action("view.open","session") or nil,false)}
+        tool("power","power_settings_new",ui.tr("bead.panel.control-power"),views.session and ui.action("view.open","session") or nil,false),
+        detach}
     if window then
         return {Header.Header{width=INNER,gap=STATUS_GAP,title=title,edge="right",ui.Box{width=T.spacing.sm,height=1,shrink=0},table.unpack(parts)},HEAD}
     end

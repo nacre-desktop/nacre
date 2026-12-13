@@ -36,15 +36,17 @@ local hovered=ui.resolve_for_check(ui.bind("bead.hovered")) or ""
 local focused=ui.resolve_for_check(ui.bind("bead.focused")) or ""
 local function cued(id) return string.find(hovered,id,1,true)~=nil or string.find(focused,id,1,true)~=nil end
 -- In a window the header row is the window's (D1 section 5): the app's title first and the Dock button last, at the
--- row's own height, so the projected geometry holds. `dock_room` is what the Dock button and its gap take from the row.
+-- row's own height, so the projected geometry holds. Docked, the Detach button ends the row instead. `dock_room` is what
+-- either button and its gap take from the row.
 local window=get("view.form")=="window"
 local Header=require("../ui/components/window-header")
+local detach=Header.detachable()
 local function header(row)
-    if not window then row.id="header" return ui.Row(row) end
+    if not window then row.id="header" row[#row+1]=Header.Detach() return ui.Row(row) end
     row.title,row.edge=ui.tr("bead.panel.chat-window-title"),"left"
     return Header.Header(row)
 end
-local function dock_room(gap) return window and Header.height+gap or 0 end
+local function dock_room(gap) return (window or detach) and Header.height+gap or 0 end
 -- The composer card: the field on top, its actions (left) and send (right) on one row below.
 -- Siblings, not children, of the card so `chat.composer` / `chat.actions.*` stay the focus and test ids.
 -- The field's text width (INNER - 2 sm - 2 xs) is the width the adapter measures the draft at;
