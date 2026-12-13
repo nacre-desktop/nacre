@@ -110,6 +110,8 @@ struct St {
     targets: BTreeMap<String, f64>,
     /// An interactive tool was started: the host closes the panel (N0046: "close your panels first").
     close: bool,
+    /// The centre is a window (B0521): a tool starts at once over it, which stays open.
+    window: bool,
     /// The last VPN change was refused: the page says so until the next attempt (QML `NacreVpn.error`).
     vpn_failed: bool,
     /// The viewport height; `cc.max_height` is what remains inside the live frame.
@@ -128,6 +130,7 @@ impl Default for St {
             message: String::new(),
             targets: BTreeMap::new(),
             close: false,
+            window: false,
             vpn_failed: false,
             max_height: 800.,
         }
@@ -940,9 +943,12 @@ impl ControlCenter {
         else {
             return;
         };
-        self.st.borrow_mut().close = true;
+        // A centre window stays open (lead 2026-12-13), so nothing has to go first.
+        let window = self.st.borrow().window;
+        self.st.borrow_mut().close = !window;
+        let delay = if window { Duration::ZERO } else { CLOSE_DELAY };
         std::thread::spawn(move || {
-            std::thread::sleep(CLOSE_DELAY);
+            std::thread::sleep(delay);
             if let Ok(_ticket) = client.begin_call(
                 method.into(),
                 params,
@@ -954,6 +960,10 @@ impl ControlCenter {
                 std::thread::sleep(Duration::from_secs(2));
             }
         });
+    }
+    /// The centre became its window, or docked again.
+    pub fn set_window(&self, window: bool) {
+        self.st.borrow_mut().window = window;
     }
     /// True once after a tile started an interactive tool: the host closes the panel.
     pub fn take_close(&self) -> bool {

@@ -717,6 +717,38 @@ fn the_runtime_forwards_its_scroll_viewports() {
     );
 }
 
+/// D1 section 5: Esc in the chat's window is its header's back (the chat's own host action: a quick chat goes back
+/// to the list), never a close.
+#[test]
+fn esc_in_a_chat_window_goes_back_to_the_list() {
+    let _guard = serial();
+    let (_, chat) = crate::chat::tests::offline(json!({"available":true,"channels":{}}));
+    let mut runtime = runtime(chat);
+    runtime.viewport(470, 700);
+    step(&mut runtime, UiEvent::PanelDetached(true));
+    let quick = ("launcher.quick_chat".into(), bead::core::Value::Bool(true));
+    step(&mut runtime, UiEvent::Model(BTreeMap::from([quick])));
+    let nodes = runtime.session.view_nodes();
+    let back = |id: &str| id == "back" || id.ends_with(".back");
+    assert!(
+        nodes.iter().any(|node| back(&node.id)),
+        "a quick chat has its back"
+    );
+    step(
+        &mut runtime,
+        UiEvent::Command {
+            command: "escape".into(),
+            shift: false,
+        },
+    );
+    let store = |key: &str| runtime.session.stores.get(key).cloned();
+    assert_eq!(
+        store("chat.section"),
+        Some(bead::core::Value::Text("launcher".into()))
+    );
+    assert_eq!(store("panel.open"), Some(bead::core::Value::Bool(true)));
+}
+
 /// B0521: the chat as a window lays out at the window's height, and a resize (Bead's viewport, then Relayout) projects
 /// it again; below its minimum the view's stage scrolls over the minimum's layout.
 #[test]

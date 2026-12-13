@@ -652,18 +652,26 @@ fn app_window<'a>(
 }
 /// Bead cannot raise a window it already has, so the compositor focuses it (and switches to its workspace): an app's
 /// window, or a panel app's (D1 section 3.3). No such window (a running app whose window is closed) leaves things as
-/// they were.
+/// they were. Off the caller's thread: a compositor request has no read timeout, and callers include the panel loop.
 pub(crate) fn focus_window(app_id: &str) {
     use bead::backends::{Action, Backend};
-    let Some(backend) = BACKEND.get() else { return };
-    let snapshot = backend.snapshot();
-    if let Some(window) = app_window(&snapshot.windows, app_id)
-        && let Err(error) = backend.action(Action::FocusWindow {
-            window: window.clone(),
-        })
-    {
-        eprintln!("APP_FOCUS_ERROR app_id={app_id} {error}");
-    }
+    let Some(backend) = BACKEND.get().cloned() else {
+        return;
+    };
+    let app_id = app_id.to_owned();
+    let focus = move || {
+        let snapshot = backend.snapshot();
+        if let Some(window) = app_window(&snapshot.windows, &app_id)
+            && let Err(error) = backend.action(Action::FocusWindow {
+                window: window.clone(),
+            })
+        {
+            eprintln!("APP_FOCUS_ERROR app_id={app_id} {error}");
+        }
+    };
+    let _ = std::thread::Builder::new()
+        .name("window-focus".into())
+        .spawn(focus);
 }
 /// The panel app whose window has the keyboard (Super+Ctrl+D docks it).
 pub(crate) fn focused_panel_app() -> Option<&'static str> {
@@ -694,6 +702,27 @@ pub(crate) fn panel(method: &'static str, view: String) {
 const TILE_WAIT: Duration = Duration::from_secs(2);
 const TILE_POLL: Duration = Duration::from_millis(16);
 const DOCK_FLOAT: Duration = Duration::from_millis(300);
+/// Each glide and each dock of a panel app's window takes the app's next turn: a glide tiles only while the turn it
+/// took is the newest, so a window a dock has just floated is never tiled again.
+static FORM_TURNS: std::sync::Mutex<BTreeMap<&'static str, u64>> =
+    std::sync::Mutex::new(BTreeMap::new());
+fn next_turn(app_id: &'static str) -> u64 {
+    let mut turns = FORM_TURNS.lock().unwrap_or_else(|p| p.into_inner());
+    let turn = turns.entry(app_id).or_default();
+    *turn += 1;
+    *turn
+}
+/// The glide still applies: no dock (or newer lift) took the app's turn, and niri still lists the window floating
+/// (not closed, not tiled by hand).
+fn still_lifted(
+    windows: &[bead::backends::Window],
+    app_id: &str,
+    window: &bead::backends::Id,
+    turn: u64,
+) -> bool {
+    let turns = FORM_TURNS.lock().unwrap_or_else(|p| p.into_inner());
+    turns.get(app_id) == Some(&turn) && tile_target(windows, app_id) == Some(window)
+}
 /// A panel app's window that is floating: a lift's, which glides into the tiling.
 fn tile_target<'a>(
     windows: &'a [bead::backends::Window],
@@ -711,6 +740,7 @@ pub(crate) fn tile_when_settled(app_id: &'static str) {
     let Some(backend) = BACKEND.get().cloned() else {
         return;
     };
+    let turn = next_turn(app_id);
     let glide = move || {
         let start = Instant::now();
         let window = loop {
@@ -723,6 +753,9 @@ pub(crate) fn tile_when_settled(app_id: &'static str) {
             std::thread::sleep(TILE_POLL);
         };
         std::thread::sleep(crate::popouts::LIFT_SETTLE + Duration::from_millis(50));
+        if !still_lifted(&backend.snapshot().windows, app_id, &window, turn) {
+            return;
+        }
         let tile = Action::SetFloating {
             window,
             floating: false,
@@ -740,6 +773,10 @@ pub(crate) fn tile_when_settled(app_id: &'static str) {
 pub(crate) fn dock_window(view: String) {
     use bead::backends::{Action, Backend};
     let app_id = crate::popouts::panel_app(&view).map(crate::popouts::window_app_id);
+    // A glide still waiting for this window must not tile it again.
+    if let Some(app_id) = app_id {
+        next_turn(app_id);
+    }
     let backend = BACKEND.get().cloned().filter(|_| crate::popouts::lifts());
     let dock = move || {
         let window = |backend: &crate::backends::Native, app_id| {
@@ -1122,6 +1159,17 @@ mod tests {
         assert_eq!(target("nacre-control-centre"), Some("c"));
         assert_eq!(target("nacre-dashboard"), None);
         assert_eq!(target("nacre-launcher"), None);
+        // A glide tiles only while its turn is the app's newest (a dock takes the next) and the window still floats.
+        let app_id = "nacre-control-centre";
+        let lifted = bead::backends::Id("c".into());
+        let turn = next_turn(app_id);
+        assert!(still_lifted(&windows, app_id, &lifted, turn));
+        let floated_back = next_turn(app_id);
+        assert!(!still_lifted(&windows, app_id, &lifted, turn));
+        assert!(
+            !still_lifted(&windows[..2], app_id, &lifted, floated_back),
+            "closed"
+        );
     }
     #[test]
     fn widgets_private_relay_uses_the_app_mode_name() {

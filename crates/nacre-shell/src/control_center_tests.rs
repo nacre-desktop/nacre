@@ -961,7 +961,7 @@ async fn every_n0046_tile_calls_its_method_with_absolute_values() {
 async fn interactive_tools_close_the_panel_first_and_call_after() {
     let mut lab = lab(&CONTROLS).await;
     let control = control_for(&lab).await;
-    for (arg, method, params) in [
+    let tools = [
         (
             "press:screenshot.capture",
             "screenshot.capture",
@@ -973,7 +973,8 @@ async fn interactive_tools_close_the_panel_first_and_call_after() {
             "recorder.start",
             json!({"mode": "region"}),
         ),
-    ] {
+    ];
+    for (arg, method, params) in tools.clone() {
         control.act(arg);
         assert!(
             control.take_close(),
@@ -985,6 +986,18 @@ async fn interactive_tools_close_the_panel_first_and_call_after() {
             "{arg} waits for the panel to go"
         );
         assert_eq!(call(&mut lab).await, (method.into(), params), "{arg}");
+    }
+    // A centre window stays open: the tool starts at once, with nothing to wait for.
+    control.set_window(true);
+    for (arg, method, params) in tools {
+        let asked = std::time::Instant::now();
+        control.act(arg);
+        assert!(!control.take_close(), "{arg} keeps the window");
+        assert_eq!(call(&mut lab).await, (method.into(), params), "{arg}");
+        assert!(
+            asked.elapsed() < std::time::Duration::from_millis(300),
+            "{arg}"
+        );
     }
 }
 

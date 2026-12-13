@@ -208,19 +208,15 @@ fn views(mut call: Call) -> Result<Call, Reply> {
     // opens as one, a docked one moves into one, a window is focused. The dashboard opens on the page it showed last.
     if call.target == "panel" && call.method == "window" {
         validate(&call)?;
-        let groups = crate::shell_control::live().map(|gate| gate.groups());
-        let view = match call.args[0].as_str() {
-            Some("dashboard") => groups
-                .and_then(|groups| groups.last("dashboard"))
-                .unwrap_or_else(|| "dashboard-today".into()),
-            Some(app @ ("control" | "chat")) => app.into(),
-            _ => {
-                return Err(Reply::error(
-                    call.id,
-                    "invalid-route",
-                    "unknown panel app: expected dashboard, control or chat",
-                ));
-            }
+        let gate = crate::shell_control::live();
+        let groups = gate.map(|gate| gate.groups()).unwrap_or_default();
+        let app = call.args[0].as_str().unwrap_or_default();
+        let Some(view) = window_view(app, &groups) else {
+            return Err(Reply::error(
+                call.id,
+                "invalid-route",
+                "unknown panel app: expected dashboard, control or chat",
+            ));
         };
         call.target = "bead.panel".into();
         call.args = form_args(&view);
@@ -541,9 +537,12 @@ fn map_pearls(mut call: Call) -> Result<Call, Reply> {
     let id = call.id;
     let (method, args) = match call.method.as_str() {
         "detach" => {
+            use bead::wayland::ShellControl;
             let gate = crate::shell_control::live();
+            // detachablePanels=false turns off the detach gestures; docking a window back stays.
+            let detachable = gate.as_ref().is_none_or(|gate| gate.pearls_enabled());
             let groups = gate.map(|gate| gate.groups()).unwrap_or_default();
-            match detach(crate::app::focused_panel_app(), &groups) {
+            match detach(crate::app::focused_panel_app(), &groups, detachable) {
                 // niri floats the window before the dock (`app::dock_window`).
                 ("dock", Some(view)) => {
                     crate::app::dock_window(view);
@@ -606,15 +605,33 @@ fn map_pearls(mut call: Call) -> Result<Call, Reply> {
     Ok(call)
 }
 /// Super+Ctrl+D (`pearls detach`, D1 section 6) acts on what is in front: the focused panel app's window docks, else
-/// the newest docked app group becomes its window, else the open popout detaches into a pearl as before.
+/// the newest docked app group becomes its window (if detaching is on), else the popout detaches into a pearl as before
+/// (Bead refuses that one with detaching off).
 /// shortcut: the newest docked open stands in for the focused panel; use Bead's own focus top once form-toggle has one.
-fn detach(window: Option<&str>, groups: &crate::popouts::Groups) -> (&'static str, Option<String>) {
+fn detach(
+    window: Option<&str>,
+    groups: &crate::popouts::Groups,
+    detachable: bool,
+) -> (&'static str, Option<String>) {
     match window.and_then(|app| groups.last(app)) {
         Some(view) => ("dock", Some(view)),
-        None => match groups.newest_docked() {
+        None => match groups.newest_docked().filter(|_| detachable) {
             Some(view) => ("form-toggle", Some(view)),
             None => ("detach", None),
         },
+    }
+}
+/// The view a launcher entry (`panel window <app>`) opens: the dashboard on the page its group showed last, never on
+/// Customize (reached from a page).
+fn window_view(app: &str, groups: &crate::popouts::Groups) -> Option<String> {
+    match app {
+        "dashboard" => Some(
+            (groups.last("dashboard"))
+                .filter(|view| view != "dashboard-customize")
+                .unwrap_or_else(|| "dashboard-today".into()),
+        ),
+        "control" | "chat" => Some(app.into()),
+        _ => None,
     }
 }
 /// A window or dock call's args for `view`.
@@ -752,6 +769,15 @@ mod tests {
             assert!(error.message.contains("unknown panel app"), "{app}");
         }
         assert!(from_strings("panel".into(), "window".into(), &[]).is_err());
+        // The dashboard opens on the page it showed last, never on Customize.
+        let groups = crate::popouts::Groups::default();
+        groups.set("dashboard-media", true);
+        let dashboard = || window_view("dashboard", &groups);
+        assert_eq!(dashboard().as_deref(), Some("dashboard-media"));
+        groups.set("dashboard-media", false);
+        groups.set("dashboard-customize", true);
+        assert_eq!(dashboard().as_deref(), Some("dashboard-today"));
+        assert_eq!(window_view("launcher", &groups), None);
     }
     /// Super+Ctrl+D: a focused panel-app window docks, else the newest docked app group detaches into its window,
     /// else the popout's pearl as before (with no shell state, as here, that one).
@@ -759,19 +785,22 @@ mod tests {
     fn the_detach_key_docks_the_focused_window_else_detaches_the_newest_docked_panel() {
         let view = |view: &str| Some(view.to_owned());
         let groups = crate::popouts::Groups::default();
-        assert_eq!(detach(None, &groups), ("detach", None));
+        let detach = |window, detachable| detach(window, &groups, detachable);
+        assert_eq!(detach(None, true), ("detach", None));
         groups.set("control", true);
         groups.set("dashboard-today", true);
-        assert_eq!(
-            detach(None, &groups),
-            ("form-toggle", view("dashboard-today"))
-        );
+        assert_eq!(detach(None, true), ("form-toggle", view("dashboard-today")));
+        // A popout opened after them is the newest: it detaches into its pearl, as before.
+        groups.set_popout(true);
+        assert_eq!(detach(None, true), ("detach", None));
+        groups.set_popout(false);
         groups.set_window("dashboard-today", true);
-        assert_eq!(
-            detach(Some("dashboard"), &groups),
-            ("dock", view("dashboard-today"))
-        );
-        assert_eq!(detach(None, &groups), ("form-toggle", view("control")));
+        let dock = ("dock", view("dashboard-today"));
+        assert_eq!(detach(Some("dashboard"), true), dock);
+        assert_eq!(detach(None, true), ("form-toggle", view("control")));
+        // detachablePanels=false: no detach gesture; a window still docks.
+        assert_eq!(detach(None, false), ("detach", None));
+        assert_eq!(detach(Some("dashboard"), false), dock);
         let call = from_strings("pearls".into(), "detach".into(), &[]).unwrap();
         let mapped = map_views(call).unwrap();
         assert_eq!(

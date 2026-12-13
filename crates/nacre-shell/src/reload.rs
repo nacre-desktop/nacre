@@ -4277,6 +4277,41 @@ impl Runtime {
         }
         Ok(())
     }
+    /// D1 section 3.3: a launcher key while the bottom group is a window focuses it and shows the key's mode or route
+    /// there (switching the window to the launcher from an extras view); it never closes the window.
+    fn launcher_window(
+        &mut self,
+        launch: crate::key_routes::Launch,
+        output: Option<String>,
+    ) -> Result<(), Box<dyn Error>> {
+        self.actions.authorize("launcher.open")?;
+        let wakeup = self
+            .wakeup
+            .as_ref()
+            .ok_or("launcher event channel unavailable")?;
+        crate::app::focus_window(crate::popouts::window_app_id("bottom"));
+        let values = launch.model();
+        if let Some(memory) = &self.launcher_memory {
+            *memory
+                .lock()
+                .map_err(|_| "launcher view state unavailable")? = values.clone();
+        }
+        // The launcher shown takes the model; another view switches to it, and it starts from the memory above.
+        if self.groups.last("bottom").as_deref() == Some("launcher") {
+            let event = Box::new(UiEvent::CompanionModel(values));
+            let view = "launcher".into();
+            wakeup(UiEvent::CompanionView { view, event });
+        } else {
+            wakeup(UiEvent::CompanionSelect {
+                view: "launcher".into(),
+                output,
+                toggle: false,
+                center: None,
+                origin: None,
+            });
+        }
+        Ok(())
+    }
     pub fn with_launcher_trigger(
         mut self,
         memory: crate::launcher::Memory,
@@ -4732,6 +4767,13 @@ impl Runtime {
         self.actions.grant("view.form");
         self.form_app = Some(app);
         Ok(())
+    }
+    /// The view's form; the control centre's tools leave a window open.
+    fn set_window_form(&mut self, window: bool) {
+        self.window_form = window;
+        if let Some(control) = &self.control {
+            control.set_window(window);
+        }
     }
     /// The form stores outside a transaction: before an open's first one, or for a window's new size.
     fn commit_form(&mut self) {
@@ -5994,7 +6036,7 @@ impl SceneSource for Runtime {
     /// B0534: told before an open's first transaction, so a window's first scene is already its form.
     fn panel_form(&mut self, window: bool) {
         if window != self.window_form {
-            self.window_form = window;
+            self.set_window_form(window);
             self.commit_form();
         }
     }
@@ -8579,12 +8621,16 @@ impl SceneSource for Runtime {
             && (matches!(&event, UiEvent::Click { .. } | UiEvent::Release)
                 || matches!(&event, UiEvent::Command { command, .. } if command == "enter"))
         {
+            use bead::wayland::ShellControl;
             self.actions.authorize(name)?;
-            let groups = crate::shell_control::live().map(|gate| gate.groups());
+            let gate = crate::shell_control::live();
+            // detachablePanels=false turns off the Detach button too (its view hides it).
+            let detachable = gate.as_ref().is_none_or(|gate| gate.pearls_enabled());
+            let groups = gate.map(|gate| gate.groups());
             if let Some(view) = self.form_app.and_then(|app| groups?.last(app)) {
                 if name == "view.dock" {
                     crate::app::dock_window(view);
-                } else {
+                } else if detachable {
                     crate::app::panel("window", view);
                 }
             }
@@ -10230,12 +10276,10 @@ impl SceneSource for Runtime {
                                                 == view;
                                     let wallpaper_open =
                                         launch.target_view.as_deref() == Some("wallpaper");
-                                    // A launcher window is focused as it is (D1 section 3.3).
                                     if crate::popouts::panel_app(view) == Some("bottom")
                                         && self.groups.window("bottom")
                                     {
-                                        let app_id = crate::popouts::window_app_id("bottom");
-                                        crate::app::focus_window(app_id);
+                                        self.launcher_window(launch, call.output.clone())?;
                                     } else {
                                         self.open_launcher(launch, showing, call.output.clone())?;
                                     }
@@ -10516,6 +10560,7 @@ impl SceneSource for Runtime {
             }
             UiEvent::PanelDismissed => {
                 self.popout_open = false;
+                self.groups.set_popout(false);
                 self.notice_panels();
                 // A popout closing beside the open launcher leaves the launcher's toggle alone.
                 if self.groups.open_in("bottom").is_none() {
@@ -10550,6 +10595,8 @@ impl SceneSource for Runtime {
             UiEvent::PanelSelected(view) => {
                 self.selected_view = Some(view.clone());
                 self.popout_open = true;
+                // Super+Ctrl+D detaches the newest: this popout, if no docked panel opens after it.
+                self.groups.set_popout(true);
                 self.notice_panels();
                 if self
                     .status_pill_route
@@ -10595,7 +10642,7 @@ impl SceneSource for Runtime {
                 // layout comes in this transaction, the one Bead holds the window's next frame for.
                 let form = self.session.stores.get("view.form").is_some();
                 if form {
-                    self.window_form = detached;
+                    self.set_window_form(detached);
                 }
                 if self.session.stores.get("view.detached").is_some() {
                     let reattaching = !detached
@@ -10825,20 +10872,29 @@ impl SceneSource for Runtime {
                         let back = (self.session.view_nodes().iter())
                             .find(|node| node.id == "back" || node.id.ends_with(".back"))
                             .and_then(|node| Some((node.action.clone()?, node.action_arg.clone())));
-                        let values = match back {
-                            Some((action, argument)) => self.session.action_values(
+                        let values = match (back, &self.chat) {
+                            // The chat's back is its host action (quick chat to the launcher list).
+                            (Some((action, Some(bead::core::Value::Text(arg)))), Some(chat))
+                                if action == "chat.do" =>
+                            {
+                                chat.act(&arg, &self.session.stores).stores
+                            }
+                            (Some((action, argument)), _) => self.session.action_values(
                                 &action,
                                 argument.unwrap_or(bead::core::Value::Bool(true)),
                             )?,
-                            None => match self.session.stores.get("launcher.search.text") {
-                                Some(bead::core::Value::Text(query)) if !query.is_empty() => {
-                                    BTreeMap::from([(
-                                        "launcher.search.text".into(),
-                                        bead::core::Value::Text(String::new()),
-                                    )])
-                                }
-                                _ => BTreeMap::new(),
-                            },
+                            // The launcher's query, or the overview's, palette's and keybindings' filter.
+                            (None, _) => ["launcher.search.text", "extras.query"]
+                                .into_iter()
+                                .find(|key| {
+                                    matches!(self.session.stores.get(key),
+                                        Some(bead::core::Value::Text(query)) if !query.is_empty())
+                                })
+                                .map(|key| {
+                                    let empty = bead::core::Value::Text(String::new());
+                                    BTreeMap::from([(key.into(), empty)])
+                                })
+                                .unwrap_or_default(),
                         };
                         if values.is_empty() {
                             None

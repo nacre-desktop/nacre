@@ -604,6 +604,47 @@ async fn a_closed_panel_forgets_the_typed_query() {
     let model = palette.project(&closed, None);
     assert_eq!(model["extras.query"], Value::Text(String::new()));
 }
+/// D1 section 5: Esc in a palette (or overview, keybindings) window clears its filter and never closes it.
+#[tokio::test(flavor = "current_thread")]
+async fn esc_in_a_palette_window_clears_the_filter_and_keeps_it_open() {
+    use bead::wayland::{SceneSource, UiEvent};
+    let lab = lab().await;
+    let palette = Extras::new(Kind::Palette, lab.client.clone()).unwrap();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell");
+    let colors = bead::render::Palette::read(&root.join("palette.json")).unwrap();
+    let cold = crate::sound::fallback(colors.get("surface").unwrap());
+    let entry = "extras/main.luau".into();
+    let session =
+        bead::ui::Session::new(root.clone(), entry, root.join("palette.json"), colors, cold);
+    let mut runtime = crate::reload::Runtime::panel_session(session, true)
+        .with_extras(palette)
+        .unwrap();
+    runtime.services(Box::new(|_| {}));
+    runtime.viewport(900, 600);
+    runtime.panel_form(true);
+    let mut step = |event: UiEvent| {
+        if runtime.stage(event).unwrap().is_some() {
+            runtime.commit();
+        }
+        let store = |key: &str| runtime.session.stores.get(key).cloned();
+        (store("extras.query"), store("panel.open"))
+    };
+    step(UiEvent::Reload);
+    let typed = BTreeMap::from([("extras.query".into(), Value::Text("set".into()))]);
+    assert_eq!(
+        step(UiEvent::Model(typed)).0,
+        Some(Value::Text("set".into()))
+    );
+    for _ in 0..2 {
+        let escape = UiEvent::Command {
+            command: "escape".into(),
+            shift: false,
+        };
+        let cleared = (Some(Value::Text(String::new())), Some(Value::Bool(true)));
+        assert_eq!(step(escape), cleared);
+    }
+    drop(lab);
+}
 #[tokio::test(flavor = "current_thread")]
 async fn palette_requeries_and_retries_a_stale_activation_once_without_a_message() {
     // One stale reply is retried silently; a second one is reported instead of looping (N0309).

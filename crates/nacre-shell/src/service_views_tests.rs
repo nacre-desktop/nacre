@@ -5915,4 +5915,45 @@ mod panel_pairs {
         }
         Ok(())
     }
+
+    /// B0521: windows are the compositor's. With each app a window, the dashboard key asks Bead for nothing (it
+    /// focuses the window), the launcher key hands the launcher window its route and never closes it, `nacre close`
+    /// closes only the popout, and a view switch inside a window (Bead's close of one view, then the open of
+    /// another, with no form event) keeps all of that.
+    #[test]
+    fn windows_keep_out_of_the_docked_rules() -> Result<()> {
+        let mut desk = Desk::new()?;
+        for panel in PANELS {
+            if panel.0 != "popout" {
+                let (view, window) = (panel.1.to_owned(), true);
+                assert!(
+                    desk.runtime
+                        .stage(UiEvent::PanelForm { view, window })?
+                        .is_none()
+                );
+            }
+            desk.bead(panel, true)?;
+        }
+        assert!(desk.open_groups().is_empty() && desk.popout);
+        let [dashboard, _, _, launcher, _] = PANELS;
+        let keys = |desk: &mut Desk| -> Result<()> {
+            assert_eq!(desk.key(dashboard)?, []);
+            let launcher_key = desk.key(launcher)?;
+            assert_eq!(launcher_key, [("launcher".to_owned(), "model")]);
+            let close = desk.key(("close", "", ("nacre", "close", &[])))?;
+            assert_eq!(close, [(POPOUT.to_owned(), "close")]);
+            Ok(())
+        };
+        keys(&mut desk)?;
+        // A tab inside the dashboard window.
+        desk.bead(dashboard, false)?;
+        let media = "dashboard-media".to_owned();
+        assert!(
+            desk.runtime
+                .stage(UiEvent::PanelOpened { view: media })?
+                .is_none()
+        );
+        keys(&mut desk)?;
+        Ok(())
+    }
 }

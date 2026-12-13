@@ -115,13 +115,18 @@ pub(crate) fn form_args(view: &str) -> Vec<String> {
     let slide = (niri() && !lifts()).then(|| "slide".to_owned());
     std::iter::once(view.to_owned()).chain(slide).collect()
 }
-/// One app's group: the view it shows (or showed last), whether it is open, whether as its window, and when it last
-/// opened docked.
+/// A window's group switching views (a dashboard tab, a view.open inside it) is Bead's close of the old view and
+/// open of the new one: an open of another view this soon after a window's close keeps the window.
+/// shortcut: Bead ac5d1a21 sends no `PanelForm` with such a switch; drop this once the pin sends it (asked of Bead).
+pub(crate) const SWITCH: std::time::Duration = std::time::Duration::from_millis(100);
+/// One app's group: the view it shows (or showed last), whether it is open, its form (or the one a `PanelForm` gave
+/// it for its next open), when it last closed as a window, and when it last opened docked.
 #[derive(Clone)]
 struct Group {
     view: String,
     open: bool,
     window: bool,
+    window_closed: Option<std::time::Instant>,
     opened: u64,
 }
 impl Group {
@@ -129,81 +134,103 @@ impl Group {
         self.open && !self.window
     }
 }
+#[derive(Default)]
+struct Record {
+    apps: std::collections::BTreeMap<&'static str, Group>,
+    /// When the resident popout opened, while it is open.
+    popout: Option<u64>,
+    /// Opens are numbered: the newest has the highest.
+    seq: u64,
+}
 /// What each app's group shows (or showed last), whether it is open and in which form, from Bead's `PanelOpened`,
-/// `PanelClosed` and `PanelForm`. A window is the compositor's (D1 section 5): the docked-panel rules (`nacre close`,
-/// the lips' `blocked_by`, holding back toasts, the keys' toggles) leave it out.
+/// `PanelClosed` and `PanelForm`, and when the popout opened. A window is the compositor's (D1 section 5): the
+/// docked-panel rules (`nacre close`, the lips' `blocked_by`, holding back toasts, the keys' toggles) leave it out.
 /// One per shell: a bar hears only its own output's groups, while a key or a lip may arrive on another.
 #[derive(Clone, Default)]
-pub(crate) struct Groups(Arc<std::sync::Mutex<std::collections::BTreeMap<&'static str, Group>>>);
+pub(crate) struct Groups(Arc<std::sync::Mutex<Record>>);
 impl Groups {
-    fn lock(&self) -> std::sync::MutexGuard<'_, std::collections::BTreeMap<&'static str, Group>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Record> {
         self.0.lock().unwrap_or_else(|p| p.into_inner())
     }
-    /// `view` opened in its group, or closed (a stale close of a view the group has left is ignored). A window keeps
-    /// its form: Bead sends the form before the open.
+    /// `view` opened in its group, or closed (a stale close of a view the group has left is ignored). The form is the
+    /// group's: an open takes a pending `PanelForm`, and a view switch inside a window (`SWITCH`) stays a window.
     pub fn set(&self, view: &str, open: bool) {
         let Some(app) = panel_app(view) else { return };
-        let mut groups = self.lock();
-        let opened = groups.values().map(|group| group.opened).max().unwrap_or(0) + 1;
+        let mut record = self.lock();
+        record.seq += 1;
+        let opened = record.seq;
         if open {
-            let window = (groups.get(app)).is_some_and(|group| group.window && group.view == view);
-            let view = view.to_owned();
-            groups.insert(
-                app,
-                Group {
-                    view,
-                    open,
-                    window,
-                    opened,
-                },
-            );
-        } else if let Some(group) = groups.get_mut(app).filter(|group| group.view == view) {
+            let switched = |group: &Group| {
+                let closed = group.window_closed.filter(|_| group.view != view);
+                closed.is_some_and(|at| at.elapsed() < SWITCH)
+            };
+            let group = record.apps.get(app);
+            let window = group.is_some_and(|group| group.window || switched(group));
+            let (view, window_closed) = (view.to_owned(), None);
+            let group = Group {
+                view,
+                open,
+                window,
+                window_closed,
+                opened,
+            };
+            record.apps.insert(app, group);
+        } else if let Some(group) = (record.apps.get_mut(app)).filter(|group| group.view == view) {
+            let closed = group.open && group.window;
+            group.window_closed = closed.then(std::time::Instant::now);
             (group.open, group.window) = (false, false);
         }
     }
     /// B0521: `view`'s group became its window, or docked again (its newest docked open then).
     pub fn set_window(&self, view: &str, window: bool) {
         let Some(app) = panel_app(view) else { return };
-        let mut groups = self.lock();
-        let opened = groups.values().map(|group| group.opened).max().unwrap_or(0) + 1;
-        let group = groups.entry(app).or_insert_with(|| Group {
+        let mut record = self.lock();
+        record.seq += 1;
+        let opened = record.seq;
+        let group = record.apps.entry(app).or_insert_with(|| Group {
             view: view.to_owned(),
             open: false,
             window,
+            window_closed: None,
             opened,
         });
         (group.view, group.window) = (view.to_owned(), window);
         if !window {
-            group.opened = opened;
+            (group.opened, group.window_closed) = (opened, None);
         }
+    }
+    /// The resident popout opened (Bead's `PanelSelected`) or closed (`PanelDismissed`).
+    pub fn set_popout(&self, open: bool) {
+        let mut record = self.lock();
+        record.seq += 1;
+        record.popout = open.then_some(record.seq);
     }
     /// Every open docked group's view.
     pub fn open(&self) -> Vec<String> {
-        let groups = self.lock();
-        let open = groups.values().filter(|group| group.docked());
+        let record = self.lock();
+        let open = record.apps.values().filter(|group| group.docked());
         open.map(|group| group.view.clone()).collect()
     }
     /// The view `app`'s docked group shows now.
     pub fn open_in(&self, app: &str) -> Option<String> {
-        let groups = self.lock();
-        let group = groups.get(app).filter(|group| group.docked());
+        let record = self.lock();
+        let group = record.apps.get(app).filter(|group| group.docked());
         group.map(|group| group.view.clone())
     }
     /// The view `app`'s group shows or showed last: its live source, open or closed, docked or a window.
     pub fn last(&self, app: &str) -> Option<String> {
-        self.lock().get(app).map(|group| group.view.clone())
+        self.lock().apps.get(app).map(|group| group.view.clone())
     }
     /// `app` is a window now.
     pub fn window(&self, app: &str) -> bool {
-        self.lock().get(app).is_some_and(|group| group.window)
+        self.lock().apps.get(app).is_some_and(|group| group.window)
     }
-    /// The view of the docked group that opened last.
+    /// The view of the docked group that opened last, unless the popout opened after it.
     pub fn newest_docked(&self) -> Option<String> {
-        let groups = self.lock();
-        let docked = groups.values().filter(|group| group.docked());
-        docked
-            .max_by_key(|group| group.opened)
-            .map(|group| group.view.clone())
+        let record = self.lock();
+        let docked = record.apps.values().filter(|group| group.docked());
+        let newest = docked.max_by_key(|group| group.opened)?;
+        (record.popout < Some(newest.opened)).then(|| newest.view.clone())
     }
 }
 pub fn calendar(
@@ -1103,10 +1130,37 @@ mod tests {
         // Docked again, the launcher is the newest docked open; the window's close ends its form.
         groups.set_window("launcher", false);
         assert_eq!(groups.newest_docked().as_deref(), Some("launcher"));
+        // A view switch inside the window (a tab, a view.open) is Bead's close of the old view and open of the new
+        // one: it stays a window, with no PanelForm (Bead ac5d1a21), or with one before the open, or before the close.
+        groups.set("dashboard-today", false);
+        groups.set("dashboard-media", true);
+        assert!(groups.window("dashboard"));
+        groups.set("dashboard-media", false);
+        groups.set_window("dashboard-weather", true);
+        groups.set("dashboard-weather", true);
+        assert!(groups.window("dashboard"));
+        groups.set_window("dashboard-today", true);
+        groups.set("dashboard-weather", false);
+        groups.set("dashboard-today", true);
+        assert!(groups.window("dashboard"));
+        assert_eq!(groups.last("dashboard").as_deref(), Some("dashboard-today"));
+        // The window's close ends its form: its next open of the same view, or of another one later, is docked.
         groups.set("dashboard-today", false);
         assert!(!groups.window("dashboard"));
         groups.set("dashboard-today", true);
+        assert!(!groups.window("dashboard"));
         assert_eq!(groups.open(), ["launcher", "control", "dashboard-today"]);
+        groups.set_window("dashboard-today", true);
+        groups.set("dashboard-today", false);
+        std::thread::sleep(SWITCH);
+        groups.set("dashboard-media", true);
+        assert!(!groups.window("dashboard"));
+        // Super+Ctrl+D's newest: a popout opened after the docked panels is newer.
+        assert_eq!(groups.newest_docked().as_deref(), Some("dashboard-media"));
+        groups.set_popout(true);
+        assert_eq!(groups.newest_docked(), None);
+        groups.set_popout(false);
+        assert_eq!(groups.newest_docked().as_deref(), Some("dashboard-media"));
     }
 
     /// D1 section 5 and Addendum H: each app's window, by app_id (the niri rules match it), title and size hints.
