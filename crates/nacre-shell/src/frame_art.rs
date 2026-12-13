@@ -45,15 +45,15 @@ pub fn handle(
 /// the dwell to the open panel changes nothing but the glow. With reduced motion the charging look
 /// is static.
 ///
-/// B0279: the lip's own `surface` plate is part of the art. While a side lip's panel opens
-/// (`attach` 0 free, 1 docked) the plate fades out and the pill rides on the panel's inner edge as
-/// its tab, where the glow also answers `hovered`. The left (chat) lip's tab is drawn by the chat
-/// app on its own panel (B0304 `tab_lips`).
+/// B0279/B0556: the lip's own `surface` plate is part of the art, drawn at `attach` 0 (free, or the
+/// open lip's rest box). With `attach` > 0 the tab lies inside the panel's body on its inner edge:
+/// the pill alone, flush with its exposed side, where the glow also answers `hovered`. The left
+/// (chat) lip's tab is drawn by the chat app on its own panel (B0304 `tab_lips`).
 ///
-/// With `top_tab` the top lip draws the same picture rotated (join side up, `TOP_TAB`): at rest only
-/// the pill and its glow, in the frame strip under the bar title (the lip spans the bar, so no plate
-/// may cover it); with `attach` the pill slides to the join, flush under the dashboard like a side
-/// tab (owner 2026-11-16: a plate band there read as its own square).
+/// With `top_tab` the top lip draws the same picture rotated (exposed side down, `TOP_TAB`): at rest
+/// only the pill and its glow, in the frame strip under the bar title (the lip spans the bar, so no
+/// plate may cover it); docked, the pill sits on the dashboard's bottom edge (owner 2026-11-16: a
+/// plate band there read as its own square).
 /// The hover-open grabber; tests pass the mode explicitly instead of reading the shared `CLICK`,
 /// which other tests set in parallel.
 #[cfg(test)]
@@ -107,32 +107,26 @@ fn grabber_mode(
     let long = 56. + 16. * charge;
     let thick = thick.min((w - if click { 1. } else { 2. }).max(2.));
     // At rest the pill sits mid-strip: the lip's thickness past the bar (all of it without a bar).
-    // Docked it slides onto the join so it meets the panel with no gap (owner 2026-11-16): x = w
-    // for the right and top lips; x = 0 for the left lip, whose panel opens from the left.
+    // B0556: docked, the tab lies inside the panel's body, so the pill sits on its exposed side (the
+    // body's inner edge, facing the desktop): x = 0 for the right and top lips (the top art is rotated,
+    // its x = 0 is the lip's bottom), x = w for the left lip. Bead poses the tab at once: no slide.
     let bar = crate::placement::BAR_HEIGHT;
     let strip = if w > bar { (w - bar) / 2. } else { w / 2. };
-    let rest = if top { strip } else { w / 2. };
-    let docked = if lip.edge == Edge::Left {
-        thick / 2.
-    } else {
-        w - thick / 2.
-    };
-    let cx = rest + (docked - rest) * attach;
-    let (x, y) = (cx - thick / 2., (h - long) / 2.);
-    // Owner 2026-11-16: beside the panel's sheen rim a docked side plate read as a black block, so it
-    // fades out as the panel opens and the docked side tab is the pill alone.
-    let mut body = if !top {
-        if attach <= 0. {
-            plate(w, h, 0., surface)
-        } else if attach < 1. {
-            format!(
-                r#"<g opacity="{}">{}</g>"#,
-                1. - attach,
-                plate(w, h, 0., surface)
-            )
+    let cx = if attach > 0. {
+        if lip.edge == Edge::Left {
+            w - thick / 2.
         } else {
-            String::new()
+            thick / 2.
         }
+    } else if top {
+        strip
+    } else {
+        w / 2.
+    };
+    let (x, y) = (cx - thick / 2., (h - long) / 2.);
+    // The lip's own plate fills the frame's hole at rest; a docked tab is the pill alone, over the body.
+    let mut body = if !top && attach <= 0. {
+        plate(w, h, surface)
     } else {
         String::new()
     };
@@ -178,26 +172,11 @@ fn grabber_mode(
     ))
 }
 
-/// The opaque lip material (popup films leave it uncovered): the whole lip at `attach` 0, shrinking
-/// to the 88 px tab (join side at x = `width`, free side rounded) with a concave fillet above and
-/// below where it meets the panel.
-fn plate(width: f32, height: f32, attach: f32, surface: [u8; 4]) -> String {
-    let fill = rgb(surface);
-    if attach <= 0. {
-        return format!(r#"<rect width="{width}" height="{height}" fill="{fill}"/>"#);
-    }
-    let (top, tall) = (
-        attach * (height - 88.) / 2.,
-        height + attach * (88. - height),
-    );
-    let r = (width / 2.).min(6.) * attach;
-    let (bottom, inner) = (top + tall, width - r);
+/// The opaque lip material (popup films leave it uncovered): the whole free lip.
+fn plate(width: f32, height: f32, surface: [u8; 4]) -> String {
     format!(
-        r#"<path d="M{width} {top}H{r}A{r} {r} 0 0 0 0 {}V{}A{r} {r} 0 0 0 {r} {bottom}H{width}Z" fill="{fill}"/><path d="M{inner} {top}H{width}V{}A{r} {r} 0 0 1 {inner} {top}ZM{inner} {bottom}H{width}V{}A{r} {r} 0 0 0 {inner} {bottom}Z" fill="{fill}"/>"#,
-        top + r,
-        bottom - r,
-        top - r,
-        bottom + r,
+        r#"<rect width="{width}" height="{height}" fill="{}"/>"#,
+        rgb(surface)
     )
 }
 fn rgb(c: [u8; 4]) -> String {
@@ -419,14 +398,10 @@ mod tests {
         // Free: the plate is the whole lip, exactly as before.
         let free = grabber(&lip(Edge::Right), (10., 144.), idle(), A, S, false).unwrap();
         assert!(free.contains(r#"<rect width="10" height="144" fill="rgb(40,50,60)"/>"#));
-        // Half way: the whole plate at half opacity.
+        // B0556: the tab is posed at once inside the body, so any attach above 0 is the pill alone,
+        // never a fading plate and never a slide.
         let half = at(0.5, false);
-        assert!(
-            half.contains(
-                r#"<g opacity="0.5"><rect width="10" height="144" fill="rgb(40,50,60)"/></g>"#
-            ),
-            "{half}"
-        );
+        assert_eq!(half, at(1., false), "{half}");
         // Docked: the swollen pill alone, no plate; hover adds the glow around it.
         let tab = at(1., false);
         assert!(
@@ -438,8 +413,8 @@ mod tests {
             "{tab}"
         );
         assert!(
-            tab.contains(r#"<rect x="2" y="36" width="8""#),
-            "meets the join: {tab}"
+            tab.contains(r#"<rect x="0" y="36" width="8""#),
+            "meets the body's inner edge: {tab}"
         );
         assert!(!tab.contains(r#"opacity="0.3""#), "{tab}");
         let lit = at(1., true);
@@ -490,7 +465,7 @@ mod tests {
             "{left}"
         );
         assert!(
-            left.contains(r#"<rect x="0" y="36" width="8" height="72""#),
+            left.contains(r#"<rect x="2" y="36" width="8" height="72""#),
             "{left}"
         );
         let left_rest = grabber(
@@ -553,10 +528,10 @@ mod tests {
             "top-left corner is transparent while docked"
         );
         assert_eq!(alpha(5, 72), 255, "the pill is opaque");
-        assert_eq!(alpha(9, 72), 255, "the pill meets the join");
-        assert_eq!(alpha(0, 72), 0, "the free side stays clear");
+        assert_eq!(alpha(0, 72), 255, "the pill meets the body's inner edge");
+        assert_eq!(alpha(9, 72), 0, "the screen-edge column stays clear");
         assert_eq!(alpha(5, 30), 0, "no plate above the pill");
-        // At 1.5 the join column is still fully covered: no gap to the panel (owner 2026-11-16).
+        // At 1.5 the inner-edge column is still fully covered: no gap to the body (owner 2026-11-16).
         let mut bytes = vec![0; 15 * 216 * 4];
         let target = ShmTarget {
             bytes: &mut bytes,
@@ -566,8 +541,8 @@ mod tests {
             format: PixelFormat::Rgba,
         };
         svg_into(&svg, target).unwrap();
-        assert_eq!(bytes[(108 * 15 + 14) * 4 + 3], 255, "flush at scale 1.5");
-        assert_eq!(bytes[(108 * 15) * 4 + 3], 0);
+        assert_eq!(bytes[(108 * 15) * 4 + 3], 255, "flush at scale 1.5");
+        assert_eq!(bytes[(108 * 15 + 14) * 4 + 3], 0);
     }
     #[test]
     fn the_top_handle_is_a_pill_under_the_bar_title_that_becomes_a_tab_when_docked() {
@@ -603,21 +578,25 @@ mod tests {
         let dwell = raster(&top(half));
         assert!(alpha(&dwell, 104, 40) > 0 && alpha(&dwell, 104, 38) == 0);
         assert!((0..40).all(|y| (0..208).all(|x| alpha(&dwell, x, y) == 0)));
-        // Docked: the pill alone rides up to the join (y 0-8, touching the dashboard), no plate.
+        // Docked (B0556): the pill alone on the dashboard's bottom edge (y 42-50), no plate.
         let tab = top(docked(1., false));
         assert!(!tab.contains("<path"), "{tab}");
         let docked_px = raster(&tab);
         assert!(
-            alpha(&docked_px, 104, 5) > 200,
+            alpha(&docked_px, 104, 46) > 200,
             "the pill hugs the panel edge"
         );
-        assert_eq!(alpha(&docked_px, 104, 20), 0, "no plate band under it");
+        assert_eq!(alpha(&docked_px, 104, 20), 0, "no plate band over it");
         assert!(
-            alpha(&docked_px, 104, 0) > 200,
-            "touching the dashboard edge"
+            alpha(&docked_px, 104, 49) > 200,
+            "touching the dashboard's bottom edge"
         );
-        assert_eq!(alpha(&docked_px, 104, 45), 0, "it left the frame strip");
-        assert_eq!(alpha(&docked_px, 20, 5), 0, "only the 72 px pill");
+        assert_eq!(
+            alpha(&docked_px, 104, 0),
+            0,
+            "nothing at the top of the lip"
+        );
+        assert_eq!(alpha(&docked_px, 20, 46), 0, "only the 72 px pill");
         let half_open = top(docked(0.5, false));
         assert!(!half_open.contains("<path"), "{half_open}");
         // Hover lights the docked tab: a glow rect around the pill.
@@ -693,14 +672,17 @@ mod tests {
             ..Default::default()
         };
         let opened = grabber(&lip(Edge::Right), (10., 144.), open, A, S, false).unwrap();
-        // (It starts sliding onto the join: x 1.001.)
         assert!(
             opened.contains(
                 r#"y="36" width="8" height="72" rx="4" fill="rgb(10,20,30)" opacity="1""#
             ),
             "{opened}"
         );
-        assert_eq!(opened.matches("<rect").count(), 2, "{opened}");
+        assert_eq!(
+            opened.matches("<rect").count(),
+            1,
+            "the pill alone: {opened}"
+        );
         let rest_box = LipState { attach: 0., ..open };
         assert_eq!(
             grabber(&lip(Edge::Right), (10., 144.), rest_box, A, S, false)
