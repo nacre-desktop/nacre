@@ -353,14 +353,14 @@ mod tests {
     #[test]
     fn idle_values_generate_dim_then_sleep_and_zero_never() {
         let text = idle_listeners(
-            &json!({"idle":{"dim":5.0,"sleep":30.0}}),
+            &json!({"idle":{"dim":5.0,"sleep_ac":30.0,"sleep_battery":30.0}}),
             std::path::Path::new("/home/test/.local/share/nacre/shell/tools/nacre-helper"),
         );
         assert!(text.contains("timeout = 300\n    on-timeout = '/home/test/.local/share/nacre/shell/tools/nacre-helper' idle-brightness dim"));
         assert!(text.contains("timeout = 1800\n    on-timeout = systemctl suspend"));
         assert_eq!(
             idle_listeners(
-                &json!({"idle":{"dim":0,"sleep":0}}),
+                &json!({"idle":{"dim":0,"sleep_ac":0,"sleep_battery":0}}),
                 std::path::Path::new("/bin/nacre-helper")
             )
             .matches("listener {")
@@ -400,12 +400,8 @@ mod tests {
             ["timeout = 1800 on-timeout = systemctl suspend"]
         );
         assert!(sleep(json!({"sleep_ac":0,"sleep_battery":0})).is_empty());
-        // A legacy choice applies to both sources until either new key is set.
-        assert_eq!(
-            sleep(json!({"sleep":15})),
-            ["timeout = 900 on-timeout = systemctl suspend"]
-        );
-        assert!(sleep(json!({"sleep":0})).is_empty());
+        // A legacy `sleep` is ignored, as Settings shows the defaults.
+        assert_eq!(sleep(json!({"sleep":15})), [ask("battery", 30)]);
         assert_eq!(
             sleep(json!({"sleep":15,"sleep_ac":20})),
             [ask("ac", 20), ask("battery", 30)]
@@ -463,10 +459,10 @@ mod tests {
 
     #[test]
     fn dim_must_precede_sleep_when_both_are_enabled() {
-        assert!(valid(&json!({"idle":{"dim":0,"sleep":2}})));
-        assert!(valid(&json!({"idle":{"dim":1,"sleep":2}})));
-        assert!(!valid(&json!({"idle":{"dim":2,"sleep":2}})));
-        assert!(!valid(&json!({"idle":{"dim":3,"sleep":2}})));
+        assert!(valid(&json!({"idle":{"dim":0,"sleep_battery":2}})));
+        assert!(valid(&json!({"idle":{"dim":1,"sleep_battery":2}})));
+        assert!(!valid(&json!({"idle":{"dim":2,"sleep_battery":2}})));
+        assert!(!valid(&json!({"idle":{"dim":3,"sleep_battery":2}})));
     }
 
     #[test]
@@ -514,7 +510,7 @@ mod tests {
     fn failed_idle_restart_recovers_and_still_reloads_bindings() {
         let home = tempfile::tempdir().unwrap();
         let paths = Paths::new(home.path());
-        let data = json!({"lid":"lock","idle":{"dim":1,"sleep":2}});
+        let data = json!({"lid":"lock","idle":{"dim":1,"sleep_battery":2}});
         let mut calls = Vec::new();
         assert!(apply_with(&paths, &data, "hyprland", |verb, unit| {
             calls.push((verb.to_owned(), unit.to_owned()));
@@ -536,7 +532,7 @@ mod tests {
     fn a_running_idle_unit_restarts_and_recovers_when_restart_fails() {
         let home = tempfile::tempdir().unwrap();
         let paths = Paths::new(home.path());
-        let data = json!({"idle":{"dim":1,"sleep":2}});
+        let data = json!({"idle":{"dim":1,"sleep_battery":2}});
         let mut calls = Vec::new();
         apply_with(&paths, &data, "hyprland", |verb, unit| {
             calls.push((verb.to_owned(), unit.to_owned()));
@@ -586,12 +582,12 @@ mod tests {
     fn unchanged_policy_is_not_rewritten() {
         let home = tempfile::tempdir().unwrap();
         let paths = Paths::new(home.path());
-        let settings = json!({"idle":{"dim":5,"sleep":30},"lid":"lock","button":"suspend"});
+        let settings = json!({"idle":{"dim":5,"sleep_battery":30},"lid":"lock","button":"suspend"});
         assert_eq!(write_policy(&paths, &settings).unwrap(), (true, true));
         assert_eq!(write_policy(&paths, &settings).unwrap(), (false, false));
-        let lid = json!({"idle":{"dim":5,"sleep":30},"lid":"nothing","button":"suspend"});
+        let lid = json!({"idle":{"dim":5,"sleep_battery":30},"lid":"nothing","button":"suspend"});
         assert_eq!(write_policy(&paths, &lid).unwrap(), (false, true));
-        let idle = json!({"idle":{"dim":1,"sleep":30},"lid":"nothing","button":"suspend"});
+        let idle = json!({"idle":{"dim":1,"sleep_battery":30},"lid":"nothing","button":"suspend"});
         assert_eq!(write_policy(&paths, &idle).unwrap(), (true, false));
     }
 
@@ -605,7 +601,7 @@ mod tests {
         let niri_idle = paths.config.join("niri/hypridle.conf");
         fs::create_dir_all(niri_idle.parent().unwrap()).unwrap();
         fs::write(&niri_idle, "general { lock_cmd = custom-lock }\n").unwrap();
-        let settings = json!({"idle":{"dim":5,"sleep":30},"lid":"lock","button":"suspend"});
+        let settings = json!({"idle":{"dim":5,"sleep_battery":30},"lid":"lock","button":"suspend"});
         write_policy(&paths, &settings).unwrap();
         assert_eq!(
             fs::read_to_string(private_idle).unwrap(),

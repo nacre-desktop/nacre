@@ -202,13 +202,10 @@ pub fn power_idle_minutes(data: &Value, key: &str) -> u64 {
 }
 
 /// The idle sleep minutes the user chose (plugged in, on battery); None is a key never set.
-/// A legacy `idle.sleep` stands for both until either new key is set.
+/// The legacy `idle.sleep` is ignored: Settings has no control for it and shows only the two new keys.
 fn power_idle_sleep_chosen(data: &Value) -> (Option<u64>, Option<u64>) {
     let chosen = |key: &str| data["idle"].get(key).map(|_| power_idle_minutes(data, key));
-    match (chosen("sleep_ac"), chosen("sleep_battery")) {
-        (None, None) => (chosen("sleep"), chosen("sleep")),
-        both => both,
-    }
+    (chosen("sleep_ac"), chosen("sleep_battery"))
 }
 
 /// Idle sleep minutes (plugged in, on battery), 0 = never; unset keys read as the registry defaults.
@@ -309,7 +306,7 @@ pub fn fallback(store: &str, data: &mut Value, defaults: &Value) -> Vec<String> 
         .collect();
     reset(data, defaults, &keys);
     if store == "power" && !power_idle_valid(data) {
-        let idle: Vec<Vec<&str>> = ["dim", "sleep", "sleep_ac", "sleep_battery"]
+        let idle: Vec<Vec<&str>> = ["dim", "sleep_ac", "sleep_battery"]
             .into_iter()
             .filter(|key| data["idle"].get(key).is_some())
             .map(|key| vec!["idle", key])
@@ -768,13 +765,21 @@ mod tests {
     #[test]
     fn power_idle_defaults_and_cross_field_order_are_validated() {
         assert!(power_idle_valid(&json!({})));
-        assert!(power_idle_valid(&json!({"idle":{"dim":0,"sleep":5}})));
-        assert!(power_idle_valid(&json!({"idle":{"dim":5,"sleep":30}})));
-        assert!(!power_idle_valid(&json!({"idle":{"dim":30,"sleep":30}})));
-        assert!(!power_idle_valid(&json!({"idle":{"dim":31,"sleep":30}})));
+        assert!(power_idle_valid(
+            &json!({"idle":{"dim":0,"sleep_battery":5}})
+        ));
+        assert!(power_idle_valid(
+            &json!({"idle":{"dim":5,"sleep_battery":30}})
+        ));
+        assert!(!power_idle_valid(
+            &json!({"idle":{"dim":30,"sleep_battery":30}})
+        ));
+        assert!(!power_idle_valid(
+            &json!({"idle":{"dim":31,"sleep_battery":30}})
+        ));
         assert_eq!(power_idle_minutes(&json!({"idle":{"dim":5.0}}), "dim"), 5);
         assert!(!power_idle_valid(
-            &json!({"idle":{"dim":30.0,"sleep":30.0}})
+            &json!({"idle":{"dim":30.0,"sleep_battery":30.0}})
         ));
         // Split sleep: dim precedes each chosen non-zero value; the battery default never rejects.
         assert!(power_idle_valid(
@@ -787,19 +792,17 @@ mod tests {
             &json!({"idle":{"dim":45,"sleep_battery":30}})
         ));
         assert!(power_idle_valid(&json!({"idle":{"dim":45}})));
-        // A legacy value counts only while no new key is set.
-        assert!(power_idle_valid(
-            &json!({"idle":{"dim":20,"sleep":10,"sleep_ac":0}})
-        ));
-        assert!(!power_idle_valid(&json!({"idle":{"dim":20,"sleep":10}})));
+        // A legacy `sleep` is ignored by the validation too.
+        assert!(power_idle_valid(&json!({"idle":{"dim":20,"sleep":10}})));
     }
 
     #[test]
-    fn idle_sleep_defaults_never_on_ac_and_30_minutes_on_battery_and_keeps_a_legacy_choice() {
+    fn idle_sleep_defaults_never_on_ac_and_30_minutes_on_battery_and_ignores_the_legacy_key() {
         for (idle, expected) in [
             (json!({}), (0, 30)),
-            (json!({"sleep":10}), (10, 10)),
-            (json!({"sleep":0}), (0, 0)),
+            // What Settings shows for a store holding only the legacy key.
+            (json!({"sleep":15}), (0, 30)),
+            (json!({"sleep":0}), (0, 30)),
             (json!({"sleep":10,"sleep_ac":20}), (20, 30)),
             (json!({"sleep":10,"sleep_battery":0}), (0, 0)),
             (json!({"sleep_ac":20,"sleep_battery":45}), (20, 45)),

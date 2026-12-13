@@ -16,8 +16,8 @@ in the registry and `power.json`; no root configuration or new system service.
   daemon restarts; a new compositor session uses its normal display configuration.
 - Idle dim and sleep use Hypridle. Zero means never; dim defaults to never.
   Sleep is split by power source (owner 2026-12-12): `idle.sleep_battery`
-  defaults to 30 minutes and `idle.sleep_ac` to never; a legacy `idle.sleep`
-  applies to both until either is set. Equal values give one plain
+  defaults to 30 minutes and `idle.sleep_ac` to never; a legacy `idle.sleep` is
+  ignored (Settings has no control for it). Equal values give one plain
   `systemctl suspend` listener; otherwise each runs `nacre-helper idle-sleep
   ac|battery`, which suspends only while the kernel's Mains supply says that
   source is current (no laptop battery counts as AC; an unreadable source never
