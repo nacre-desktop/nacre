@@ -474,6 +474,7 @@
   "bead.panel.chat-attach": "Attach",
   "bead.panel.chat-too-long": "Message is too long",
   "bead.panel.chat-unavailable": "The assistant is not available",
+  "bead.panel.chat-window-title": "AI chat",
   "bead.panel.chat-workspace": "Workspace",
   "bead.panel.chat-your-answer": "Your answer",
   "bead.panel.connection-controls-unavailable": "Connection controls unavailable",

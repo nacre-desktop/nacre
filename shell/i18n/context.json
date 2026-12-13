@@ -450,6 +450,7 @@
   "bead.panel.chat-attach": "AI sidebar: label for the attach control.",
   "bead.panel.chat-too-long": "AI sidebar: error shown when the typed message exceeds the maximum the assistant accepts.",
   "bead.panel.chat-unavailable": "AI sidebar: error shown when the daemon does not offer the assistant methods.",
+  "bead.panel.chat-window-title": "AI chat as a window: the app's name at the start of the window's header (before the conversation's own controls), also its window title. Keep it short.",
   "bead.panel.chat-workspace": "AI sidebar: button that moves the conversation to a workspace window.",
   "bead.panel.chat-your-answer": "AI sidebar: hint inside the free-text answer box of an approval or question card.",
   "bead.panel.connection-controls-unavailable": "Status panel (network, Bluetooth, battery and sound popouts from the bar): detail line: connecting and disconnecting is not possible from here right now.",

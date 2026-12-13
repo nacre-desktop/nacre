@@ -1815,6 +1815,87 @@ fn chat_window_keeps_its_layout_in_a_scroll_stage_below_its_minimum() -> bead_te
     )
 }
 
+/// D1 section 5: the chat as a window at its 470 x 480 minimum and taller. Its own header row is the window's header:
+/// the "AI chat" title first and the Dock button last, around the conversation's controls (on the launcher page the
+/// provider and New chat, without the logo and name).
+#[test]
+fn chat_window_header_is_its_own_header_row() -> bead_test::Result<()> {
+    let _guard = serial();
+    let height = |size: (f32, f32)| ("view.height", Value::Number(f64::from(size.1)));
+    // The nodes and the drawn layers (a button with no action, such as New chat offline, is only drawn).
+    let ids = |h: &Harness| -> Vec<String> {
+        let nodes = h.session.view_nodes().iter().map(|n| n.id.clone());
+        nodes
+            .chain(h.scene().layers.iter().map(|l| l.id.clone()))
+            .collect()
+    };
+    let (_s, chat) = offline(topic(
+        &[
+            ("u1", "user", "Why does the release build fail on CI?"),
+            (
+                "a1",
+                "assistant",
+                "The linker runs out of memory; limit the job to two.",
+            ),
+        ],
+        state(false, "", None),
+    ));
+    crate::headless::panel_stage_tests::header(
+        "chat",
+        "chat/main.luau",
+        "chat",
+        "bead.panel.chat-window-title",
+        &[
+            (WIDTH as f32, WINDOW_MIN_HEIGHT as f32),
+            (WIDTH as f32, 800.),
+        ],
+        |size| {
+            let mut out = chat.project(&stores(&[height(size)]));
+            // A window draws no floating-card chrome, even when the host also says detached.
+            out.insert("view.detached".into(), Value::Bool(true));
+            out
+        },
+        &BTreeMap::new(),
+        |h| {
+            let ids = ids(h);
+            for id in ["back", "terminal", "overflow"] {
+                let id = format!("chat.window-header.{id}");
+                assert!(ids.contains(&id), "{id} in {ids:?}");
+            }
+            assert!(
+                !ids.iter().any(|i| i.starts_with("chat.header.")),
+                "{ids:?}"
+            );
+        },
+    )?;
+    let (_l, launcher) = offline(json!({"available": true, "channels": {}}));
+    launcher.st.borrow_mut().launcher = Some(json!({"chats": [
+        {"key": "build", "title": "Fix the build", "provider": "claude", "state": "idle", "lastActivity": 0},
+        {"key": "notes", "title": "Release notes", "provider": "codex", "state": "idle", "lastActivity": 0}
+    ], "projects": [], "warning": ""}));
+    crate::headless::panel_stage_tests::header(
+        "chat-launcher",
+        "chat/main.luau",
+        "chat",
+        "bead.panel.chat-window-title",
+        &[(WIDTH as f32, WINDOW_MIN_HEIGHT as f32)],
+        |size| launcher.project(&launcher_stores(&[height(size)])),
+        &BTreeMap::new(),
+        |h| {
+            let ids = ids(h);
+            for id in ["provider", "terminal"] {
+                let id = format!("chat.window-header.{id}");
+                assert!(ids.contains(&id), "{id} in {ids:?}");
+            }
+            assert!(
+                ids.iter().any(|i| i.starts_with("chat.recent-chats")),
+                "{ids:?}"
+            );
+            assert!(!ids.iter().any(|i| i.ends_with(".logo")), "{ids:?}");
+        },
+    )
+}
+
 #[test]
 fn streaming_at_fifty_tokens_per_second_stays_inside_the_frame_budget() -> bead_test::Result<()> {
     let _guard = serial();

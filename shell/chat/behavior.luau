@@ -25,6 +25,8 @@ return {stores={
     close=function(s) s["panel.open"]=false s["chat.pinned"]=false s["panel.anchor_hovered"]=false end,
     -- The chat Runtime authorizes and handles this host action.
     ["chat.do"]=function(_) end,
+    -- The window header's Dock button (ui/components/window-header.luau); the host docks the window.
+    ["view.dock"]=function(_) end,
     ["chat.menu.toggle"]=function(s) s["chat.menu.open"]=not s["chat.menu.open"] end,
     ["chat.menu.close"]=function(s) s["chat.menu.open"]=false end,
 },computed={

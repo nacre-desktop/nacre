@@ -35,6 +35,16 @@ local function action(name) return ui.action("chat.do",name) end
 local hovered=ui.resolve_for_check(ui.bind("bead.hovered")) or ""
 local focused=ui.resolve_for_check(ui.bind("bead.focused")) or ""
 local function cued(id) return string.find(hovered,id,1,true)~=nil or string.find(focused,id,1,true)~=nil end
+-- In a window the header row is the window's (D1 section 5): the app's title first and the Dock button last, at the
+-- row's own height, so the projected geometry holds. `dock_room` is what the Dock button and its gap take from the row.
+local window=get("view.form")=="window"
+local Header=require("../ui/components/window-header")
+local function header(row)
+    if not window then row.id="header" return ui.Row(row) end
+    row.title,row.edge=ui.tr("bead.panel.chat-window-title"),"left"
+    return Header.Header(row)
+end
+local function dock_room(gap) return window and Header.height+gap or 0 end
 -- The composer card: the field on top, its actions (left) and send (right) on one row below.
 -- Siblings, not children, of the card so `chat.composer` / `chat.actions.*` stay the focus and test ids.
 -- The field's text width (INNER - 2 sm - 2 xs) is the width the adapter measures the draft at;
@@ -68,8 +78,8 @@ local busy=get("chat.busy")
 local terminal_label=ui.tr("bead.panel.launcher-terminal")
 local terminal_left,header_centre
 if quick then
-    terminal_left,header_centre=E+INNER-2*BTN-2*T.spacing.xs,E+HEADER_H/2
-    add(ui.Row{id="header",position="absolute",left=E,top=E,width=INNER,height=HEADER_H,gap=T.spacing.xs,align="center",
+    terminal_left,header_centre=E+INNER-2*BTN-2*T.spacing.xs-dock_room(T.spacing.xs),E+HEADER_H/2
+    add(header{position="absolute",left=E,top=E,width=INNER,height=HEADER_H,gap=T.spacing.xs,align="center",
         icon_button("back","arrow_back",action("launcher:back"),ui.tr("bead.panel.launcher-back")),
         ui.Column{id="heading",width=0,grow=1,justify="center",gap=T.spacing.xs/4,
             ui.Text{id="title",text=ui.bind("chat.title"),font_size=BODY,font_weight=500,color="onSurface",height=TITLE_H},
@@ -80,20 +90,24 @@ if quick then
         icon_button("terminal","terminal",get("launcher.can_new") and action("launcher:new") or nil,terminal_label),
         icon_button("overflow","more_vert",ui.action("chat.menu.toggle",""),ui.tr("bead.launcher.actions"))})
 else
-    terminal_left,header_centre=E+INNER-BTN-T.spacing.xs,E+BTN/2
+    terminal_left,header_centre=E+INNER-BTN-T.spacing.xs-dock_room(T.spacing.sm),E+BTN/2
     local codex=get("launcher.provider")=="codex"
     local other=codex and "claude" or "codex"
     local prov_label=ui.tr(codex and "bead.panel.chat-codex" or "bead.panel.chat-claude")
     local CHIP_H=META_H+2*T.spacing.xs
-    add(ui.Row{id="header",position="absolute",left=E,top=E,width=INNER,height=BTN,gap=T.spacing.sm,align="center",
-        ui.Image{id="logo",width=T.icons.xlarge,height=T.icons.xlarge,path="chat/assets/nacre-ai.themed.svg",aria_label=ui.tr("bead.panel.chat-title")},
-        ui.Text{id="title",text=ui.tr("bead.panel.chat-title"),width=ui.text_width(ui.tr("bead.panel.chat-title"),T.fonts.sans,BODY)+T.spacing.sm,font_size=BODY,font_weight=600,color="onSurface"},
-        -- The active provider; a click switches to the other one.
-        kit.PillButton{id="provider",height=CHIP_H,label=prov_label,label_width=labels[prov_label] and labels[prov_label].caption or nil,compact=true,visible=not missing,
-            on_activate=action("launcher:provider:"..other),aria_label=prov_label},
-        ui.Box{id="spacer",width=0,grow=1,height=1},
-        -- Round "+" (new chat): the terminal chat the old header button made.
-        kit.PillButton{id="terminal",width=BTN,height=BTN,shrink=0,glyph="add",on_activate=get("launcher.can_new") and action("launcher:new") or nil,compact=true,aria_label=terminal_label,focus_ring=true}})
+    local row={position="absolute",left=E,top=E,width=INNER,height=BTN,gap=T.spacing.sm,align="center"}
+    -- A window's title stands in for the logo and name.
+    if not window then
+        table.insert(row,ui.Image{id="logo",width=T.icons.xlarge,height=T.icons.xlarge,path="chat/assets/nacre-ai.themed.svg",aria_label=ui.tr("bead.panel.chat-title")})
+        table.insert(row,ui.Text{id="title",text=ui.tr("bead.panel.chat-title"),width=ui.text_width(ui.tr("bead.panel.chat-title"),T.fonts.sans,BODY)+T.spacing.sm,font_size=BODY,font_weight=600,color="onSurface"})
+    end
+    -- The active provider; a click switches to the other one.
+    table.insert(row,kit.PillButton{id="provider",height=CHIP_H,label=prov_label,label_width=labels[prov_label] and labels[prov_label].caption or nil,compact=true,visible=not missing,
+        on_activate=action("launcher:provider:"..other),aria_label=prov_label})
+    table.insert(row,ui.Box{id="spacer",width=0,grow=1,height=1})
+    -- Round "+" (new chat): the terminal chat the old header button made.
+    table.insert(row,kit.PillButton{id="terminal",width=BTN,height=BTN,shrink=0,glyph="add",on_activate=get("launcher.can_new") and action("launcher:new") or nil,compact=true,aria_label=terminal_label,focus_ring=true})
+    add(header(row))
 end
 if missing then
     local top=(H-TITLE_H-T.spacing.xs-META_H)/2
@@ -182,7 +196,7 @@ elseif quick then
     compose(get("chat.composer_top"),get("chat.composer_height"),get("chat.placeholder"),action("send"),get("chat.can_send"),left,right)
     local menu_width=T.spacing.huge*6
     if get("chat.menu.open") then
-        add(ui.Column{id="overflow-menu",position="absolute",left=E+INNER-menu_width,top=E+HEADER_H,width=menu_width,gap=T.spacing.hairline,
+        add(ui.Column{id="overflow-menu",position="absolute",left=E+INNER-menu_width-dock_room(T.spacing.xs),top=E+HEADER_H,width=menu_width,gap=T.spacing.hairline,
             kit.Button{id="workspace",width=menu_width,height=BTN,padding=T.spacing.xs,radius=T.radii.small,fill="surfaceContainerHigh",aria_label=ui.tr("bead.panel.chat-workspace"),on_activate=get("chat.can_workspace") and ui.action("chat.do","workspace") or nil,
                 ui.Text{text=ui.tr("bead.panel.chat-workspace"),width=menu_width-T.spacing.sm,height=BTN,font_size=CAPTION,color="onSurface"}},
             kit.Button{id="new-chat",width=menu_width,height=BTN,padding=T.spacing.xs,radius=T.radii.small,fill="surfaceContainerHigh",aria_label=ui.tr("bead.panel.chat-new"),on_activate=get("chat.can_new") and ui.action("chat.do","new") or nil,
