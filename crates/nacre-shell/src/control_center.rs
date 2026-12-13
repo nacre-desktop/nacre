@@ -114,8 +114,8 @@ struct St {
     window: bool,
     /// The last VPN change was refused: the page says so until the next attempt (QML `NacreVpn.error`).
     vpn_failed: bool,
-    /// The viewport height; `cc.max_height` is the dock's height on it (`Frame::side_height`).
-    max_height: f64,
+    /// The viewport's size; `cc.max_height` is the dock's height on it (`Frame::side_height`).
+    output: (f32, f32),
 }
 impl Default for St {
     fn default() -> Self {
@@ -132,7 +132,7 @@ impl Default for St {
             close: false,
             window: false,
             vpn_failed: false,
-            max_height: 800.,
+            output: (1920., 800.),
         }
     }
 }
@@ -309,8 +309,8 @@ impl ControlCenter {
             st: Default::default(),
         }
     }
-    pub fn set_viewport(&self, _width: u32, height: u32) {
-        self.st.borrow_mut().max_height = f64::from(height);
+    pub fn set_viewport(&self, width: u32, height: u32) {
+        self.st.borrow_mut().output = (width as f32, height as f32);
     }
     pub fn subscribe(&self, notify: Notify) -> bead::core::source::Result<Vec<Subscription>> {
         *self.notify.borrow_mut() = Some(notify.clone());
@@ -1547,10 +1547,11 @@ impl ControlCenter {
                         .unwrap_or(0) as f64,
                 ),
             ),
-            // The dock is as tall as the docked AI chat on this output (`Frame::side_height`), inside the frame.
+            // The dock is as tall as the docked AI chat on this output (`Frame::side_height`), inside the frame and
+            // below a dashboard it runs under.
             (
                 "cc.max_height".into(),
-                Value::Number(f64::from(frame.side_height(st.max_height as f32)).max(240.)),
+                Value::Number(f64::from(frame.side_height(st.output)).max(240.)),
             ),
         ])
         .into_iter()

@@ -230,17 +230,43 @@ fn all_popout_and_launcher_placement_masks_match_qml() -> Result<()> {
                 Tolerance::default(),
                 &artifacts.join(format!("self-{name}")),
             )?;
-            pixels.compare(
+            let qml = Pixels::load(&golden.join(format!("qml-{name}-{scale}.png")))?;
+            // The Qt references still carry the frame's 1 px rim line, which the shell no longer draws: under a 2 px
+            // stroke of the case's rim path the Qt pixels stand, and everything else stays within 0.1%.
+            let rim = case["rim"].as_str().ok_or("Missing rim")?;
+            let svg = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1200"><path d="{rim}" fill="none" stroke="#fff" stroke-width="2"/></svg>"##
+            );
+            let mut mask = Pixels {
+                width,
+                height,
+                pixels: vec![0; pixels.pixels.len()],
+            };
+            tile(
+                &mut mask,
+                Rect::new(0., 0., 1920., 1200.),
+                svg.as_bytes(),
+                scale,
+                None,
+            )?;
+            let mut rimmed = Pixels {
+                width,
+                height,
+                pixels: pixels.pixels.clone(),
+            };
+            for (i, stroke) in mask.pixels.as_chunks::<4>().0.iter().enumerate() {
+                if stroke[0] > 0 {
+                    rimmed.pixels[i * 4..i * 4 + 4].copy_from_slice(&qml.pixels[i * 4..i * 4 + 4]);
+                }
+            }
+            rimmed.compare(
                 &golden.join(format!("qml-{name}-{scale}.png")),
-                // The Qt references still carry the frame's 1 px rim line, which the shell no longer draws
-                // (about 0.35% of the pixels); everything else stays within the old 0.1%.
                 Tolerance {
                     channel: 4,
-                    changed_fraction: 0.005,
+                    changed_fraction: 0.001,
                 },
                 &artifacts.join(format!("qml-{name}")),
             )?;
-            let qml = Pixels::load(&golden.join(format!("qml-{name}-{scale}.png")))?;
             assert_interior(&qml, &pixels, fill, name)?;
             if update {
                 let mut pair = Pixels {

@@ -900,7 +900,9 @@ pub fn control_center(
         fallback_factory: Some(Arc::new(move |(output_width, viewport)| {
             let frame = crate::placement::Frame::current();
             let width = frame.side_width(output_width as f32);
-            let height = frame.side_height(viewport as f32).max(240.);
+            let height = frame
+                .side_height((output_width as f32, viewport as f32))
+                .max(240.);
             let mut scene = sized.clone();
             scene.width = width;
             if let Some(motion) = &mut scene.motion {

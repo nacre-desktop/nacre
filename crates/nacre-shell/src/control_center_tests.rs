@@ -4421,6 +4421,10 @@ fn the_dock_is_as_tall_as_the_docked_chat() {
             "{width}x{height}"
         );
     }
+    // A portrait output: the dock runs under the 650 px dashboard, so it stays below it.
+    control.set_viewport(1080, 1920);
+    let dock = control.project(&Stores::default())["cc.max_height"].clone();
+    assert_eq!(dock, Value::Number(560.));
 }
 
 /// B0521: as a window the centre is as wide as its window, a frame change leaves it alone, and docking back (Bead
@@ -4473,6 +4477,47 @@ async fn a_window_takes_its_own_width_and_docking_back_restores_the_side_width()
         Some(Value::Text("docked".into()))
     );
     assert_eq!(store(&centre, "view.width"), side);
+    drop(lab);
+    Ok(())
+}
+
+/// Docking back re-reads Settings' panel windows (`detachablePanels`) for the Detach button: Bead's dock sends
+/// `PanelDetached(false)` without a `panel_form`, so the value from the open before the window must not stick. (The
+/// setting is on here: a live gate with it off would leak into the tests running beside this one.)
+#[tokio::test]
+async fn docking_back_follows_the_panel_windows_setting() -> bead_test::Result<()> {
+    use bead::wayland::{SceneSource, UiEvent};
+    let methods = ALL.to_vec();
+    let lab = lab(&methods).await;
+    let mut centre = lab_view(&lab, "control/main.luau", Some(control_for(&lab).await))?;
+    centre.isolate_state(&lab.dir.join("dock-detachable"));
+    centre.services(Box::new(|_| {}));
+    let detach = |centre: &crate::reload::Runtime| {
+        centre
+            .session
+            .view_nodes()
+            .iter()
+            .any(|node| node.id == "control-center.status.detach")
+    };
+    centre.viewport(1920, 1200);
+    centre.stage(UiEvent::Reload)?;
+    centre.commit();
+    assert!(detach(&centre));
+    // Opened while the setting was off, then made a window and the setting turned on.
+    let off = BTreeMap::from([("view.detachable".into(), Value::Bool(false))]);
+    centre.stage(UiEvent::Model(off))?;
+    centre.commit();
+    assert!(!detach(&centre));
+    centre.viewport(450, 700);
+    centre.stage(UiEvent::PanelDetached(true))?;
+    centre.commit();
+    centre.viewport(1920, 1200);
+    centre.stage(UiEvent::PanelDetached(false))?;
+    centre.commit();
+    assert!(
+        detach(&centre),
+        "the docked centre shows the setting of now"
+    );
     drop(lab);
     Ok(())
 }

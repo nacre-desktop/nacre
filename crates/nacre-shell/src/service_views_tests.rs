@@ -5940,6 +5940,14 @@ mod panel_pairs {
             assert_eq!(desk.key(dashboard)?, []);
             let launcher_key = desk.key(launcher)?;
             assert_eq!(launcher_key, [("launcher".to_owned(), "model")]);
+            // Super+K's keybindings switch the launcher window to them, not to the launcher's Home.
+            let keybindings: Panel = (
+                "keybindings",
+                "keybindings",
+                ("nacre", "menu", &["learn.shortcuts", ""]),
+            );
+            let shown = desk.key(keybindings)?;
+            assert_eq!(shown, [("keybindings".to_owned(), "open")]);
             let close = desk.key(("close", "", ("nacre", "close", &[])))?;
             assert_eq!(close, [(POPOUT.to_owned(), "close")]);
             Ok(())

@@ -1132,11 +1132,21 @@ impl Frame {
     }
     /// Height of a docked side panel: the AI chat's (`chat.rs`: 150 px short of the output, 105..=202.5 spacing
     /// units, so 810 on a 1200 or 1080 px output), so the control centre matches it; never taller than the frame.
-    pub fn side_height(self, output_height: f32) -> f32 {
+    /// Where the side width runs under the 984 x 650 dashboard (a portrait output), the centred panel stays below it,
+    /// unless that leaves less than the chat's minimum (a short landscape output keeps C.1's overlap).
+    pub fn side_height(self, (width, height): (f32, f32)) -> f32 {
         let unit = bead::ui::transcript::Scale::builtin().xs;
-        (output_height - 150.)
-            .clamp(105. * unit, 202.5 * unit)
-            .min(output_height - self.vertical_inset())
+        let room = height - self.vertical_inset();
+        let chat = (height - 150.).clamp(105. * unit, 202.5 * unit).min(room);
+        let at = |edge, size| self.panel(Attachment::Attached(edge), (width, height), size, None);
+        let dashboard = at(Edge::Top, (984., 650.));
+        let side = at(Edge::Right, (self.side_width(width), chat));
+        let below = room - 2. * dashboard.h;
+        if side.x < dashboard.x + dashboard.w && below >= 105. * unit {
+            chat.min(below)
+        } else {
+            chat
+        }
     }
     pub fn panel(
         self,
@@ -1228,9 +1238,28 @@ mod tests {
         }
     }
     #[test]
-    fn side_height_is_the_chats_within_the_frame() {
-        for (output, height) in [(1200., 810.), (1080., 810.), (768., 618.), (460., 400.)] {
-            assert_eq!(Frame::DEFAULT.side_height(output), height, "{output}");
+    fn side_height_is_the_chats_within_the_frame_and_below_the_dashboard() {
+        for (output, height) in [
+            ((1920., 1200.), 810.),
+            ((1920., 1080.), 810.),
+            ((1366., 768.), 618.),
+            ((1920., 460.), 400.),
+            ((1080., 1920.), 560.),
+            ((1200., 1920.), 560.),
+        ] {
+            assert_eq!(Frame::DEFAULT.side_height(output), height, "{output:?}");
+        }
+        // Portrait: the right panel runs under the dashboard, so it starts where the dashboard ends.
+        for output in [(1080., 1920.), (1200., 1920.)] {
+            let frame = Frame::DEFAULT;
+            let at = |edge, size| frame.panel(Attachment::Attached(edge), output, size, None);
+            let dashboard = at(Edge::Top, (984., 650.));
+            let side = at(
+                Edge::Right,
+                (frame.side_width(output.0), frame.side_height(output)),
+            );
+            assert!(side.x < dashboard.x + dashboard.w, "{output:?}");
+            assert!(side.y >= dashboard.y + dashboard.h, "{output:?}");
         }
     }
     fn colors() -> bead::render::Palette {

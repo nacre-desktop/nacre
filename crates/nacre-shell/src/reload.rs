@@ -24,6 +24,11 @@ mod launcher_input;
 mod launcher_quick_keyboard_tests;
 /// The dock status page a control-centre `cc.detail` shows: a tab id (what "Open control centre" rows route to)
 /// names its tab's status page. `alerts` has none (notifications are the host's own data).
+/// Settings' panel windows (`detachablePanels`): a docked app view shows its Detach button only while they are on.
+fn detachable() -> bool {
+    crate::shell_control::live()
+        .is_none_or(|gate| bead::wayland::ShellControl::pearls_enabled(&*gate))
+}
 fn status_page(detail: &str) -> &str {
     match detail {
         "connect" => "network",
@@ -4277,8 +4282,8 @@ impl Runtime {
         }
         Ok(())
     }
-    /// D1 section 3.3: a launcher key while the bottom group is a window focuses it and shows the key's mode or route
-    /// there (switching the window to the launcher from an extras view); it never closes the window.
+    /// D1 section 3.3: a launcher key while the bottom group is a window focuses it and shows the key's mode, route
+    /// or view there (switching the window to the launcher from an extras view); it never closes the window.
     fn launcher_window(
         &mut self,
         launch: crate::key_routes::Launch,
@@ -4290,26 +4295,32 @@ impl Runtime {
             .as_ref()
             .ok_or("launcher event channel unavailable")?;
         crate::app::focus_window(crate::popouts::window_app_id("bottom"));
-        let values = launch.model();
-        if let Some(memory) = &self.launcher_memory {
-            *memory
-                .lock()
-                .map_err(|_| "launcher view state unavailable")? = values.clone();
+        // A key for another bottom view (Super+K's keybindings) switches the window to that view.
+        let view = launch
+            .target_view
+            .clone()
+            .unwrap_or_else(|| "launcher".into());
+        if view == "launcher" {
+            let values = launch.model();
+            if let Some(memory) = &self.launcher_memory {
+                *memory
+                    .lock()
+                    .map_err(|_| "launcher view state unavailable")? = values.clone();
+            }
+            // The launcher shown takes the model; another view switches to it, and it starts from the memory above.
+            if self.groups.last("bottom").as_deref() == Some("launcher") {
+                let event = Box::new(UiEvent::CompanionModel(values));
+                wakeup(UiEvent::CompanionView { view, event });
+                return Ok(());
+            }
         }
-        // The launcher shown takes the model; another view switches to it, and it starts from the memory above.
-        if self.groups.last("bottom").as_deref() == Some("launcher") {
-            let event = Box::new(UiEvent::CompanionModel(values));
-            let view = "launcher".into();
-            wakeup(UiEvent::CompanionView { view, event });
-        } else {
-            wakeup(UiEvent::CompanionSelect {
-                view: "launcher".into(),
-                output,
-                toggle: false,
-                center: None,
-                origin: None,
-            });
-        }
+        wakeup(UiEvent::CompanionSelect {
+            view,
+            output,
+            toggle: false,
+            center: None,
+            origin: None,
+        });
         Ok(())
     }
     pub fn with_launcher_trigger(
@@ -4740,9 +4751,10 @@ impl Runtime {
         let _ = self.session.stores.commit(values);
     }
     /// D1 section 5: the stores an app view lays out from. A window lays out at its configured size; docked, 0 keeps
-    /// the spec's size, except the control centre's width, the side width `follow_frame` keeps.
+    /// the spec's size, except the control centre's width, the side width `follow_frame` keeps. `view.detachable`
+    /// comes along: Bead's dock sends no `panel_form`, and the setting may have changed while it was a window.
     fn form_values(&mut self) -> BTreeMap<String, bead::core::Value> {
-        use bead::core::Value::{Number, Text};
+        use bead::core::Value::{Bool, Number, Text};
         let (form, width, height) = if self.window_form {
             let (width, height) = self.viewport_size;
             ("window", f64::from(width), f64::from(height))
@@ -4758,6 +4770,7 @@ impl Runtime {
             ("view.form".into(), Text(form.into())),
             ("view.width".into(), Number(width)),
             ("view.height".into(), Number(height)),
+            ("view.detachable".into(), Bool(detachable())),
         ])
     }
     /// This runtime is a view of panel app `app`: its header buttons may move the app's group between its forms.
@@ -6037,11 +6050,9 @@ impl SceneSource for Runtime {
     fn panel_form(&mut self, window: bool) {
         // The docked Detach button follows Settings' panel windows (`detachablePanels`) from each open on; a view that
         // declares no `view.detachable` (not a panel app) refuses the commit.
-        let detachable = crate::shell_control::live()
-            .is_none_or(|gate| bead::wayland::ShellControl::pearls_enabled(&*gate));
         let _ = self.session.stores.commit(BTreeMap::from([(
             "view.detachable".into(),
-            bead::core::Value::Bool(detachable),
+            bead::core::Value::Bool(detachable()),
         )]));
         if window != self.window_form {
             self.set_window_form(window);
