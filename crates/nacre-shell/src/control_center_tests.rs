@@ -4388,6 +4388,60 @@ async fn the_docked_width_follows_the_output_and_a_frame_settings_change() -> be
     Ok(())
 }
 
+/// B0521: as a window the centre is as wide as its window, a frame change leaves it alone, and docking back (Bead
+/// sends the output's viewport, then the dock) gives it the side width again.
+#[tokio::test]
+async fn a_window_takes_its_own_width_and_docking_back_restores_the_side_width()
+-> bead_test::Result<()> {
+    use crate::placement::{Frame, FrameSettings};
+    use bead::wayland::{SceneSource, UiEvent};
+    let methods = ALL.to_vec();
+    let lab = lab(&methods).await;
+    let mut centre = lab_view(&lab, "control/main.luau", Some(control_for(&lab).await))?;
+    centre.isolate_state(&lab.dir.join("window-width"));
+    centre.services(Box::new(|_| {}));
+    let store =
+        |centre: &crate::reload::Runtime, key: &str| centre.session.stores.get(key).cloned();
+    let frame = Frame::current();
+    centre.viewport(1920, 1200);
+    centre.stage(UiEvent::Reload)?;
+    centre.commit();
+    let side = Some(Value::Number(f64::from(frame.side_width(1920.))));
+    assert_eq!(store(&centre, "view.width"), side);
+    // The window's first configure, then the detach.
+    centre.viewport(450, 700);
+    centre.stage(UiEvent::PanelDetached(true))?;
+    centre.commit();
+    assert_eq!(
+        store(&centre, "view.form"),
+        Some(Value::Text("window".into()))
+    );
+    assert_eq!(store(&centre, "view.width"), Some(Value::Number(450.)));
+    assert_eq!(store(&centre, "view.height"), Some(Value::Number(700.)));
+    let thick = Frame::from_settings(&FrameSettings {
+        width: 60.,
+        rounding: 25.,
+        left: true,
+        right: true,
+        bottom: true,
+        top: true,
+        bar: true,
+        border: true,
+    });
+    centre.follow_frame(thick);
+    assert_eq!(store(&centre, "view.width"), Some(Value::Number(450.)));
+    centre.viewport(1920, 1200);
+    centre.stage(UiEvent::PanelDetached(false))?;
+    centre.commit();
+    assert_eq!(
+        store(&centre, "view.form"),
+        Some(Value::Text("docked".into()))
+    );
+    assert_eq!(store(&centre, "view.width"), side);
+    drop(lab);
+    Ok(())
+}
+
 /// Rule 3 for the control centre. Platform's soak on main 48ea7a415 pressed the desktop at (1700, 980) on a
 /// 1920x1080 output and the centre stayed open (3/3): main's dock is as tall as the frame (0280), so that press
 /// landed on the centre's own body, its hit region, and never reached the catcher. The right-middle dock ends

@@ -618,6 +618,13 @@ fn start(
     let groups = gate.groups();
     let niri_session = std::env::var("NACRE_COMPOSITOR").as_deref() == Ok("niri")
         || std::env::var_os("NIRI_SOCKET").is_some();
+    // D1 Addendum E: niri's window rules float a panel app's window at its docked rect, so a detach lifts in place;
+    // Hyprland keeps Bead's Slide (fallback A).
+    if niri_session {
+        options.form_style = bead::wayland::FormStyle::Lift {
+            settle: popouts::LIFT_SETTLE,
+        };
+    }
     let (edge_cue_sender, edge_cue_channel) = if niri_session && register_ui_provider {
         let (sender, receiver) = bead::wayland::ExternalEdgeCueChannel::channel();
         (Some(sender), Some(receiver))
@@ -1112,6 +1119,7 @@ fn start(
         for (name, view) in &mut views {
             // Panel apps (dashboard, control centre, launcher and extras) open as groups that coexist.
             view.app = popouts::panel_app(name).map(str::to_owned);
+            view.window = popouts::window_form(name);
             placement::grow_fallback(&mut view.fallback);
         }
         // Drag guides are transient utility surfaces; keep their CPU renderer

@@ -27,7 +27,7 @@ use std::{
 /// Default panel width; callers may pass another to `Chat::new`.
 pub const WIDTH: f64 = 470.;
 /// The window form's minimum height (D1 section 5); its minimum width is `WIDTH`.
-const WINDOW_MIN_HEIGHT: f64 = 480.;
+pub(crate) const WINDOW_MIN_HEIGHT: f64 = 480.;
 const SANS: &str = "IBM Plex Sans";
 const MONO: &str = "JetBrainsMono Nerd Font";
 const HEARTBEAT: Duration = Duration::from_secs(10);

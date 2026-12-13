@@ -55,8 +55,10 @@ async fn launcher_search_arrows_and_enter_open_service_chat_without_starting_inl
         runtime.session.stores.get("view.detached"),
         Some(&bead::core::Value::Bool(true))
     );
-    assert!(
-        matches!(runtime.session.stores.get("chat.height"), Some(bead::core::Value::Number(height)) if *height <= 268.)
+    // Detached is the window form (B0521): below its minimum height the view's stage scrolls over the minimum's layout.
+    assert_eq!(
+        runtime.session.stores.get("chat.height"),
+        Some(&bead::core::Value::Number(480.))
     );
     assert_eq!(
         runtime.session.stores.get("bead.focused"),
@@ -713,4 +715,22 @@ fn the_runtime_forwards_its_scroll_viewports() {
         !bead::wayland::SceneSource::scroll_viewports(&runtime).is_empty(),
         "the chat list's ui.Scroll is not handed to Bead"
     );
+}
+
+/// B0521: the chat as a window lays out at the window's height, and a resize (Bead's viewport, then Relayout) projects
+/// it again; below its minimum the view's stage scrolls over the minimum's layout.
+#[test]
+fn a_chat_window_follows_its_height() {
+    let _guard = serial();
+    let (_, chat) = crate::chat::tests::offline(json!({"available":true,"channels":{}}));
+    let mut runtime = runtime(chat);
+    let height = |runtime: &Runtime| runtime.session.stores.get("chat.height").cloned();
+    runtime.viewport(470, 700);
+    step(&mut runtime, UiEvent::PanelDetached(true));
+    assert_eq!(height(&runtime), Some(bead::core::Value::Number(700.)));
+    for (window, chat) in [(900, 900.), (300, 480.)] {
+        runtime.viewport(470, window);
+        step(&mut runtime, UiEvent::Relayout);
+        assert_eq!(height(&runtime), Some(bead::core::Value::Number(chat)));
+    }
 }

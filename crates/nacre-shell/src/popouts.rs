@@ -57,6 +57,46 @@ pub(crate) fn panel_app(view: &str) -> Option<&'static str> {
         _ => None,
     }
 }
+/// The xdg app_id of an app's window: what the niri window rules match (`config/niri/window-rules.kdl`). Not
+/// `nacre-control`: that is the helper terminals' class.
+pub(crate) fn window_app_id(app: &str) -> &'static str {
+    match app {
+        "dashboard" => "nacre-dashboard",
+        "control" => "nacre-control-centre",
+        "chat" => "nacre-chat",
+        _ => "nacre-launcher",
+    }
+}
+/// The window form of an app's views (D1 section 5): its app_id, its title (fixed when the window is made) and the
+/// compositor's size hints. The bottom edge's extras share the launcher's.
+pub(crate) fn window_form(view: &str) -> Option<bead::wayland::WindowForm> {
+    let app = panel_app(view)?;
+    let (title, min, max) = match app {
+        "dashboard" => ("bead.dashboard.window-title", (984, 650), None),
+        "control" => (
+            "bead.panel.control-window-title",
+            (400, 480),
+            Some((520, 0)),
+        ),
+        "chat" => (
+            "bead.panel.chat-window-title",
+            (
+                crate::chat::WIDTH as u32,
+                crate::chat::WINDOW_MIN_HEIGHT as u32,
+            ),
+            Some((470, 0)),
+        ),
+        _ => ("bead.launcher.window-title", (720, 480), None),
+    };
+    Some(bead::wayland::WindowForm {
+        app_id: window_app_id(app).into(),
+        title: crate::i18n::tr(title, &[]),
+        min,
+        max,
+    })
+}
+/// How long a niri lift keeps the docked layer over its window once the window has drawn (D1 Addendum E.1).
+pub(crate) const LIFT_SETTLE: std::time::Duration = std::time::Duration::from_millis(150);
 /// What each app's group shows (or showed last) and whether it is open, from Bead's `PanelOpened`/`PanelClosed`.
 /// One per shell: a bar hears only its own output's groups, while a key or a lip may arrive on another.
 #[derive(Clone, Default)]
@@ -971,6 +1011,63 @@ mod tests {
         assert_eq!(groups.open_in("dashboard"), None);
         assert_eq!(groups.last("dashboard").as_deref(), Some("dashboard-media"));
         assert_eq!(groups.last("bottom"), None);
+    }
+
+    /// D1 section 5 and Addendum H: each app's window, by app_id (the niri rules match it), title and size hints.
+    #[test]
+    fn each_app_view_has_its_window_form() {
+        let form = |view| {
+            let form = window_form(view).unwrap();
+            (form.app_id, form.title, form.min, form.max)
+        };
+        let chat = (crate::chat::WIDTH as u32, 480);
+        for (view, app_id, title, min, max) in [
+            (
+                "dashboard-today",
+                "nacre-dashboard",
+                "Dashboard",
+                (984, 650),
+                None,
+            ),
+            (
+                "dashboard-media",
+                "nacre-dashboard",
+                "Dashboard",
+                (984, 650),
+                None,
+            ),
+            (
+                "control",
+                "nacre-control-centre",
+                "Control centre",
+                (400, 480),
+                Some((520, 0)),
+            ),
+            ("chat", "nacre-chat", "AI chat", chat, Some((470, 0))),
+            ("launcher", "nacre-launcher", "Launcher", (720, 480), None),
+            ("overview", "nacre-launcher", "Launcher", (720, 480), None),
+            (
+                "keybindings",
+                "nacre-launcher",
+                "Launcher",
+                (720, 480),
+                None,
+            ),
+        ] {
+            assert_eq!(
+                form(view),
+                (app_id.into(), title.into(), min, max),
+                "{view}"
+            );
+        }
+        for view in ["wallpaper", "calendar", "session", "tray", "peek-network"] {
+            assert!(window_form(view).is_none(), "{view}");
+        }
+        let rules = include_str!("../../../config/niri/window-rules.kdl");
+        for app in ["dashboard", "control", "chat", "bottom"] {
+            let rule = format!("match app-id=\"^{}$\"", window_app_id(app));
+            assert!(rules.contains(&rule), "{app}: no niri rule");
+        }
     }
 
     /// The shared panel profile owns every panel's motion: only the two toast exceptions author one.

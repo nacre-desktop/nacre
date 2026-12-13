@@ -69,6 +69,104 @@ fn today_companion_fallback_surface_matches_joined_frame_geometry() -> Result<()
     Ok(())
 }
 
+/// B0521/B0534 on the host side: told before its first transaction that it opens as a window, the view's first scene
+/// is already its window form at the window's size, with none of the docked chrome (fillets, the pearl border); a
+/// detach answers with that layout too, a resize follows, only the compositor closes it, and docking back restores
+/// the docked form and its chrome.
+#[test]
+fn a_window_lays_out_in_its_form_without_the_docked_chrome() -> Result<()> {
+    use bead::core::Value;
+    use bead::render::{Palette, Primitive, Scene};
+    use bead::wayland::{SceneSource, UiEvent};
+    let palette_path = root().join("palette.json");
+    let colors = Palette::read(&palette_path)?;
+    let today = || -> Result<crate::reload::Runtime> {
+        let harness = Harness::load(
+            &root(),
+            Path::new("dashboard/today/main.luau"),
+            &palette_path,
+            BTreeMap::new(),
+            Config {
+                width: 1048,
+                height: 714,
+                scale: 1.,
+            },
+        )?;
+        let source = Arc::new(FakeSource::new(fixture("calendar"))?);
+        let dashboard = Dashboard::new(Page::Today, source, None, true);
+        crate::reload::Runtime::new(harness.session)
+            .with_dashboard_view(dashboard)?
+            .with_frame(
+                crate::placement::Attachment::Attached(bead::core::Edge::Top),
+                &colors,
+            )
+    };
+    let chrome = |scene: &Scene| {
+        let piece = |p: &Primitive| matches!(p, Primitive::Image { path, .. } if path.to_string_lossy().starts_with("@pearl-edge-"));
+        scene.motion.as_ref().is_some_and(|m| !m.parts.is_empty())
+            || scene.primitives.iter().any(piece)
+    };
+    let form = |runtime: &crate::reload::Runtime| {
+        ["view.form", "view.width", "view.height"]
+            .map(|key| runtime.session.stores.get(key).cloned())
+    };
+    let window = |width: f64, height: f64| {
+        [
+            Some(Value::Text("window".into())),
+            Some(Value::Number(width)),
+            Some(Value::Number(height)),
+        ]
+    };
+    let docked = [
+        Some(Value::Text("docked".into())),
+        Some(Value::Number(0.)),
+        Some(Value::Number(0.)),
+    ];
+    let stage = |runtime: &mut crate::reload::Runtime, event: UiEvent| -> Result<Option<Scene>> {
+        let scene = runtime.stage(event)?;
+        if let Some(scene) = &scene {
+            runtime.commit();
+            assert!(!scene.primitives.is_empty());
+        }
+        Ok(scene)
+    };
+    let close = || UiEvent::Model(BTreeMap::from([("panel.open".into(), Value::Bool(false))]));
+    let open = |runtime: &crate::reload::Runtime| runtime.session.stores.get("panel.open").cloned();
+
+    // Opened as a window: Bead's open viewport is the window's size.
+    let mut opened = today()?;
+    opened.viewport(800, 600);
+    opened.panel_form(true);
+    let scene = stage(&mut opened, UiEvent::Reload)?.ok_or("no first scene")?;
+    assert_eq!(form(&opened), window(800., 600.));
+    assert!(!chrome(&scene), "a window has no docked chrome");
+
+    // Docked first, then detached: the answer to the detach is the window's layout.
+    let mut detached = today()?;
+    detached.viewport(1920, 1200);
+    let scene = stage(&mut detached, UiEvent::Reload)?.ok_or("no first scene")?;
+    assert_eq!(form(&detached), docked);
+    assert!(chrome(&scene), "docked, the frame's chrome is drawn");
+    detached.viewport(900, 700);
+    let scene = stage(&mut detached, UiEvent::PanelDetached(true))?.ok_or("no answer")?;
+    assert_eq!(form(&detached), window(900., 700.));
+    assert!(!chrome(&scene));
+    detached.viewport(1000, 760);
+    stage(&mut detached, UiEvent::Relayout)?;
+    assert_eq!(form(&detached), window(1000., 760.));
+    // Esc, a launch or a close rule never blanks the window.
+    stage(&mut detached, close())?;
+    assert_eq!(open(&detached), Some(Value::Bool(true)));
+    // Docked again (Bead: the output's viewport, then the dock), the view closes as it always did.
+    detached.viewport(1920, 1200);
+    let scene = stage(&mut detached, UiEvent::PanelDetached(false))?.ok_or("no dock")?;
+    assert_eq!(form(&detached), docked);
+    assert!(chrome(&scene));
+    stage(&mut detached, close())?;
+    assert_eq!(open(&detached), Some(Value::Bool(false)));
+    Ok(())
+}
+
 #[test]
 fn today_wallpaper_transport_buttons_fill_and_center_in_the_pill() -> Result<()> {
     use bead::render::Primitive;

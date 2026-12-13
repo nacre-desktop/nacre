@@ -934,6 +934,8 @@ pub struct Runtime {
     side_frame: Option<crate::placement::Frame>,
     /// The sidebar is a pearl (Bead's `PanelDetached`), which keeps its designed width.
     chat_floats: bool,
+    /// B0521: this app view is its window form (Bead's `panel_form`, or a detach of a view that declares `view.form`).
+    window_form: bool,
     popup_anchor: Option<bead::wayland::PanelAnchor>,
     popup_anchor_changed: bool,
     host_release_pending: bool,
@@ -2885,6 +2887,7 @@ impl Runtime {
             viewport_size: (1200, 800),
             side_frame: None,
             chat_floats: false,
+            window_form: false,
             popup_anchor: None,
             popup_anchor_changed: false,
             host_release_pending: false,
@@ -4677,18 +4680,46 @@ impl Runtime {
         let side = f64::from(frame.side_width(self.viewport_size.0 as f32));
         if let Some(chat) = &self.chat {
             // The docked sidebar is the other side panel; as a pearl or a window it keeps its designed width.
-            let window = self.session.stores.get("view.form")
-                == Some(&bead::core::Value::Text("window".into()));
-            let docked = !self.chat_floats && !window;
+            let docked = !self.chat_floats && !self.window_form;
             chat.set_width(if docked { side } else { crate::chat::WIDTH });
             self.side_frame = Some(frame);
             return;
         }
-        if self.dock_status.is_empty() || self.side_frame == Some(frame) {
+        // A window's width is its own (`form_values`).
+        if self.dock_status.is_empty() || self.window_form || self.side_frame == Some(frame) {
             return;
         }
         self.side_frame = Some(frame);
         let values = BTreeMap::from([("view.width".into(), bead::core::Value::Number(side))]);
+        if let Ok(stores) = self.session.stores.reconcile(&values) {
+            self.session.stores = stores;
+        }
+        let _ = self.session.stores.commit(values);
+    }
+    /// D1 section 5: the stores an app view lays out from. A window lays out at its configured size; docked, 0 keeps
+    /// the spec's size, except the control centre's width, the side width `follow_frame` keeps.
+    fn form_values(&mut self) -> BTreeMap<String, bead::core::Value> {
+        use bead::core::Value::{Number, Text};
+        let (form, width, height) = if self.window_form {
+            let (width, height) = self.viewport_size;
+            ("window", f64::from(width), f64::from(height))
+        } else if !self.dock_status.is_empty() {
+            let frame = crate::placement::Frame::current();
+            self.side_frame = Some(frame);
+            let side = frame.side_width(self.viewport_size.0 as f32);
+            ("docked", f64::from(side), 0.)
+        } else {
+            ("docked", 0., 0.)
+        };
+        BTreeMap::from([
+            ("view.form".into(), Text(form.into())),
+            ("view.width".into(), Number(width)),
+            ("view.height".into(), Number(height)),
+        ])
+    }
+    /// The form stores outside a transaction: before an open's first one, or for a window's new size.
+    fn commit_form(&mut self) {
+        let values = self.form_values();
         if let Ok(stores) = self.session.stores.reconcile(&values) {
             self.session.stores = stores;
         }
@@ -5257,6 +5288,14 @@ impl Runtime {
         Ok(self)
     }
     fn finish_scene(&mut self, mut scene: Option<Scene>) -> Result<Option<Scene>, Box<dyn Error>> {
+        // Only the compositor closes a window: a view's own close (Esc, a launch, the control centre's tools) would blank
+        // it. shortcut: this also keeps a close a view means for real (risk 5); give such a close its own key when one shows.
+        if self.window_form
+            && self.session.resolve("panel.open").ok() == Some(bead::core::Value::Bool(false))
+        {
+            let open = BTreeMap::from([("panel.open".into(), bead::core::Value::Bool(true))]);
+            scene = self.session.update(open)?.or(scene);
+        }
         if scene.is_some()
             && let Some(extras) = &self.extras
         {
@@ -5373,7 +5412,9 @@ impl Runtime {
             } else {
                 self.chrome.as_ref()
             };
+            // A window has no rim, fillets or pearl border (D1 section 5).
             if let Some(chrome) = chrome
+                && !self.window_form
                 && self.session.resolve("view.frame").ok() != Some(bead::core::Value::Bool(false))
             {
                 chrome.decorate(scene)?;
@@ -5932,6 +5973,13 @@ impl SceneSource for Runtime {
     fn panel_center(&mut self, center: Option<f32>) {
         if let Some(chrome) = &mut self.chrome {
             chrome.center = center;
+        }
+    }
+    /// B0534: told before an open's first transaction, so a window's first scene is already its form.
+    fn panel_form(&mut self, window: bool) {
+        if window != self.window_form {
+            self.window_form = window;
+            self.commit_form();
         }
     }
     fn services(&mut self, wakeup: Box<dyn Fn(UiEvent) + Send + Sync>) {
@@ -6569,6 +6617,10 @@ impl SceneSource for Runtime {
         }
         self.side_frame = None;
         self.follow_frame(crate::placement::Frame::current());
+        // B0534: a window's open viewport or new size is its layout from the next transaction on.
+        if self.window_form {
+            self.commit_form();
+        }
         if let Some(chat) = &self.chat {
             chat.set_viewport(width, height);
         }
@@ -10461,6 +10513,11 @@ impl SceneSource for Runtime {
             UiEvent::Relayout if self.ai_app.is_some() => self.session.update(BTreeMap::new())?,
             // The Welcome layout reads the window size: a resize projects it again.
             UiEvent::Relayout if self.welcome.is_some() => self.session.update(BTreeMap::new())?,
+            // An app window lays out at its new size, and projects again (the chat's height follows `view.height`).
+            UiEvent::Relayout if self.window_form => {
+                let values = self.form_values();
+                self.session.update(values)?
+            }
             UiEvent::Relayout => self.session.relayout()?,
             UiEvent::PanelDetached(detached) => {
                 if detached != self.detached && self.spare_chrome.is_some() {
@@ -10470,14 +10527,23 @@ impl SceneSource for Runtime {
                         chrome.set_engaged(false);
                     }
                 }
+                // B0521: an app view (one with `view.form`) detaches into its window, never a pearl; the window's
+                // layout comes in this transaction, the one Bead holds the window's next frame for.
+                let form = self.session.stores.get("view.form").is_some();
+                if form {
+                    self.window_form = detached;
+                }
                 if self.session.stores.get("view.detached").is_some() {
                     let reattaching = !detached
                         && self.session.stores.get("view.detached")
                             == Some(&bead::core::Value::Bool(true));
-                    let values = BTreeMap::from([(
+                    let mut values = BTreeMap::from([(
                         "view.detached".into(),
                         bead::core::Value::Bool(detached),
                     )]);
+                    if form {
+                        values.extend(self.form_values());
+                    }
                     if reattaching
                         && self.session.stores.get("panel.hover_opened")
                             == Some(&bead::core::Value::Bool(true))
