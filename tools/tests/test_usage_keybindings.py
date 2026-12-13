@@ -46,7 +46,10 @@ class UsageKeybindingsTests(unittest.TestCase):
         self.assertIn("Toggle scratchpad", hyprland)
         self.assertNotIn("Toggle scratchpad", niri)
         self.assertNotIn("resize mode", niri)
-        self.assertIn("screenshot picker", niri)
+        self.assertIn(
+            "Print Screen / Super + Shift + S | Capture an area to the clipboard", niri
+        )
+        self.assertNotIn("screenshot picker", niri)
         self.assertNotIn("Put away the window", hyprland + niri)
         self.assertEqual(personal.count("(opt-in) |"), 4)
         self.assertIn("Super + Ctrl + Q", personal)

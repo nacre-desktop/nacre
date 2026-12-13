@@ -96,11 +96,8 @@ def label(row, backend):
         description = (
             row.get("options", {}).get("description", "").removeprefix("Nacre:")
         )
-        if backend == "niri" and description in ("screenshot", "save-screenshot"):
-            return {
-                "screenshot": "Open niri's screenshot picker",
-                "save-screenshot": "Save a screenshot of the focused output",
-            }[description]
+        if backend == "niri" and description == "save-screenshot":
+            return "Save a screenshot of the focused output"
         if description in LABELS:
             return LABELS[description]
         for suffix, text in COMMAND_LABELS.items():

@@ -311,7 +311,7 @@ Number keys select existing workspaces on the focused output; their numbers can 
 | Keyboard backlight up key | Raise keyboard backlight |
 | Keyboard backlight down key | Lower keyboard backlight |
 | Super + . / Super + Ctrl + E | Emoji picker |
-| Print Screen / Super + Shift + S | Open niri's screenshot picker |
+| Print Screen / Super + Shift + S | Capture an area to the clipboard |
 | Super + Print Screen | Save a screenshot of the focused output |
 | Super + Q | Close the window |
 | Super + F | Toggle fullscreen |
