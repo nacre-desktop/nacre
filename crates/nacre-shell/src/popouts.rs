@@ -181,23 +181,29 @@ impl Groups {
             (group.open, group.window) = (false, false);
         }
     }
-    /// B0521: `view`'s group became its window, or docked again (its newest docked open then).
-    pub fn set_window(&self, view: &str, window: bool) {
-        let Some(app) = panel_app(view) else { return };
+    /// B0521: `view`'s group became its window, or docked again (its newest docked open then). True when it has just
+    /// become a window (a fresh open, a detach): not a view switch inside a window (Bead B0549 announces those too).
+    pub fn set_window(&self, view: &str, window: bool) -> bool {
+        let Some(app) = panel_app(view) else {
+            return false;
+        };
         let mut record = self.lock();
         record.seq += 1;
         let opened = record.seq;
         let group = record.apps.entry(app).or_insert_with(|| Group {
             view: view.to_owned(),
             open: false,
-            window,
+            window: false,
             window_closed: None,
             opened,
         });
+        let switched = group.window_closed.is_some_and(|at| at.elapsed() < SWITCH);
+        let was = group.window || switched;
         (group.view, group.window) = (view.to_owned(), window);
         if !window {
             (group.opened, group.window_closed) = (opened, None);
         }
+        window && !was
     }
     /// The resident popout opened (Bead's `PanelSelected`) or closed (`PanelDismissed`).
     pub fn set_popout(&self, open: bool) {
@@ -1118,9 +1124,9 @@ mod tests {
         groups.set("control", true);
         groups.set("launcher", true);
         assert_eq!(groups.newest_docked().as_deref(), Some("launcher"));
-        // The launcher detaches; the dashboard opens straight as a window.
-        groups.set_window("launcher", true);
-        groups.set_window("dashboard-today", true);
+        // The launcher detaches; the dashboard opens straight as a window. Both glide into the tiling on niri.
+        assert!(groups.set_window("launcher", true));
+        assert!(groups.set_window("dashboard-today", true));
         groups.set("dashboard-today", true);
         assert!(groups.window("bottom") && groups.window("dashboard") && !groups.window("control"));
         assert_eq!(groups.open(), ["control"]);
@@ -1131,15 +1137,16 @@ mod tests {
         groups.set_window("launcher", false);
         assert_eq!(groups.newest_docked().as_deref(), Some("launcher"));
         // A view switch inside the window (a tab, a view.open) is Bead's close of the old view and open of the new
-        // one: it stays a window, with no PanelForm (Bead ac5d1a21), or with one before the open, or before the close.
+        // one: it stays a window, with no PanelForm (Bead ac5d1a21), or with one before the open (B0549), or before the
+        // close. Such a switch is no new window: nothing glides (a window the user floated stays floating).
         groups.set("dashboard-today", false);
         groups.set("dashboard-media", true);
         assert!(groups.window("dashboard"));
         groups.set("dashboard-media", false);
-        groups.set_window("dashboard-weather", true);
+        assert!(!groups.set_window("dashboard-weather", true));
         groups.set("dashboard-weather", true);
         assert!(groups.window("dashboard"));
-        groups.set_window("dashboard-today", true);
+        assert!(!groups.set_window("dashboard-today", true));
         groups.set("dashboard-weather", false);
         groups.set("dashboard-today", true);
         assert!(groups.window("dashboard"));
@@ -1150,7 +1157,10 @@ mod tests {
         groups.set("dashboard-today", true);
         assert!(!groups.window("dashboard"));
         assert_eq!(groups.open(), ["launcher", "control", "dashboard-today"]);
-        groups.set_window("dashboard-today", true);
+        assert!(
+            groups.set_window("dashboard-today", true),
+            "a detach glides again"
+        );
         groups.set("dashboard-today", false);
         std::thread::sleep(SWITCH);
         groups.set("dashboard-media", true);

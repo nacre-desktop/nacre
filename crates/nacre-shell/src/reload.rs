@@ -10582,14 +10582,22 @@ impl SceneSource for Runtime {
             // B0521: a group became its window or docked again. A window holds back no toasts. On niri the window
             // floats where its rule puts it, then glides into the tiling (D1 Addendum E.1).
             UiEvent::PanelForm { view, window } => {
-                self.groups.set_window(&view, window);
+                // Only a new window glides: a switch inside one (B0549) leaves it where the user put it.
+                let new_window = self.groups.set_window(&view, window);
                 self.notice_panels();
                 if let Some(app) = crate::popouts::panel_app(&view)
-                    && window
+                    && new_window
                     && crate::popouts::niri()
                 {
                     crate::app::tile_when_settled(crate::popouts::window_app_id(app));
                 }
+                None
+            }
+            // shortcut: remove when Bead B0550 is pinned. A window restarting in place on another view also sends
+            // PanelSelected for it, which is no popout opening.
+            UiEvent::PanelSelected(view)
+                if crate::popouts::panel_app(&view).is_some_and(|app| self.groups.window(app)) =>
+            {
                 None
             }
             UiEvent::PanelSelected(view) => {

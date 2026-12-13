@@ -5954,6 +5954,21 @@ mod panel_pairs {
                 .is_none()
         );
         keys(&mut desk)?;
+        // Until Bead B0550, a window restarting in place on another view also sends PanelSelected for it: that is no
+        // popout opening, so Super+Ctrl+D still finds the newest docked panel.
+        let [_, control, _, _, popout] = PANELS;
+        desk.bead(popout, false)?;
+        let (view, window) = (control.1.to_owned(), false);
+        assert!(
+            desk.runtime
+                .stage(UiEvent::PanelForm { view, window })?
+                .is_none()
+        );
+        let newest = |desk: &Desk| desk.gate.groups().newest_docked();
+        assert_eq!(newest(&desk).as_deref(), Some("control"));
+        let weather = UiEvent::PanelSelected("dashboard-weather".into());
+        assert!(desk.runtime.stage(weather)?.is_none());
+        assert_eq!(newest(&desk).as_deref(), Some("control"));
         Ok(())
     }
 }
