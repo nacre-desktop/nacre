@@ -590,6 +590,28 @@ fn quit_window(socket: &Path, name: &str, polls: u32) -> bool {
     eprintln!("APP_STALE name={name} kept=true reason=no_quit");
     false
 }
+/// The AI sidebar is the shell's own panel group now (panel-apps Addendum A). The parked chat child an older shell
+/// started (`--app chat --parked`, in its own scope) outlives the upgrade's shell restart and would hold its memory,
+/// its `ai.chat` lease and any open panel until logout: it is asked once to quit, off the start path.
+// shortcut: remove after one release, once no desktop can still run the parked chat child.
+pub fn quit_old_chat() {
+    if let Some(socket) = HOST.get().map(|host| host.socket("chat")) {
+        let _ = std::thread::Builder::new()
+            .name("bead-old-chat".into())
+            .spawn(move || quit_parked_chat(&socket));
+    }
+}
+fn quit_parked_chat(socket: &Path) {
+    use std::os::unix::fs::FileTypeExt;
+    if !std::fs::symlink_metadata(socket).is_ok_and(|meta| meta.file_type().is_socket()) {
+        return;
+    }
+    quit_window(socket, "chat", 20);
+    // Gone, or nothing listening: the path is stale. A child that stays up keeps it (nothing is killed).
+    if std::os::unix::net::UnixStream::connect(socket).is_err() {
+        let _ = std::fs::remove_file(socket);
+    }
+}
 const DELETED: &str = " (deleted)";
 /// A deploy replaces the shell binary: an app whose `/proc/PID/exe` differs from the running shell's is stale.
 /// A shell that is itself stale (its own link ends in " (deleted)") cannot name a binary to start, so nothing is.
@@ -937,6 +959,39 @@ mod tests {
             .unwrap();
             assert!(!quit_window(&socket, name, 2));
         }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+    /// An older shell's parked chat child is asked to quit as a window close does, and its socket path goes; a
+    /// missing path or a file that is no socket is left alone.
+    #[test]
+    fn the_parked_chat_child_of_an_older_shell_is_quit_and_its_socket_removed() {
+        let dir = private_dir("old-chat");
+        let socket = dir.join("app-chat.sock");
+        quit_parked_chat(&socket);
+        std::fs::write(&socket, b"").unwrap();
+        quit_parked_chat(&socket);
+        assert!(socket.exists(), "not a socket: left alone");
+        std::fs::remove_file(&socket).unwrap();
+        // A live child hears `bead.window close` and leaves.
+        let (tx, rx) = std::sync::mpsc::channel();
+        let server = ipc::Server::bind(socket.clone(), move |call| {
+            let _ = tx.send(format!("{} {}", call.target, call.method));
+            Reply::ok(call.id, Value::Null)
+        })
+        .unwrap();
+        let closer = std::thread::spawn(move || {
+            let call = rx.recv_timeout(Duration::from_secs(1)).unwrap();
+            assert_eq!(call, "bead.window close");
+            drop(server);
+        });
+        quit_parked_chat(&socket);
+        closer.join().unwrap();
+        assert!(!socket.exists(), "the quit child's path is gone");
+        // A dead child's socket is only a stale path.
+        drop(UnixListener::bind(&socket).unwrap());
+        assert!(socket.exists());
+        quit_parked_chat(&socket);
+        assert!(!socket.exists(), "the stale path is gone");
         let _ = std::fs::remove_dir_all(dir);
     }
     #[test]

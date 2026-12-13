@@ -22,7 +22,9 @@ pub const FOCUS_SOUND: &str = "sound.open-control.row";
 /// send (the CC takes a tab id as its detail page; `bluetooth` is the Connect tab on its Bluetooth
 /// segment). The bar's power button opens its Session page the same way. A dropdown hands its kind to its
 /// bar, which sends both (`CONTROL_OPEN` in reload.rs): a panel cannot address another panel's group.
-pub fn open_control(kind: &str, output: Option<String>) -> Option<[UiEvent; 2]> {
+/// `row`: a dropdown's row, whose model carries [`ROW_OPEN`] so the centre always shows the tab; a status
+/// icon's second click on the section on screen closes it instead (0280).
+pub fn open_control(kind: &str, output: Option<String>, row: bool) -> Option<[UiEvent; 2]> {
     let tab = match kind {
         "network" => "connect",
         "bluetooth" => "bluetooth",
@@ -32,6 +34,15 @@ pub fn open_control(kind: &str, output: Option<String>) -> Option<[UiEvent; 2]> 
         "session" => "session",
         _ => return None,
     };
+    let mut model = BTreeMap::from([
+        ("cc.page".into(), Value::Text("detail".into())),
+        ("cc.detail".into(), Value::Text(tab.into())),
+        ("cc.scroll".into(), Value::Number(0.)),
+        ("bead.focused".into(), Value::Text(String::new())),
+    ]);
+    if row {
+        model.insert(ROW_OPEN.into(), Value::Bool(true));
+    }
     Some([
         UiEvent::CompanionSelect {
             view: "control".into(),
@@ -43,15 +54,12 @@ pub fn open_control(kind: &str, output: Option<String>) -> Option<[UiEvent; 2]> 
         // A patch to the control centre's own group: other open panels and the popout never see it.
         UiEvent::CompanionView {
             view: "control".into(),
-            event: Box::new(UiEvent::CompanionModel(BTreeMap::from([
-                ("cc.page".into(), Value::Text("detail".into())),
-                ("cc.detail".into(), Value::Text(tab.into())),
-                ("cc.scroll".into(), Value::Number(0.)),
-                ("bead.focused".into(), Value::Text(String::new())),
-            ]))),
+            event: Box::new(UiEvent::CompanionModel(model)),
         },
     ])
 }
+/// Marks a dropdown row's model; the control centre strips it before its stores see the model.
+pub const ROW_OPEN: &str = "cc.row_open";
 
 /// A dropdown whose every fresh view starts with keyboard focus on `row`; its ring shows once a key
 /// is used (a click opened it).
@@ -143,23 +151,27 @@ mod tests {
             ("notifications", "alerts"),
             ("session", "session"),
         ] {
-            let [select, model] = open_control(kind, Some("eDP-1".into())).expect(kind);
-            assert!(
-                matches!(&select, UiEvent::CompanionSelect { view, output: Some(output), toggle: false, .. }
-                    if view == "control" && output == "eDP-1"),
-                "{kind}"
-            );
-            let UiEvent::CompanionView { view, event } = model else {
-                panic!("{kind}: no model");
-            };
-            let UiEvent::CompanionModel(model) = *event else {
-                panic!("{kind}: no model for {view}");
-            };
-            assert_eq!(view, "control");
-            assert_eq!(model["cc.page"], Value::Text("detail".into()));
-            assert_eq!(model["cc.detail"], Value::Text(tab.into()));
+            for row in [false, true] {
+                let [select, model] = open_control(kind, Some("eDP-1".into()), row).expect(kind);
+                assert!(
+                    matches!(&select, UiEvent::CompanionSelect { view, output: Some(output), toggle: false, .. }
+                        if view == "control" && output == "eDP-1"),
+                    "{kind}"
+                );
+                let UiEvent::CompanionView { view, event } = model else {
+                    panic!("{kind}: no model");
+                };
+                let UiEvent::CompanionModel(model) = *event else {
+                    panic!("{kind}: no model for {view}");
+                };
+                assert_eq!(view, "control");
+                assert_eq!(model["cc.page"], Value::Text("detail".into()));
+                assert_eq!(model["cc.detail"], Value::Text(tab.into()));
+                // Only a dropdown row's model is marked to always show its tab.
+                assert_eq!(model.contains_key(ROW_OPEN), row, "{kind}");
+            }
         }
-        assert!(open_control("calendar", None).is_none());
+        assert!(open_control("calendar", None, true).is_none());
     }
 
     /// The sound dropdown (the real spec and view) opens with focus on its Open control centre

@@ -636,6 +636,33 @@ fn the_docked_sidebar_is_side_width_wide_and_parks_warm() {
     assert!(!runtime.outside_dismiss());
 }
 
+/// `nacre close` closes the sidebar as the outside press does: a pinned one stays (rule 3).
+#[test]
+fn nacre_close_leaves_a_pinned_sidebar_open() {
+    let _guard = serial();
+    let (_, chat) = crate::chat::tests::offline(json!({"available":true,"channels":{}}));
+    let mut runtime = runtime(chat);
+    let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let events = sent.clone();
+    runtime.wakeup = Some(std::sync::Arc::new(move |event: UiEvent| {
+        events.lock().unwrap().push(event)
+    }));
+    let model = |key: &str, on: bool| {
+        UiEvent::Model(BTreeMap::from([(key.into(), bead::core::Value::Bool(on))]))
+    };
+    let closes = || {
+        let sent = std::mem::take(&mut *sent.lock().unwrap());
+        let close = |event: &&UiEvent| matches!(event, UiEvent::CompanionVisibility(false));
+        sent.iter().filter(close).count()
+    };
+    for (pinned, expected) in [(true, 0), (false, 1)] {
+        step(&mut runtime, model("chat.pinned", pinned));
+        closes();
+        step(&mut runtime, model(CLOSE_UNPINNED, true));
+        assert_eq!(closes(), expected, "pinned: {pinned}");
+    }
+}
+
 /// B0419 U5a2: the runtime hands Bead its scroll viewports, or a worker-path scroll burst never
 /// sends ScrollSettled (no on_settle, no plane re-bake at rest).
 #[test]

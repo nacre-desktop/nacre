@@ -4133,8 +4133,8 @@ fn lab_view(
 }
 
 /// D.1: a click on a quick dropdown's "Open control centre" row, with the control centre closed, opens it on the
-/// kind's tab with the tab's data. A panel's model never reaches another panel's group, so the dropdown hands
-/// its bar the kind and the bar sends the select and the model to the centre's group.
+/// kind's tab with the tab's data, and again never closes it. A panel's model never reaches another panel's group,
+/// so the dropdown hands its bar the kind and the bar sends the select and the model to the centre's group.
 #[tokio::test]
 async fn open_control_centre_rows_open_the_closed_centre_on_their_tab() -> bead_test::Result<()> {
     use bead::wayland::{SceneSource, UiEvent};
@@ -4204,7 +4204,7 @@ async fn open_control_centre_rows_open_the_closed_centre_on_their_tab() -> bead_
                     },
                     UiEvent::CompanionView { view: group, event },
                 ],
-            ) = crate::widgets::status_quick::open_control(handed, None)
+            ) = crate::widgets::status_quick::open_control(handed, None, true)
             else {
                 return Err(format!("{kind}: no route for {handed}").into());
             };
@@ -4218,35 +4218,37 @@ async fn open_control_centre_rows_open_the_closed_centre_on_their_tab() -> bead_
             );
             Ok(model)
         };
-        // The centre is closed: the select opens it, then the model picks the tab.
+        // The centre is closed: the select opens it (on the overview, the Connect tab), then the model picks the
+        // tab. The worker commits each event before the next.
         let model = click()?;
         centre.stage(UiEvent::PanelVisibility(false))?;
         centre.commit();
         centre.stage(UiEvent::PanelVisibility(true))?;
+        centre.commit();
         centre.stage(UiEvent::Model(model))?;
         centre.commit();
-        let stores = &centre.session.stores;
-        assert_eq!(stores.get("panel.open"), Some(&Value::Bool(true)), "{kind}");
-        assert_eq!(
-            (stores.get("cc.page"), stores.get("cc.detail")),
-            (
-                Some(&Value::Text("detail".into())),
-                Some(&Value::Text(tab.into()))
-            ),
-            "{kind}"
-        );
-        assert!(
-            centre.active_status().is_some(),
-            "{kind}: {tab} has its data"
-        );
-        // The same row again: the section is on screen, so the centre closes.
+        let shows_tab = |centre: &crate::reload::Runtime| {
+            let stores = &centre.session.stores;
+            assert_eq!(stores.get("panel.open"), Some(&Value::Bool(true)), "{kind}");
+            assert_eq!(
+                (stores.get("cc.page"), stores.get("cc.detail")),
+                (
+                    Some(&Value::Text("detail".into())),
+                    Some(&Value::Text(tab.into()))
+                ),
+                "{kind}"
+            );
+            assert!(
+                centre.active_status().is_some(),
+                "{kind}: {tab} has its data"
+            );
+        };
+        shows_tab(&centre);
+        // The same row again: the row always shows its tab, it never closes the centre (a status icon's second
+        // click does, 0280).
         centre.stage(UiEvent::Model(click()?))?;
         centre.commit();
-        assert_eq!(
-            centre.session.stores.get("panel.open"),
-            Some(&Value::Bool(false)),
-            "{kind}"
-        );
+        shows_tab(&centre);
         // The tab was for that open only: the lip's next open is the overview again.
         centre.stage(UiEvent::PanelVisibility(false))?;
         centre.commit();
@@ -4273,7 +4275,7 @@ async fn a_cold_control_centre_opens_on_the_routed_tab() -> bead_test::Result<()
     let lab = lab(&methods).await;
     let control = control_for(&lab).await;
     let Some([_, UiEvent::CompanionView { event, .. }]) =
-        crate::widgets::status_quick::open_control("battery", None)
+        crate::widgets::status_quick::open_control("battery", None, true)
     else {
         return Err("battery routes no model to the control centre's group".into());
     };

@@ -592,7 +592,7 @@ fn quick_dropdowns_end_in_open_control_centre_after_their_switch() -> Result<()>
             "{file}: the row ends the dropdown"
         );
         assert!(
-            crate::widgets::status_quick::open_control(kind, None).is_some(),
+            crate::widgets::status_quick::open_control(kind, None, true).is_some(),
             "{kind} routes"
         );
     }

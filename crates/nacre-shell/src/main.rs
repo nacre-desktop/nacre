@@ -1129,6 +1129,7 @@ fn start(
                 socket.clone(),
                 session.clone(),
                 capabilities,
+                options.control.clone(),
                 reload::WARM_SOURCE_BUDGET,
             );
         }
@@ -1138,6 +1139,7 @@ fn start(
         // B0052: Settings and the AI sidebar are separate on-demand processes.
         if let Some(socket) = &options.command_socket {
             app::configure(socket, daemon_socket.clone(), palette.clone());
+            app::quit_old_chat();
         }
     }
     let notification_owner = std::sync::Arc::new(std::sync::OnceLock::new());
@@ -1587,6 +1589,17 @@ const PREWARM_VIEWS: [&str; 4] = ["launcher", "dashboard-today", "control", "cha
 fn ai_installed(capabilities: &bead::core::source::Snapshot) -> bool {
     capabilities.connected && capabilities.data["flags"]["ai"] == true
 }
+/// Why a view's prewarm turn is skipped: a panel the prefs turn off (`panel_allowed`: Bead refuses to open it, and
+/// `aiSidebarEnabled` turns off the sidebar), or the sidebar without Nacre AI.
+fn prewarm_skip(view: &str, allowed: bool, ai: bool) -> Option<&'static str> {
+    if !allowed {
+        Some("disabled")
+    } else if view == "chat" && !ai {
+        Some("no_ai")
+    } else {
+        None
+    }
+}
 const PREWARM_SETTLE: std::time::Duration = std::time::Duration::from_secs(10);
 /// Bead parks each prepared panel after 2 s; a prepare while one still lives retires it.
 const PREWARM_SPACING: std::time::Duration = std::time::Duration::from_secs(3);
@@ -1635,6 +1648,7 @@ fn prewarm_panels(
     socket: PathBuf,
     session: std::sync::Arc<dyn bead::core::source::Source>,
     capabilities: Option<std::sync::Arc<dyn bead::core::source::Source>>,
+    control: Option<std::sync::Arc<dyn bead::wayland::ShellControl>>,
     budget: usize,
 ) {
     use bead::services::ipc::{Call, call};
@@ -1684,8 +1698,9 @@ fn prewarm_panels(
                         let ai = capabilities
                             .as_ref()
                             .is_some_and(|source| ai_installed(&source.snapshot()));
-                        if view == "chat" && !ai {
-                            eprintln!("PANEL_PREWARM skipped view=chat reason=no_ai");
+                        let allowed = control.as_ref().is_none_or(|c| c.panel_allowed(view));
+                        if let Some(reason) = prewarm_skip(view, allowed, ai) {
+                            eprintln!("PANEL_PREWARM skipped view={view} reason={reason}");
                         } else {
                             eprintln!("PANEL_PREWARM view={view}");
                             let _ = call_panel("prepare", vec![serde_json::json!(view)]);
@@ -1811,6 +1826,15 @@ mod prewarm_tests {
         ] {
             assert!(!ai_installed(&capabilities(true, data)));
         }
+        // A panel the prefs turn off (aiSidebarEnabled for the sidebar) is never prewarmed, AI or not.
+        assert_eq!(prewarm_skip("chat", true, true), None);
+        assert_eq!(prewarm_skip("chat", false, true), Some("disabled"));
+        assert_eq!(prewarm_skip("chat", true, false), Some("no_ai"));
+        assert_eq!(
+            prewarm_skip("dashboard-today", false, true),
+            Some("disabled")
+        );
+        assert_eq!(prewarm_skip("launcher", true, false), None);
         assert_eq!(
             step(13, Some(10), 1, &calm, true),
             Prewarm::Stop("panel_opened")

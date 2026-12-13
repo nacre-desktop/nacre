@@ -324,6 +324,8 @@ pub(crate) const WARM_CHAT_BYTES: usize = 16 * bead::core::cache::MIB;
 pub(crate) const WARM_SOURCE_BUDGET: usize = 100 * bead::core::cache::MIB;
 /// The host model a status dropdown hands its bar for "Open control centre" (the status kind).
 const CONTROL_OPEN: &str = "bar.control_open";
+/// `nacre close`'s model for the sidebar, which closes itself as on an outside press: unless pinned (rule 3).
+pub(crate) const CLOSE_UNPINNED: &str = "panel.close_unpinned";
 const WIDGET_HOVER_PREVIEW_RENEW: std::time::Duration = std::time::Duration::from_millis(1500);
 const WIDGET_HOVER_PREVIEW_DEDUPE: std::time::Duration = std::time::Duration::from_millis(1400);
 fn widget_floating_action(
@@ -6649,7 +6651,8 @@ impl SceneSource for Runtime {
             && let UiEvent::Model(values) = &event
             && let Some(bead::core::Value::Text(kind)) = values.get(CONTROL_OPEN)
         {
-            let events = crate::widgets::status_quick::open_control(kind, self.output.clone());
+            let events =
+                crate::widgets::status_quick::open_control(kind, self.output.clone(), true);
             if let (Some(events), Some(wakeup)) = (events, &self.wakeup) {
                 events.into_iter().for_each(|event| wakeup(event));
             }
@@ -6661,6 +6664,13 @@ impl SceneSource for Runtime {
             self.pending_panel_animation_duration = Some(duration);
             // Row 83 (3a): a sliding panel has the GPU to itself; the video wallpaper holds its frame.
             crate::wallpaper_motion::hold_for(duration);
+        }
+        if let UiEvent::Model(values) = &mut event
+            && values.remove(CLOSE_UNPINNED).is_some()
+            && self.outside_dismiss()
+            && let Some(wakeup) = &self.wakeup
+        {
+            wakeup(UiEvent::CompanionVisibility(false));
         }
         // The sidebar's running pulses wait for `panel.settled`: false from each visibility change until the
         // slide's hold ends (wakeup_at wakes the view then), so no pulse animates inside a sliding layer.
@@ -8201,7 +8211,7 @@ impl SceneSource for Runtime {
                 _ => None,
             }
             && let Some([select, model]) =
-                crate::widgets::status_quick::open_control(kind, self.output.clone())
+                crate::widgets::status_quick::open_control(kind, self.output.clone(), false)
         {
             self.actions.authorize(grant)?;
             let wakeup = self
@@ -9314,6 +9324,10 @@ impl SceneSource for Runtime {
                     !(id.starts_with("bead.edge.") || is_bar_widget_context(id))
                         || self.session.stores.get(id).is_some()
                 });
+                // A dropdown's "Open control centre" row always shows its tab, even the one on screen.
+                let row = values
+                    .remove(crate::widgets::status_quick::ROW_OPEN)
+                    .is_some();
                 if !self.dock_status.is_empty()
                     && (values.contains_key("cc.page") || values.contains_key("cc.detail"))
                 {
@@ -9322,7 +9336,9 @@ impl SceneSource for Runtime {
                     values.extend(Self::cleared_docked_secrets());
                     // 0280: the status icon of the section already on screen closes the panel
                     // (the bar cannot see the dock's page, so the second click is judged here).
-                    if self.session.stores.get("panel.open") == Some(&bead::core::Value::Bool(true))
+                    if !row
+                        && self.session.stores.get("panel.open")
+                            == Some(&bead::core::Value::Bool(true))
                         && same_dock_section(
                             (values.get("cc.page"), values.get("cc.detail")),
                             (
@@ -10027,7 +10043,15 @@ impl SceneSource for Runtime {
                             let close = || Box::new(UiEvent::CompanionVisibility(false));
                             wakeup(*close());
                             for view in self.groups.open() {
-                                let event = close();
+                                // The sidebar judges its own pin, as on an outside press (rule 3).
+                                let event = if view == "chat" {
+                                    Box::new(UiEvent::CompanionModel(BTreeMap::from([(
+                                        CLOSE_UNPINNED.into(),
+                                        bead::core::Value::Bool(true),
+                                    )])))
+                                } else {
+                                    close()
+                                };
                                 wakeup(UiEvent::CompanionView { view, event });
                             }
                             bead::services::ipc::Reply::ok(call.id, serde_json::Value::Null)

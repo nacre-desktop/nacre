@@ -5856,14 +5856,16 @@ mod panel_pairs {
                 desk.bead(a, false)?;
                 desk.bead(b, false)?;
                 assert!(desk.open_groups().is_empty() && !desk.popout, "{pair}");
-                // `nacre close` asks for every open panel, each by its own address.
+                // `nacre close` asks for every open panel, each by its own address. The sidebar gets it as a model
+                // and closes itself unless pinned (rule 3).
                 desk.bead(a, true)?;
                 desk.bead(b, true)?;
                 let mut closed: Vec<String> = desk
                     .key(("close", "", ("nacre", "close", &[])))?
                     .into_iter()
                     .map(|(view, kind)| {
-                        assert_eq!(kind, "close", "{pair}");
+                        let asked = if view == "chat" { "model" } else { "close" };
+                        assert_eq!(kind, asked, "{pair}");
                         view
                     })
                     .collect();
