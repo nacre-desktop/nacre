@@ -1017,12 +1017,14 @@ async fn notify(
 }
 
 /// The critical-battery countdown: when it ends, the next notice update (None once PowerOff was
-/// called: a single shot), the notice it keeps replacing and the threshold it names. Once logind
+/// called and not refused twice), the notice it keeps replacing and the threshold it names. Once logind
 /// accepted the power-off nothing cancels it.
 struct Countdown {
     deadline: Instant,
     tick: Option<Instant>,
     powering_off: bool,
+    /// A refused PowerOff is retried once; a charger cancels the retry like the countdown.
+    retried: bool,
     notice: u32,
     percent: u32,
     language: String,
@@ -1178,6 +1180,7 @@ pub async fn battery_alerts(
                 deadline: Instant::now() + timing.second * grace,
                 tick: Some(Instant::now()),
                 powering_off: false,
+                retried: false,
                 notice: 0,
                 percent,
                 messages: menu::translations(&paths, &language).unwrap_or(json!({})),
@@ -1207,7 +1210,6 @@ pub async fn battery_alerts(
         };
         let left = counting.deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
-            // A single shot: a failure is shown and logged, never retried.
             counting.tick = None;
             tracing::warn!(percent = counting.percent, "Critical battery: powering off");
             let error = match tokio::time::timeout(timing.watchdog, power_off(&system)).await {
@@ -1219,6 +1221,11 @@ pub async fn battery_alerts(
                 Err(_) => "timed out".into(),
             };
             tracing::error!(%error, "Critical battery: logind PowerOff failed");
+            if !std::mem::replace(&mut counting.retried, true) {
+                // One retry in 10 s (an inhibitor or session may have let go), then give up.
+                counting.deadline = Instant::now() + timing.second * 10;
+                counting.tick = Some(counting.deadline);
+            }
             let body = counting.text(
                 "battery.critical.failed",
                 "Battery at {percent}% — the shutdown failed. Plug in a charger or save your work now.",

@@ -305,7 +305,7 @@
  "settings.registry.power.hardware.alerts.label": "Battery alerts",
  "settings.registry.power.hardware.button.description": "Choose what a short power-button press does in this session.",
  "settings.registry.power.hardware.button.label": "Power button",
- "settings.registry.power.hardware.critical.description": "Warns with a countdown, then shuts down cleanly unless a charger is connected.",
+ "settings.registry.power.hardware.critical.description": "Warns with a countdown, then shuts down cleanly unless a charger is connected. When off, UPower's own 3 % power-off still applies.",
  "settings.registry.power.hardware.critical.label": "Critical battery shutdown",
  "settings.registry.power.hardware.criticalGrace.description": "Time to connect a charger before the shutdown.",
  "settings.registry.power.hardware.criticalGrace.label": "Countdown",

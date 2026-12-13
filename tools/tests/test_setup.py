@@ -2334,7 +2334,7 @@ class ArchPackageLayoutTests(unittest.TestCase):
             )
             self.assertEqual(
                 (base / "core" / upower).read_text(),
-                "[UPower]\nCriticalPowerAction=PowerOff\nPercentageLow=10\n"
+                "[UPower]\nCriticalPowerAction=PowerOff\n"
                 "PercentageCritical=5\nPercentageAction=3\n",
             )
             self.assertNotIn(Path("usr/bin/orient"), owned)

@@ -298,7 +298,7 @@ def stage(root, destination, component, build):
         upower.parent.mkdir(parents=True)
         upower.write_text(
             "[UPower]\nCriticalPowerAction=PowerOff\n"
-            "PercentageLow=10\nPercentageCritical=5\nPercentageAction=3\n"
+            "PercentageCritical=5\nPercentageAction=3\n"
         )
         upower.chmod(0o644)
         for source in (build / "fonts").glob("*.ttf"):

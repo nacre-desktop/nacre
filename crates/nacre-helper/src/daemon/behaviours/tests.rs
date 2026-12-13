@@ -1428,7 +1428,7 @@ async fn critical_battery_needs_a_battery_and_no_charger() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn a_failed_power_off_is_shown_and_never_retried() {
+async fn a_failed_power_off_is_shown_and_retried_once() {
     let alerts = Alerts::new(None, 0, true, 2, 5.0).await;
     let login1 = alerts.login1.object_server();
     login1
@@ -1443,12 +1443,38 @@ async fn a_failed_power_off_is_shown_and_never_retried() {
         .run_until(async {
             let task = alerts.start_with(Duration::from_millis(5));
             eventually(|| alerts.critical().last().is_some_and(|n| n.0 == failed)).await;
+            // The retry (10 countdown seconds) fails too; then it gives up.
+            eventually(|| alerts.power_offs().len() == 2).await;
             quiet().await;
-            assert_eq!(alerts.power_offs().len(), 1);
+            assert_eq!(alerts.power_offs(), [false, false]);
             assert_eq!(
                 alerts.critical().last().unwrap(),
                 &(failed.to_owned(), 2, 1)
             );
+            task.abort();
+        })
+        .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_charger_cancels_the_power_off_retry() {
+    let alerts = Alerts::new(None, 0, true, 2, 5.0).await;
+    let login1 = alerts.login1.object_server();
+    login1
+        .interface::<_, Login1>(LOGIN1.1)
+        .await
+        .unwrap()
+        .get_mut()
+        .await
+        .fail = true;
+    LocalSet::new()
+        .run_until(async {
+            // A 0.6 s grace period and a 0.1 s retry delay.
+            let task = alerts.start();
+            eventually(|| alerts.power_offs().len() == 1).await;
+            alerts.upower.set(false, 1, 5.0).await;
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            assert_eq!(alerts.power_offs().len(), 1, "no retry after a plug-in");
             task.abort();
         })
         .await;
