@@ -3,6 +3,7 @@
 import contextlib
 import importlib.util
 import io
+import json
 from pathlib import Path
 import re
 import shlex
@@ -21,16 +22,35 @@ with patch.object(sys, "path", [str(ARCH), *sys.path]):
 
 class VMGateTests(unittest.TestCase):
     def test_panel_state_names_the_open_view(self):
-        state = '{"target_open":true,"view":"dashboard-today","hidden":false}'
-        self.assertTrue(vm.panel_shows(state, "dashboard"))
-        self.assertFalse(vm.panel_shows(state, "control"))
-        self.assertFalse(vm.panel_shows(state, None))
-        # A closed panel keeps its last view's name.
-        closed = '{"target_open":false,"view":"control"}'
+        def state(is_open, launcher=False, dashboard=False, edge=""):
+            return json.dumps(
+                {
+                    "launcher": launcher,
+                    "dashboard": dashboard,
+                    "edgeMenu": edge,
+                    "bead": {"protocol": 1, "panelOpen": is_open},
+                }
+            )
+
+        dashboard = state(True, dashboard=True)
+        self.assertTrue(vm.panel_shows(dashboard, "dashboard"))
+        self.assertFalse(vm.panel_shows(dashboard, "control"))
+        self.assertFalse(vm.panel_shows(dashboard, None))
+        self.assertTrue(vm.panel_shows(state(True, launcher=True), "launcher"))
+        self.assertTrue(vm.panel_shows(state(True, edge="control"), "control"))
+        # nacrectl ui prints the reply as a JSON string of the JSON text.
+        self.assertTrue(vm.panel_shows(json.dumps(dashboard), "dashboard"))
+        closed = state(False)
         self.assertTrue(vm.panel_shows(closed, None))
         self.assertFalse(vm.panel_shows(closed, "control"))
-        for odd in ("", "null", "[]", '{"view":"control"}'):
-            with self.assertRaisesRegex(RuntimeError, "Unexpected bead.panel state"):
+        for odd in (
+            "",
+            "null",
+            "[]",
+            '{"launcher":false}',
+            "UI command is not in the route catalog",
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Unexpected nacre state"):
                 vm.panel_shows(odd, "control")
 
     def test_unrecorded_shell_state_is_a_product_leftover(self):

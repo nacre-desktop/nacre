@@ -220,15 +220,25 @@ def session_problems(journal, failed_user, failed_system, baseline, cores):
 
 
 def panel_shows(raw, want):
-    """Whether a `bead.panel state` reply has `want` open: a view id or one of its pages; None is no panel."""
+    """Whether a `nacre state` reply has `want` open (launcher, dashboard or an edge menu like control); None is no panel."""
     try:
         state = json.loads(raw)
-        is_open, view = state["target_open"], state.get("view") or ""
-    except (ValueError, TypeError, KeyError, AttributeError):
-        raise RuntimeError("Unexpected bead.panel state: " + raw) from None
+        # nacrectl ui prints the reply's JSON text as a JSON string.
+        if isinstance(state, str):
+            state = json.loads(state)
+        is_open = state["bead"]["panelOpen"]
+        view = (
+            "launcher"
+            if state["launcher"]
+            else "dashboard"
+            if state["dashboard"]
+            else state["edgeMenu"]
+        )
+    except (ValueError, TypeError, KeyError):
+        raise RuntimeError("Unexpected nacre state: " + raw) from None
     if want is None:
         return is_open is False
-    return is_open is True and (view == want or view.startswith(want + "-"))
+    return is_open is True and view == want
 
 
 def upgrade_source(value):
@@ -490,7 +500,7 @@ def main():
         def say(name, *words):
             print("REPORT launcher", name + ":", *words, flush=True)
 
-        state = "nacrectl ui bead.panel state"
+        state = "nacrectl ui nacre state"
 
         def panel(want):
             """Bead's panel state, given 10 s to show `want`, and whether it does."""
@@ -512,8 +522,8 @@ def main():
                 return
             keys("esc")
             if not panel(None)[0]:
-                say("harness", name, "stayed open after Escape; bead.panel close")
-                guest(ENVIRONMENT + "nacrectl ui bead.panel close")
+                say("harness", name, "stayed open after Escape; nacre close")
+                guest(ENVIRONMENT + "nacrectl ui nacre close")
             done, raw = panel(None)
             if not done:
                 raise RuntimeError(f"The {name} panel did not close: {raw}")
