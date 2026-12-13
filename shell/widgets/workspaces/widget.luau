@@ -223,7 +223,8 @@ return {id="workspaces",title="Workspaces",icon="view_carousel",category="bar",d
                     local fill=lit and (shaded and accent or ui.tint(accent,t.pearl_cream,on and .4 or .1)) or c.base
                     -- The numeral takes the ink that reads best on its pearl (one dark ink fell to 1:1 on light themes'
                     -- darker accents).
-                    local ink=ui.ink_on(shaded and pearl.ground(accent) or fill,t.pearl_dark,t.pearl_light)
+                    -- Flat fill (gradients off): the warm inks leave mid grounds near 4:1, so pure black or white (4.58 at worst).
+                    local ink=shaded and ui.ink_on(pearl.ground(accent),t.pearl_dark,t.pearl_light) or ui.ink_on(fill,{0,0,0,255},{255,255,255,255})
                     add(ui.Box{id="pearl",position="absolute",left=16-size/2,top=t.workspace_height/2-size/2,width=size,height=size,radius=size/2,fill=fill,
                         radial=shaded and pearl.tinted(accent,"orientMint") or nil})
                     local stroke=on and t.pearl_current_border or not lit and t.pearl_empty_border or 0

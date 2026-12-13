@@ -2209,12 +2209,11 @@ fn pearl_dark_ink_holds_4_5_on_every_palettes_accents() -> Result<()> {
         std::array::from_fn(|i| a[i] * (1. - t) + b[i] * t)
     };
     let tokens = std::fs::read_to_string(root().join("bar/tokens.luau"))?;
-    let dark = tokens
-        .split("pearl_dark={")
-        .nth(1)
-        .expect("pearl_dark token");
-    let ink: [f64; 3] = {
-        let n: Vec<f64> = dark
+    let token = |name: &str| -> [f64; 3] {
+        let n: Vec<f64> = tokens
+            .split(&format!("{name}={{"))
+            .nth(1)
+            .expect("pearl token")
             .split('}')
             .next()
             .unwrap()
@@ -2224,25 +2223,39 @@ fn pearl_dark_ink_holds_4_5_on_every_palettes_accents() -> Result<()> {
             .collect();
         [n[0], n[1], n[2]]
     };
+    let (ink, cream) = (token("pearl_dark"), token("pearl_cream"));
+    let ratio = |a: [f64; 3], b: [f64; 3]| {
+        let (a, b) = (lum(a), lum(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    };
     let body = [230., 222., 231.]; // bar/pearl.luau `ground`: the body's mid stop, pulled 40 % toward the accent
     let palettes: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
         root().join("../deps/orient/tests/orient-gallery/palettes.json"),
     )?)?;
-    let (mut worst, mut cases) = (f64::MAX, 0);
+    let (mut worst, mut worst_flat, mut cases) = (f64::MAX, f64::MAX, 0);
+    let mut worst_case = String::new();
     for (name, variants) in palettes.as_object().unwrap() {
         for (variant, doc) in variants.as_object().unwrap() {
             let c = |role: &str| hex(doc["colours"][role].as_str().unwrap());
             let (p, s, t) = (c("primaryVivid"), c("secondaryVivid"), c("tertiaryVivid"));
             for accent in [p, mix(p, s, 0.5), s, mix(s, t, 0.5), t] {
-                let (a, b) = (lum(mix(body, accent, 0.4)), lum(ink));
-                let ratio = (a.max(b) + 0.05) / (a.min(b) + 0.05);
-                assert!(ratio >= 4.5, "{name} {variant}: {ratio:.2}");
-                worst = worst.min(ratio);
+                let r = ratio(mix(body, accent, 0.4), ink);
+                assert!(r >= 4.5, "{name} {variant}: {r:.2}");
+                worst = worst.min(r);
+                // Gradients off: the flat fill (accent warmed toward cream, .4 current / .1 other), black or white.
+                for warm in [0.1, 0.4] {
+                    let ground = mix(accent, cream, warm);
+                    let flat = ratio(ground, [0.; 3]).max(ratio(ground, [255.; 3]));
+                    if flat < worst_flat {
+                        (worst_flat, worst_case) = (flat, format!("{name} {variant} flat {warm}"));
+                    }
+                }
                 cases += 1;
             }
         }
     }
-    println!("pearl_dark lowest {worst:.3} over {cases} accents");
+    println!("pearl_dark lowest {worst:.3}, flat {worst_flat:.3} over {cases} accents");
+    assert!(worst_flat >= 4.5, "{worst_case}: {worst_flat:.2}");
     assert!(cases >= 100, "palettes read: {cases}");
     Ok(())
 }
@@ -2884,6 +2897,11 @@ fn workspace_overflow_and_app_icons_share_a_vertical_centre_at_both_scales() -> 
 fn workspace_icon_cells_share_one_bar_pill_at_both_scales() -> Result<()> {
     for scale in [1., 1.5] {
         let mut values = super::initial_models()?;
+        // Icon mode is only reachable with icons configured (the prefs publish them); the thread hides then.
+        values.insert(
+            "bar.workspace.icons".into(),
+            Value::list(vec![serde_json::json!({"icon":"apps"})]),
+        );
         values.insert(
             "bead.workspaces".into(),
             Value::list(vec![

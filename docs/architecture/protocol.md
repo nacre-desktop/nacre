@@ -114,7 +114,7 @@ can be projected consistently, never exposed as an inconsistent snapshot.
 ```json
 {"t":"call","id":7,"m":"daemon.status","p":{},"timeout":1000}
 {"t":"ret","id":7,"ok":{"safe":false}}
-{"t":"call","id":"s1","m":"settings.set","p":{"store":"desktop","key":["frameSheen"],"value":false,"rev":4}}
+{"t":"call","id":"s1","m":"settings.set","p":{"store":"desktop","key":["frameRounding"],"value":30,"rev":4}}
 {"t":"ret","id":"s1","err":{"code":"stale_revision","message":"Store revision changed","retry":true}}
 ```
 

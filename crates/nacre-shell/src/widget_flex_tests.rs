@@ -486,8 +486,8 @@ fn bar_graphics_use_the_vivid_accent_and_text_keeps_primary() {
     std::fs::remove_file(&path).ok();
     let magenta = |c: &[u8; 4]| c[..3] == [255, 0, 255];
     let prims = &h.scene().primitives;
-    // The title trace is transient (width and alpha are 0 at rest), so it paints nothing here; its
-    // colour is the pearl's `pearl_accent`, covered by the pearl below.
+    // The title trace is a standing mint-lilac-rose image with no magenta of its own; the pearl's
+    // `pearl_accent` colour is checked below.
     // The active workspace pearl: a capsule edged (or filled) in the vivid accent.
     assert!(
         prims.iter().any(|p| matches!(p,

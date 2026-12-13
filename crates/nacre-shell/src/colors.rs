@@ -48,7 +48,7 @@ const MAX_THUMBS: usize = 40;
 const MAX_ASSETS: usize = 64;
 const MAX_ERROR: usize = 240;
 /// Roles the miniature desktop draws; the view receives only these.
-const CARD_ROLES: [&str; 21] = [
+const CARD_ROLES: [&str; 22] = [
     "frame",
     "outline",
     "primary",
@@ -70,6 +70,7 @@ const CARD_ROLES: [&str; 21] = [
     "secondaryVivid",
     "tertiaryVivid",
     "onPrimaryVivid",
+    "error",
 ];
 /// The three overridable roles, named by their job in the bar (D13): role, name, job, lock label.
 const ACCENTS: [(&str, &str, &str, &str); 3] = [

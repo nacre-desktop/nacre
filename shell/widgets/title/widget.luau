@@ -58,7 +58,9 @@ end
 -- share of the row).
 local function trace()
     return ui.Row{id="title-trace-row",position="absolute",left=0,right=0,top=header-t.title_trace_inset-t.title_trace_height-(header-t.title_height)/2,height=t.title_trace_height,justify="center",padding_left=t.title_icon+t.title_gap,visible=ui.bind("bead.desktop.titlevisible"),
-        ui.Image{id="title-trace",width=t.title_trace_width,height=t.title_trace_height,shrink=0,path="bar/assets/title-trace.themed.svg"}}
+        -- Gradients off: a flat ink line, like the thread and the pearls.
+        kit.tokens.gradients and ui.Image{id="title-trace",width=t.title_trace_width,height=t.title_trace_height,shrink=0,path="bar/assets/title-trace.themed.svg"}
+            or ui.Box{id="title-trace",width=t.title_trace_width,height=t.title_trace_height,radius=t.title_trace_height/2,shrink=0,fill=ui.alpha(t.title_ink,.45)}}
 end
 local function active_app()
     local title_app=ui.resolve_for_check(ui.bind("bead.title.app_id"))
