@@ -223,7 +223,7 @@ fn views(mut call: Call) -> Result<Call, Reply> {
             }
         };
         call.target = "bead.panel".into();
-        call.args = vec![Value::String(view)];
+        call.args = form_args(&view);
         return Ok(call);
     }
     if call.target == "nacre"
@@ -543,7 +543,14 @@ fn map_pearls(mut call: Call) -> Result<Call, Reply> {
         "detach" => {
             let gate = crate::shell_control::live();
             let groups = gate.map(|gate| gate.groups()).unwrap_or_default();
-            detach(crate::app::focused_panel_app(), &groups)
+            match detach(crate::app::focused_panel_app(), &groups) {
+                // niri floats the window before the dock (`app::dock_window`).
+                ("dock", Some(view)) => {
+                    crate::app::dock_window(view);
+                    return Err(Reply::ok(id, Value::Null));
+                }
+                (method, view) => (method, view.as_deref().map_or_else(Vec::new, form_args)),
+            }
         }
         "state" => ("pearls", vec![]),
         "close" if call.args.first().and_then(Value::as_str) == Some("all") => {
@@ -601,14 +608,19 @@ fn map_pearls(mut call: Call) -> Result<Call, Reply> {
 /// Super+Ctrl+D (`pearls detach`, D1 section 6) acts on what is in front: the focused panel app's window docks, else
 /// the newest docked app group becomes its window, else the open popout detaches into a pearl as before.
 /// shortcut: the newest docked open stands in for the focused panel; use Bead's own focus top once form-toggle has one.
-fn detach(window: Option<&str>, groups: &crate::popouts::Groups) -> (&'static str, Vec<Value>) {
+fn detach(window: Option<&str>, groups: &crate::popouts::Groups) -> (&'static str, Option<String>) {
     match window.and_then(|app| groups.last(app)) {
-        Some(view) => ("dock", vec![Value::String(view)]),
+        Some(view) => ("dock", Some(view)),
         None => match groups.newest_docked() {
-            Some(view) => ("form-toggle", vec![Value::String(view)]),
-            None => ("detach", vec![]),
+            Some(view) => ("form-toggle", Some(view)),
+            None => ("detach", None),
         },
     }
+}
+/// A window or dock call's args for `view`.
+fn form_args(view: &str) -> Vec<Value> {
+    let args = crate::popouts::form_args(view).into_iter();
+    args.map(Value::String).collect()
 }
 /// D1 section 3.3: a key, lip or launcher entry of a panel app that is a window focuses that window (Bead leaves a
 /// window as it is).
@@ -745,9 +757,9 @@ mod tests {
     /// else the popout's pearl as before (with no shell state, as here, that one).
     #[test]
     fn the_detach_key_docks_the_focused_window_else_detaches_the_newest_docked_panel() {
-        let view = |view: &str| vec![Value::String(view.into())];
+        let view = |view: &str| Some(view.to_owned());
         let groups = crate::popouts::Groups::default();
-        assert_eq!(detach(None, &groups), ("detach", vec![]));
+        assert_eq!(detach(None, &groups), ("detach", None));
         groups.set("control", true);
         groups.set("dashboard-today", true);
         assert_eq!(

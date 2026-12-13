@@ -97,6 +97,24 @@ pub(crate) fn window_form(view: &str) -> Option<bead::wayland::WindowForm> {
 }
 /// How long a niri lift keeps the docked layer over its window once the window has drawn (D1 Addendum E.1).
 pub(crate) const LIFT_SETTLE: std::time::Duration = std::time::Duration::from_millis(150);
+/// D1 Addendum E: niri's window rules float a panel app's window at its docked rect, so a detach lifts in place and
+/// the window then glides into the tiling. Hyprland has no such rule (fallback A: Slide).
+pub(crate) fn niri() -> bool {
+    std::env::var("NACRE_COMPOSITOR").as_deref() == Ok("niri")
+        || std::env::var_os("NIRI_SOCKET").is_some()
+}
+/// A niri lift: with the frame, the docked panel sits where niri's rule floats its window.
+pub(crate) fn lifts() -> bool {
+    niri() && crate::placement::Frame::current().bordered
+}
+/// The args of a `bead.panel window|dock|form-toggle` call for `view`: without the frame niri's card is inset (13/8
+/// px) from where the rule floats the window, so it slides; a Super-drag still lifts.
+/// shortcut: no runtime niri include with those offsets (nothing rewrites it when the border changes); add one, rewritten
+/// on a border change, if the owner wants the lift without the frame.
+pub(crate) fn form_args(view: &str) -> Vec<String> {
+    let slide = (niri() && !lifts()).then(|| "slide".to_owned());
+    std::iter::once(view.to_owned()).chain(slide).collect()
+}
 /// One app's group: the view it shows (or showed last), whether it is open, whether as its window, and when it last
 /// opened docked.
 #[derive(Clone)]

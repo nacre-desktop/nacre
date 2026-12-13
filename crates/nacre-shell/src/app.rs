@@ -23,7 +23,7 @@ use std::{
     path::{Path, PathBuf},
     process::Stdio,
     sync::{Arc, OnceLock},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 /// Apps the shell can start. A third-party app adds a branch to [`run`] and a route in
@@ -673,18 +673,95 @@ pub(crate) fn focused_panel_app() -> Option<&'static str> {
     let mut apps = ["dashboard", "control", "chat", "bottom"].into_iter();
     apps.find(|app| crate::popouts::window_app_id(app) == focused.app_id)
 }
-/// `bead.panel <method> <args>` on the shell's own socket, from a thread of its own: a view's host action must not
-/// wait on the loop that answers it.
-pub(crate) fn panel(method: &'static str, args: Vec<String>) {
-    let call = move || {
-        let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        if !shell_call("bead.panel", method, &args) {
-            eprintln!("PANEL_FORM_ERROR method={method} args={args:?}");
-        }
-    };
+/// `bead.panel <method> <view>` (its form args) on the shell's own socket.
+fn panel_call(method: &str, view: &str) {
+    let args = crate::popouts::form_args(view);
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    if !shell_call("bead.panel", method, &args) {
+        eprintln!("PANEL_FORM_ERROR method={method} args={args:?}");
+    }
+}
+/// `bead.panel <method> <view>` from a thread of its own: a view's host action must not wait on the loop that
+/// answers it.
+pub(crate) fn panel(method: &'static str, view: String) {
+    let call = move || panel_call(method, &view);
     let _ = std::thread::Builder::new()
         .name("panel-form".into())
         .spawn(call);
+}
+/// How long a lifted window may take to show in niri's list, how often to look, and how long a dock waits for the
+/// floated window to reach its docked rect.
+const TILE_WAIT: Duration = Duration::from_secs(2);
+const TILE_POLL: Duration = Duration::from_millis(16);
+const DOCK_FLOAT: Duration = Duration::from_millis(300);
+/// A panel app's window that is floating: a lift's, which glides into the tiling.
+fn tile_target<'a>(
+    windows: &'a [bead::backends::Window],
+    app_id: &str,
+) -> Option<&'a bead::backends::Id> {
+    let lifted = |w: &&bead::backends::Window| w.app_id == app_id && w.floating;
+    windows.iter().find(lifted).map(|w| &w.id)
+}
+/// D1 Addendum E.1, the glide: the window a detach lifted (floating at the docked rect) moves into the tiling once
+/// the docked layer has settled over it, and niri animates it into a column. niri only.
+/// shortcut: niri listing the window stands in for its first presented frame; if Platform sees it tile early, Bead's
+/// own event for that frame replaces the poll.
+pub(crate) fn tile_when_settled(app_id: &'static str) {
+    use bead::backends::{Action, Backend};
+    let Some(backend) = BACKEND.get().cloned() else {
+        return;
+    };
+    let glide = move || {
+        let start = Instant::now();
+        let window = loop {
+            if let Some(window) = tile_target(&backend.snapshot().windows, app_id) {
+                break window.clone();
+            }
+            if start.elapsed() > TILE_WAIT {
+                return;
+            }
+            std::thread::sleep(TILE_POLL);
+        };
+        std::thread::sleep(crate::popouts::LIFT_SETTLE + Duration::from_millis(50));
+        let tile = Action::SetFloating {
+            window,
+            floating: false,
+        };
+        if let Err(error) = backend.action(tile) {
+            eprintln!("PANEL_TILE_ERROR app_id={app_id} {error}");
+        }
+    };
+    let _ = std::thread::Builder::new()
+        .name("panel-tile".into())
+        .spawn(glide);
+}
+/// Docks `view`'s window (D1 Addendum E.1, the mirror of the lift): on niri with the frame, the window floats first
+/// and the docked layer maps over it; elsewhere it docks at once with its slide.
+pub(crate) fn dock_window(view: String) {
+    use bead::backends::{Action, Backend};
+    let app_id = crate::popouts::panel_app(&view).map(crate::popouts::window_app_id);
+    let backend = BACKEND.get().cloned().filter(|_| crate::popouts::lifts());
+    let dock = move || {
+        let window = |backend: &crate::backends::Native, app_id| {
+            app_window(&backend.snapshot().windows, app_id).cloned()
+        };
+        if let (Some(backend), Some(app_id)) = (backend, app_id)
+            && let Some(window) = window(&backend, app_id)
+        {
+            let float = Action::SetFloating {
+                window,
+                floating: true,
+            };
+            match backend.action(float) {
+                Ok(()) => std::thread::sleep(DOCK_FLOAT),
+                Err(error) => eprintln!("PANEL_FLOAT_ERROR app_id={app_id} {error}"),
+            }
+        }
+        panel_call("dock", &view);
+    };
+    let _ = std::thread::Builder::new()
+        .name("panel-dock".into())
+        .spawn(dock);
 }
 
 /// The app process: `cli` is everything after `--app`.
@@ -1034,6 +1111,17 @@ mod tests {
             Some("b")
         );
         assert_eq!(app_window(&windows, "nacre-settings"), None);
+        // The glide tiles a lifted panel-app window: its own, and only while it floats.
+        let mut lifted = window("c", "nacre-control-centre");
+        lifted.floating = true;
+        let mut other = window("d", "nacre-chat");
+        other.floating = true;
+        let tiled = window("e", "nacre-dashboard");
+        let windows = [tiled, other, lifted];
+        let target = |app_id| tile_target(&windows, app_id).map(|id| id.0.as_str());
+        assert_eq!(target("nacre-control-centre"), Some("c"));
+        assert_eq!(target("nacre-dashboard"), None);
+        assert_eq!(target("nacre-launcher"), None);
     }
     #[test]
     fn widgets_private_relay_uses_the_app_mode_name() {

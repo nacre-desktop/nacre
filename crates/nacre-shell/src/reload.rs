@@ -8580,14 +8580,13 @@ impl SceneSource for Runtime {
                 || matches!(&event, UiEvent::Command { command, .. } if command == "enter"))
         {
             self.actions.authorize(name)?;
-            let method = if name == "view.dock" {
-                "dock"
-            } else {
-                "window"
-            };
             let groups = crate::shell_control::live().map(|gate| gate.groups());
             if let Some(view) = self.form_app.and_then(|app| groups?.last(app)) {
-                crate::app::panel(method, vec![view]);
+                if name == "view.dock" {
+                    crate::app::dock_window(view);
+                } else {
+                    crate::app::panel("window", view);
+                }
             }
             return self.finish_scene(None);
         }
@@ -10535,10 +10534,17 @@ impl SceneSource for Runtime {
                 }
             }
             UiEvent::PanelNavigated(_) => None,
-            // B0521: a group became its window or docked again. A window holds back no toasts.
+            // B0521: a group became its window or docked again. A window holds back no toasts. On niri the window
+            // floats where its rule puts it, then glides into the tiling (D1 Addendum E.1).
             UiEvent::PanelForm { view, window } => {
                 self.groups.set_window(&view, window);
                 self.notice_panels();
+                if let Some(app) = crate::popouts::panel_app(&view)
+                    && window
+                    && crate::popouts::niri()
+                {
+                    crate::app::tile_when_settled(crate::popouts::window_app_id(app));
+                }
                 None
             }
             UiEvent::PanelSelected(view) => {

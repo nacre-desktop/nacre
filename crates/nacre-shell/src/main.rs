@@ -616,10 +616,7 @@ fn start(
     let gate = shell_control::Gate::new();
     gate.publish_live();
     let groups = gate.groups();
-    let niri_session = std::env::var("NACRE_COMPOSITOR").as_deref() == Ok("niri")
-        || std::env::var_os("NIRI_SOCKET").is_some();
-    // D1 Addendum E: niri's window rules float a panel app's window at its docked rect, so a detach lifts in place;
-    // Hyprland keeps Bead's Slide (fallback A).
+    let niri_session = popouts::niri();
     if niri_session {
         options.form_style = bead::wayland::FormStyle::Lift {
             settle: popouts::LIFT_SETTLE,
