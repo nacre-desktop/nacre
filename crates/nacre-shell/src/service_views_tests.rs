@@ -2189,6 +2189,64 @@ fn workspace_numerals_read_on_their_pearls_in_a_light_theme() -> Result<()> {
     Ok(())
 }
 
+/// The numeral ink `pearl_dark` keeps 4.5:1 (small text) on the pearl ground of every accent the workspace row
+/// blends (primary, secondary, tertiary and the two midpoints), in every shipped Orient palette, light and dark.
+#[test]
+fn pearl_dark_ink_holds_4_5_on_every_palettes_accents() -> Result<()> {
+    let lin = |v: f64| {
+        let v = v / 255.;
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let lum = |c: [f64; 3]| 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
+    let hex = |s: &str| -> [f64; 3] {
+        std::array::from_fn(|i| f64::from(u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()))
+    };
+    let mix = |a: [f64; 3], b: [f64; 3], t: f64| -> [f64; 3] {
+        std::array::from_fn(|i| a[i] * (1. - t) + b[i] * t)
+    };
+    let tokens = std::fs::read_to_string(root().join("bar/tokens.luau"))?;
+    let dark = tokens
+        .split("pearl_dark={")
+        .nth(1)
+        .expect("pearl_dark token");
+    let ink: [f64; 3] = {
+        let n: Vec<f64> = dark
+            .split('}')
+            .next()
+            .unwrap()
+            .split(',')
+            .take(3)
+            .map(|v| v.trim().parse().unwrap())
+            .collect();
+        [n[0], n[1], n[2]]
+    };
+    let body = [230., 222., 231.]; // bar/pearl.luau `ground`: the body's mid stop, pulled 40 % toward the accent
+    let palettes: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
+        root().join("../deps/orient/tests/orient-gallery/palettes.json"),
+    )?)?;
+    let (mut worst, mut cases) = (f64::MAX, 0);
+    for (name, variants) in palettes.as_object().unwrap() {
+        for (variant, doc) in variants.as_object().unwrap() {
+            let c = |role: &str| hex(doc["colours"][role].as_str().unwrap());
+            let (p, s, t) = (c("primaryVivid"), c("secondaryVivid"), c("tertiaryVivid"));
+            for accent in [p, mix(p, s, 0.5), s, mix(s, t, 0.5), t] {
+                let (a, b) = (lum(mix(body, accent, 0.4)), lum(ink));
+                let ratio = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+                assert!(ratio >= 4.5, "{name} {variant}: {ratio:.2}");
+                worst = worst.min(ratio);
+                cases += 1;
+            }
+        }
+    }
+    println!("pearl_dark lowest {worst:.3} over {cases} accents");
+    assert!(cases >= 100, "palettes read: {cases}");
+    Ok(())
+}
+
 /// Owner bug 2026-11-24: a measured wallpaper with a fully dark or bright cell (0.0, 1.0) in
 /// bead.desktop.wallpaper.luma made every bar action fail ("Rust-owned and read-only to actions":
 /// Luau hands 0.0 back as 0), so a press-drag on any bar item blanked the bar. Bead B0393 compares
