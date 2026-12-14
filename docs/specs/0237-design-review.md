@@ -29,7 +29,8 @@ needs data. Sizes and colours come from `shell/bar/tokens.luau` and palette role
   `error` glyph on hover, so the bar has no permanent red. `widgets/default.luau` places it after
   the status modules. Since panel-apps D.1 (2026-12-11) the status buttons are separate modules
   the bar draws in shared pills; `widgets.rs` splits a saved layout's stock pill on load and puts
-  a power child it held after them.
+  a power child it held after them. A status click opens the control centre on that icon's
+  section (owner 2026-12-14; D.1's quick dropdowns are no longer reachable from a click).
 - Icon family (Rust `reload/bar_daemon.rs`, `desktop.rs`): battery `battery_android_bolt`
   (charging) / `battery_android_alert` (<= 20 %, percent shown) / `battery_android_0` (<= 8 %,
   percent shown) / `battery_android_full` / `battery_unknown` (unavailable); network

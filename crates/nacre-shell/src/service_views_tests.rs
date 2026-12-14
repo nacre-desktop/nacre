@@ -696,12 +696,13 @@ fn real_bar_calendar_action_enqueues_a_view_and_audio_scroll_does_not_toggle_it(
     );
     runtime.stage(UiEvent::Release)?;
     runtime.commit();
-    // D.1 (owner 2026-12-11): a status click opens its own dropdown under the button.
+    // Owner 2026-12-14: a status click opens its section of the control centre.
     let received = events.lock().unwrap();
     assert!(
         matches!(received.as_slice(),
-            [UiEvent::CompanionSelect { view, toggle:false, center:Some(center), .. }]
-                if view == "notifications" && *center == notification_anchor),
+            [UiEvent::CompanionSelect { view, toggle:false, center:None, .. }, UiEvent::CompanionView { view: target, event }]
+                if view == "control" && target == "control" && matches!(&**event,
+                    UiEvent::CompanionModel(model) if model.get("cc.detail") == Some(&Value::Text("alerts".into())))),
         "{received:?} at {notification_anchor}"
     );
     drop(received);
@@ -3740,18 +3741,19 @@ fn status_pill_click_routes_switch_escape_and_reopen() -> Result<()> {
     }
     runtime.stage(UiEvent::Release)?;
     runtime.commit();
-    // D.1 (owner 2026-12-11): each status click opens its own dropdown under its button, the one
-    // popout of the moment; nothing else is closed or opened.
-    let drops = |view: &str, center: f32| {
+    // Owner 2026-12-14: each status click opens that section of the control centre (the second
+    // click on the section on screen closes it, judged in the panel: 0280).
+    let opens = |page: &str| {
         let events = events.lock().unwrap();
         assert!(
             matches!(events.as_slice(),
-                [UiEvent::CompanionSelect { view: opened, toggle:false, center:Some(at), .. }]
-                    if opened == view && *at == center),
-            "{view}: {events:?}"
+                [UiEvent::CompanionSelect { view, toggle:false, center:None, .. }, UiEvent::CompanionView { view: target, event }]
+                    if view == "control" && target == "control" && matches!(&**event,
+                        UiEvent::CompanionModel(model) if model.get("cc.detail") == Some(&Value::Text(page.into())))),
+            "{page}: {events:?}"
         );
     };
-    drops("network", network.0);
+    opens("connect");
     events.lock().unwrap().clear();
     runtime.stage(UiEvent::Click {
         x: bluetooth.0,
@@ -3767,16 +3769,7 @@ fn status_pill_click_routes_switch_escape_and_reopen() -> Result<()> {
     }
     runtime.stage(UiEvent::Release)?;
     runtime.commit();
-    drops("bluetooth", bluetooth.0);
-    events.lock().unwrap().clear();
-    runtime.stage(UiEvent::Command {
-        command: "escape".into(),
-        shift: false,
-    })?;
-    assert!(matches!(
-        events.lock().unwrap().as_slice(),
-        [UiEvent::CompanionVisibility(false)]
-    ));
+    opens("bluetooth");
     events.lock().unwrap().clear();
     runtime.stage(UiEvent::Click {
         x: network.0,
@@ -3785,13 +3778,8 @@ fn status_pill_click_routes_switch_escape_and_reopen() -> Result<()> {
     runtime.commit();
     runtime.stage(UiEvent::Release)?;
     runtime.commit();
-    drops("network", network.0);
-    // The power button still opens the control centre's Session page (with the dropdown closed:
-    // a click outside an open dropdown only closes it).
-    runtime.stage(UiEvent::Command {
-        command: "escape".into(),
-        shift: false,
-    })?;
+    opens("connect");
+    // The power button opens the Session page of the same panel.
     events.lock().unwrap().clear();
     runtime.stage(UiEvent::Click {
         x: power.0,

@@ -125,9 +125,8 @@ pearl.
 
 Hover a bar status icon or the clock for a dropdown after 350 ms. Status
 summaries are small, read-only panels anchored beneath the triggering icon.
-Clicking an icon, including while its summary is showing, opens its own quick
-dropdown under it; the Wi-Fi, Bluetooth, power and sound dropdowns end in **Open
-control centre**, which opens the control center on the matching tab. Each status
+Clicking an icon, including while its summary is showing, opens the control
+center on the matching tab; a second click on it closes the control center. Each status
 icon is its own bar module: order them in **Settings → Top bar**. The calendar keeps its month
 controls. Clicking the clock opens Calendar in the shared control surface, with month navigation, day selection, Today and the configured agenda. Status hover
 highlights fill their segment of the shared pill, following its rounded ends.

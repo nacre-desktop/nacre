@@ -215,11 +215,20 @@ pub fn dropdown_view(argument: &Value) -> Option<&str> {
         _ => None,
     }
 }
-/// The docked control panel page a bar click opens, if it has one: only the power button's Session
-/// page. The status icons open their own quick dropdowns (panel-apps D.1, owner 2026-12-11), whose
-/// "Open control centre" row routes on (`status_quick`).
+/// The control centre section a bar click opens, if it has one: each status icon's own (owner
+/// 2026-12-14, back from the quick dropdowns of panel-apps D.1) and the power button's Session page.
+/// `status_quick::open_control` maps the kind to the tab.
 pub fn control_page(kind: &str) -> Option<&'static str> {
-    (kind == "session").then_some("session")
+    match kind {
+        "network" => Some("network"),
+        "bluetooth" => Some("bluetooth"),
+        "audio" | "sound" => Some("audio"),
+        "battery" => Some("battery"),
+        "notifications" => Some("notifications"),
+        "updates" => Some("updates"),
+        "session" => Some("session"),
+        _ => None,
+    }
 }
 pub fn dropdown_hover(argument: &Value) -> bool {
     match argument {
