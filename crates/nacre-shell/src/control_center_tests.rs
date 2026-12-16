@@ -1200,8 +1200,7 @@ fn base() -> BTreeMap<String, Value> {
         .collect();
     out.insert("cc.src".into(), Value::list(armed));
     out.insert("cc.writable".into(), Value::Bool(true));
-    // The dock's height on a 1920 x 1200 output (`Frame::side_height`, the docked chat's).
-    out.insert("cc.max_height".into(), Value::Number(810.));
+    out.insert("cc.max_height".into(), Value::Number(640.));
     out.insert(
         "cc.saved".into(),
         ids(vec![
@@ -1232,7 +1231,7 @@ fn harness(mut out: BTreeMap<String, Value>, page: &str, scale: f32) -> bead_tes
         out,
         bead_test::Config {
             width,
-            height: 874,
+            height: 704,
             scale,
         },
     )
@@ -1299,7 +1298,7 @@ fn an_on_chip_fills_with_the_vivid_accent() -> bead_test::Result<()> {
         out,
         bead_test::Config {
             width: 544,
-            height: 874,
+            height: 704,
             scale: 1.,
         },
     );
@@ -1332,11 +1331,11 @@ fn control_center_pages_match_goldens() -> bead_test::Result<()> {
                 // Tiles whose source is published are live; the others are dimmed and inert.
                 "home" => {
                     assert!(ids.iter().any(|i| i.contains("tile-volume")), "{ids:?}");
-                    assert!(ids.iter().any(|i| i.contains("quick-network")));
+                    assert!(ids.iter().any(|i| i.contains("tile-clipboard")));
                     // An unavailable tile is drawn dimmed (as in the QML), under a veil, and inert.
                 }
                 "edit" => assert!(ids.iter().any(|i| i.contains(".slot-1"))),
-                "catalog" => assert!(ids.iter().any(|i| i.contains("add-airplane"))),
+                "catalog" => assert!(ids.iter().any(|i| i.contains("add-notifications"))),
                 _ => assert!(ids.iter().any(|i| i.contains("notices-dnd"))),
             }
             let icons = crate::icon_centre_tests::assert_buttons(&h, scale, false)?;
@@ -1349,88 +1348,10 @@ fn control_center_pages_match_goldens() -> bead_test::Result<()> {
     Ok(())
 }
 
-/// The redesign: each tab on the host's real projection, dark and light, at the narrowest, the laptop's and the
-/// widest `side` width.
-#[tokio::test(flavor = "current_thread")]
-async fn every_tab_matches_goldens_dark_and_light_at_three_widths() -> bead_test::Result<()> {
-    use bead::wayland::{SceneSource, UiEvent};
-    let mut methods = ALL.to_vec();
-    methods.push("power.set_profile");
-    let lab = lab(&methods).await;
-    let control = control_for(&lab).await;
-    let palette_path = root().join("palette.json");
-    let colors = bead::render::Palette::read(&palette_path)?;
-    let cold = crate::sound::fallback(colors.get("surface")?);
-    let session = bead::ui::Session::new(
-        root(),
-        "control/main.luau".into(),
-        palette_path,
-        colors,
-        cold,
-    );
-    let mut runtime = crate::reload::Runtime::new(session)
-        .with_control_center(control)?
-        .with_docked_details(lab.client.clone())?;
-    runtime.isolate_state(&lab.dir.join("tab-goldens"));
-    runtime.services(Box::new(|_| {}));
-    // The laptop's 1920 x 1200 logical output: the host projects the dock's 810 px height.
-    runtime.viewport(1920, 1200);
-    runtime.stage(UiEvent::Reload)?;
-    runtime.commit();
-    // A route to a tab id (what "Open control centre" rows send) projects that tab's status page data.
-    // (Connect last: a route to the section already on screen closes the panel.)
-    for (tab, data) in [
-        ("sound", true),
-        ("system", true),
-        ("alerts", false),
-        ("connect", true),
-    ] {
-        runtime.stage(UiEvent::Model(BTreeMap::from([
-            ("cc.page".into(), Value::Text("detail".into())),
-            ("cc.detail".into(), Value::Text(tab.into())),
-        ])))?;
-        runtime.commit();
-        assert_eq!(
-            runtime.active_status().is_some(),
-            data,
-            "{tab}: status page"
-        );
-        for (mode, palette) in [
-            ("dark", "palette.json"),
-            ("light", "tests/fixtures/palette-light.json"),
-        ] {
-            for width in [380_f32, 458., 520.] {
-                let mut out = runtime.session.stores.values().clone();
-                out.insert("cc.page".into(), Value::Text("detail".into()));
-                out.insert("cc.updates".into(), Value::Number(3.));
-                out.insert("view.width".into(), Value::Number(f64::from(width)));
-                let mut h = Harness::load(
-                    &root(),
-                    Path::new("control/main.luau"),
-                    &root().join(palette),
-                    out,
-                    bead_test::Config {
-                        width: 584,
-                        height: 874,
-                        scale: 1.,
-                    },
-                )?;
-                let ids = node_ids(&h);
-                assert!(ids.iter().any(|i| i.contains("tab-strip")), "{ids:?}");
-                let panel = h.session.paint_bounds("control-center").unwrap();
-                assert_eq!((panel.w, panel.h), (width, 810.), "{tab}");
-                golden(&format!("tab-{tab}-{mode}-{width}"), &mut h, 1.)?;
-            }
-        }
-    }
-    drop(runtime);
-    drop(lab);
-    Ok(())
-}
-
-/// Every route reaches its tab: a tab button, a status route's detail page and the tab ids themselves.
+/// Every route reaches its page: a status route's detail page opens that page's body, an unknown id or a tab name of
+/// the old compact card shows the overview, and the overview's rows open their pages.
 #[test]
-fn routes_select_their_tab_and_the_overview_shows_connect() -> bead_test::Result<()> {
+fn routes_select_their_page_and_the_overview_lists_its_sections() -> bead_test::Result<()> {
     let body = |detail: &str| {
         let mut out = base();
         out.insert("cc.detail".into(), Value::Text(detail.into()));
@@ -1438,85 +1359,108 @@ fn routes_select_their_tab_and_the_overview_shows_connect() -> bead_test::Result
         node_ids(&harness(out, page, 1.).unwrap())
     };
     for (detail, marker) in [
-        ("", "kinds"),
-        ("network", "kinds"),
-        ("bluetooth", "kinds"),
-        ("connect", "kinds"),
-        ("audio", "tile-appearance"),
-        ("sound", "tile-appearance"),
-        ("battery", "tool-clipboard"),
-        ("system", "tool-clipboard"),
+        ("", "tile-network"),
+        ("network", "detail.header.back"),
+        ("bluetooth", "detail.header.back"),
+        ("audio", "detail.header.back"),
+        ("battery", "detail.header.back"),
         ("notifications", "history-scroll"),
-        ("alerts", "history-scroll"),
+        ("updates", "updates-check"),
+        ("connect", "tile-network"),
+        ("alerts", "tile-network"),
     ] {
         assert!(
             body(detail).iter().any(|i| i.contains(marker)),
             "{detail:?} shows {marker}"
         );
     }
-    let mut h = harness(base(), "home", 1.)?;
-    for (tab, page) in [
-        ("connect", "network"),
-        ("sound", "audio"),
-        ("system", "battery"),
-        ("alerts", "notifications"),
-    ] {
-        let (x, y) = centre(&h, &format!("tabs.tab-{tab}"));
-        h.script([Input::Click { x, y }, Input::Release])?;
-        assert_eq!(
-            h.session.stores.get("cc.detail"),
-            Some(&Value::Text(page.into())),
-            "{tab}"
-        );
+    // The overview is one page: no tab strip, no quick row.
+    let ids = body("");
+    for gone in ["tab-strip", "quick-network", "body-scroll"] {
+        assert!(!ids.iter().any(|i| i.contains(gone)), "{gone}");
     }
-    // The Connect tab's switch moves between Wi-Fi and Bluetooth without leaving the tab.
-    let (x, y) = centre(&h, "tabs.tab-connect");
-    h.script([Input::Click { x, y }, Input::Release])?;
-    let (x, y) = centre(&h, "kind.option-2");
-    h.script([Input::Click { x, y }, Input::Release])?;
-    assert_eq!(
-        h.session.stores.get("cc.detail"),
-        Some(&Value::Text("bluetooth".into()))
-    );
+    for section in [
+        "tile-network",
+        "tile-volume",
+        "tile-battery",
+        "tile-clipboard",
+        "notices",
+    ] {
+        assert!(ids.iter().any(|i| i.contains(section)), "{section}");
+    }
     Ok(())
 }
 
-/// Back from Edit, Updates and Session returns to the tab they came from, not always to Connect.
+/// An order saved by the compact tabbed card lists toggles only: the overview still loads it and shows each of them
+/// in its section, and the tiles it does not list stay in the catalog.
 #[test]
-fn back_returns_to_the_originating_tab() -> bead_test::Result<()> {
-    let back = |detail: &str, back_tab: &str, page: &str| -> bead_test::Result<(Value, Value)> {
+fn a_saved_order_from_the_tabbed_card_still_loads_and_hides_no_tile() -> bead_test::Result<()> {
+    let mut out = base();
+    out.insert(
+        "cc.saved".into(),
+        ids(vec![
+            "dnd",
+            "network",
+            "bluetooth",
+            "airplane",
+            "battery",
+            "awake",
+        ]),
+    );
+    let h = harness(out.clone(), "home", 1.)?;
+    let present = node_ids(&h);
+    for tile in [
+        "dnd",
+        "network",
+        "bluetooth",
+        "airplane",
+        "battery",
+        "awake",
+    ] {
+        assert!(
+            present.iter().any(|i| i.contains(&format!("tile-{tile}"))),
+            "{tile} in {present:?}"
+        );
+    }
+    let catalog = node_ids(&harness(out, "catalog", 1.)?);
+    for tile in ["volume", "clipboard", "wallpaper"] {
+        assert!(
+            catalog.iter().any(|i| i.contains(&format!("add-{tile}"))),
+            "{tile} can be added again"
+        );
+    }
+    Ok(())
+}
+
+/// Back from a detail, Edit, Updates and Session pages returns to the overview ("‹ Control centre").
+#[test]
+fn back_returns_to_the_overview() -> bead_test::Result<()> {
+    for (detail, page) in [
+        ("network", "detail"),
+        ("audio", "detail"),
+        ("battery", "detail"),
+        ("notifications", "detail"),
+        ("updates", "detail"),
+        ("session", "detail"),
+        ("", "edit"),
+        ("audio", "edit"),
+    ] {
         let mut out = base();
         out.insert("cc.detail".into(), Value::Text(detail.into()));
-        out.insert("cc.back_tab".into(), Value::Text(back_tab.into()));
         let mut h = harness(out, page, 1.)?;
         let (x, y) = centre(&h, "header.back");
         h.script([Input::Click { x, y }, Input::Release])?;
-        Ok((
-            h.session.stores.get("cc.page").unwrap().clone(),
-            h.session.stores.get("cc.detail").unwrap().clone(),
-        ))
-    };
-    let text = |s: &str| Value::Text(s.into());
-    // Edit opened from the Sound tab returns to it; from the overview, to the overview.
-    assert_eq!(
-        back("audio", "audio", "edit")?,
-        (text("detail"), text("audio"))
-    );
-    assert_eq!(back("", "network", "edit")?, (text("home"), text("")));
-    // Updates is a System page; Session returns to the last tab shown.
-    assert_eq!(
-        back("updates", "audio", "detail")?,
-        (text("detail"), text("battery"))
-    );
-    assert_eq!(
-        back("session", "audio", "detail")?,
-        (text("detail"), text("audio"))
-    );
+        assert_eq!(
+            h.session.stores.get("cc.page"),
+            Some(&Value::Text("home".into())),
+            "{page} {detail}"
+        );
+    }
     Ok(())
 }
 
 /// A `cc.detail` left over from another page (Edit keeps it) never picks the body on the overview: Bluetooth's body
-/// would show while the host projects the network page.
+/// would show while the host projects no status page.
 #[tokio::test(flavor = "current_thread")]
 async fn a_stale_detail_does_not_pick_the_overviews_body() -> bead_test::Result<()> {
     use bead::wayland::{SceneSource, UiEvent};
@@ -1528,38 +1472,16 @@ async fn a_stale_detail_does_not_pick_the_overviews_body() -> bead_test::Result<
         ])))?;
         runtime.commit();
     }
+    let nodes = runtime.session.view_nodes();
     assert!(
-        runtime
-            .session
-            .view_nodes()
-            .iter()
-            .any(|n| n.id.ends_with("available-action")),
-        "the overview shows the Wi-Fi list the host projects"
+        nodes.iter().any(|n| n.id.contains("tile-network")),
+        "the overview shows its sections"
+    );
+    assert!(
+        !nodes.iter().any(|n| n.id.ends_with("available-action")),
+        "no status body on the overview"
     );
     drop(lab);
-    Ok(())
-}
-
-/// The quick block shows the first four usable plain toggles of the saved order, in that order.
-#[test]
-fn the_quick_row_follows_the_saved_order_and_stops_at_four() -> bead_test::Result<()> {
-    let mut out = base();
-    out.insert(
-        "cc.saved".into(),
-        ids(vec![
-            "dnd",
-            "volume",
-            "night",
-            "network",
-            "bluetooth",
-            "airplane",
-        ]),
-    );
-    let h = harness(out, "home", 1.)?;
-    let ids = node_ids(&h);
-    let x = |tile: &str| centre(&h, &format!("quick-{tile}.button")).0;
-    assert!(x("dnd") < x("night") && x("night") < x("network") && x("network") < x("bluetooth"));
-    assert!(!ids.iter().any(|i| i.contains("quick-airplane")), "{ids:?}");
     Ok(())
 }
 
@@ -1660,11 +1582,11 @@ fn session_page_matches_goldens() -> bead_test::Result<()> {
     Ok(())
 }
 
-/// D1 sections 5 and 9: the control centre as a window, at its 400 x 480 minimum and taller. On the tabs its header
-/// is the status row (title, battery, Edit, Settings, Power, Dock) and the tab body takes the height; on another
+/// D1 sections 5 and 9: the control centre as a window, at its 400 x 480 minimum and taller. On the overview its header
+/// is the status row (title, battery, Edit, Settings, Power, Dock) and the page takes the height; on another
 /// page the header is a row of its own over the page.
 #[test]
-fn control_centre_window_header_is_its_status_row_on_the_tabs() -> bead_test::Result<()> {
+fn control_centre_window_header_is_its_status_row_on_the_overview() -> bead_test::Result<()> {
     let model = |page: &str| {
         let mut out = base();
         out.insert("cc.page".into(), Value::Text(page.into()));
@@ -1692,7 +1614,7 @@ fn control_centre_window_header_is_its_status_row_on_the_tabs() -> bead_test::Re
                 let id = format!("control-center.window-header.{tool}");
                 assert!(ids.contains(&id), "{id} in {ids:?}");
             }
-            assert!(ids.iter().any(|i| i.contains("tab-strip")), "{ids:?}");
+            assert!(ids.iter().any(|i| i.contains("tile-network")), "{ids:?}");
             crate::icon_centre_tests::assert_buttons(h, 1., false).unwrap();
         },
     )?;
@@ -1724,7 +1646,29 @@ fn sheet_pages_match_goldens() -> bead_test::Result<()> {
         out.insert("cc.detail".into(), Value::Text(detail.into()));
         out.insert("cc.sheet".into(), Value::Bool(card));
         let mut h = harness(out, page, 1.)?;
-        assert!(node_ids(&h).iter().any(|i| i.contains("tab-strip")));
+        if page == "detail" {
+            let back = h
+                .session
+                .view_nodes()
+                .iter()
+                .find(|n| n.id.ends_with("header.back"))
+                .map(|n| (n.action.clone(), n.action_arg.clone()))
+                .ok_or("no back chip")?;
+            assert_eq!(
+                back,
+                (Some("page".into()), Some(Value::Text("home".into())))
+            );
+            let chip = h
+                .session
+                .view_nodes()
+                .iter()
+                .find(|n| n.id.ends_with("header.back"))
+                .map(|n| bead::ui::rect(&n.draw));
+            assert!(
+                chip.is_some_and(|r| r.w > 80.),
+                "a chip, not the 32 px arrow: {chip:?}"
+            );
+        }
         let motion = h.scene().motion.as_ref().ok_or("no panel motion")?;
         assert_eq!(
             (
@@ -1819,7 +1763,7 @@ fn dragging_a_tile_over_another_reorders_the_draft_and_a_new_press_starts_a_new_
     h.script([Input::Click { x: ax, y: ay }])?;
     assert_eq!(
         h.session.stores.get("cc.drag"),
-        Some(&Value::Text("network".into()))
+        Some(&Value::Text("volume".into()))
     );
     assert_eq!(
         h.session.stores.get("cc.edited"),
@@ -1830,19 +1774,16 @@ fn dragging_a_tile_over_another_reorders_the_draft_and_a_new_press_starts_a_new_
     // The draft is the shown order with `volume` moved down one place.
     let moved = h.session.stores.get("cc.order").cloned().unwrap();
     let Value::List(list) = &moved else { panic!() };
-    assert_eq!(list[2]["id"], "bluetooth");
-    assert_eq!(list[3]["id"], "network");
+    assert_eq!(list[0]["id"], "mic-volume");
+    assert_eq!(list[1]["id"], "volume");
     assert_eq!(h.session.stores.get("cc.edited"), Some(&Value::Bool(true)));
     h.script([Input::Release])?;
     // A new press on another tile starts another drag instead of moving the old one.
     let before = moved.clone();
     h.script([Input::Click { x: cx, y: cy }])?;
     assert_eq!(h.session.stores.get("cc.order"), Some(&before));
-    // The editor lists the quick toggles only: slot 3 is the power mode (network, bluetooth, battery, dnd).
-    assert_eq!(
-        h.session.stores.get("cc.drag"),
-        Some(&Value::Text("battery".into()))
-    );
+    let third = list[2]["id"].as_str().unwrap().to_owned();
+    assert_eq!(h.session.stores.get("cc.drag"), Some(&Value::Text(third)));
     // Remove and reset.
     let (rx, ry) = centre(&h, ".over-1");
     h.script([
@@ -1853,7 +1794,7 @@ fn dragging_a_tile_over_another_reorders_the_draft_and_a_new_press_starts_a_new_
     let Some(Value::List(after)) = h.session.stores.get("cc.order") else {
         panic!()
     };
-    assert!(after.iter().all(|item| item["id"] != "bluetooth"));
+    assert!(after.iter().all(|item| item["id"] != "mic-volume"));
     Ok(())
 }
 
@@ -1870,7 +1811,8 @@ fn tiles_dispatch_host_actions_and_the_detail_page_opens_in_place() -> bead_test
             .unwrap_or_else(|| panic!("no node {part}"));
         (node.action.clone(), node.action_arg.clone())
     };
-    // The quick row's round buttons toggle; one whose source cannot toggle (the power mode) opens its tab.
+    // Owner 2026-11-25: no chevrons. On Wi-Fi and Bluetooth the switch toggles and the rest of the row opens the
+    // page; a toggle-only row toggles from anywhere on it; a page or action row opens or acts from anywhere on it.
     let toggle = |source: &str| {
         (
             Some(String::from("cc.do")),
@@ -1880,44 +1822,52 @@ fn tiles_dispatch_host_actions_and_the_detail_page_opens_in_place() -> bead_test
     for (tile, source) in [
         ("network", "network.wifi"),
         ("bluetooth", "bluetooth.power"),
-        ("dnd", "notifications.dnd"),
-    ] {
-        assert_eq!(action(&h, &format!("quick-{tile}.button")), toggle(source));
-    }
-    h.assert_accessible("Wi-Fi", accesskit::Role::Button)?;
-    assert_eq!(
-        action(&h, "quick-battery.button"),
-        (Some("detail".into()), Some(Value::Text("battery".into())))
-    );
-    // Each tab opens its detail page; the strip is one focus target per tab.
-    for (tab, page) in [
-        ("connect", "network"),
-        ("sound", "audio"),
-        ("system", "battery"),
-        ("alerts", "notifications"),
     ] {
         assert_eq!(
-            action(&h, &format!("tabs.tab-{tab}")),
-            (Some("detail".into()), Some(Value::Text(page.into())))
+            action(&h, &format!("tile-{tile}.row.main")),
+            (Some("detail".into()), Some(Value::Text(tile.into())))
+        );
+        assert_eq!(
+            action(&h, &format!("tile-{tile}.row.switch")),
+            toggle(source)
         );
     }
-    // The System tab's tools.
-    let system = harness(
-        {
-            let mut out = base();
-            out.insert("cc.detail".into(), Value::Text("battery".into()));
-            out
-        },
-        "detail",
-        1.,
-    )?;
+    h.assert_accessible("Open Wi-Fi details", accesskit::Role::Button)?;
+    for part in ["tile-dnd.row.main", "tile-dnd.row.switch"] {
+        assert_eq!(action(&h, part), toggle("notifications.dnd"));
+    }
     assert_eq!(
-        action(&system, "tool-clipboard.button"),
+        action(&h, "tile-battery.row.main"),
+        (Some("detail".into()), Some(Value::Text("battery".into())))
+    );
+    assert_eq!(
+        action(&h, "tile-clipboard.row.main"),
         (
             Some("cc.do".into()),
             Some(Value::Text("open:clipboard".into()))
         )
     );
+    let nodes = h.session.view_nodes();
+    assert!(!nodes.iter().any(|n| n.id.ends_with(".row.detail")));
+    // One switch column at the row's right edge: the main button is the rest of the row (all of a page row),
+    // and the row and its switch are separate focus targets.
+    let rect = |part: &str| {
+        let node = nodes.iter().find(|n| n.id.ends_with(part)).unwrap();
+        assert!(node.focusable, "{part}");
+        bead::ui::rect(&node.draw)
+    };
+    let full = rect("tile-clipboard.row.main");
+    for tile in ["network", "bluetooth", "dnd"] {
+        let main = rect(&format!("tile-{tile}.row.main"));
+        let switch = rect(&format!("tile-{tile}.row.switch"));
+        for (got, want) in [
+            (main.x, full.x),
+            (main.x + main.w, switch.x),
+            (switch.x + switch.w, full.x + full.w),
+        ] {
+            assert!((got - want).abs() < 0.5, "{tile}: {got} != {want}");
+        }
+    }
     // The level slider sends percent steps for its own source.
     assert_eq!(
         action(&h, "tile-volume.level.hits.value-10"),
@@ -1926,8 +1876,8 @@ fn tiles_dispatch_host_actions_and_the_detail_page_opens_in_place() -> bead_test
             Some(Value::Text("set:audio.output:50".into()))
         )
     );
-    // A tab opens its page in place.
-    let (x, y) = centre(&h, "tabs.tab-system");
+    // The Notifications heading opens the in-panel list.
+    let (x, y) = centre(&h, "notices-title");
     h.script([Input::Click { x, y }, Input::Release])?;
     assert_eq!(
         h.session.stores.get("cc.page"),
@@ -1935,7 +1885,7 @@ fn tiles_dispatch_host_actions_and_the_detail_page_opens_in_place() -> bead_test
     );
     assert_eq!(
         h.session.stores.get("cc.detail"),
-        Some(&Value::Text("battery".into()))
+        Some(&Value::Text("notifications".into()))
     );
     Ok(())
 }
@@ -2148,8 +2098,15 @@ fn the_profile_picker_and_one_shot_tiles_dispatch_their_verbs() -> bead_test::Re
             .unwrap_or_else(|| panic!("no node {part}: {:?}", node_ids(h)));
         (node.action.clone(), node.action_arg.clone())
     };
-    // With a picker the quick button opens the System tab in place instead of the battery panel.
-    let (x, y) = centre(&h, "quick-battery.button");
+    assert_eq!(
+        action(&h, "tile-screenshot.row.main"),
+        (
+            Some("cc.do".into()),
+            Some(Value::Text("press:screenshot.capture".into()))
+        )
+    );
+    // With a picker the tile opens it in place instead of the battery panel.
+    let (x, y) = centre(&h, "tile-battery.row.main");
     h.script([Input::Click { x, y }, Input::Release])?;
     assert_eq!(
         h.session.stores.get("cc.page"),
@@ -2164,13 +2121,6 @@ fn the_profile_picker_and_one_shot_tiles_dispatch_their_verbs() -> bead_test::Re
         (
             Some("cc.do".into()),
             Some(Value::Text("choose:power.profile:power-saver".into()))
-        )
-    );
-    assert_eq!(
-        action(&h, "tool-screenshot.button"),
-        (
-            Some("cc.do".into()),
-            Some(Value::Text("press:screenshot.capture".into()))
         )
     );
     Ok(())
@@ -2209,7 +2159,7 @@ fn n0046_tiles_and_the_profile_picker_match_goldens() -> bead_test::Result<()> {
     }
     out.insert("cc.src".into(), Value::list(items));
     out.insert("cc.writable".into(), Value::Bool(true));
-    out.insert("cc.max_height".into(), Value::Number(810.));
+    out.insert("cc.max_height".into(), Value::Number(900.));
     out.insert(
         "cc.saved".into(),
         ids(vec![
@@ -2229,38 +2179,29 @@ fn n0046_tiles_and_the_profile_picker_match_goldens() -> bead_test::Result<()> {
             "next-wallpaper",
         ]),
     );
-    // Each tab shows what the old overview did, in its place: the quick row, then the three detail tabs.
-    for (detail, wanted) in [
-        (
-            "audio",
-            &[
-                "tile-brightness",
-                "tile-mic-volume",
-                "tile-keyboard",
-                "tile-appearance",
-            ][..],
-        ),
-        (
-            "battery",
-            &[
-                "tile-awake",
-                "tool-record",
-                "tool-screenshot",
-                "tool-picker",
-                "tile-next-wallpaper",
-            ][..],
-        ),
-        ("network", &["tile-airplane", "quick-night"][..]),
+    let mut h = harness(out.clone(), "home", 1.)?;
+    let present = node_ids(&h);
+    for tile in [
+        "brightness",
+        "keyboard",
+        "airplane",
+        "night",
+        "awake",
+        "appearance",
+        "record",
+        "screenshot",
+        "picker",
+        "next-wallpaper",
     ] {
-        out.insert("cc.detail".into(), Value::Text(detail.into()));
-        let mut h = harness(out.clone(), "detail", 1.)?;
-        let present = node_ids(&h);
-        for tile in wanted {
-            assert!(present.iter().any(|i| i.contains(tile)), "{detail}: {tile}");
-        }
-        golden(&format!("n0046-{detail}"), &mut h, 1.)?;
+        assert!(
+            present.iter().any(|i| i.contains(&format!("tile-{tile}"))),
+            "{tile}"
+        );
     }
-    Ok(())
+    golden("n0046-overview", &mut h, 1.)?;
+    out.insert("cc.detail".into(), Value::Text("battery".into()));
+    let mut h = harness(out, "detail", 1.)?;
+    golden("n0046-profiles", &mut h, 1.)
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -2381,9 +2322,11 @@ fn focused_field(runtime: &crate::reload::Runtime) -> String {
 #[tokio::test(flavor = "current_thread")]
 async fn a_routed_open_does_not_focus_the_edit_pencil() -> bead_test::Result<()> {
     let (lab, runtime) = wifi_dock("dock-no-pull").await?;
-    assert_ne!(
-        runtime.session.stores.get("bead.focused"),
-        Some(&Value::Text("control-center.status.edit".into()))
+    assert!(
+        !matches!(runtime.session.stores.get("bead.focused"),
+            Some(Value::Text(id)) if id.ends_with("status.edit") || id.ends_with(".edit")),
+        "{:?}",
+        runtime.session.stores.get("bead.focused")
     );
     drop(lab);
     Ok(())
@@ -2515,10 +2458,7 @@ async fn docked_pages_keep_the_surface_route_actions() -> bead_test::Result<()> 
         runtime.stage(UiEvent::Model(BTreeMap::from([
             ("cc.page".into(), Value::Text("detail".into())),
             ("cc.detail".into(), Value::Text(page.into())),
-            (
-                "bead.focused".into(),
-                Value::Text("control-center.status.edit".into()),
-            ),
+            ("bead.focused".into(), Value::Text(String::new())),
         ])))?;
         runtime.commit();
         assert_ne!(
@@ -2539,15 +2479,10 @@ async fn docked_pages_keep_the_surface_route_actions() -> bead_test::Result<()> 
             golden("sheet-network", &mut harness(values, "detail", 1.)?, 1.)?;
         }
         let nodes = runtime.session.view_nodes();
-        let tab = match page {
-            "network" | "bluetooth" => "connect",
-            "battery" => "system",
-            _ => "sound",
-        };
         assert!(
             nodes
                 .iter()
-                .any(|node| node.id == format!("control-center.tab-strip.tabs.tab-{tab}")),
+                .any(|node| node.id == "control-center.scroll.detail.header.back"),
             "{page}"
         );
         if action.is_empty() {
@@ -3344,7 +3279,7 @@ fn vpn_view(page: &str, detail: &str, scale: f32) -> bead_test::Result<Harness> 
 
 #[test]
 fn the_vpn_tile_opens_its_page_and_each_row_switches_its_profile() -> bead_test::Result<()> {
-    let h = vpn_view("detail", "network", 1.)?;
+    let h = vpn_view("home", "", 1.)?;
     let action = |h: &Harness, part: &str| {
         let node = h
             .session
@@ -3355,7 +3290,7 @@ fn the_vpn_tile_opens_its_page_and_each_row_switches_its_profile() -> bead_test:
         (node.action.clone(), node.action_arg.clone())
     };
     assert_eq!(
-        action(&h, "kind.option-3"),
+        action(&h, "tile-vpn.row.main"),
         (Some("detail".into()), Some(Value::Text("vpn".into())))
     );
     let h = vpn_view("detail", "vpn", 1.)?;
@@ -3379,8 +3314,13 @@ fn the_vpn_tile_opens_its_page_and_each_row_switches_its_profile() -> bead_test:
 #[test]
 fn the_vpn_tile_and_page_match_goldens() -> bead_test::Result<()> {
     for scale in [1., 1.5] {
-        let mut h = vpn_view("detail", "vpn", scale)?;
-        golden("vpn-detail", &mut h, scale)?;
+        for (name, page, detail) in [
+            ("vpn-overview", "home", ""),
+            ("vpn-detail", "detail", "vpn"),
+        ] {
+            let mut h = vpn_view(page, detail, scale)?;
+            golden(name, &mut h, scale)?;
+        }
     }
     Ok(())
 }
@@ -3842,17 +3782,7 @@ fn downward_slider_drag_ignores_full_and_delayed_echoes_until_final_readback()
             })
             .collect();
         model.insert("cc.src".into(), Value::list(rows.clone()));
-        // The microphone slider is on the Sound tab; the others are the quick block's.
-        model.insert("cc.detail".into(), Value::Text("audio".into()));
-        let mut h = harness(
-            model,
-            if source == "audio.input" {
-                "detail"
-            } else {
-                "home"
-            },
-            1.,
-        )?;
+        let mut h = harness(model, "home", 1.)?;
         let node = h
             .session
             .view_nodes()
@@ -4035,7 +3965,7 @@ fn hover_opened_dock_shows_the_full_overview() {
         bottom >= 400.,
         "the overview is sized to its content, not a stub: {bottom}"
     );
-    for section in ["status.edit", "tab-strip", "history-scroll"] {
+    for section in ["home.status", "tile-network", "tile-battery", "notices"] {
         assert!(
             nodes.iter().any(|node| node.id.contains(section)),
             "overview section {section} missing among {:?}",
@@ -4093,7 +4023,7 @@ async fn a_closed_dock_reopens_on_the_overview_after_a_status_click() -> bead_te
             .session
             .view_nodes()
             .iter()
-            .any(|node| node.id.contains("kind.option")),
+            .any(|node| node.id.contains("detail.header.back")),
         "the click opened the Wi-Fi section"
     );
     runtime.stage(UiEvent::PanelVisibility(false))?;
@@ -4103,25 +4033,43 @@ async fn a_closed_dock_reopens_on_the_overview_after_a_status_click() -> bead_te
         runtime.session.stores.get("cc.detail"),
         Some(&Value::Text("network".into()))
     );
-    // The lip (hover, push or key) opens on the Connect tab with the network page's data.
+    // The lip (hover, push or key) opens on the overview, which has no status page.
     runtime.stage(UiEvent::PanelVisibility(true))?;
     runtime.commit();
     assert_eq!(
         runtime.session.stores.get("cc.page"),
         Some(&Value::Text("home".into()))
     );
-    assert!(runtime.active_status().is_some(), "Connect has its data");
+    assert!(
+        runtime.active_status().is_none(),
+        "the overview has no status page"
+    );
     let nodes = runtime.session.view_nodes();
     assert!(
-        nodes.iter().any(|node| node.id.contains("tab-strip"))
-            && nodes.iter().any(|node| node.id.contains("kind.option")),
-        "the lip reopened on Connect"
+        nodes.iter().any(|node| node.id.contains("home.status"))
+            && !nodes
+                .iter()
+                .any(|node| node.id.contains("detail.header.back")),
+        "the lip reopened the overview"
     );
-    // 0280: the Wi-Fi status click (or `controls connect`) on that Connect tab is the same section: it closes.
-    runtime.stage(UiEvent::Model(BTreeMap::from([
+    // A status icon's click while the overview shows goes to its section and leaves the panel open ...
+    let click = BTreeMap::from([
         ("cc.page".into(), Value::Text("detail".into())),
         ("cc.detail".into(), Value::Text("network".into())),
-    ])))?;
+    ]);
+    runtime.stage(UiEvent::Model(click.clone()))?;
+    runtime.commit();
+    assert_eq!(
+        runtime.session.stores.get("panel.open"),
+        Some(&Value::Bool(true))
+    );
+    assert_eq!(
+        runtime.session.stores.get("cc.page"),
+        Some(&Value::Text("detail".into()))
+    );
+    assert!(runtime.active_status().is_some(), "Wi-Fi has its data");
+    // ... and 0280: the second click on the section on screen closes it.
+    runtime.stage(UiEvent::Model(click))?;
     runtime.commit();
     assert_eq!(
         runtime.session.stores.get("panel.open"),
@@ -4198,10 +4146,10 @@ fn lab_view(
 }
 
 /// D.1: a click on a quick dropdown's "Open control centre" row, with the control centre closed, opens it on the
-/// kind's tab with the tab's data, and again never closes it. A panel's model never reaches another panel's group,
+/// kind's page with the page's data, and again never closes it. A panel's model never reaches another panel's group,
 /// so the dropdown hands its bar the kind and the bar sends the select and the model to the centre's group.
 #[tokio::test]
-async fn open_control_centre_rows_open_the_closed_centre_on_their_tab() -> bead_test::Result<()> {
+async fn open_control_centre_rows_open_the_closed_centre_on_their_page() -> bead_test::Result<()> {
     use bead::wayland::{SceneSource, UiEvent};
     let mut methods = ALL.to_vec();
     methods.push("power.set_profile");
@@ -4212,11 +4160,10 @@ async fn open_control_centre_rows_open_the_closed_centre_on_their_tab() -> bead_
     centre.stage(UiEvent::Reload)?;
     centre.commit();
     for (entry, kind, tab) in [
-        ("status/network.luau", "network", "connect"),
-        // The Connect tab on its Bluetooth segment.
+        ("status/network.luau", "network", "network"),
         ("status/bluetooth.luau", "bluetooth", "bluetooth"),
-        ("status/battery.luau", "battery", "system"),
-        ("sound/core.luau", "audio", "sound"),
+        ("status/battery.luau", "battery", "battery"),
+        ("sound/core.luau", "audio", "audio"),
     ] {
         let mut dropdown = lab_view(&lab, entry, None)?;
         dropdown.isolate_state(&lab.dir.join(format!("open-control-{kind}")));
@@ -4283,8 +4230,8 @@ async fn open_control_centre_rows_open_the_closed_centre_on_their_tab() -> bead_
             );
             Ok(model)
         };
-        // The centre is closed: the select opens it (on the overview, the Connect tab), then the model picks the
-        // tab. The worker commits each event before the next.
+        // The centre is closed: the select opens it (on the overview), then the model picks the
+        // page. The worker commits each event before the next.
         let model = click()?;
         centre.stage(UiEvent::PanelVisibility(false))?;
         centre.commit();
@@ -4292,7 +4239,7 @@ async fn open_control_centre_rows_open_the_closed_centre_on_their_tab() -> bead_
         centre.commit();
         centre.stage(UiEvent::Model(model))?;
         centre.commit();
-        let shows_tab = |centre: &crate::reload::Runtime| {
+        let shows_page = |centre: &crate::reload::Runtime| {
             let stores = &centre.session.stores;
             assert_eq!(stores.get("panel.open"), Some(&Value::Bool(true)), "{kind}");
             assert_eq!(
@@ -4308,13 +4255,13 @@ async fn open_control_centre_rows_open_the_closed_centre_on_their_tab() -> bead_
                 "{kind}: {tab} has its data"
             );
         };
-        shows_tab(&centre);
-        // The same row again: the row always shows its tab, it never closes the centre (a status icon's second
+        shows_page(&centre);
+        // The same row again: the row always shows its page, it never closes the centre (a status icon's second
         // click does, 0280).
         centre.stage(UiEvent::Model(click()?))?;
         centre.commit();
-        shows_tab(&centre);
-        // The tab was for that open only: the lip's next open is the overview again.
+        shows_page(&centre);
+        // The page was for that open only: the lip's next open is the overview again.
         centre.stage(UiEvent::PanelVisibility(false))?;
         centre.commit();
         centre.stage(UiEvent::PanelVisibility(true))?;
@@ -4330,10 +4277,10 @@ async fn open_control_centre_rows_open_the_closed_centre_on_their_tab() -> bead_
 }
 
 /// The same row with no warm control centre (before its prewarm, or evicted): the centre is built for the open,
-/// and the bar's model reaches it before any `PanelVisibility(true)`, which keeps the tab instead of resetting to
+/// and the bar's model reaches it before any `PanelVisibility(true)`, which keeps the page instead of resetting to
 /// the overview.
 #[tokio::test]
-async fn a_cold_control_centre_opens_on_the_routed_tab() -> bead_test::Result<()> {
+async fn a_cold_control_centre_opens_on_the_routed_page() -> bead_test::Result<()> {
     use bead::wayland::{SceneSource, UiEvent};
     let mut methods = ALL.to_vec();
     methods.push("power.set_profile");
@@ -4356,12 +4303,12 @@ async fn a_cold_control_centre_opens_on_the_routed_tab() -> bead_test::Result<()
     centre.commit();
     centre.stage(UiEvent::Model(model))?;
     centre.commit();
-    let system = Some(&Value::Text("system".into()));
-    assert_eq!(centre.session.stores.get("cc.detail"), system);
+    let battery = Some(&Value::Text("battery".into()));
+    assert_eq!(centre.session.stores.get("cc.detail"), battery);
     centre.stage(UiEvent::PanelVisibility(true))?;
     centre.commit();
-    assert_eq!(centre.session.stores.get("cc.detail"), system);
-    assert!(centre.active_status().is_some(), "System has its data");
+    assert_eq!(centre.session.stores.get("cc.detail"), battery);
+    assert!(centre.active_status().is_some(), "Battery has its data");
     drop(lab);
     Ok(())
 }
@@ -4402,24 +4349,15 @@ async fn the_docked_width_follows_the_output_and_a_frame_settings_change() -> be
     Ok(())
 }
 
-/// CC-BIG (owner 2026-12-13, "comparable in size to the ai panel"): the dock is as tall as the docked AI chat on the
-/// same output, 810 on 1920 x 1200 and 1920 x 1080, shorter on a short output.
+/// CCBIG2 (owner 2026-12-14): the dock fills the room inside the frame, 1140 on 1920 x 1200 and 1020 on 1920 x 1080
+/// (flush with the top bar and the bottom edge), shorter on a short output. The AI chat keeps its own, shorter height.
 #[test]
-fn the_dock_is_as_tall_as_the_docked_chat() {
-    let _serial = crate::chat::tests::serial();
-    let (_, chat) = crate::chat::tests::offline(json!({"available":true,"channels":{}}));
-    let docked_chat = stores(&[("chat.section", Value::Text("chat".into()))]);
+fn the_dock_fills_the_room_inside_the_frame() {
     let control = offline();
-    for (width, height, expected) in [(1920, 1200, 810.), (1920, 1080, 810.), (1366, 768, 618.)] {
+    for (width, height, expected) in [(1920, 1200, 1140.), (1920, 1080, 1020.), (1366, 768, 708.)] {
         control.set_viewport(width, height);
-        chat.set_viewport(width, height);
         let dock = control.project(&Stores::default())["cc.max_height"].clone();
         assert_eq!(dock, Value::Number(expected), "{width}x{height}");
-        assert_eq!(
-            chat.project(&docked_chat)["chat.height"],
-            dock,
-            "{width}x{height}"
-        );
     }
     // A portrait output: the dock runs under the 650 px dashboard, so it stays below it.
     control.set_viewport(1080, 1920);
@@ -4505,7 +4443,7 @@ async fn docking_back_follows_the_panel_windows_setting() -> bead_test::Result<(
             .session
             .view_nodes()
             .iter()
-            .any(|node| node.id == "control-center.status.detach")
+            .any(|node| node.id.ends_with("home.status.detach"))
     };
     centre.viewport(1920, 1200);
     centre.stage(UiEvent::Reload)?;
@@ -4563,11 +4501,8 @@ async fn esc_in_a_window_steps_back_and_never_closes_it() -> bead_test::Result<(
             shift: false,
         })?;
         centre.commit();
-        // The power page's back is the last tab shown.
-        assert_eq!(
-            store(&centre, "cc.detail"),
-            Some(Value::Text("network".into()))
-        );
+        // The power page's back is the overview.
+        assert_eq!(store(&centre, "cc.page"), Some(Value::Text("home".into())));
         assert_eq!(store(&centre, "panel.open"), Some(Value::Bool(true)));
     }
     click_node(&mut centre, "window-header.dock")?;
@@ -4577,9 +4512,9 @@ async fn esc_in_a_window_steps_back_and_never_closes_it() -> bead_test::Result<(
 }
 
 /// Rule 3 for the control centre. Platform's soak on main 48ea7a415 pressed the desktop at (1700, 980) on a
-/// 1920x1080 output and the centre stayed open (3/3): main's dock is as tall as the frame (0280), so that press
-/// landed on the centre's own body, its hit region, and never reached the catcher. The right-middle dock ends
-/// above it. Nothing else exempts it: its spec asks for the keyboard and the outside catcher like every panel
+/// 1920x1080 output and the centre stayed open (3/3): the dock is as tall as the frame (0280), so that press
+/// lands on the centre's own body, its hit region, and never reaches the catcher; a press on the desktop beside
+/// it does. Nothing else exempts it: its spec asks for the keyboard and the outside catcher like every panel
 /// app, it is an app group, and its view lets the press dismiss it however it was opened (key or lip hover)
 /// and on whichever page it shows.
 #[tokio::test]
@@ -4606,12 +4541,15 @@ async fn an_outside_press_may_close_the_control_centre() -> bead_test::Result<()
         (body.w, body.h),
         None,
     );
+    // The dock fills the room inside the frame: flush with the bar, the right edge and the bottom edge.
+    assert_eq!(
+        (docked.x + docked.w, docked.y, docked.y + docked.h),
+        (1910., 50., 1070.),
+        "{docked:?}"
+    );
     assert!(
-        body.h >= 500.
-            && docked.x < 1700.
-            && docked.x + docked.w > 1700.
-            && docked.y + docked.h < 980.,
-        "the soak's desktop press lands on the docked centre {docked:?}"
+        body.h >= 500. && docked.x > 700. && docked.x < 1700.,
+        "a desktop press at (700, 540) is outside the docked centre {docked:?}"
     );
     // The cold fallback is the live body's size, so nothing jumps at the hand-over.
     let factory = spec
@@ -4634,11 +4572,11 @@ async fn an_outside_press_may_close_the_control_centre() -> bead_test::Result<()
     }
     let detail = BTreeMap::from([
         ("cc.page".into(), Value::Text("detail".into())),
-        ("cc.detail".into(), Value::Text("connect".into())),
+        ("cc.detail".into(), Value::Text("network".into())),
     ]);
     centre.stage(UiEvent::Model(detail))?;
     centre.commit();
-    assert!(centre.outside_dismiss(), "on a tab");
+    assert!(centre.outside_dismiss(), "on a detail page");
     drop(lab);
     Ok(())
 }
@@ -4674,7 +4612,7 @@ async fn escape_closes_the_dock_on_the_page_it_shows() -> bead_test::Result<()> 
     fn shown(runtime: &crate::reload::Runtime) -> String {
         let scene = runtime.session.current_scene();
         let has = |part: &str| scene.layers.iter().any(|layer| layer.id.contains(part));
-        match (has("status-popout"), has("history-scroll")) {
+        match (has("detail.header.back"), has("home.status")) {
             (true, false) => format!("detail:{:?}", runtime.session.stores.get("cc.detail")),
             (false, true) => "home".to_owned(),
             other => format!("{other:?}"),
@@ -4719,8 +4657,8 @@ async fn escape_closes_the_dock_on_the_page_it_shows() -> bead_test::Result<()> 
     runtime.commit();
     assert_eq!(
         shown(&runtime),
-        section(""),
-        "a plain open lands on Connect"
+        "home",
+        "a plain open lands on the overview"
     );
     runtime.stage(pick("battery"))?;
     runtime.commit();
@@ -4729,10 +4667,10 @@ async fn escape_closes_the_dock_on_the_page_it_shows() -> bead_test::Result<()> 
     runtime.commit();
     assert_eq!(
         shown(&runtime),
-        section(""),
-        "the next plain open lands on Connect"
+        "home",
+        "the next plain open lands on the overview"
     );
-    close(&mut runtime, &section(""))?;
+    close(&mut runtime, "home")?;
     // The next status click opens its own section (its model may land before the open).
     runtime.stage(pick("bluetooth"))?;
     runtime.stage(UiEvent::PanelVisibility(true))?;
@@ -5000,20 +4938,23 @@ fn the_dock_keeps_one_height_and_never_renders_a_bare_back_row() -> bead_test::R
             .expect("panel layer")
             .h
     };
-    // The dock is the height the host publishes (the docked chat's, 810 on 1920 x 1200), on every page.
+    // base() publishes cc.max_height 640: the frame height the dock fills
     let max = panel_height(&harness(base(), "home", 1.)?);
-    assert_eq!(max, 810.);
+    assert_eq!(max, 640.);
     for detail in ["dnd", "updates", "", "nonsense"] {
         let mut out = base();
         out.insert("cc.detail".into(), Value::Text(detail.into()));
         let h = harness(out, "detail", 1.)?;
         assert_eq!(panel_height(&h), max, "{detail}");
         let ids = node_ids(&h);
-        // Only the Updates page has a back row; every other id is a tab (an unknown one shows the overview's).
         let back = ids.iter().any(|id| id.contains("detail.header.back"));
-        let tabs = ids.iter().any(|id| id.contains("tab-strip"));
-        assert_eq!(back, detail == "updates", "{detail}: {ids:?}");
-        assert_ne!(tabs, back, "{detail}");
+        let overview = ids.iter().any(|id| id.contains("home.status"));
+        assert_eq!(
+            back,
+            matches!(detail, "dnd" | "updates"),
+            "{detail}: {ids:?}"
+        );
+        assert_ne!(overview, back, "{detail}");
     }
     // The popup variant (the notification history under the bar) still sizes to its content.
     let mut out = base();
@@ -5069,7 +5010,7 @@ async fn a_pointer_leave_never_closes_the_dock_by_itself() -> bead_test::Result<
             .session
             .view_nodes()
             .iter()
-            .any(|node| node.id.contains("kind.option")),
+            .any(|node| node.id.contains("detail.header.back")),
         "the page the click opened is still shown"
     );
     // Another status icon switches the section; the icon of the shown section closes the panel.

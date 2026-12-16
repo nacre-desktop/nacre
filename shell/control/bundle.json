@@ -7,8 +7,7 @@
     "sound/body.luau",
     "control/vpn-body.luau",
     "ui/components/notice-row.luau",
-    "ui/components/window-header.luau",
-    "bar/pearl.luau"
+    "ui/components/window-header.luau"
   ],
   "assets": ["notifications/fallback.themed.svg"]
 }

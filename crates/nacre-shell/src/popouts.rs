@@ -851,8 +851,8 @@ pub fn chat(
     })
 }
 
-/// Control center (B0049): the design's control centre, docked at the right-middle, `Frame::side_width` wide
-/// (458 until the output's size arrives) and as tall as the docked chat (`Frame::side_height`). The topic leases
+/// Control center (B0049): the design's control centre, docked at the right edge, `Frame::side_width` wide
+/// (458 until the output's size arrives) and as tall as the room inside the frame (`Frame::side_height`). The topic leases
 /// behind its data sources exist only while the panel is open.
 const SHEET_WIDTH: f32 = 458.;
 pub fn control_center(
@@ -883,7 +883,7 @@ pub fn control_center(
         motion.reveal = true;
     }
     let cold = fallback.clone();
-    // The real body is the chat's height (`Frame::side_height`); a 300 px one would jump at the hand-over.
+    // The real body is the frame's room (`Frame::side_height`); a 300 px one would jump at the hand-over.
     let sized = fallback.clone();
     Ok(PanelSpec {
         app: None,

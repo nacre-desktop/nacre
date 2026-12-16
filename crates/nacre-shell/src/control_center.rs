@@ -1547,8 +1547,8 @@ impl ControlCenter {
                         .unwrap_or(0) as f64,
                 ),
             ),
-            // The dock is as tall as the docked AI chat on this output (`Frame::side_height`), inside the frame and
-            // below a dashboard it runs under.
+            // The dock fills the room inside the frame on this output (`Frame::side_height`), below a dashboard it
+            // runs under.
             (
                 "cc.max_height".into(),
                 Value::Number(f64::from(frame.side_height(st.output)).max(240.)),

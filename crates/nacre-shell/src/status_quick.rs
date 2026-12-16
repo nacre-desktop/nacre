@@ -2,7 +2,7 @@
 //! Quick dropdowns of the status bar modules (panel-apps D.1, owner pick 2026-12-11: "own dropdowns").
 //! A status button's click opens its popout under it (Wi-Fi, Bluetooth, power and sound end in an
 //! "Open control centre" row, `shell/status/open-control.luau`); the dropdown opens with focus on that
-//! row, and the row opens the control centre on the matching tab through the status-route model.
+//! row, and the row opens the control centre on the matching page through the status-route model.
 use bead::{
     core::Value,
     wayland::{PanelSpec, UiEvent},
@@ -18,25 +18,25 @@ pub const FOCUS_STATUS: &str = "status-popout.open-control.row";
 pub const FOCUS_SOUND: &str = "sound.open-control.row";
 
 /// "Open control centre" in a status kind's dropdown (`control.open`, argument the kind): the control
-/// centre on that kind's tab, with the same select and model the status routes and `nacre controls`
-/// send (the CC takes a tab id as its detail page; `bluetooth` is the Connect tab on its Bluetooth
-/// segment). The bar's power button opens its Session page the same way. A dropdown hands its kind to its
+/// centre on that kind's detail page, with the same select and model the status routes and `nacre controls`
+/// send. The bar's power button opens its Session page the same way. A dropdown hands its kind to its
 /// bar, which sends both (`CONTROL_OPEN` in reload.rs): a panel cannot address another panel's group.
-/// `row`: a dropdown's row, whose model carries [`ROW_OPEN`] so the centre always shows the tab; a status
+/// `row`: a dropdown's row, whose model carries [`ROW_OPEN`] so the centre always shows the page; a status
 /// icon's second click on the section on screen closes it instead (0280).
 pub fn open_control(kind: &str, output: Option<String>, row: bool) -> Option<[UiEvent; 2]> {
-    let tab = match kind {
-        "network" => "connect",
+    let page = match kind {
+        "network" => "network",
         "bluetooth" => "bluetooth",
-        "audio" | "sound" => "sound",
-        "battery" | "updates" => "system",
-        "notifications" => "alerts",
+        "audio" | "sound" => "audio",
+        "battery" => "battery",
+        "updates" => "updates",
+        "notifications" => "notifications",
         "session" => "session",
         _ => return None,
     };
     let mut model = BTreeMap::from([
         ("cc.page".into(), Value::Text("detail".into())),
-        ("cc.detail".into(), Value::Text(tab.into())),
+        ("cc.detail".into(), Value::Text(page.into())),
         ("cc.scroll".into(), Value::Number(0.)),
         ("bead.focused".into(), Value::Text(String::new())),
     ]);
@@ -141,14 +141,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn open_control_centre_routes_each_status_kind_to_its_tab() {
-        for (kind, tab) in [
-            ("network", "connect"),
+    fn open_control_centre_routes_each_status_kind_to_its_page() {
+        for (kind, page) in [
+            ("network", "network"),
             ("bluetooth", "bluetooth"),
-            ("audio", "sound"),
-            ("battery", "system"),
-            ("updates", "system"),
-            ("notifications", "alerts"),
+            ("audio", "audio"),
+            ("sound", "audio"),
+            ("battery", "battery"),
+            ("updates", "updates"),
+            ("notifications", "notifications"),
             ("session", "session"),
         ] {
             for row in [false, true] {
@@ -166,8 +167,8 @@ mod tests {
                 };
                 assert_eq!(view, "control");
                 assert_eq!(model["cc.page"], Value::Text("detail".into()));
-                assert_eq!(model["cc.detail"], Value::Text(tab.into()));
-                // Only a dropdown row's model is marked to always show its tab.
+                assert_eq!(model["cc.detail"], Value::Text(page.into()));
+                // Only a dropdown row's model is marked to always show its page.
                 assert_eq!(model.contains_key(ROW_OPEN), row, "{kind}");
             }
         }

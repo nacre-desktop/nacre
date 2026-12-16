@@ -702,7 +702,7 @@ fn real_bar_calendar_action_enqueues_a_view_and_audio_scroll_does_not_toggle_it(
         matches!(received.as_slice(),
             [UiEvent::CompanionSelect { view, toggle:false, center:None, .. }, UiEvent::CompanionView { view: target, event }]
                 if view == "control" && target == "control" && matches!(&**event,
-                    UiEvent::CompanionModel(model) if model.get("cc.detail") == Some(&Value::Text("alerts".into())))),
+                    UiEvent::CompanionModel(model) if model.get("cc.detail") == Some(&Value::Text("notifications".into())))),
         "{received:?} at {notification_anchor}"
     );
     drop(received);
@@ -3753,7 +3753,7 @@ fn status_pill_click_routes_switch_escape_and_reopen() -> Result<()> {
             "{page}: {events:?}"
         );
     };
-    opens("connect");
+    opens("network");
     events.lock().unwrap().clear();
     runtime.stage(UiEvent::Click {
         x: bluetooth.0,
@@ -3778,7 +3778,7 @@ fn status_pill_click_routes_switch_escape_and_reopen() -> Result<()> {
     runtime.commit();
     runtime.stage(UiEvent::Release)?;
     runtime.commit();
-    opens("connect");
+    opens("network");
     // The power button opens the Session page of the same panel.
     events.lock().unwrap().clear();
     runtime.stage(UiEvent::Click {
@@ -3798,7 +3798,7 @@ fn status_pill_click_routes_switch_escape_and_reopen() -> Result<()> {
         );
     }
     // A dropdown's "Open control centre" row hands the bar its kind (a panel cannot address another panel's
-    // group): the bar opens the control centre and patches its group with the kind's tab.
+    // group): the bar opens the control centre and patches its group with the kind's page.
     events.lock().unwrap().clear();
     runtime.stage(UiEvent::Model(BTreeMap::from([(
         "bar.control_open".into(),
@@ -3811,7 +3811,7 @@ fn status_pill_click_routes_switch_escape_and_reopen() -> Result<()> {
                 UiEvent::CompanionSelect { view: opened, toggle: false, .. },
                 UiEvent::CompanionView { view, event },
             ] if opened == "control" && view == "control" && matches!(&**event,
-                UiEvent::CompanionModel(model) if model.get("cc.detail") == Some(&Value::Text("connect".into())))),
+                UiEvent::CompanionModel(model) if model.get("cc.detail") == Some(&Value::Text("network".into())))),
             "relay: {events:?}"
         );
     }

@@ -22,8 +22,6 @@ pub(crate) mod bar_daemon;
 mod launcher_input;
 #[cfg(test)]
 mod launcher_quick_keyboard_tests;
-/// The dock status page a control-centre `cc.detail` shows: a tab id (what "Open control centre" rows route to)
-/// names its tab's status page. `alerts` has none (notifications are the host's own data).
 /// Settings' panel windows (`detachablePanels`): a docked app view shows its Detach button only while they are on.
 fn detachable() -> bool {
     crate::popouts::detachable(
@@ -31,37 +29,19 @@ fn detachable() -> bool {
             .is_none_or(|gate| bead::wayland::ShellControl::pearls_enabled(&*gate)),
     )
 }
-fn status_page(detail: &str) -> &str {
-    match detail {
-        "connect" => "network",
-        "sound" => "audio",
-        "system" => "battery",
-        other => other,
-    }
-}
-/// The dock status page shown for `cc.page`/`cc.detail`. The overview (`home`) is the Connect tab, so it shows the
-/// network page's data; the dock opens there (every open, lip, key or hover, resets to `home`).
+/// The dock status page shown for `cc.page`/`cc.detail`: only a detail page has one (its id names the status page);
+/// the overview shows the tiles, which the control centre's own data feeds.
 fn dock_status_page<'a>(
     page: Option<&'a bead::core::Value>,
     detail: Option<&'a bead::core::Value>,
 ) -> Option<&'a str> {
     match (page, detail) {
-        (Some(bead::core::Value::Text(page)), _) if page == "home" => Some("network"),
         (Some(bead::core::Value::Text(page)), Some(bead::core::Value::Text(detail)))
             if page == "detail" =>
         {
-            Some(status_page(detail))
+            Some(detail)
         }
         _ => None,
-    }
-}
-type DockPage<'a> = (Option<&'a bead::core::Value>, Option<&'a bead::core::Value>);
-/// Whether two (`cc.page`, `cc.detail`) pairs show the same section: the overview is the Connect tab, so it equals the
-/// network page and a tab id equals its page; any other pair must match exactly.
-fn same_dock_section(a: DockPage, b: DockPage) -> bool {
-    match (dock_status_page(a.0, a.1), dock_status_page(b.0, b.1)) {
-        (Some(a), Some(b)) => a == b,
-        _ => a == b,
     }
 }
 fn scope_recovery(session: &mut bead::ui::Session, output: Option<&str>) {
@@ -3933,7 +3913,7 @@ impl Runtime {
         );
         let control = self.control.clone().ok_or("control adapter required")?;
         let pages = self.dock_status.clone();
-        // The very first open lands on Connect too, as every later one does.
+        // The very first open lands on the overview too, as every later one does.
         self.cc_home_on_open = true;
         // The power button's Session page: the session menu's data and handlers inside the control panel.
         let menu = std::rc::Rc::new(crate::session_menu::SessionMenu::new(client));
@@ -9507,7 +9487,7 @@ impl SceneSource for Runtime {
                     !(id.starts_with("bead.edge.") || is_bar_widget_context(id))
                         || self.session.stores.get(id).is_some()
                 });
-                // A dropdown's "Open control centre" row always shows its tab, even the one on screen.
+                // A dropdown's "Open control centre" row always shows its page, even the one on screen.
                 let row = values
                     .remove(crate::widgets::status_quick::ROW_OPEN)
                     .is_some();
@@ -9522,13 +9502,8 @@ impl SceneSource for Runtime {
                     if !row
                         && self.session.stores.get("panel.open")
                             == Some(&bead::core::Value::Bool(true))
-                        && same_dock_section(
-                            (values.get("cc.page"), values.get("cc.detail")),
-                            (
-                                self.session.stores.get("cc.page"),
-                                self.session.stores.get("cc.detail"),
-                            ),
-                        )
+                        && values.get("cc.page") == self.session.stores.get("cc.page")
+                        && values.get("cc.detail") == self.session.stores.get("cc.detail")
                     {
                         values.insert("panel.open".into(), bead::core::Value::Bool(false));
                     } else if self.session.stores.get("panel.open")
@@ -10172,9 +10147,6 @@ impl SceneSource for Runtime {
                                             | "battery"
                                             | "audio"
                                             | "sound"
-                                            | "connect"
-                                            | "system"
-                                            | "alerts"
                                     )
                                 }) =>
                         {

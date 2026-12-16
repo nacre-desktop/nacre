@@ -37,9 +37,8 @@ while the shell runs; see [Configuration](configuration.md) and the
 ## Control center layout
 
 Open the control center and press **Edit** in its top row. Drag to reorder
-toggles, remove them, or add more; the first four appear on the quick row.
-**Reset** restores the defaults. Sliders and tabs keep fixed places, and
-notification history is on the **Alerts** tab. The layout is saved separately
+tiles, remove them, or add more. **Reset** restores the defaults. Each tile
+stays in its section, and notification history is under the tiles. The layout is saved separately
 from the main settings.
 
 ## Dashboard pages

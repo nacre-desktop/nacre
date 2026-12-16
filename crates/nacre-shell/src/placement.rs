@@ -1130,22 +1130,21 @@ impl Frame {
         };
         ((output_width - left - right - 984.) / 2.).clamp(380., 520.)
     }
-    /// Height of a docked side panel: the AI chat's (`chat.rs`: 150 px short of the output, 105..=202.5 spacing
-    /// units, so 810 on a 1200 or 1080 px output), so the control centre matches it; never taller than the frame.
-    /// Where the side width runs under the 984 x 650 dashboard (a portrait output), the centred panel stays below it,
-    /// unless that leaves less than the chat's minimum (a short landscape output keeps C.1's overlap).
+    /// Height of a docked side panel (the control centre): the whole room inside the frame, so it meets the bar,
+    /// the right edge and the bottom edge (1140 on a 1200 px output, 1020 on 1080). Where the side width runs under
+    /// the 984 x 650 dashboard (a portrait output), the centred panel stays below it, unless that leaves less than
+    /// the chat's minimum (a short landscape output keeps C.1's overlap). The AI chat has its own rule (`chat.rs`).
     pub fn side_height(self, (width, height): (f32, f32)) -> f32 {
         let unit = bead::ui::transcript::Scale::builtin().xs;
         let room = height - self.vertical_inset();
-        let chat = (height - 150.).clamp(105. * unit, 202.5 * unit).min(room);
         let at = |edge, size| self.panel(Attachment::Attached(edge), (width, height), size, None);
         let dashboard = at(Edge::Top, (984., 650.));
-        let side = at(Edge::Right, (self.side_width(width), chat));
+        let side = at(Edge::Right, (self.side_width(width), room));
         let below = room - 2. * dashboard.h;
         if side.x < dashboard.x + dashboard.w && below >= 105. * unit {
-            chat.min(below)
+            below
         } else {
-            chat
+            room
         }
     }
     pub fn panel(
@@ -1238,11 +1237,11 @@ mod tests {
         }
     }
     #[test]
-    fn side_height_is_the_chats_within_the_frame_and_below_the_dashboard() {
+    fn side_height_is_the_room_inside_the_frame_and_below_the_dashboard() {
         for (output, height) in [
-            ((1920., 1200.), 810.),
-            ((1920., 1080.), 810.),
-            ((1366., 768.), 618.),
+            ((1920., 1200.), 1140.),
+            ((1920., 1080.), 1020.),
+            ((1366., 768.), 708.),
             ((1920., 460.), 400.),
             ((1080., 1920.), 560.),
             ((1200., 1920.), 560.),

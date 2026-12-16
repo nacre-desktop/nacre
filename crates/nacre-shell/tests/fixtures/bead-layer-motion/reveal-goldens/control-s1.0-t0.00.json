@@ -1,7 +1,7 @@
 {
   "content_atlas": "",
   "crop": {
-    "height": 874.0,
+    "height": 1204.0,
     "width": 522.0,
     "x": -32.0,
     "y": -32.0
@@ -10,15 +10,15 @@
   "duration_ms": 360.0,
   "eased_progress": 0.0,
   "format": "RGBA8",
-  "height": 874,
-  "logical_height": 874.0,
+  "height": 1204,
+  "logical_height": 1204.0,
   "logical_width": 522.0,
   "plan_metadata": "",
   "route": "control",
   "sample_time_ms": 0.0,
   "scale": 1.0,
   "scene_bounds": {
-    "h": 874.0,
+    "h": 1204.0,
     "w": 522.0,
     "x": -32.0,
     "y": -32.0
@@ -30,7 +30,7 @@
   "source": "bead-render TreeCpuRenderer with Nacre RevealArt draw callback",
   "surface_global_origin": [
     1420,
-    183
+    18
   ],
   "timeline_t": 0.0,
   "width": 522

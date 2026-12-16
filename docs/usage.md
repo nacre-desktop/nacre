@@ -108,16 +108,17 @@ space without changing configured gaps. Super+Q closes the current window;
 put-away/undo is a separate Hyprland profile opt-in. Super+L locks, and
 Super+Escape or Super+X opens the power menu.
 
-The control center is a compact card on the right edge and opens on **Connect**.
-Its top row shows battery status with Edit, Settings and Power. Below it are the
-volume and brightness sliders and up to four round quick toggles. Four tabs follow:
-**Connect** (Wi-Fi, Bluetooth and VPN, plus Airplane mode), **Sound & display**
-(sound devices, microphone, keyboard light, Light / Dark / Auto, Displays),
-**System** (power mode, Stay awake, capture and clipboard tools, Updates and the
-wallpaper) and **Alerts** (Do not disturb, Clear and the notification history).
+The control center is one full-height page on the right edge, from the top bar
+to the bottom edge, and always opens on its overview. Its top row shows battery
+status with Edit, Settings and Power. Below it are the sections **Connectivity**
+(Wi-Fi, Bluetooth, Airplane mode, VPN), **Sound and display** (volume, brightness,
+Light / Dark / Auto, Displays), **Wallpaper**, **System** (power mode, Stay awake,
+capture and clipboard tools, Updates) and the newest notifications with Do not
+disturb and Clear. Wi-Fi, Bluetooth, sound, power and Notifications open their own
+page, with a "Control centre" button back to the overview.
 Ethernet connections show a cable icon and wired status. Unsupported controls are
-hidden. **Edit** reorders, removes and adds quick toggles; the first four appear on
-the quick row, and Reset restores the defaults. Layouts are saved separately from
+hidden. **Edit** reorders, removes and adds every tile, and Reset restores the
+defaults. Layouts are saved separately from
 the main desktop settings. Power opens a page with Lock, Log out, Suspend, Restart
 and Power off; the bar power button and session shortcuts open that page too. Log
 out, Restart and Power off ask you to confirm. The same controls work in a detached
@@ -126,7 +127,9 @@ pearl.
 Hover a bar status icon or the clock for a dropdown after 350 ms. Status
 summaries are small, read-only panels anchored beneath the triggering icon.
 Clicking an icon, including while its summary is showing, opens the control
-center on the matching tab; a second click on it closes the control center. Each status
+center on the matching page (sound, Wi-Fi, Bluetooth, battery, notifications or
+updates); a second click on the same icon closes it, and a click on another icon
+changes the page. Each status
 icon is its own bar module: order them in **Settings → Top bar**. The calendar keeps its month
 controls. Clicking the clock opens Calendar in the shared control surface, with month navigation, day selection, Today and the configured agenda. Status hover
 highlights fill their segment of the shared pill, following its rounded ends.
@@ -141,7 +144,7 @@ unfold from the bar using the same frame and motion as other Nacre popups. The b
 opens notification history. The right-edge arrow opens the control center, sliding
 in from the right. Neighboring status icons, the clock and the power button share
 one pill; their opening cues stay idle while the control center is open.
-Notification history is on the control center's **Alerts** tab, or opened by
+Notification history is on the control center's overview and its Notifications page, or opened by
 right-clicking Do Not Disturb. Pointer-opened controls
 close after leaving the panel; keyboard-opened controls keep their focus. Wi-Fi
 shows cached networks immediately and refreshes passively; use Scan for a fresh

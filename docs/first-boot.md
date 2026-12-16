@@ -50,12 +50,10 @@ More in [Theming from a wallpaper](theming.md).
 
 ## The panels
 
-- **Control center** (Super+C, or the middle of the right edge): a compact card
-  with quick toggles over the Connect, Sound & display, System and Alerts tabs:
-  Wi-Fi, Bluetooth, sound, brightness, power profile, Do Not Disturb, night light.
-  Click a status icon in the bar for its own quick menu; the Wi-Fi, Bluetooth,
-  sound and battery menus end in **Open control centre**, which opens the
-  matching tab. Right-click the sound icon to mute. Scroll on the sound icon for
+- **Control center** (Super+C, or the middle of the right edge): the full-height
+  one-page control centre with Connectivity, Sound and display, Wallpaper, System and
+  notifications: Wi-Fi, Bluetooth, sound, brightness, power profile, Do Not Disturb, night light.
+  Click a status icon in the bar to open it on that icon's page. Right-click the sound icon to mute. Scroll on the sound icon for
   volume.
 - **Dashboard** (top lip, or Super+O): media, weather, system load. Click
   **Customize pages** at the bottom of the dashboard to add pages.
