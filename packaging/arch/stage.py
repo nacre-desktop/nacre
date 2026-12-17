@@ -301,6 +301,29 @@ def stage(root, destination, component, build):
             "PercentageCritical=5\nPercentageAction=3\n"
         )
         upower.chmod(0o644)
+        # Travel time zone: the user daemon sets the zone itself from a GeoClue fix.
+        for path, text in (
+            (
+                "usr/share/polkit-1/rules.d/60-nacre-timezone.rules",
+                "// Nacre's travel time zone sets the zone without a password prompt, only for\n"
+                "// those who could pass that prompt anyway: wheel, in an active local session.\n"
+                "polkit.addRule(function (action, subject) {\n"
+                '    if (action.id == "org.freedesktop.timedate1.set-timezone" &&\n'
+                '        subject.local && subject.active && subject.isInGroup("wheel")) {\n'
+                "        return polkit.Result.YES;\n"
+                "    }\n"
+                "});\n",
+            ),
+            (
+                # GeoClue refuses an app it has no entry for when no agent runs (Nacre runs none).
+                "etc/geoclue/conf.d/90-nacre-timezone.conf",
+                "[nacre-timezone]\nallowed=true\nsystem=true\nusers=\n",
+            ),
+        ):
+            target = destination / path
+            target.parent.mkdir(parents=True)
+            target.write_text(text)
+            target.chmod(0o644)
         for source in (build / "fonts").glob("*.ttf"):
             copy(source, destination / "usr/share/fonts/nacre" / source.name)
         for source in (build / "fonts").glob("*.txt"):

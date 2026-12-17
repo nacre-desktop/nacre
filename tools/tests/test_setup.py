@@ -4,6 +4,7 @@ import hashlib
 import contextlib
 import io
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -2271,8 +2272,9 @@ class ArchPackageLayoutTests(unittest.TestCase):
                     path.chmod(0o755)
             owned = set()
             deployment_owned = set()
-            # The one system file: UPower's critical-battery backstop.
+            # The /etc drop-ins: UPower's critical-battery backstop and GeoClue's travel time zone entry.
             upower = Path("etc/UPower/UPower.conf.d/60-nacre-critical.conf")
+            geoclue = Path("etc/geoclue/conf.d/90-nacre-timezone.conf")
             for component in (
                 "core",
                 "ai",
@@ -2308,7 +2310,10 @@ class ArchPackageLayoutTests(unittest.TestCase):
                     owned & files, f"Split file collision: {owned & files}"
                 )
                 self.assertTrue(
-                    all(path.parts[0] == "usr" or path == upower for path in files)
+                    all(
+                        path.parts[0] == "usr" or path in (upower, geoclue)
+                        for path in files
+                    )
                 )
                 for path in destination.rglob("*"):
                     if path.is_file() and not path.is_symlink():
@@ -2337,6 +2342,26 @@ class ArchPackageLayoutTests(unittest.TestCase):
                 "[UPower]\nCriticalPowerAction=PowerOff\n"
                 "PercentageCritical=5\nPercentageAction=3\n",
             )
+            self.assertEqual(
+                (base / "core" / geoclue).read_text(),
+                "[nacre-timezone]\nallowed=true\nsystem=true\nusers=\n",
+            )
+            # The rule grants set-timezone and nothing else, to wheel in an active local session.
+            rule = (
+                base / "core/usr/share/polkit-1/rules.d/60-nacre-timezone.rules"
+            ).read_text()
+            self.assertEqual(
+                re.findall(r'action\.id == "([^"]+)"', rule),
+                ["org.freedesktop.timedate1.set-timezone"],
+            )
+            self.assertEqual(rule.count("polkit.Result."), 1)
+            for condition in (
+                "subject.local",
+                "subject.active",
+                'subject.isInGroup("wheel")',
+            ):
+                self.assertIn(condition, rule)
+            self.assertNotIn("||", rule)
             self.assertNotIn(Path("usr/bin/orient"), owned)
             self.assertIn(Path("usr/bin/nacre_shell"), owned)
             keyrings = base / "keyring/usr/share/pacman/keyrings"

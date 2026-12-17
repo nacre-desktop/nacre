@@ -141,6 +141,8 @@ changed, log out and back in.
 | Files Nacre owns, by module | `nacre status --files` |
 | What uninstall would remove | `nacre uninstall --plan` |
 | Battery backstop for every desktop on this machine: UPower powers off at 3 % | `/etc/UPower/UPower.conf.d/60-nacre-critical.conf` (package nacre; pacman keeps a local edit) |
+| Travel time zone: GeoClue gives the user daemon a fix without an agent | `/etc/geoclue/conf.d/90-nacre-timezone.conf` (package nacre; pacman keeps a local edit) |
+| Travel time zone: wheel in an active local session sets the zone without a password prompt | `/usr/share/polkit-1/rules.d/60-nacre-timezone.rules` (package nacre; override with a lower-numbered rule in `/etc/polkit-1/rules.d`) |
 
 ## Uninstall
 

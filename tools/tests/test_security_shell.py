@@ -31,7 +31,10 @@ class ShellPackagingTests(unittest.TestCase):
         )
         recipe = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(recipe)
-        line = "backup=('etc/UPower/UPower.conf.d/60-nacre-critical.conf')"
+        line = (
+            "backup=('etc/UPower/UPower.conf.d/60-nacre-critical.conf'"
+            " 'etc/geoclue/conf.d/90-nacre-timezone.conf')"
+        )
         text = recipe.render(ROOT, "fixture-revision")
         core = text.split("package_nacre() {", 1)[1].split("package_nacre-ai()", 1)[0]
         self.assertIn(line, core)

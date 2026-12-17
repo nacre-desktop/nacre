@@ -19,8 +19,10 @@ putting distro-specific transactions into session integration code.
 edit the mapping, regenerate and review the recipe rather than maintaining
 several lists. Native integrations are compiled by `build.py`, using Arch
 compiler/linker flags. Fonts are pinned makepkg sources with checksums and
-license notices. `stage.py` installs below `$pkgdir/usr`, plus one `/etc` file:
-UPower's critical-battery drop-in (a `backup=` file, so local edits survive). There
+license notices. `stage.py` installs below `$pkgdir/usr`, plus two `/etc` drop-ins
+(`backup=` files, so local edits survive): UPower's critical-battery backstop and
+GeoClue's `nacre-timezone` entry. `usr/share/polkit-1/rules.d/60-nacre-timezone.rules`
+lets wheel in an active local session set the time zone without a prompt. There
 is no checked-in PKGBUILD; render one with `recipe.py --output`. No package hook
 writes to a user's home, starts services or downloads accounts/models.
 
