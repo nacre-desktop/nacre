@@ -8349,6 +8349,8 @@ impl SceneSource for Runtime {
                 {
                     Some("view.open")
                 }
+                // The clock keeps `view.open` (its hover preview is keyed on it) but opens Calendar here.
+                "view.open" if self.bar && pressed && kind == "calendar" => Some("view.open"),
                 _ => None,
             }
             && let Some([select, model]) =
@@ -10147,6 +10149,7 @@ impl SceneSource for Runtime {
                                             | "battery"
                                             | "audio"
                                             | "sound"
+                                            | "calendar"
                                     )
                                 }) =>
                         {

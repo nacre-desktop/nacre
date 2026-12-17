@@ -216,7 +216,8 @@ pub fn dropdown_view(argument: &Value) -> Option<&str> {
     }
 }
 /// The control centre section a bar click opens, if it has one: each status icon's own (owner
-/// 2026-12-14, back from the quick dropdowns of panel-apps D.1) and the power button's Session page.
+/// 2026-12-14, back from the quick dropdowns of panel-apps D.1), the power button's Session page and
+/// the clock's Calendar page (owner 2026-12-17).
 /// `status_quick::open_control` maps the kind to its page.
 pub fn control_page(kind: &str) -> Option<&'static str> {
     match kind {
@@ -227,6 +228,7 @@ pub fn control_page(kind: &str) -> Option<&'static str> {
         "notifications" => Some("notifications"),
         "updates" => Some("updates"),
         "session" => Some("session"),
+        "calendar" => Some("calendar"),
         _ => None,
     }
 }

@@ -1214,10 +1214,10 @@ impl Dashboard {
                     },
                     80,
                 );
-                let rows = s.events.order.iter().filter_map(|id| s.events.items.get(id).map(|e| json!({
-                    "id":id,"label":line(&e.title,64),"value":line(&e.time,24),"detail":line(&e.date,24)
-                }))).collect();
-                out.insert("dashboard.rows".into(), Value::list(rows));
+                out.insert(
+                    "dashboard.rows".into(),
+                    Value::list(calendar_rows(&s.events)),
+                );
             }
             CoreSnapshot::Weather(s) => {
                 let Some(current) = s.current else {
@@ -1849,6 +1849,20 @@ fn credit_url(url: &str) -> Option<&str> {
 }
 fn text(out: &mut BTreeMap<String, Value>, key: &str, value: &str, limit: usize) {
     out.insert(format!("dashboard.{key}"), Value::Text(line(value, limit)));
+}
+/// The agenda rows the Today page and the control centre's Calendar page list.
+pub(crate) fn calendar_rows(
+    events: &nacre_protocol::core_services::Entities<nacre_protocol::core_services::CalendarEvent>,
+) -> Vec<Json> {
+    events
+        .order
+        .iter()
+        .filter_map(|id| {
+            events.items.get(id).map(|e| json!({
+        "id":id,"label":line(&e.title,64),"value":line(&e.time,24),"detail":line(&e.date,24)
+    }))
+        })
+        .collect()
 }
 pub(crate) fn line(value: &str, limit: usize) -> String {
     let mut chars = value.chars().map(|c| if c.is_control() { ' ' } else { c });

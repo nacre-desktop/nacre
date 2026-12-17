@@ -475,6 +475,8 @@
   "bead.panel.control-battery-unknown": "Bead control center: header text when the battery level is not known.",
   "bead.panel.control-bluetooth": "Bead control center: name of the Bluetooth toggle tile, shown under its icon and in the edit lists.",
   "bead.panel.control-brightness": "Bead control center: name of the full-width screen brightness slider tile, shown under its icon and in the edit lists.",
+  "bead.panel.control-calendar": "Bead control center: title of the Calendar page opened by the bar's clock, shown in its header.",
+  "bead.panel.control-calendar-unconfigured": "Bead control center Calendar page: one line shown under the month when no calendar file is configured; names the Settings page (Dashboard) and the Calendar file setting.",
   "bead.panel.control-clipboard": "Bead control center: name of the clipboard action tile that opens the clipboard history, shown under its icon and in the edit lists.",
   "bead.panel.control-details": "Bead control center: accessible name of a row that opens its detail page (its switch has the plain name); {name} is the tile name.",
   "bead.panel.control-displays": "Bead control center: name of the display settings action tile, shown under its icon and in the edit lists.",

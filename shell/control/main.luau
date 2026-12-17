@@ -496,6 +496,35 @@ local function session_page()
     if message~="" then table.insert(items,{ui.Text{id="message",text=message,width=INNER,height=CAPTION*3,font_size=CAPTION,color="error"},CAPTION*3}) end
     return stack("detail",items,T.spacing.sm)
 end
+-- The bar clock's page: the month (the Today card's grid at this width, `calendar_month` buttons) over the agenda, the
+-- rows the dashboard's Today page lists. The agenda list scrolls on its own when it outgrows the room.
+local function calendar_page()
+    local month_h=92+6*40
+    local row_h,gap=ROW,T.spacing.xs
+    local items={header(ui.tr("bead.panel.control-calendar"),ui.action("page","home")),
+        {require("../dashboard/today/summary-calendar")(INNER,month_h),month_h},
+        {ui.Text{id="agenda-heading",text=ui.tr("bead.dashboard.calendar-heading"),width=INNER,height=24,font_size=BODY,font_weight=500,color="onSurface"},24}}
+    local note=get("cc.agenda_note")
+    if note~="" then
+        local line=kit.Paragraph{id="agenda-note",text=note,width=INNER,font_size=CAPTION,color="onSurfaceVariant"}
+        table.insert(items,{line,line.props.height})
+    end
+    local model=ui.bind("cc.agenda")
+    local count=ui.model_count(model)
+    if count>0 then
+        local used=TOP+PAD+HEAD_ROW+#items*GAP
+        for _,item in ipairs(items) do used=used+item[2] end
+        local list_h=math.min(count*(row_h+gap)-gap,math.max(row_h,DOCK_H-used))
+        table.insert(items,{require("bead.widgets.kit.virtual-list"){id="agenda",model=model,key="id",scroll=ui.bind("cc.agenda_scroll"),
+            width=INNER,height=list_h,row_height=row_h,gap=gap,render=function(item)
+                return ui.Column{id="event",width=INNER,height=row_h,padding_left=T.spacing.md,gap=0,justify="center",shrink=0,
+                    radius=T.radii.small,fill="surfaceContainer",
+                    ui.Text{id="title",text=item.label,width=INNER-T.spacing.md*2,height=22,font_size=BODY,color="onSurface"},
+                    ui.Text{id="when",text=item.detail.."  "..item.value,width=INNER-T.spacing.md*2,height=18,font_size=CAPTION,color="onSurfaceVariant"}}
+            end},list_h})
+    end
+    return stack("detail",items)
+end
 -- A status body reads stores the host projects with its page; one routed before that page is projected renders
 -- nothing until the next projection instead of failing the whole panel (the error is logged).
 local function embedded_body(path,w)
@@ -525,6 +554,7 @@ local function detail()
         end
         return stack("detail",items,T.spacing.lg)
     end
+    if id=="calendar" then return calendar_page() end
     if id=="notifications" or id=="dnd" then return notifications_page() end
     if id=="updates" then
         -- The status popout's data (`cc.updates_*`): summary, checked line, health note and the package list.

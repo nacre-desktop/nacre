@@ -666,8 +666,13 @@ fn real_bar_calendar_action_enqueues_a_view_and_audio_scroll_does_not_toggle_it(
     );
     runtime.stage(UiEvent::Release)?;
     runtime.commit();
+    // Owner 2026-12-17: the clock click opens the control centre on its Calendar page, once (the hover
+    // preparation above still prepares the calendar preview).
     assert!(
-        matches!(events.lock().unwrap().as_slice(),[UiEvent::CompanionSelect{view,toggle:false,center:Some(x),..}]if view=="calendar" && *x==calendar.0)
+        matches!(events.lock().unwrap().as_slice(),[UiEvent::CompanionSelect{view,toggle:false,center:None,..},
+            UiEvent::CompanionView{view:group,event}]
+            if view=="control" && group=="control" && matches!(&**event, UiEvent::CompanionModel(model)
+                if model.get("cc.detail")==Some(&Value::Text("calendar".into()))))
     );
     let error = runtime
         .stage(UiEvent::Scroll {
@@ -681,8 +686,8 @@ fn real_bar_calendar_action_enqueues_a_view_and_audio_scroll_does_not_toggle_it(
     assert!(error.to_string().contains("unknown desktop action"));
     assert_eq!(
         events.lock().unwrap().len(),
-        1,
-        "scroll must not open or toggle a popout"
+        2,
+        "scroll must not open or toggle a popout (the click's select and model only)"
     );
     events.lock().unwrap().clear();
     runtime.stage(UiEvent::Click {

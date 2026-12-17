@@ -325,7 +325,14 @@ fn views(mut call: Call) -> Result<Call, Reply> {
             .is_some_and(|page| {
                 matches!(
                     page,
-                    "home" | "edit" | "network" | "bluetooth" | "battery" | "audio" | "sound"
+                    "home"
+                        | "edit"
+                        | "network"
+                        | "bluetooth"
+                        | "battery"
+                        | "audio"
+                        | "sound"
+                        | "calendar"
                 )
             })
     {
@@ -892,6 +899,16 @@ mod tests {
             map_views(sound).unwrap().args,
             vec![Value::String("sound".into())]
         );
+    }
+    #[test]
+    fn controls_calendar_is_the_control_centre_page_not_the_popout() {
+        let call = from_strings("nacre".into(), "controls".into(), &["calendar".into()]).unwrap();
+        let mapped = map_views(call).unwrap();
+        assert_eq!(
+            (mapped.target.as_str(), mapped.method.as_str()),
+            ("nacre", "controls")
+        );
+        assert_eq!(mapped.args, vec![Value::String("calendar".into())]);
     }
     #[test]
     fn read_only_status_routes_keep_named_views_and_their_popout_centers() {

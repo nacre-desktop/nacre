@@ -19,7 +19,7 @@ pub const FOCUS_SOUND: &str = "sound.open-control.row";
 
 /// "Open control centre" in a status kind's dropdown (`control.open`, argument the kind): the control
 /// centre on that kind's detail page, with the same select and model the status routes and `nacre controls`
-/// send. The bar's power button opens its Session page the same way. A dropdown hands its kind to its
+/// send. The bar's power button opens its Session page and its clock the Calendar page the same way. A dropdown hands its kind to its
 /// bar, which sends both (`CONTROL_OPEN` in reload.rs): a panel cannot address another panel's group.
 /// `row`: a dropdown's row, whose model carries [`ROW_OPEN`] so the centre always shows the page; a status
 /// icon's second click on the section on screen closes it instead (0280).
@@ -32,6 +32,7 @@ pub fn open_control(kind: &str, output: Option<String>, row: bool) -> Option<[Ui
         "updates" => "updates",
         "notifications" => "notifications",
         "session" => "session",
+        "calendar" => "calendar",
         _ => return None,
     };
     let mut model = BTreeMap::from([
@@ -151,6 +152,7 @@ mod tests {
             ("updates", "updates"),
             ("notifications", "notifications"),
             ("session", "session"),
+            ("calendar", "calendar"),
         ] {
             for row in [false, true] {
                 let [select, model] = open_control(kind, Some("eDP-1".into()), row).expect(kind);
@@ -172,7 +174,7 @@ mod tests {
                 assert_eq!(model.contains_key(ROW_OPEN), row, "{kind}");
             }
         }
-        assert!(open_control("calendar", None, true).is_none());
+        assert!(open_control("sundial", None, true).is_none());
     }
 
     /// The sound dropdown (the real spec and view) opens with focus on its Open control centre

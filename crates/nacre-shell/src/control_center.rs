@@ -17,7 +17,7 @@ use serde_json::{Value as Json, json};
 use std::{cell::RefCell, collections::BTreeMap, sync::Arc, time::Duration};
 
 /// Topics a tile source may read; the panel leases each for as long as it is open.
-pub const TOPICS: [&str; 10] = [
+pub const TOPICS: [&str; 11] = [
     "audio",
     "controls",
     "network",
@@ -28,6 +28,7 @@ pub const TOPICS: [&str; 10] = [
     "notifications",
     "displays",
     "dashboard.updates",
+    "dashboard.calendar",
 ];
 /// The VPN tile's source; its profile list and `switch` verb feed the dock page (N0062).
 const VPN: &str = "vpn.state";
@@ -1184,6 +1185,42 @@ impl ControlCenter {
             .map(|(key, value)| (format!("cc.{key}"), value))
             .collect()
     }
+    /// The Calendar page: the month's today and browsed month (as the calendar popout's) and the agenda rows
+    /// the dashboard's Today page lists, from the same `dashboard.calendar` topic.
+    fn calendar_page(&self, stores: &Stores) -> Vec<(String, Value)> {
+        let state = self
+            .data("dashboard.calendar")
+            .filter(|data| healthy(data))
+            .and_then(|data| {
+                serde_json::from_value::<nacre_protocol::core_services::CalendarState>(
+                    (*data).clone(),
+                )
+                .ok()
+            });
+        let note = match &state {
+            Some(state) if !state.configured => "bead.panel.control-calendar-unconfigured",
+            Some(state) if state.events.order.is_empty() => "bead.dashboard.calendar-none",
+            _ => "",
+        };
+        let rows = state
+            .iter()
+            .flat_map(|state| crate::dashboard::calendar_rows(&state.events))
+            .collect();
+        crate::calendar::project_date(crate::calendar::local_date(), stores)
+            .into_iter()
+            .chain([
+                ("cc.agenda".into(), Value::list(rows)),
+                (
+                    "cc.agenda_note".into(),
+                    text(if note.is_empty() {
+                        String::new()
+                    } else {
+                        tr(note, &[])
+                    }),
+                ),
+            ])
+            .collect()
+    }
     fn vpn_page(&self) -> Vec<(String, Value)> {
         let data = self.data("vpn").filter(|data| healthy(data));
         let busy = self.quick_pending(VPN);
@@ -1558,6 +1595,7 @@ impl ControlCenter {
         .chain(self.notices())
         .chain(self.vpn_page())
         .chain(self.updates_page())
+        .chain(self.calendar_page(stores))
         .collect()
     }
 }

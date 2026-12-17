@@ -555,6 +555,7 @@ fn a_parked_control_centre_reopens_on_its_overview_without_a_factory_call() {
         "notifications",
         "displays",
         "dashboard.updates",
+        "dashboard.calendar",
         crate::control_center::STORE_TOPIC,
     ]);
     assert_eq!(

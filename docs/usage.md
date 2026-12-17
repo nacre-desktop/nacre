@@ -129,9 +129,11 @@ summaries are small, read-only panels anchored beneath the triggering icon.
 Clicking an icon, including while its summary is showing, opens the control
 center on the matching page (sound, Wi-Fi, Bluetooth, battery, notifications or
 updates); a second click on the same icon closes it, and a click on another icon
-changes the page. Each status
-icon is its own bar module: order them in **Settings → Top bar**. The calendar keeps its month
-controls. Clicking the clock opens Calendar in the shared control surface, with month navigation, day selection, Today and the configured agenda. Status hover
+changes the page. The clock works the same way: clicking it opens the control
+center on its Calendar page, with the month (previous and next month, today
+marked) over the agenda of the calendar file set in **Settings → Dashboard**
+(`nacre controls calendar` opens it too). Each status
+icon is its own bar module: order them in **Settings → Top bar**. Status hover
 highlights fill their segment of the shared pill, following its rounded ends.
 A palette-colored
 highlight and filling underline show the wait. The left and right frame edges have thin primary-colored arrows inside the existing border, with an Orient-gradient

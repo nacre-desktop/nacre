@@ -8,6 +8,21 @@ local function split(joined) local out={} for id in string.gmatch(joined,"[^,]+"
 local function index(list,id) for i,v in ipairs(list) do if v==id then return i end end return nil end
 local function store(order) local out={} for i,id in ipairs(order) do out[i]={id=id} end return out end
 local function edit(s,order) s["cc.order"]=store(order) s["cc.edited"]=true end
+-- The Calendar page's month (the popout's, `popouts/behavior.luau`): the host gives today and the first month; only the browsed month is here.
+local months={"bead.common.month-january","bead.common.month-february","bead.common.month-march","bead.common.month-april","bead.common.month-may","bead.common.month-june","bead.common.month-july","bead.common.month-august","bead.common.month-september","bead.common.month-october","bead.common.month-november","bead.common.month-december"}
+local weekdays={"bead.common.weekday-short-sun","bead.common.weekday-short-mon","bead.common.weekday-short-tue","bead.common.weekday-short-wed","bead.common.weekday-short-thu","bead.common.weekday-short-fri","bead.common.weekday-short-sat"}
+local function daysInMonth(year,month)
+    if month==2 then return year%4==0 and (year%100~=0 or year%400==0) and 29 or 28 end
+    return ({31,28,31,30,31,30,31,31,30,31,30,31})[month]
+end
+local function valid(year,month)
+    return year%1==0 and month%1==0 and year>=1 and year<=9999 and month>=1 and month<=12
+end
+local function shifted(y,m,delta)
+    m+=delta
+    y+=math.floor((m-1)/12)
+    return y,(m-1)%12+1
+end
 local behavior={stores={
     ["view.detached"]=false,["panel.open"]=true,["view.edge"]="right",
     -- A status page is always inside `scroll`, so a Wi-Fi form field is `<prefix>status-popout.<field>`.
@@ -21,7 +36,18 @@ local behavior={stores={
     ["cc.updates_packages"]={},["cc.updates_can_refresh"]=false,["cc.updates_can_open"]=false,["cc.updates_scroll"]=0,["cc.notice_count"]=0,["cc.notice_ready"]=false,["cc.notice_clear"]=false,
     ["cc.vpn"]={},["cc.vpn_message"]="",
     ["cc.edited"]=false,["cc.order"]={},["cc.drag"]="",
+    ["cc.agenda"]={},["cc.agenda_note"]="",["cc.agenda_scroll"]=0,
+    ["calendar.ready"]=false,["calendar.initialized"]=false,["calendar.follow_today"]=false,["calendar.year"]=1970,["calendar.month"]=1,
+    ["calendar.first_weekday"]=1,["calendar.today"]="",
 },actions={
+    calendar_month=function(s,delta)
+        if type(delta)~="number" or delta%1~=0 or math.abs(delta)>1200 then return end
+        local y,m=shifted(s["calendar.year"],s["calendar.month"],delta)
+        if valid(y,m) then
+            s["calendar.follow_today"]=false
+            s["calendar.year"],s["calendar.month"]=y,m
+        end
+    end,
     close=function(s) s["panel.open"]=false s["network.secret"]="" s["bluetooth.secret"]="" end,
     -- The control-center runtime authorizes and handles this host action (verb:source[:argument]).
     ["cc.do"]=function(_) end,
@@ -59,7 +85,43 @@ local behavior={stores={
         s["cc.page"]="edit"
     end,
     reset=function(s,joined) edit(s,split(joined)) end,
-},computed={}}
+},computed={
+    ["calendar.title"]=function(s)
+        return tr("bead.common.month-year",{month=tr(months[s["calendar.month"]]),year=s["calendar.year"]})
+    end,
+    ["calendar.weekdays"]=function(s)
+        local out={}
+        for i=0,6 do
+            local day=(s["calendar.first_weekday"]+i)%7
+            out[i+1]={id="weekday-"..day,name=tr(weekdays[day+1])}
+        end
+        return out
+    end,
+    ["calendar.days"]=function(s)
+        local y,m,first=s["calendar.year"],s["calendar.month"],s["calendar.first_weekday"]
+        local adjusted=m<3 and y-1 or y
+        local offsets={0,3,2,5,0,3,5,1,4,6,2,4}
+        local weekday=(adjusted+math.floor(adjusted/4)-math.floor(adjusted/100)+math.floor(adjusted/400)+offsets[m]+1)%7
+        local leading=(weekday-first)%7
+        local out={}
+        for i=0,41 do
+            local day=i-leading+1
+            local year,month=y,m
+            if day<1 then
+                year,month=shifted(y,m,-1)
+                day+=daysInMonth(year,month)
+            elseif day>daysInMonth(y,m) then
+                day-=daysInMonth(y,m)
+                year,month=shifted(y,m,1)
+            end
+            local key=string.format("%04d-%02d-%02d",year,month,day)
+            local inRange=year>=1 and year<=9999
+            out[i+1]={id=key,label=inRange and tostring(day) or "",in_month=year==y and month==m,
+                today=inRange and key==s["calendar.today"]}
+        end
+        return out
+    end,
+}}
 
 -- Bindings used by the shared detail builders; service flows live in the adapters.
 for key,value in pairs({

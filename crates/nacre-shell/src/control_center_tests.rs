@@ -59,6 +59,12 @@ fn controls() -> Json {
         "airplane": {"enabled": false}, "night_light": {"enabled": false, "external": false},
         "stay_awake": {"enabled": false}, "recorder": {"recording": false}, "appearance": {"mode": "dark"}})
 }
+/// The daemon's `dashboard.calendar` payload with two events (the dashboard's Today page lists the same rows).
+fn calendar() -> Json {
+    json!({"health": health(), "configured": true, "events": {"order": ["e1", "e2"], "items": {
+        "e1": {"title": "Dentist", "start": 1797000000, "time": "09:30", "date": "2026-12-18"},
+        "e2": {"title": "Team lunch", "start": 1797080000, "time": "12:00", "date": "2026-12-19"}}}})
+}
 fn topic_data(name: &str) -> Json {
     match name {
         "controls" => controls(),
@@ -68,6 +74,7 @@ fn topic_data(name: &str) -> Json {
         "vpn" => vpn(),
         "power.profiles" => power(),
         "battery" => battery(),
+        "dashboard.calendar" => calendar(),
         _ => notifications(),
     }
 }
@@ -1201,6 +1208,10 @@ fn base() -> BTreeMap<String, Value> {
     out.insert("cc.src".into(), Value::list(armed));
     out.insert("cc.writable".into(), Value::Bool(true));
     out.insert("cc.max_height".into(), Value::Number(640.));
+    // The Calendar page's month is fixed (the host projects the system date).
+    out.insert("calendar.today".into(), Value::Text("2026-12-17".into()));
+    out.insert("calendar.year".into(), Value::Number(2026.));
+    out.insert("calendar.month".into(), Value::Number(12.));
     out.insert(
         "cc.saved".into(),
         ids(vec![
@@ -1320,6 +1331,7 @@ fn control_center_pages_match_goldens() -> bead_test::Result<()> {
             ("detail", "detail", "notifications"),
             ("edit", "edit", ""),
             ("catalog", "catalog", ""),
+            ("calendar", "detail", "calendar"),
         ] {
             let mut out = base();
             out.insert("cc.detail".into(), Value::Text(detail.into()));
@@ -1336,6 +1348,7 @@ fn control_center_pages_match_goldens() -> bead_test::Result<()> {
                 }
                 "edit" => assert!(ids.iter().any(|i| i.contains(".slot-1"))),
                 "catalog" => assert!(ids.iter().any(|i| i.contains("add-notifications"))),
+                _ if detail == "calendar" => assert!(ids.iter().any(|i| i.contains("agenda"))),
                 _ => assert!(ids.iter().any(|i| i.contains("notices-dnd"))),
             }
             let icons = crate::icon_centre_tests::assert_buttons(&h, scale, false)?;
@@ -1365,6 +1378,7 @@ fn routes_select_their_page_and_the_overview_lists_its_sections() -> bead_test::
         ("audio", "detail.header.back"),
         ("battery", "detail.header.back"),
         ("notifications", "history-scroll"),
+        ("calendar", "calendar.next"),
         ("updates", "updates-check"),
         ("connect", "tile-network"),
         ("alerts", "tile-network"),
@@ -1387,6 +1401,120 @@ fn routes_select_their_page_and_the_overview_lists_its_sections() -> bead_test::
         "notices",
     ] {
         assert!(ids.iter().any(|i| i.contains(section)), "{section}");
+    }
+    Ok(())
+}
+
+/// A control centre whose `dashboard.calendar` topic publishes `data`.
+fn with_calendar(data: Json) -> ControlCenter {
+    let topics = TOPICS
+        .iter()
+        .map(|name| {
+            let data = if *name == "dashboard.calendar" {
+                data.clone()
+            } else {
+                topic_data(name)
+            };
+            (
+                *name,
+                Arc::new(FakeSource::new(data).unwrap()) as Arc<dyn Source>,
+            )
+        })
+        .collect();
+    ControlCenter::new(None, topics, None, views())
+}
+
+/// The Calendar page's data: today's month and the daemon's agenda rows (the dashboard's), an empty state when there
+/// are no events and the Settings pointer when no calendar file is configured.
+#[test]
+fn the_calendar_page_projects_the_month_and_the_agenda_with_its_empty_states() {
+    let out = offline().project(&Stores::default());
+    let Value::List(rows) = &out["cc.agenda"] else {
+        panic!("cc.agenda");
+    };
+    let labels: Vec<_> = rows
+        .iter()
+        .map(|row| row["label"].as_str().unwrap())
+        .collect();
+    assert_eq!(labels, ["Dentist", "Team lunch"]);
+    assert_eq!(rows[0]["value"], "09:30");
+    assert_eq!(rows[0]["detail"], "2026-12-18");
+    assert_eq!(out["cc.agenda_note"], Value::Text(String::new()));
+    let Value::Text(today) = &out["calendar.today"] else {
+        panic!("calendar.today");
+    };
+    assert_eq!(today.len(), 10, "{today}");
+    assert_eq!(out["calendar.initialized"], Value::Bool(true));
+
+    let none =
+        json!({"health": health(), "configured": true, "events": {"order": [], "items": {}}});
+    let out = with_calendar(none).project(&Stores::default());
+    assert_eq!(out["cc.agenda"], Value::list(Vec::new()));
+    assert_eq!(
+        out["cc.agenda_note"],
+        Value::Text(tr("bead.dashboard.calendar-none", &[]))
+    );
+
+    let unset =
+        json!({"health": health(), "configured": false, "events": {"order": [], "items": {}}});
+    let out = with_calendar(unset).project(&Stores::default());
+    let Value::Text(note) = &out["cc.agenda_note"] else {
+        panic!("cc.agenda_note");
+    };
+    assert!(note.contains("Settings > Dashboard"), "{note}");
+}
+
+/// The Calendar page lays out the month and the agenda at the dock's width, with the states the host gives it.
+#[test]
+fn the_calendar_page_renders_the_month_the_agenda_and_the_notes() -> bead_test::Result<()> {
+    let page = |agenda: Vec<Json>, note: &str| -> bead_test::Result<(Vec<String>, Vec<String>)> {
+        let mut out = base();
+        out.insert("cc.detail".into(), Value::Text("calendar".into()));
+        out.insert("cc.agenda".into(), Value::list(agenda));
+        out.insert("cc.agenda_note".into(), Value::Text(note.into()));
+        let h = harness(out, "detail", 1.)?;
+        let texts = h
+            .scene()
+            .primitives
+            .iter()
+            .filter_map(|primitive| match primitive {
+                bead::render::Primitive::Text { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+            .collect();
+        Ok((node_ids(&h), texts))
+    };
+    let row = |id: &str, label: &str| json!({"id": id, "label": label, "value": "09:30", "detail": "2026-12-18"});
+    let (ids, texts) = page(vec![row("a", "Dentist"), row("b", "Lunch")], "")?;
+    for part in [
+        "detail.header.back",
+        "calendar.previous",
+        "calendar.next",
+        "agenda",
+    ] {
+        assert!(ids.iter().any(|id| id.contains(part)), "{part}: {ids:?}");
+    }
+    for text in [
+        "Calendar",
+        "December 2026",
+        "Upcoming events",
+        "Dentist",
+        "Lunch",
+    ] {
+        assert!(texts.iter().any(|t| t == text), "{text}: {texts:?}");
+    }
+    for note in ["No upcoming events", "Set it in Settings"] {
+        let (ids, texts) = page(Vec::new(), note)?;
+        assert!(texts.iter().any(|t| t.contains(note)), "{note}: {texts:?}");
+        assert!(!texts.iter().any(|t| t == "Dentist"));
+        assert!(
+            !ids.iter().any(|id| id.ends_with(".agenda")),
+            "no list when empty"
+        );
+        assert!(
+            ids.iter().any(|id| id.contains("calendar.previous")),
+            "the month stays"
+        );
     }
     Ok(())
 }
@@ -4743,6 +4871,7 @@ async fn closed_control_panels_hold_no_lease_and_reopen_on_the_values_they_showe
                 "notifications",
                 "displays",
                 "dashboard.updates",
+                "dashboard.calendar",
                 STORE_TOPIC,
             ][..],
         ),
@@ -5013,7 +5142,9 @@ async fn a_pointer_leave_never_closes_the_dock_by_itself() -> bead_test::Result<
             .any(|node| node.id.contains("detail.header.back")),
         "the page the click opened is still shown"
     );
-    // Another status icon switches the section; the icon of the shown section closes the panel.
+    // Another status icon switches the section; the icon of the shown section closes the panel. The clock is one
+    // of them (Calendar, 2026-12-17): it switches from another section, an icon switches from Calendar, and its
+    // second click closes.
     for (page, open) in [("network", true), ("network", false)] {
         runtime.stage(UiEvent::Model(BTreeMap::from([
             ("cc.page".into(), Value::Text("detail".into())),
@@ -5024,6 +5155,30 @@ async fn a_pointer_leave_never_closes_the_dock_by_itself() -> bead_test::Result<
             runtime.session.stores.get("panel.open"),
             Some(&Value::Bool(open))
         );
+    }
+    runtime.stage(UiEvent::PanelVisibility(true))?;
+    runtime.commit();
+    for (kind, page, open) in [
+        ("calendar", "calendar", true),
+        ("network", "network", true),
+        ("calendar", "calendar", true),
+        ("sound", "audio", true),
+        ("calendar", "calendar", true),
+        ("calendar", "calendar", false),
+    ] {
+        let Some([_, UiEvent::CompanionView { event, .. }]) =
+            crate::widgets::status_quick::open_control(kind, None, false)
+        else {
+            return Err(format!("{kind} routes no model").into());
+        };
+        let UiEvent::CompanionModel(model) = *event else {
+            return Err("no model".into());
+        };
+        runtime.stage(UiEvent::Model(model))?;
+        runtime.commit();
+        let stores = &runtime.session.stores;
+        assert_eq!(stores.get("cc.detail"), Some(&Value::Text(page.into())));
+        assert_eq!(stores.get("panel.open"), Some(&Value::Bool(open)), "{kind}");
     }
     drop(lab);
     Ok(())

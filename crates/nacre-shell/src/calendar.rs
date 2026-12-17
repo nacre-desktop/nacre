@@ -29,31 +29,54 @@ impl Calendar {
             .cloned()
             .and_then(|value| serde_json::from_value::<bead::services::LocalDate>(value).ok())
             .filter(bead::services::LocalDate::is_valid);
-        let mut values = BTreeMap::from([("calendar.ready".into(), Value::Bool(date.is_some()))]);
-        if let Some(date) = date {
-            values.insert(
-                "calendar.today".into(),
-                Value::Text(format!(
-                    "{:04}-{:02}-{:02}",
-                    date.year, date.month, date.day
-                )),
-            );
-            // Missing flag preserves navigation in older last-good bundles.
+        project_date(date, stores)
+    }
+}
+/// The calendar stores for `date`: today, and the browsed month while it follows today.
+pub fn project_date(
+    date: Option<bead::services::LocalDate>,
+    stores: &Stores,
+) -> BTreeMap<String, Value> {
+    let mut values = BTreeMap::from([("calendar.ready".into(), Value::Bool(date.is_some()))]);
+    if let Some(date) = date {
+        values.insert(
+            "calendar.today".into(),
+            Value::Text(format!(
+                "{:04}-{:02}-{:02}",
+                date.year, date.month, date.day
+            )),
+        );
+        // Missing flag preserves navigation in older last-good bundles.
+        if stores.get("calendar.initialized") != Some(&Value::Bool(true))
+            || stores.get("calendar.follow_today") == Some(&Value::Bool(true))
+        {
             if stores.get("calendar.initialized") != Some(&Value::Bool(true))
-                || stores.get("calendar.follow_today") == Some(&Value::Bool(true))
+                && stores.get("calendar.follow_today").is_some()
             {
-                if stores.get("calendar.initialized") != Some(&Value::Bool(true))
-                    && stores.get("calendar.follow_today").is_some()
-                {
-                    // A fresh view follows today. An already-open older bundle
-                    // has no flag; the new false default preserves its browsed month.
-                    values.insert("calendar.follow_today".into(), Value::Bool(true));
-                }
-                values.insert("calendar.initialized".into(), Value::Bool(true));
-                values.insert("calendar.year".into(), Value::Number(date.year.into()));
-                values.insert("calendar.month".into(), Value::Number(date.month.into()));
+                // A fresh view follows today. An already-open older bundle
+                // has no flag; the new false default preserves its browsed month.
+                values.insert("calendar.follow_today".into(), Value::Bool(true));
             }
+            values.insert("calendar.initialized".into(), Value::Bool(true));
+            values.insert("calendar.year".into(), Value::Number(date.year.into()));
+            values.insert("calendar.month".into(), Value::Number(date.month.into()));
         }
-        values
+    }
+    values
+}
+/// The local date from the system clock (the control centre has no desktop clock source of its own).
+pub fn local_date() -> Option<bead::services::LocalDate> {
+    // SAFETY: localtime_r writes only into the zeroed `tm` it is given.
+    unsafe {
+        let now = libc::time(std::ptr::null_mut());
+        let mut tm: libc::tm = std::mem::zeroed();
+        if libc::localtime_r(&now, &mut tm).is_null() {
+            return None;
+        }
+        Some(bead::services::LocalDate {
+            year: (tm.tm_year + 1900).try_into().ok()?,
+            month: (tm.tm_mon + 1).try_into().ok()?,
+            day: tm.tm_mday.try_into().ok()?,
+        })
     }
 }

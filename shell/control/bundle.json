@@ -6,6 +6,7 @@
     "status/body.luau",
     "sound/body.luau",
     "control/vpn-body.luau",
+    "dashboard/today/summary-calendar.luau",
     "ui/components/notice-row.luau",
     "ui/components/window-header.luau"
   ],

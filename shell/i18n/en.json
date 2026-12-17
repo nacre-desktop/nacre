@@ -502,6 +502,8 @@
   "bead.panel.control-battery-unknown": "Connected to power",
   "bead.panel.control-bluetooth": "Bluetooth",
   "bead.panel.control-brightness": "Brightness",
+  "bead.panel.control-calendar": "Calendar",
+  "bead.panel.control-calendar-unconfigured": "No calendar file is set. Choose one in Settings > Dashboard > Calendar file.",
   "bead.panel.control-clipboard": "Clipboard",
   "bead.panel.control-details": "Open {name} details",
   "bead.panel.control-displays": "Display settings",
