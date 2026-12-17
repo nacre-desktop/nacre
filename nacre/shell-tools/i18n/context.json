@@ -1361,6 +1361,8 @@
   "settings.registry.privacy.launcher.description": "Settings registry; page, row, section or action.",
   "settings.registry.privacy.launcher.label": "Settings registry; page, row, section or action.",
   "settings.registry.privacy.lookups.label": "Settings registry; page, row, section or action.",
+  "settings.registry.privacy.lookups.timezoneFromCountry.description": "Settings registry; page, row, section or action.",
+  "settings.registry.privacy.lookups.timezoneFromCountry.label": "Settings registry; page, row, section or action.",
   "settings.registry.privacy.notifications.description": "Settings registry; page, row, section or action.",
   "settings.registry.privacy.notifications.label": "Settings registry; page, row, section or action.",
   "settings.registry.sound.description": "Settings registry/prototype; portable schema label or description.",

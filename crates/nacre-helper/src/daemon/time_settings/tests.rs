@@ -170,6 +170,7 @@ impl Fixture {
         let task = tokio::task::spawn_local(run_on(
             hub.clone(),
             zbus::connection::Builder::address(address.as_str())?,
+            Some(home.path().join("state")),
         ));
         Ok(Self {
             _home: home,
@@ -385,6 +386,205 @@ fn safe_mode_refuses_and_advertises_nothing() -> Result<()> {
         assert!(available_methods(&hub.borrow()).is_empty());
         let error = dispatch(hub, "time.zones", json!({})).await.unwrap_err();
         assert_eq!(error.code, ErrorCode::PermissionDenied);
+        Ok(())
+    })
+}
+
+// N0414: the automatic zone. Fakes only: the timedate1 fake above, a fake GeoClue result, a fake
+// country fetch and a zone.tab fixture.
+const TAB: &str = "TZ\t-0648+03917\tAfrica/Dar_es_Salaam\nUS\t+404251-0740023\tAmerica/New_York\nUS\t+415100-0873900\tAmerica/Chicago\n";
+const NO_ROUTE: &str = "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\n";
+struct Auto {
+    f: Fixture,
+    connection: Connection,
+    dir: std::path::PathBuf,
+}
+impl Auto {
+    async fn new(setting: Option<bool>) -> Result<Self> {
+        let f = Fixture::ready().await?;
+        let connection = CONNECTION.with(|slot| slot.borrow().clone().unwrap());
+        let dir = f._home.path().join("state");
+        let auto = Self { f, connection, dir };
+        auto.network(Some("Home wifi"));
+        if let Some(on) = setting {
+            let data = json!({"error":null,"data":{"timezoneFromCountry":on}});
+            auto.f
+                .hub
+                .borrow_mut()
+                .publish("settings.store.desktop", data)
+                .unwrap();
+        }
+        Ok(auto)
+    }
+    fn network(&self, name: Option<&str>) {
+        let data = json!({"primary_connection":name.map(|_| "c1"),"connections":{"items":{"c1":{"name":name}}}});
+        self.f.hub.borrow_mut().publish("network", data).unwrap();
+    }
+    fn vpn(&self, active: bool) {
+        let data = json!({"connections":{"items":{"v1":{"active":active}}}});
+        self.f.hub.borrow_mut().publish("vpn", data).unwrap();
+    }
+    async fn run(&self, route: &str, fix: Option<&str>, country: Option<&str>) {
+        let env = auto::Env {
+            state_dir: &self.dir,
+            zone_tab: TAB,
+            route,
+        };
+        auto::check(
+            &self.f.hub,
+            &self.connection,
+            &env,
+            || async { fix.map(str::to_owned) },
+            || async { Some(country.expect("no country request is allowed").to_owned()) },
+        )
+        .await;
+    }
+    fn zone(&self) -> String {
+        self.f.state().timezone
+    }
+    fn writes(&self) -> Vec<(String, bool)> {
+        self.f.backend.state().writes.clone()
+    }
+}
+
+#[test]
+fn a_precise_fix_sets_the_zone_without_a_prompt() -> Result<()> {
+    local(async {
+        let a = Auto::new(Some(false)).await?;
+        a.run(NO_ROUTE, Some("America/Chicago"), None).await;
+        assert_eq!(a.zone(), "America/Chicago");
+        assert_eq!(a.writes(), vec![("SetTimezone".to_owned(), false)]);
+        // The same zone again changes nothing.
+        a.run(NO_ROUTE, Some("America/Chicago"), None).await;
+        assert_eq!(a.writes().len(), 1);
+        Ok(())
+    })
+}
+
+#[test]
+fn a_single_zone_country_sets_the_zone_and_a_multi_zone_one_does_not() -> Result<()> {
+    local(async {
+        let a = Auto::new(Some(true)).await?;
+        a.run(NO_ROUTE, None, Some("US")).await;
+        a.run(NO_ROUTE, None, Some("XX")).await;
+        assert!(a.writes().is_empty());
+        a.run(NO_ROUTE, None, Some("TZ")).await;
+        assert_eq!(a.zone(), "Africa/Dar_es_Salaam");
+        assert_eq!(a.writes(), vec![("SetTimezone".to_owned(), false)]);
+        // Nothing but the zone is stored.
+        assert!(!a.dir.exists() || std::fs::read_dir(&a.dir)?.next().is_none());
+        Ok(())
+    })
+}
+
+#[test]
+fn a_vpn_or_a_tunnel_default_route_makes_no_country_request() -> Result<()> {
+    local(async {
+        let a = Auto::new(Some(true)).await?;
+        a.vpn(true);
+        a.run(NO_ROUTE, None, None).await;
+        a.vpn(false);
+        for iface in ["tun0", "wg0"] {
+            let route =
+                format!("{NO_ROUTE}{iface}\t00000000\t0100000A\t0003\t0\t0\t50\t00000000\n");
+            a.run(&route, None, None).await;
+        }
+        // A tunnel that is not the best default route does not count.
+        let route = format!("{NO_ROUTE}tun0\t00000000\t0100000A\t0003\t0\t0\t900\t00000000\nwlan0\t00000000\t0100000A\t0003\t0\t0\t600\t00000000\n");
+        a.run(&route, None, Some("TZ")).await;
+        assert_eq!(a.zone(), "Africa/Dar_es_Salaam");
+        assert_eq!(a.writes().len(), 1);
+        Ok(())
+    })
+}
+
+#[test]
+fn the_privacy_setting_off_or_unloaded_makes_no_country_request() -> Result<()> {
+    local(async {
+        for setting in [Some(false), None] {
+            let a = Auto::new(setting).await?;
+            a.run(NO_ROUTE, None, None).await;
+            assert!(a.writes().is_empty());
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn a_hand_picked_zone_sticks_on_its_network_only() -> Result<()> {
+    local(async {
+        let a = Auto::new(Some(true)).await?;
+        a.f.call("time.set_timezone", json!({"zone":"UTC"}))
+            .await
+            .unwrap();
+        assert_eq!(a.zone(), "UTC");
+        a.run(NO_ROUTE, Some("America/Chicago"), None).await;
+        a.run(NO_ROUTE, None, Some("TZ")).await;
+        assert_eq!(a.zone(), "UTC");
+        a.network(Some("Hotel"));
+        a.run(NO_ROUTE, None, Some("TZ")).await;
+        assert_eq!(a.zone(), "Africa/Dar_es_Salaam");
+        // Only the pair is stored: no IP, country or coordinates.
+        let names: Vec<_> = std::fs::read_dir(&a.dir)?
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["timezone-manual.json"]);
+        let stored: Value =
+            serde_json::from_slice(&std::fs::read(a.dir.join("timezone-manual.json"))?)?;
+        assert_eq!(stored, json!({"zone":"UTC","connection":"Home wifi"}));
+        Ok(())
+    })
+}
+
+#[test]
+fn a_refusal_ends_the_attempt_after_one_quiet_non_interactive_call() -> Result<()> {
+    local(async {
+        let a = Auto::new(Some(true)).await?;
+        a.f.backend.state().deny = true;
+        a.run(NO_ROUTE, Some("America/Chicago"), None).await;
+        assert_eq!(a.writes(), vec![("SetTimezone".to_owned(), false)]);
+        assert_eq!(a.zone(), "Europe/Oslo");
+        Ok(())
+    })
+}
+
+#[test]
+fn the_primary_connection_is_read_from_the_network_topic() -> Result<()> {
+    local(async {
+        let a = Auto::new(None).await?;
+        assert_eq!(auto::primary(&a.f.hub).as_deref(), Some("Home wifi"));
+        a.network(None);
+        assert_eq!(auto::primary(&a.f.hub), None);
+        Ok(())
+    })
+}
+
+#[test]
+fn a_slow_check_runs_in_the_background_one_at_a_time() -> Result<()> {
+    local(async {
+        let f = Fixture::ready().await?;
+        let mut running = None;
+        let (release, wait) = tokio::sync::oneshot::channel::<()>();
+        assert!(auto::spawn_single(&mut running, async {
+            let _ = wait.await;
+        }));
+        // The slow check does not hold up the clock: an outside change is still published.
+        f.backend.state().timezone = "UTC".into();
+        let service = f.service.as_ref().unwrap();
+        let object = service
+            .object_server()
+            .interface::<_, Timedate>(PATH)
+            .await?;
+        object
+            .get()
+            .await
+            .timezone_changed(object.signal_emitter())
+            .await?;
+        eventually("zone", || f.state().timezone == "UTC").await;
+        assert!(!auto::spawn_single(&mut running, async {}));
+        release.send(()).unwrap();
+        eventually("done", || running.as_ref().unwrap().is_finished()).await;
+        assert!(auto::spawn_single(&mut running, async {}));
         Ok(())
     })
 }

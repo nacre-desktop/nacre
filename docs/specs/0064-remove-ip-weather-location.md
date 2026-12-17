@@ -3,6 +3,7 @@
 - Status: Implemented; pending lead review
 - Date: 2026-10-24
 - Scope: owner decision 2026-10-24: Nacre never locates the user by IP address.
+- Narrowed 2026-12-17: for the time zone only, the IP's country may be asked under safeguards; see [N0414](0414-travel-time-zone.md). Weather still never uses the IP.
 
 ## Behaviour
 

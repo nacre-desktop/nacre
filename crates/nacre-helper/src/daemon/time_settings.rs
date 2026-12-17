@@ -2,7 +2,8 @@
 //! (time zone, NTP) and `time.zones|set_timezone|set_ntp` call the same service `timedatectl`
 //! (the QML `TimezoneSettings`) calls. Writes are privileged: they are sent with interactive
 //! authorisation allowed, so polkit asks the session's authentication agent and the call waits
-//! for the answer (up to the method deadline). No process is spawned and nothing is stored.
+//! for the answer (up to the method deadline). No process is spawned. A zone picked here is
+//! remembered with its network, and `auto` (N0414) changes the zone by itself on travel.
 use super::hub::{failure, Hub, Shared};
 use crate::Result;
 use futures_util::StreamExt;
@@ -18,6 +19,7 @@ const MAX_ZONES: usize = 2048;
 
 thread_local! {
     static CONNECTION: RefCell<Option<Connection>> = const { RefCell::new(None) };
+    static STATE_DIR: RefCell<Option<std::path::PathBuf>> = const { RefCell::new(None) };
 }
 
 pub fn handles(method: &str) -> bool {
@@ -192,7 +194,13 @@ pub async fn dispatch(
         "time.set_timezone" => {
             let request: TimeSetTimezone = serde_json::from_value(params).map_err(|_| invalid())?;
             request.validate()?;
+            let remember = || {
+                if let Some(dir) = STATE_DIR.with(|slot| slot.borrow().clone()) {
+                    auto::remember(&hub, &dir, &request.zone);
+                }
+            };
             if request.zone == current.timezone {
+                remember();
                 return Ok(json!({"changed":false}));
             }
             call(
@@ -207,6 +215,7 @@ pub async fn dispatch(
                     )
                     .await,
             )?;
+            remember();
             json!({"changed":true})
         }
         "time.set_ntp" => {
@@ -239,15 +248,22 @@ pub async fn dispatch(
     Ok(reply)
 }
 
-pub async fn run(hub: Shared) -> Result<()> {
-    run_on(hub, zbus::connection::Builder::system()?).await
+pub async fn run(hub: Shared, state_dir: std::path::PathBuf) -> Result<()> {
+    run_on(hub, zbus::connection::Builder::system()?, Some(state_dir)).await
 }
-async fn run_on(hub: Shared, builder: zbus::connection::Builder<'static>) -> Result<()> {
+/// `auto` is the state dir for N0414's automatic zone. Unit tests never schedule the live check
+/// (it would reach the real GeoClue and country endpoint); they call `auto::check` with fakes.
+async fn run_on(
+    hub: Shared,
+    builder: zbus::connection::Builder<'static>,
+    auto: Option<std::path::PathBuf>,
+) -> Result<()> {
     let connection = builder
         .method_timeout(Duration::from_millis(u64::from(PROMPT_TIMEOUT_MS)))
         .build()
         .await?;
     CONNECTION.with(|slot| *slot.borrow_mut() = Some(connection.clone()));
+    STATE_DIR.with(|slot| slot.borrow_mut().clone_from(&auto));
     hub.borrow_mut().service("time", "running", 0)?;
     let bus = zbus::fdo::DBusProxy::new(&connection).await?;
     let mut owners = bus
@@ -262,8 +278,31 @@ async fn run_on(hub: Shared, builder: zbus::connection::Builder<'static>) -> Res
     // One read at start. timedated exits when idle, so losing its name is not a reason to read
     // (that would restart it forever); only its arrival or a property change is.
     refresh(&hub, &connection).await;
+    let mut notices = hub.borrow().observe();
+    let mut network = auto::primary(&hub);
+    let mut running = None;
+    let live = auto.is_some() && !cfg!(test);
+    let mut due = live.then(|| tokio::time::Instant::now() + auto::DEBOUNCE);
     loop {
         tokio::select! {
+            result = super::behaviours::changed(&mut notices, &["network"]) => {
+                result?;
+                let now = auto::primary(&hub);
+                if live && now != std::mem::replace(&mut network, now.clone()) {
+                    due = Some(tokio::time::Instant::now() + auto::DEBOUNCE);
+                }
+            }
+            () = tokio::time::sleep_until(due.unwrap_or_else(tokio::time::Instant::now)), if due.is_some() => {
+                due = None;
+                if let Some(dir) = auto.clone() {
+                    let (hub, connection) = (hub.clone(), connection.clone());
+                    let check = async move { auto::check_live(&hub, &connection, &dir).await };
+                    // One check at a time; a busy one is retried after another debounce.
+                    if !auto::spawn_single(&mut running, check) {
+                        due = Some(tokio::time::Instant::now() + auto::DEBOUNCE);
+                    }
+                }
+            }
             Some(_) = changes.next() => { refresh(&hub, &connection).await; }
             Some(change) = owners.next() => {
                 if change.args().is_ok_and(|args| args.new_owner().as_ref().is_some()) {
@@ -275,5 +314,6 @@ async fn run_on(hub: Shared, builder: zbus::connection::Builder<'static>) -> Res
     }
 }
 
+mod auto;
 #[cfg(test)]
 mod tests;

@@ -76,6 +76,18 @@ fn fetch(url: &str) -> Result<Value> {
 // Only the tests call this with a loopback HTTP endpoint. No environment override or
 // insecure endpoint is accepted by the standalone/daemon production entry point.
 fn fetch_using(url: &str, https: bool, timeout: Duration) -> Result<Value> {
+    Ok(serde_json::from_slice(&fetch_bytes(url, https, timeout)?)?)
+}
+/// One bounded HTTPS request for a plain-text body (N0414's country code).
+pub(crate) fn fetch_text(url: &str) -> Result<String> {
+    require_https(url)?;
+    Ok(String::from_utf8(fetch_bytes(
+        url,
+        true,
+        Duration::from_secs(8),
+    )?)?)
+}
+fn fetch_bytes(url: &str, https: bool, timeout: Duration) -> Result<Vec<u8>> {
     #[cfg(not(test))]
     require_https(url)?;
     let config = ureq::Agent::config_builder()
@@ -101,7 +113,7 @@ fn fetch_using(url: &str, https: bool, timeout: Duration) -> Result<Value> {
     if bytes.len() as u64 > LIMIT {
         return Err("Weather response too large".into());
     }
-    Ok(serde_json::from_slice(&bytes)?)
+    Ok(bytes)
 }
 pub fn normalize(
     f: &Value,
@@ -226,12 +238,32 @@ fn cache_lock(paths: &Paths) -> Result<Option<nix::fcntl::Flock<fs::File>>> {
     }
 }
 pub fn refresh(paths: &Paths, settings: &Value) -> Value {
-    refresh_with(paths, settings, fetch)
+    refresh_with(paths, settings, &system_zone(), fetch)
+}
+/// The system time zone from `/etc/localtime`; empty when unknown.
+fn system_zone() -> String {
+    fs::read_link("/etc/localtime")
+        .ok()
+        .and_then(|link| {
+            let link = link.to_string_lossy().into_owned();
+            link.split_once("zoneinfo/")
+                .map(|(_, zone)| zone.to_owned())
+        })
+        .unwrap_or_default()
+}
+/// N0414: when the system zone is not the saved city's zone, the weather is for the zone's
+/// main city: its name from the zone id and its coordinates from zone.tab.
+fn zone_city(zone: &str) -> Option<(String, f64, f64)> {
+    let (lat, lon) =
+        crate::device_location::zone_point(&crate::device_location::zone_table().ok()?, zone)?;
+    let name = zone.rsplit('/').next()?.replace('_', " ");
+    Some((name, lat, lon))
 }
 
 fn refresh_with(
     paths: &Paths,
     settings: &Value,
+    zone: &str,
     mut fetch: impl FnMut(&str) -> Result<Value>,
 ) -> Value {
     let path = cache(paths);
@@ -250,13 +282,17 @@ fn refresh_with(
         _ => return stale(previous),
     };
     let result = (|| -> Result<Value> {
-        let (lat, lon) = if previous["location"] == location
-            && previous["latitude"].is_number()
-            && previous["longitude"].is_number()
-        {
+        // The saved city's coordinates and zone are cached beside the reading, so comparing it
+        // with the system zone needs no request.
+        let cached_home = previous["homeCity"] == location
+            && previous["homeLatitude"].is_number()
+            && previous["homeLongitude"].is_number()
+            && previous["homeZone"].is_string();
+        let (home_lat, home_lon, home_zone) = if cached_home {
             (
-                previous["latitude"].as_f64().unwrap(),
-                previous["longitude"].as_f64().unwrap(),
+                previous["homeLatitude"].as_f64().unwrap(),
+                previous["homeLongitude"].as_f64().unwrap(),
+                previous["homeZone"].as_str().unwrap().to_owned(),
             )
         } else {
             let q = url(
@@ -275,18 +311,28 @@ fn refresh_with(
             (
                 choice["latitude"].as_f64().ok_or("bad latitude")?,
                 choice["longitude"].as_f64().ok_or("bad longitude")?,
+                choice["timezone"].as_str().unwrap_or("").to_owned(),
             )
+        };
+        let (name, lat, lon) = if !zone.is_empty() && !home_zone.is_empty() && zone != home_zone {
+            zone_city(zone).unwrap_or((location.clone(), home_lat, home_lon))
+        } else {
+            (location.clone(), home_lat, home_lon)
         };
         let lat_s = lat.to_string();
         let lon_s = lon.to_string();
         let fc=url("https://api.open-meteo.com/v1/forecast",&[("latitude",&lat_s),("longitude",&lon_s),("timezone","auto"),("forecast_days","10"),("current","temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,surface_pressure,wind_speed_10m,wind_direction_10m"),("hourly","temperature_2m,precipitation_probability,weather_code"),("daily","weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,precipitation_probability_max")]);
         let mut data = normalize(
             &fetch(&fc)?,
-            &location,
+            &name,
             lat,
             lon,
             SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64(),
         )?;
+        data["homeCity"] = json!(location);
+        data["homeLatitude"] = json!(home_lat);
+        data["homeLongitude"] = json!(home_lon);
+        data["homeZone"] = json!(home_zone);
         let aq = url(
             "https://air-quality-api.open-meteo.com/v1/air-quality",
             &[
@@ -477,7 +523,7 @@ mod network_tests {
             json!({"weatherLocation":"  "}),
             json!({"weatherIpLookup":true}),
         ] {
-            let result = refresh_with(&paths, &settings, |_| {
+            let result = refresh_with(&paths, &settings, "", |_| {
                 panic!("Consent off must make zero requests")
             });
             assert_eq!(result["stale"], true);
@@ -487,7 +533,7 @@ mod network_tests {
             "Consent off cannot create coordination files"
         );
         let guard = cache_lock(&paths).unwrap().unwrap();
-        let busy = refresh_with(&paths, &json!({"weatherLocation":"Harbour"}), |_| {
+        let busy = refresh_with(&paths, &json!({"weatherLocation":"Harbour"}), "", |_| {
             panic!("Concurrent standalone/daemon fetch forbidden")
         });
         assert_eq!(busy["stale"], true);
@@ -497,10 +543,11 @@ mod network_tests {
             let data = refresh_with(
                 &paths,
                 &json!({"weatherLocation":"Harbour","weatherIpLookup":legacy.get("weatherIpLookup")}),
+                "",
                 |endpoint| {
                     calls.push(endpoint.to_owned());
                     let body = if endpoint.contains("geocoding") {
-                        json!({"results":[{"latitude":60,"longitude":5}]})
+                        json!({"results":[{"latitude":60,"longitude":5,"timezone":"Europe/Oslo"}]})
                     } else if endpoint.contains("air-quality") {
                         json!({"current":{"us_aqi":20}})
                     } else {
@@ -520,21 +567,26 @@ mod network_tests {
             assert_eq!(cached, data);
         }
         let cached: Value = serde_json::from_slice(&fs::read(cache(&paths)).unwrap()).unwrap();
-        let stale = refresh_with(&paths, &json!({"weatherLocation":"Harbour"}), |_| {
+        let stale = refresh_with(&paths, &json!({"weatherLocation":"Harbour"}), "", |_| {
             Err("fake timeout".into())
         });
         assert_eq!(stale["checked"], cached["checked"]);
         assert_eq!(stale["temperature"], cached["temperature"]);
         assert_eq!(stale["stale"], true);
         let mut calls = Vec::new();
-        let data = refresh_with(&paths, &json!({"weatherLocation":"Harbour"}), |endpoint| {
-            calls.push(endpoint.to_owned());
-            Ok(if endpoint.contains("air-quality") {
-                json!({})
-            } else {
-                forecast()
-            })
-        });
+        let data = refresh_with(
+            &paths,
+            &json!({"weatherLocation":"Harbour"}),
+            "",
+            |endpoint| {
+                calls.push(endpoint.to_owned());
+                Ok(if endpoint.contains("air-quality") {
+                    json!({})
+                } else {
+                    forecast()
+                })
+            },
+        );
         assert!(!calls.iter().any(|s| s.contains("ipinfo")));
         assert!(
             !calls.iter().any(|s| s.contains("geocoding")),
@@ -542,5 +594,38 @@ mod network_tests {
         );
         assert_eq!(data["stale"], false);
         assert!(data["aqi"].is_null(), "AQI is optional");
+    }
+    #[test]
+    fn the_weather_follows_the_system_zone_when_it_leaves_the_saved_citys_zone() {
+        let root = tempfile::tempdir().unwrap();
+        let paths = Paths::new(root.path());
+        let settings = json!({"weatherLocation":"Kristiansand"});
+        let run = |zone: &str, calls: &mut Vec<String>| {
+            refresh_with(&paths, &settings, zone, |endpoint| {
+                calls.push(endpoint.to_owned());
+                Ok(if endpoint.contains("geocoding") {
+                    json!({"results":[{"latitude":58.1,"longitude":8.0,"timezone":"Europe/Oslo"}]})
+                } else if endpoint.contains("air-quality") {
+                    json!({})
+                } else {
+                    forecast()
+                })
+            })
+        };
+        let mut calls = Vec::new();
+        let home = run("Europe/Oslo", &mut calls);
+        assert_eq!(home["location"], "Kristiansand");
+        assert_eq!(home["latitude"], 58.1);
+        calls.clear();
+        // Needs the host's zone.tab; the fixture machine has tzdata.
+        let away = run("Africa/Dar_es_Salaam", &mut calls);
+        assert_eq!(away["location"], "Dar es Salaam");
+        assert!((away["latitude"].as_f64().unwrap() + 6.8).abs() < 0.01);
+        assert!(
+            !calls.iter().any(|s| s.contains("geocoding")),
+            "The saved city's zone is cached"
+        );
+        let back = run("Europe/Oslo", &mut calls);
+        assert_eq!(back["location"], "Kristiansand");
     }
 }

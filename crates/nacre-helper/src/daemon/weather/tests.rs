@@ -165,3 +165,52 @@ async fn startup_manual_refresh_and_settings_changes() -> Result<()> {
         })
         .await
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_system_zone_change_refreshes_the_weather() -> Result<()> {
+    let _test = TEST_LOCK.lock().await;
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let root = tempfile::tempdir()?;
+            let paths = Paths::new(root.path());
+            let hub =
+                super::super::hub::Hub::new("weather-zone".into(), false, Duration::from_millis(1))
+                    .shared();
+            initial(&hub)?;
+            hub.borrow_mut()
+                .publish("settings.store.desktop", json!({"error":null,"data":{}}))?;
+            hub.borrow_mut()
+                .publish("time", json!({"timezone":"Europe/Oslo"}))?;
+            let task = tokio::task::spawn_local(run(hub.clone(), paths));
+            let settled = |hub: &Shared| {
+                let data = hub.borrow().snapshot(TOPIC).unwrap();
+                data["health"]["error"].is_object() && data["refreshing"] == false
+            };
+            tokio::time::timeout(Duration::from_secs(2), async {
+                while !settled(&hub) {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+            .await?;
+            let before = hub.borrow().topic_seq(TOPIC).unwrap();
+            // Unrelated time changes do nothing; a new zone starts a refresh.
+            hub.borrow_mut().publish(
+                "time",
+                json!({"timezone":"Europe/Oslo","ntp":{"enabled":false}}),
+            )?;
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            assert_eq!(hub.borrow().topic_seq(TOPIC).unwrap(), before);
+            hub.borrow_mut()
+                .publish("time", json!({"timezone":"Africa/Dar_es_Salaam"}))?;
+            tokio::time::timeout(Duration::from_secs(2), async {
+                while hub.borrow().topic_seq(TOPIC).unwrap() == before {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+            .await?;
+            task.abort();
+            let _ = task.await;
+            Ok(())
+        })
+        .await
+}

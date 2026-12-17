@@ -3191,6 +3191,24 @@
       "editorOwned": true
     },
     {
+      "id": "privacy.lookups.timezoneFromCountry",
+      "page": "privacy",
+      "section": "privacy.lookups",
+      "key": "timezoneFromCountry",
+      "labelId": "settings.registry.privacy.lookups.timezoneFromCountry.label",
+      "descriptionId": "settings.registry.privacy.lookups.timezoneFromCountry.description",
+      "type": "boolean",
+      "store": {
+        "id": "desktop",
+        "key": [
+          "timezoneFromCountry"
+        ]
+      },
+      "default": true,
+      "apply": "instant",
+      "synonyms": []
+    },
+    {
       "id": "panels/dashboard/media.editor.lyrics",
       "page": "privacy",
       "section": "privacy.lookups",

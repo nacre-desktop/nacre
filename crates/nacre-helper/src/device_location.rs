@@ -55,16 +55,26 @@ pub fn validate_fix(fix: &Value, now: f64) -> Result<Value> {
     Ok(fix.clone())
 }
 
+/// zone.tab's `±DDMM[SS]` latitude or `±DDDMM[SS]` longitude, told apart by length.
 fn coordinate(text: &str) -> Option<f64> {
     let (sign, body) = text.split_at(1);
-    if !matches!(sign, "+" | "-") || body.len() < 5 {
+    if !matches!(sign, "+" | "-") || !body.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    let degree_width = body.len().checked_sub(4)?;
-    let (degree, rest) = body.split_at(degree_width);
-    let minutes = rest.get(..2)?.parse::<f64>().ok()?;
-    let seconds = rest.get(2..)?.parse::<f64>().ok()?;
-    let value = degree.parse::<f64>().ok()? + minutes / 60.0 + seconds / 3600.0;
+    let (degrees, seconds) = match body.len() {
+        4 => (2, false),
+        5 => (3, false),
+        6 => (2, true),
+        7 => (3, true),
+        _ => return None,
+    };
+    let minutes = body.get(degrees..degrees + 2)?.parse::<f64>().ok()?;
+    let seconds = if seconds {
+        body.get(degrees + 2..)?.parse::<f64>().ok()?
+    } else {
+        0.0
+    };
+    let value = body[..degrees].parse::<f64>().ok()? + minutes / 60.0 + seconds / 3600.0;
     Some(if sign == "-" { -value } else { value })
 }
 fn coordinates(text: &str) -> Option<(f64, f64)> {
@@ -75,26 +85,46 @@ fn coordinates(text: &str) -> Option<(f64, f64)> {
         .0;
     Some((coordinate(&text[..split])?, coordinate(&text[split..])?))
 }
+const ZONE_TAB: &str = "/usr/share/zoneinfo/zone.tab";
+/// zone.tab rows as `(country, (latitude, longitude), zone)`.
+fn zone_rows(content: &str) -> impl Iterator<Item = (&str, (f64, f64), &str)> {
+    content
+        .lines()
+        .filter(|row| !row.starts_with('#'))
+        .filter_map(|row| {
+            let mut fields = row.split('\t');
+            let (country, point, zone) = (fields.next()?, fields.next()?, fields.next()?);
+            Some((country, coordinates(point)?, zone))
+        })
+}
+/// The zone's representative point in zone.tab; `None` for zones it does not list.
+pub(crate) fn zone_point(content: &str, zone: &str) -> Option<(f64, f64)> {
+    zone_rows(content)
+        .find(|row| row.2 == zone)
+        .map(|row| row.1)
+}
+/// The country's zone when zone.tab lists exactly one for it.
+pub(crate) fn single_zone(content: &str, country: &str) -> Option<String> {
+    let mut rows = zone_rows(content).filter(|row| row.0 == country);
+    let first = rows.next()?;
+    rows.next().is_none().then(|| first.2.to_owned())
+}
+pub(crate) fn zone_table() -> Result<String> {
+    Ok(std::fs::read_to_string(ZONE_TAB)?)
+}
 fn nearest_zone(latitude: f64, longitude: f64) -> Result<String> {
-    let content = std::fs::read_to_string("/usr/share/zoneinfo/zone.tab")?;
-    let mut nearest: Option<(f64, String)> = None;
-    for row in content.lines().filter(|row| !row.starts_with('#')) {
-        let fields = row.split('\t').collect::<Vec<_>>();
-        if fields.len() < 3 {
-            continue;
-        }
-        let Some((lat, lon)) = coordinates(fields[1]) else {
-            continue;
-        };
+    let content = zone_table()?;
+    let mut nearest: Option<(f64, &str)> = None;
+    for (_, (lat, lon), zone) in zone_rows(&content) {
         let dx = (lon - longitude) * latitude.to_radians().cos();
         let dy = lat - latitude;
         let distance = dx * dx + dy * dy;
-        if nearest.as_ref().is_none_or(|(best, _)| distance < *best) {
-            nearest = Some((distance, fields[2].to_owned()));
+        if nearest.is_none_or(|(best, _)| distance < best) {
+            nearest = Some((distance, zone));
         }
     }
     let (_, zone) = nearest.ok_or("No reliable local timezone")?;
-    Ok(zone)
+    Ok(zone.to_owned())
 }
 fn zone_for_fix_with(
     fix: &Value,
@@ -126,6 +156,11 @@ fn zone_for_fix_with(
 }
 fn zone_for_fix(fix: &Value) -> Result<Value> {
     zone_for_fix_with(fix, chrono::Utc::now().timestamp() as f64, nearest_zone)
+}
+/// The zone of a trusted GeoClue fix, or `None`. Nothing about the fix is kept or returned.
+pub(crate) async fn device_zone() -> Option<String> {
+    let found = tokio::time::timeout(Duration::from_secs(13), detect_async()).await;
+    Some(found.ok()?.ok()?["timezone"].as_str()?.to_owned())
 }
 async fn detect_async() -> Result<Value> {
     use zbus::{zvariant::OwnedObjectPath, Connection, Proxy};
@@ -269,9 +304,24 @@ mod tests {
     #[test]
     fn offline_zone_table_resolves_its_representative_point() {
         assert_eq!(coordinate("+415100"), Some(41.85));
+        assert_eq!(coordinate("-0648"), Some(-6.8));
+        assert_eq!(coordinate("+03917"), Some(39.0 + 17.0 / 60.0));
         assert_eq!(coordinate("-0873900"), Some(-87.65));
         assert_eq!(coordinates("+415100-0873900"), Some((41.85, -87.65)));
         assert!((coordinate("-335200").unwrap() + 33.8666666667).abs() < 1e-9);
         assert_eq!(nearest_zone(41.85, -87.65).unwrap(), "America/Chicago");
+    }
+    const TAB: &str = "# comment\nTZ\t-0648+03917\tAfrica/Dar_es_Salaam\nUS\t+404251-0740023\tAmerica/New_York\nUS\t+415100-0873900\tAmerica/Chicago\n";
+    #[test]
+    fn a_country_maps_to_a_zone_only_when_it_has_exactly_one() {
+        assert_eq!(
+            single_zone(TAB, "TZ").as_deref(),
+            Some("Africa/Dar_es_Salaam")
+        );
+        assert_eq!(single_zone(TAB, "US"), None);
+        assert_eq!(single_zone(TAB, "XX"), None);
+        let (lat, lon) = zone_point(TAB, "Africa/Dar_es_Salaam").unwrap();
+        assert!((lat + 6.8).abs() < 0.01 && (lon - 39.28).abs() < 0.01);
+        assert_eq!(zone_point(TAB, "UTC"), None);
     }
 }

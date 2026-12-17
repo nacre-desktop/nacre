@@ -280,15 +280,20 @@ pub async fn run(hub: Shared, paths: Paths) -> Result<()> {
         tokio::select! {
             _ = timer.tick() => pending = true,
             notice = notices.recv() => match notice {
-                // Only the weather settings and a finished refresh (lane
+                // Only the weather settings, the time zone and a finished refresh (lane
                 // released after a Busy start) matter here.
                 Ok(super::hub::Notice::Changed { topic, .. })
-                    if topic == "settings.store.desktop" || topic == TOPIC => {}
+                    if matches!(topic.as_str(), "settings.store.desktop" | "time") || topic == TOPIC => {}
                 Ok(_) => continue,
                 Err(_) => pending = true,
             },
         }
-        let current = weather_settings(&settings_snapshot(&hub));
+        // N0414: a new system zone can change the city the weather is for.
+        let zone = hub
+            .borrow()
+            .snapshot("time")
+            .map(|time| time["timezone"].clone());
+        let current = json!([weather_settings(&settings_snapshot(&hub)), zone]);
         if current != last {
             last = current;
             pending = true;

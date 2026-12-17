@@ -419,6 +419,7 @@ async fn serve(
         capabilities::initial(&hub)?;
         shortcuts::initial(&hub)?;
         displays::initial(&hub)?;
+        let time_state = paths.state.clone();
         let (time_hub, capabilities_hub, shortcuts_hub, displays_hub) =
             (hub.clone(), hub.clone(), hub.clone(), hub.clone());
         vec![
@@ -429,7 +430,7 @@ async fn serve(
                 shortcuts::run(shortcuts_hub.clone())
             })),
             tokio::task::spawn_local(supervisor::run("time", hub.clone(), move || {
-                time_settings::run(time_hub.clone())
+                time_settings::run(time_hub.clone(), time_state.clone())
             })),
             tokio::task::spawn_local(supervisor::run("capabilities", hub.clone(), move || {
                 capabilities::run(capabilities_hub.clone())

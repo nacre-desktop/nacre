@@ -358,6 +358,8 @@
  "settings.registry.privacy.launcher.description": "Clear recent apps and usage ranking.",
  "settings.registry.privacy.launcher.label": "Launcher history",
  "settings.registry.privacy.lookups.label": "Online lookups",
+ "settings.registry.privacy.lookups.timezoneFromCountry.description": "The network's country is looked up on ipinfo.io only when your device has no precise location and no VPN is on. Only the country code is used, and nothing is stored.",
+ "settings.registry.privacy.lookups.timezoneFromCountry.label": "Use the network's country to set the time zone",
  "settings.registry.privacy.notifications.description": "Clear retained notification content.",
  "settings.registry.privacy.notifications.label": "Notification history",
  "settings.registry.sound.description": "Speakers, microphones and app audio.",
