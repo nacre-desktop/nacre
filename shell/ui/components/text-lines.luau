@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: GPL-3.0-only
 -- Launcher copy: measured lines, explicit newlines and bounded overflow. Each Text
--- gets one measured line, so the renderer cannot wrap into an unreserved row.
+-- gets one measured line, so the renderer cannot wrap into an unreserved row. Without
+-- `max_lines` every line is kept (Settings help lines).
 local ui=require("bead.ui")
 return function(p)
     local text=(p.text or ""):gsub("\r\n","\n"):gsub("\r","\n")
@@ -10,7 +11,7 @@ return function(p)
     local height=math.max(p.line_height,math.ceil(ui.text_line_height("IBM Plex Sans",p.font_size)))
     local lines={}
     local rest=text
-    for index=1,p.max_lines do
+    for index=1,p.max_lines or math.huge do
         local newline=string.find(rest,"\n",1,true)
         local part=newline and string.sub(rest,1,newline-1) or rest
         local truncated=index==p.max_lines and (newline~=nil or not fits(part))

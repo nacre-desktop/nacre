@@ -2631,9 +2631,8 @@ fn topics_for_goldens() -> Vec<(&'static str, Json)> {
     ]
 }
 
-#[test]
-fn custom_page_goldens() {
-    use super::settings_tests::{golden, harness};
+/// A page as its golden draws it: the fixed topics, every row enabled, the countdown fixed.
+fn golden_model(name: &str, page: &str, filter: &str, joining: bool) -> BTreeMap<String, Value> {
     let topics = topics_for_goldens();
     let zones = [
         "Africa/Cairo",
@@ -2646,6 +2645,64 @@ fn custom_page_goldens() {
         "Pacific/Auckland",
     ];
     let desktop = json!({"lockMedia": true, "lockWeather": false, "lockNotifications": true, "clockFormat": "24-hour", "preset": "focused"});
+    let mut fixed: BTreeMap<String, Arc<dyn Source>> = BTreeMap::from([(
+        "settings.store.desktop".to_string(),
+        Arc::new(bead_test::source::FakeSource::new(store("desktop", 1, desktop.clone())).unwrap())
+            as Arc<dyn Source>,
+    )]);
+    for (topic, data) in &topics {
+        let mut data = data.clone();
+        if *topic == "capabilities" && page == "addons" {
+            data["flags"]["ai"] = json!(false);
+        }
+        if *topic == "displays" && name == "settings-displays-keep-1" {
+            data["pending"] = json!({"seconds": 20, "deadline_ms": 4_000_000_000_000_u64});
+        }
+        fixed.insert(
+            (*topic).into(),
+            Arc::new(bead_test::source::FakeSource::new(data).unwrap()),
+        );
+    }
+    let settings = Settings::new(None, &root())
+        .unwrap()
+        .with_sources(fixed)
+        .with_zones(&zones)
+        .with_layouts(&[
+            ("us", "English (US)"),
+            ("no", "Norwegian"),
+            ("de", "German"),
+            ("nl", "Dutch"),
+            ("fr", "French"),
+        ])
+        .with_status(status());
+    let at = stores(page)
+        .reconcile(&BTreeMap::from([(
+            "settings.pick.text".into(),
+            Value::Text(filter.into()),
+        )]))
+        .unwrap();
+    settings.project(&at);
+    if joining {
+        settings.act("do:net-connect|guest", "", wake());
+    }
+    let mut model = settings.project(&at);
+    let mut rows = Json::Array(nested_items(&model));
+    enable_all(&mut rows);
+    normalize_countdown(&mut rows);
+    // (The fake topics are connected, but there is no daemon: methods are not advertised.)
+    model.insert(
+        "settings.items".into(),
+        Value::list(rows.as_array().unwrap().clone()),
+    );
+    model.insert("settings.writable".into(), Value::Bool(true));
+    model.insert("settings.search".into(), Value::Text(String::new()));
+    model.insert("settings.pick.text".into(), Value::Text(filter.into()));
+    model
+}
+
+#[test]
+fn custom_page_goldens() {
+    use super::settings_tests::{golden, harness};
     for (name, page, filter, joining) in [
         (
             "settings-date-time-language-2",
@@ -2687,61 +2744,123 @@ fn custom_page_goldens() {
         ("settings-nacre-ai-1", "nacre-ai", "", false),
         ("settings-addons-1", "addons", "", false),
     ] {
-        let mut fixed: BTreeMap<String, Arc<dyn Source>> = BTreeMap::from([(
-            "settings.store.desktop".to_string(),
-            Arc::new(
-                bead_test::source::FakeSource::new(store("desktop", 1, desktop.clone())).unwrap(),
-            ) as Arc<dyn Source>,
-        )]);
-        for (topic, data) in &topics {
-            let mut data = data.clone();
-            if *topic == "capabilities" && page == "addons" {
-                data["flags"]["ai"] = json!(false);
-            }
-            if *topic == "displays" && name == "settings-displays-keep-1" {
-                data["pending"] = json!({"seconds": 20, "deadline_ms": 4_000_000_000_000_u64});
-            }
-            fixed.insert(
-                (*topic).into(),
-                Arc::new(bead_test::source::FakeSource::new(data).unwrap()),
-            );
-        }
-        let settings = Settings::new(None, &root())
-            .unwrap()
-            .with_sources(fixed)
-            .with_zones(&zones)
-            .with_layouts(&[
-                ("us", "English (US)"),
-                ("no", "Norwegian"),
-                ("de", "German"),
-                ("nl", "Dutch"),
-                ("fr", "French"),
-            ])
-            .with_status(status());
-        let at = stores(page)
-            .reconcile(&BTreeMap::from([(
-                "settings.pick.text".into(),
-                Value::Text(filter.into()),
-            )]))
-            .unwrap();
-        settings.project(&at);
-        if joining {
-            settings.act("do:net-connect|guest", "", wake());
-        }
-        let mut model = settings.project(&at);
-        let mut rows = Json::Array(nested_items(&model));
-        enable_all(&mut rows);
-        normalize_countdown(&mut rows);
-        // (The fake topics are connected, but there is no daemon: methods are not advertised.)
-        model.insert(
-            "settings.items".into(),
-            Value::list(rows.as_array().unwrap().clone()),
-        );
-        model.insert("settings.writable".into(), Value::Bool(true));
-        model.insert("settings.search".into(), Value::Text(String::new()));
-        model.insert("settings.pick.text".into(), Value::Text(filter.into()));
-        let mut h = harness(model, 960, 640, 1.);
+        let mut h = harness(golden_model(name, page, filter, joining), 960, 640, 1.);
         golden(name, &mut h);
+    }
+}
+
+/// The grey help lines of a page: section details, row descriptions and help rows.
+fn help_lines(rows: &Json, out: &mut Vec<String>) {
+    match rows {
+        Json::Object(map) => {
+            let help = map.get("kind") == Some(&json!("help")) && !map.contains_key("note");
+            for key in ["description", "detail", "note"]
+                .into_iter()
+                .chain(help.then_some("label"))
+            {
+                if let Some(text) = map.get(key).and_then(Json::as_str) {
+                    out.extend((!text.is_empty()).then(|| text.to_string()));
+                }
+            }
+            map.values().for_each(|value| help_lines(value, out));
+        }
+        Json::Array(list) => list.iter().for_each(|value| help_lines(value, out)),
+        _ => {}
+    }
+}
+fn drawn_texts(h: &mut bead_test::Harness) -> Vec<(String, bead::render::Rect, String, f32)> {
+    h.render().unwrap();
+    h.scene()
+        .primitives
+        .iter()
+        .filter_map(|primitive| match primitive {
+            bead::render::Primitive::Text {
+                rect,
+                text,
+                family,
+                size,
+                ..
+            } => Some((text.clone(), *rect, family.clone(), *size)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Help lines wrap to their full length at every window width (the minimum, the preferred minimum and the
+/// owner's 941 px): each is drawn whole, in boxes that each hold their line, so the renderer never wraps one
+/// into a row nobody reserved and drops the rest.
+#[test]
+fn help_lines_wrap_to_their_full_length_at_every_width() {
+    use super::settings_tests::harness;
+    let Value::List(nav) = &golden_model("", "power", "", false)["settings.nav"] else {
+        panic!()
+    };
+    let mut cut = Vec::new();
+    for page in nav.iter().filter(|page| page["kind"] == "page") {
+        let page = page["id"].as_str().unwrap();
+        let model = golden_model("", page, "", false);
+        let mut lines = Vec::new();
+        help_lines(&Json::Array(nested_items(&model)), &mut lines);
+        if let Value::Text(text) = &model["settings.description"] {
+            lines.extend((!text.is_empty()).then(|| text.clone()));
+        }
+        for width in [544, 720, 941] {
+            let mut h = harness(model.clone(), width, 3000, 1.);
+            let texts = drawn_texts(&mut h);
+            for line in &lines {
+                // Lines break at a space (dropped) or, in a word longer than the line, between letters.
+                let Some(drawn) = (0..texts.len()).find_map(|start| {
+                    let mut rest = line.as_str();
+                    for (end, (text, ..)) in texts.iter().enumerate().skip(start) {
+                        rest = rest.strip_prefix(text.as_str())?;
+                        if rest.is_empty() {
+                            return Some(&texts[start..=end]);
+                        }
+                        rest = rest.strip_prefix(' ').unwrap_or(rest);
+                    }
+                    None
+                }) else {
+                    cut.push(format!("{page} at {width} px: {line:?} is not drawn whole"));
+                    continue;
+                };
+                for (text, rect, family, size) in drawn {
+                    let need = bead::render::text_width(h.scene(), text, family, *size).unwrap();
+                    if need > rect.w + 0.5 {
+                        cut.push(format!(
+                            "{page} at {width} px: {text:?} needs {need} px in a {} px box",
+                            rect.w
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(cut.is_empty(), "{}", cut.join("\n"));
+}
+
+/// The header names the open page at its right, inside the window, at the smallest and the owner's width.
+#[test]
+fn the_header_names_the_page_at_its_right() {
+    use super::settings_tests::harness;
+    let model = golden_model("", "lock-login", "", false);
+    let Value::Text(title) = model["settings.title"].clone() else {
+        panic!()
+    };
+    for width in [544_u32, 941] {
+        let mut h = harness(model.clone(), width, 640, 1.);
+        let texts = drawn_texts(&mut h);
+        let named: Vec<_> = texts
+            .iter()
+            .filter(|(text, rect, ..)| *text == title && rect.y < 64.)
+            .collect();
+        let [(text, rect, family, size)] = named[..] else {
+            panic!("{width} px: the header names {named:?}")
+        };
+        let need = bead::render::text_width(h.scene(), text, family, *size).unwrap();
+        assert!(
+            rect.x > width as f32 / 2. && rect.x + need <= width as f32 && need <= rect.w + 0.5,
+            "{width} px: {text:?} at {rect:?} needs {need} px"
+        );
     }
 }
 

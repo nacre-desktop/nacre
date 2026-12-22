@@ -1,1 +1,1 @@
-{"modules": ["widgets/segment.luau"]}
+{"modules": ["widgets/segment.luau", "ui/components/text-lines.luau"]}
