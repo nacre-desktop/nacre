@@ -37,6 +37,8 @@ local behavior={stores={
     ["cc.vpn"]={},["cc.vpn_message"]="",
     ["cc.edited"]=false,["cc.order"]={},["cc.drag"]="",
     ["cc.agenda"]={},["cc.agenda_note"]="",["cc.agenda_scroll"]=0,
+    -- NCV2, the Settings tab: the host's rows (the index of pages, or what the query finds) and the view's query.
+    ["cc.settings_rows"]={},["cc.settings_ready"]=false,["cc.settings_query"]="",["cc.settings_scroll"]=0,
     ["calendar.ready"]=false,["calendar.initialized"]=false,["calendar.follow_today"]=false,["calendar.year"]=1970,["calendar.month"]=1,
     ["calendar.first_weekday"]=1,["calendar.today"]="",
 },actions={
@@ -55,7 +57,10 @@ local behavior={stores={
     ["view.dock"]=function(_) end,
     ["view.detach"]=function(_) end,
     -- Every page change alternates `cc.flip`, which the view turns into the 220 ms slide (also set by the host).
-    page=function(s,name) s["network.secret"]="" s["bluetooth.secret"]="" s["cc.page"]=name s["cc.drag"]="" s["cc.scroll"]=0 s["cc.flip"]=1-s["cc.flip"] end,
+    page=function(s,name)
+        s["network.secret"]="" s["bluetooth.secret"]="" s["cc.page"]=name s["cc.drag"]="" s["cc.scroll"]=0 s["cc.flip"]=1-s["cc.flip"]
+        s["cc.settings_query"]="" s["cc.settings_scroll"]=0
+    end,
     detail=function(s,id) s["cc.page"]="detail" s["cc.detail"]=id s["cc.scroll"]=0 s["cc.flip"]=1-s["cc.flip"] end,
     ["session.select"]=function(_) end,["session.confirm"]=function(_) end,["session.cancel"]=function(_) end,
     -- Entering the editor copies the shown order into the draft; nothing is saved until a change.

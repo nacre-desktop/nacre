@@ -2004,7 +2004,12 @@ fn tiles_dispatch_host_actions_and_the_detail_page_opens_in_place() -> bead_test
             Some(Value::Text("set:audio.output:50".into()))
         )
     );
-    // The Notifications heading opens the in-panel list.
+    // The Notifications heading opens the in-panel list (NCV2: the tabs push it below this 704 px fold).
+    h.script([Input::Scroll {
+        x: 100.,
+        y: 180.,
+        delta: 2000.,
+    }])?;
     let (x, y) = centre(&h, "notices-title");
     h.script([Input::Click { x, y }, Input::Release])?;
     assert_eq!(
@@ -4287,6 +4292,206 @@ async fn the_controls_route_never_closes_the_page_it_asks_for() -> bead_test::Re
             "{page}"
         );
     }
+    drop(lab);
+    Ok(())
+}
+
+/// NCV2: the Settings tab's rows come from the settings registry: every top-level page under its group, or what
+/// the query finds (a setting's target is `page#row`). The registry is held only while the tab shows.
+#[test]
+fn the_settings_tab_lists_every_page_and_finds_settings() {
+    let control = ControlCenter::new(None, Vec::new(), None, views());
+    control.set_root(&root());
+    let tab = |page: &str, query: &str| -> (bool, Vec<Json>) {
+        let out = control.project(&stores(&[
+            ("panel.open", Value::Bool(true)),
+            ("cc.page", Value::Text(page.into())),
+            ("cc.settings_query", Value::Text(query.into())),
+        ]));
+        match (out.get("cc.settings_ready"), out.get("cc.settings_rows")) {
+            (Some(Value::Bool(ready)), Some(Value::List(rows))) => (*ready, rows.to_vec()),
+            (None, None) => (false, Vec::new()),
+            other => panic!("{other:?}"),
+        }
+    };
+    assert!(tab("home", "").1.is_empty(), "nothing off the tab");
+    assert!(control.st.borrow().registry.is_none());
+    let (ready, index) = tab("settings", "");
+    assert!(ready);
+    let labels = |kind: &str| -> Vec<String> {
+        index
+            .iter()
+            .filter(|row| row["kind"] == kind)
+            .map(|row| row["label"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(
+        labels("group"),
+        ["Look & feel", "Desktop", "Devices", "System"]
+    );
+    let pages = labels("link");
+    assert_eq!(pages.len(), 20, "{pages:?}");
+    assert_eq!(
+        (pages[0].as_str(), pages[19].as_str()),
+        ("Wallpaper", "About")
+    );
+    assert_eq!(index[0]["kind"], "group");
+    assert_eq!(index[1]["target"], "wallpaper");
+    assert!(
+        index
+            .iter()
+            .all(|row| row["kind"] == "group" || row["icon"].is_string())
+    );
+    // A page by its keyword, a setting by its synonym, and nothing.
+    let night = tab("settings", "night").1;
+    assert!(
+        night.iter().any(|row| row["target"] == "displays"),
+        "{night:?}"
+    );
+    let profile = tab("settings", "automatic power profile").1;
+    assert_eq!(profile[0]["target"], "power#power.profiles.enabled");
+    assert_eq!(profile[0]["description"], "Power & battery");
+    assert_eq!(tab("settings", "zzzz"), (true, Vec::new()));
+    // Leaving the tab, or closing the panel, lets the registry go.
+    assert!(control.st.borrow().registry.is_some());
+    tab("home", "");
+    assert!(control.st.borrow().registry.is_none());
+    tab("settings", "");
+    control.project(&stores(&[
+        ("panel.open", Value::Bool(false)),
+        ("cc.page", Value::Text("settings".into())),
+    ]));
+    assert!(control.st.borrow().registry.is_none());
+    // A registry that cannot be read is said, not a crash.
+    let broken = ControlCenter::new(None, Vec::new(), None, views());
+    broken.set_root(Path::new("/nonexistent"));
+    let out = broken.project(&stores(&[
+        ("panel.open", Value::Bool(true)),
+        ("cc.page", Value::Text("settings".into())),
+    ]));
+    assert_eq!(out["cc.settings_ready"], Value::Bool(false));
+}
+
+/// NCV2 in the docked view: the tabs, the index, a search, the hand-over from a row and from a section's header.
+#[tokio::test]
+async fn the_settings_tab_and_the_detach_tool_hand_over_to_settings() -> bead_test::Result<()> {
+    use bead::wayland::{SceneSource, UiEvent};
+    let lab = lab(&ALL).await;
+    let mut centre = lab_view(&lab, "control/main.luau", Some(control_for(&lab).await))?;
+    centre.isolate_state(&lab.dir.join("settings-tab"));
+    centre.services(Box::new(|_| {}));
+    centre.stage(UiEvent::Reload)?;
+    centre.commit();
+    let open = |centre: &mut crate::reload::Runtime| -> bead_test::Result<()> {
+        centre.stage(UiEvent::PanelVisibility(false))?;
+        centre.commit();
+        centre.stage(UiEvent::PanelVisibility(true))?;
+        centre.commit();
+        Ok(())
+    };
+    let is_open = |centre: &crate::reload::Runtime| {
+        centre.session.stores.get("panel.open") == Some(&Value::Bool(true))
+    };
+    // The view's nodes are its controls: a row is a button `settings-rows.r<n>`.
+    let row_count = |nodes: &[bead::ui::Node]| {
+        nodes
+            .iter()
+            .filter(|n| {
+                n.id.rsplit_once("settings-rows.r")
+                    .is_some_and(|(_, n)| n.parse::<usize>().is_ok())
+            })
+            .count()
+    };
+    let has = |centre: &crate::reload::Runtime, suffix: &str| {
+        centre
+            .session
+            .view_nodes()
+            .iter()
+            .any(|node| node.id.ends_with(suffix))
+    };
+    for height in [1200, 760] {
+        centre.viewport(1920, height);
+        open(&mut centre)?;
+        assert!(has(&centre, "home.tabs-box.tabs.tab-settings"), "{height}");
+        click_node(&mut centre, "tabs.tab-settings")?;
+        assert_eq!(
+            centre.session.stores.get("cc.page"),
+            Some(&Value::Text("settings".into()))
+        );
+        // The field takes the keys at once; the index is 4 captions and 20 rows inside the panel.
+        assert!(
+            focused_field(&centre).ends_with("search-box.search"),
+            "{height}"
+        );
+        let nodes = centre.session.view_nodes();
+        assert_eq!(row_count(nodes), 20, "{height}");
+        for node in nodes.iter().filter(|n| n.id.contains("settings.")) {
+            let rect = bead::ui::rect(&node.draw);
+            // (The page is still sliding in, so only the widths are judged: the panel less its padding.)
+            assert!(
+                rect.w <= 426.5,
+                "{height}: {} is wider than the panel's room: {rect:?}",
+                node.id
+            );
+        }
+    }
+    // A search replaces the index; Enter in the field opens the first result.
+    centre.stage(UiEvent::Model(BTreeMap::from([(
+        "cc.settings_query".into(),
+        Value::Text("automatic power profile".into()),
+    )])))?;
+    centre.commit();
+    let found = row_count(centre.session.view_nodes());
+    assert!((1..20).contains(&found), "{found} results");
+    assert!(has(&centre, "settings-rows.r1"));
+    centre.stage(UiEvent::Command {
+        command: "enter".into(),
+        shift: false,
+    })?;
+    centre.commit();
+    assert!(!is_open(&centre), "Enter handed over and closed the panel");
+    // No match says so; the next open starts on Controls with an empty field.
+    open(&mut centre)?;
+    assert_eq!(
+        centre.session.stores.get("cc.page"),
+        Some(&Value::Text("home".into()))
+    );
+    click_node(&mut centre, "tabs.tab-settings")?;
+    assert_eq!(
+        centre.session.stores.get("cc.settings_query"),
+        Some(&Value::Text(String::new()))
+    );
+    centre.stage(UiEvent::Model(BTreeMap::from([(
+        "cc.settings_query".into(),
+        Value::Text("zzzz".into()),
+    )])))?;
+    centre.commit();
+    assert_eq!(row_count(centre.session.view_nodes()), 0, "no match");
+    centre.stage(UiEvent::Model(BTreeMap::from([(
+        "cc.settings_query".into(),
+        Value::Text(String::new()),
+    )])))?;
+    centre.commit();
+    assert_eq!(row_count(centre.session.view_nodes()), 20);
+    // A row hands over: the panel closes (the route itself is unconfigured in unit tests).
+    click_node(&mut centre, "settings-rows.r2")?;
+    assert!(!is_open(&centre), "a row handed over and closed the panel");
+    // A section's header has the Detach tool; the overview's header-less pages have none.
+    open(&mut centre)?;
+    assert!(!has(&centre, "header.detach"));
+    centre.stage(UiEvent::Model(BTreeMap::from([
+        ("cc.page".into(), Value::Text("detail".into())),
+        ("cc.detail".into(), Value::Text("bluetooth".into())),
+    ])))?;
+    centre.commit();
+    let nodes = centre.session.view_nodes();
+    let detach = nodes
+        .iter()
+        .find(|n| n.id.ends_with("header.detach"))
+        .ok_or("the Bluetooth section has no Detach tool")?;
+    assert_eq!(detach.label, "Open in Settings");
+    click_node(&mut centre, "header.detach")?;
+    assert!(!is_open(&centre), "Detach handed over and closed the panel");
     drop(lab);
     Ok(())
 }

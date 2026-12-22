@@ -3857,6 +3857,7 @@ impl Runtime {
         {
             return Err("one data projector per panel".into());
         }
+        control.set_root(self.session.root());
         let control = std::rc::Rc::new(control);
         let projector = control.clone();
         self.session
@@ -8769,6 +8770,12 @@ impl SceneSource for Runtime {
                 .split_once(':')
                 .is_some_and(|(row, _)| row.parse::<usize>().is_ok());
             let mut changes = settings.act(arg, &edit, wake);
+            // NCV2: Dock asked the shell for the control centre; the window retires itself, as Welcome's does.
+            if arg == "dock"
+                && let Some(wakeup) = &self.wakeup
+            {
+                wakeup(UiEvent::CompanionVisibility(false));
+            }
             if from_field || cell {
                 let focused = if cell { id.clone() } else { String::new() };
                 changes.insert("bead.focused".into(), bead::core::Value::Text(focused));

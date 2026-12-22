@@ -89,8 +89,16 @@ local function tool(id,icon,label,action,selected)
         fill=selected and "primaryContainer" or "transparent",color=selected and "onPrimaryContainer" or "onSurface",
         hover_fill="surfaceContainerHighest",focus_ring=false,on_activate=action}
 end
+-- NCV2: a section's page in the Settings window; the header's Detach tool hands over to it (and the panel closes).
+local SETTINGS_PAGE={network="network",vpn="network",bluetooth="bluetooth",battery="power",audio="sound",calendar="date-time-language",
+    notifications="notifications",dnd="notifications",updates="system",session="power"}
 local function header(title,back,tools,arrow)
     local row={id="header",width=INNER,height=HEADER,gap=HEADER_GAP,align="center"}
+    local to=not popup and not window and SETTINGS_PAGE[detail_id]
+    if to then
+        tools=table.clone(tools or {})
+        table.insert(tools,tool("detach","open_in_new",ui.tr("bead.panel.control-open-settings"),ui.action("cc.do","open:settings:"..to)))
+    end
     if back and (arrow or not wide) then row[#row+1]=tool("back","arrow_back",ui.tr("bead.panel.control-back"),back)
     elseif back then
         -- The "‹ Control centre" pill: returns to the overview (or, on the catalog, to the editor). It is as tall as the
@@ -337,6 +345,75 @@ local function status_row()
     end
     return ui.Row{id="status",width=INNER,height=HEAD,gap=STATUS_GAP,align="center",table.unpack(parts)}
 end
+-- NCV2: the docked panel's two tabs under the status row, one pill as the appearance segment: Controls | Settings.
+local TABS=not popup and not window
+local TAB_H=HEAD+T.spacing.sm
+local function tabs()
+    local inset,between=T.spacing.xs,T.spacing.hairline
+    local seg=(INNER-2*inset-between)/2
+    local row={id="tabs",width=INNER,height=HEAD,padding=inset,gap=between,radius=T.radii.full,fill=ui.alpha("onSurface",.045),align="center",shrink=0}
+    for i,tab in ipairs({{"home","bead.panel.control-tab-controls"},{"settings","bead.panel.control-settings"}}) do
+        local picked=(page=="settings")==(tab[1]=="settings")
+        local name=ui.tr(tab[2])
+        row[i]=kit.Button{id="tab-"..tab[1],width=seg,height=HEAD-2*inset,padding=0,radius=T.radii.full,selected=picked,
+            fill=picked and ui.alpha("onSurface",.12) or "transparent",hover_fill=picked and ui.alpha("onSurface",.12) or ui.alpha("onSurface",.06),aria_label=name,
+            on_activate=not picked and ui.action("page",tab[1]) or nil,
+            ui.Row{id="tab-row-"..tab[1],width=seg,height=HEAD-2*inset,align="center",justify="center",
+                ui.Text{id="label",text=name,width=seg,height=18,shrink=0,text_align="center",font_size=CAPTION,font_weight=500,color=picked and "onSurface" or "onSurfaceVariant"}}}
+    end
+    return {ui.Box{id="tabs-box",width=INNER,height=TAB_H,padding_top=T.spacing.sm,shrink=0,ui.Row(row)},TAB_H}
+end
+-- The Settings tab: the search field over the host's rows (`cc.settings_rows`): the index of pages by group, or what
+-- the query finds. A row opens the Settings window on its page (`page#row` highlights the setting there); the status
+-- row, the tabs and the field stay put and the list scrolls on its own.
+local function settings_page()
+    local rows=get("cc.settings_rows")
+    local first
+    for _,item in ipairs(rows) do if item.target then first=item.target break end end
+    local FIELD=HEAD+T.spacing.sm
+    local items={{status_row(),HEAD},tabs(),
+        {ui.Box{id="search-box",width=INNER,height=FIELD+T.spacing.md,padding_top=T.spacing.md,shrink=0,
+            kit.TextInput{id="search",text=ui.bind("cc.settings_query"),placeholder=ui.tr("bead.settings.search-placeholder"),width=INNER,height=FIELD,
+                fill="surfaceContainer",radius=T.radii.full,padding_left=T.spacing.lg,autofocus=true,aria_label=ui.tr("bead.settings.search-placeholder"),
+                on_activate=first and ui.action("cc.do","open:settings:"..first) or nil}},FIELD+T.spacing.md},
+        {ui.Box{id="search-gap",width=INNER,height=T.spacing.sm,shrink=0},T.spacing.sm}}
+    local used=TOP+PAD+HEAD_ROW
+    for _,item in ipairs(items) do used=used+item[2] end
+    local room=math.max(ROW,DOCK_H-used)
+    if #rows==0 then
+        local text=get("cc.settings_ready") and ui.tr("bead.settings.no-results") or ui.tr("bead.panel.control-settings-unavailable")
+        table.insert(items,{ui.Text{id="settings-empty",text=text,width=INNER,height=CAPTION*3,padding_top=T.spacing.sm,font_size=CAPTION,color="onSurfaceVariant"},CAPTION*3})
+        return stack("settings",items,0)
+    end
+    local list={id="settings-rows",width=INNER,gap=0,shrink=0}
+    local total=0
+    local icon_px=T.icons.large*4/3
+    local text_w=INNER-T.spacing.xs-(icon_px+2)-2*T.spacing.md
+    for i,item in ipairs(rows) do
+        if item.kind=="group" then
+            local pad=i==1 and T.spacing.xs or T.spacing.lg
+            list[#list+1]=ui.Box{id="g"..i,width=INNER,height=pad+22,padding_top=pad,shrink=0,
+                ui.Text{id="title",text=item.label,width=INNER,height=22,font_size=CAPTION,font_weight=600,color="onSurfaceVariant"}}
+            total=total+pad+22
+        else
+            -- a found setting says its page under its name
+            local sub=item.action and item.description~="" and item.description or nil
+            local h=sub and ROW or CHIP_H
+            local lines={ui.Text{id="label",text=item.label,width=text_w,height=22,font_size=BODY,color="onSurface"}}
+            if sub then lines[2]=ui.Text{id="detail",text=sub,width=text_w,height=18,font_size=CAPTION,color="onSurfaceVariant"} end
+            list[#list+1]=kit.Button{id="r"..i,width=INNER,height=h,padding=0,radius=T.radii.small,fill="transparent",hover_fill=ui.alpha("onSurface",.05),shrink=0,
+                aria_label=item.label,on_activate=ui.action("cc.do","open:settings:"..item.target),
+                ui.Row{id="row",width=INNER,height=h,padding_left=T.spacing.xs,gap=T.spacing.md,align="center",
+                    glyph("icon",item.icon or "settings","onSurfaceVariant"),
+                    ui.Column(table.move(lines,1,#lines,1,{id="text",width=text_w,height=sub and 40 or 22,shrink=0}))}}
+            total=total+h
+        end
+    end
+    list.height=total
+    local shown=math.min(total,room)
+    table.insert(items,{ui.Scroll{id="settings-scroll",scrollbar=false,scroll=ui.bind("cc.settings_scroll"),width=INNER,height=shown,ui.Column(list)},shown})
+    return stack("settings",items,0)
+end
 local function home()
     -- Supported but temporarily unavailable controls keep their place under a veil.
     local function veiled(t,w,h,node,radius)
@@ -366,6 +443,8 @@ local function home()
         end
     end
     local items=window and {} or {{status_row(),HEAD}}
+    if TABS then table.insert(items,tabs()) end
+    local head=#items
     local any=false
     for _,g in ipairs({{"conn","bead.panel.control-group-connectivity"},{"sound","bead.panel.control-group-sound"},
         {"wall","bead.panel.control-group-wallpaper"},{"system","bead.panel.control-group-system"}}) do
@@ -376,7 +455,7 @@ local function home()
         end
         if #list>0 then
             any=true
-            local pad=#items==(window and 0 or 1) and T.spacing.md or T.spacing.xl
+            local pad=#items==head and T.spacing.md or T.spacing.xl
             table.insert(items,{ui.Box{id="group-"..g[1],width=INNER,height=pad+22,padding_top=pad,shrink=0,
                 ui.Text{id="title",text=ui.tr(g[2]),width=INNER,height=22,font_size=CAPTION,font_weight=600,color="onSurfaceVariant"}},pad+22})
             for _,item in ipairs(list) do table.insert(items,item) end
@@ -614,6 +693,7 @@ if popup then
 elseif page=="edit" then body,content=edit()
 elseif page=="catalog" then body,content=catalog()
 elseif page=="detail" then body,content=detail()
+elseif page=="settings" and TABS then body,content=settings_page()
 else body,content=home() end
 -- D16: "ease" is the kit's EaseOut, the closest curve to the review's out-cubic open / in-cubic close until the
 -- named easing tokens land (Bead B0263); D5 retargets the peek into this surface.

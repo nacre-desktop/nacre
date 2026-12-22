@@ -133,6 +133,132 @@ impl Registry {
         self.array(&self.settings, "settings")
             .find(|s| s["id"] == id)
     }
+    /// Pages, then settings, then actions whose label, description or synonyms hold every word of `query`;
+    /// `allowed` judges a `visibleWhen` condition. Also the control centre's Settings tab (NCV2).
+    pub fn search(&self, query: &str, allowed: &dyn Fn(Option<&Json>) -> bool) -> Vec<Json> {
+        // Case and punctuation do not count: "wifi" and "wi-fi" both find Wi-Fi.
+        let plain = |text: &str| -> String {
+            text.to_lowercase()
+                .chars()
+                .filter(|c| c.is_alphanumeric() || c.is_whitespace())
+                .collect()
+        };
+        let tokens: Vec<String> = query
+            .split_whitespace()
+            .map(plain)
+            .filter(|t| !t.is_empty())
+            .collect();
+        if tokens.is_empty() {
+            return Vec::new();
+        }
+        let registry = self;
+        let matches = |hay: &str| {
+            let hay = plain(hay);
+            tokens.iter().all(|t| hay.contains(t))
+        };
+        let page_title = |id: &str| {
+            registry
+                .page(id)
+                .map(|p| registry.text(p, "labelId"))
+                .unwrap_or_default()
+        };
+        let mut out = Vec::new();
+        for page in registry
+            .array(&registry.navigation, "pages")
+            .filter(|p| allowed(p.get("visibleWhen")))
+        {
+            let hay = format!(
+                "{} {} {}",
+                registry.text(page, "labelId"),
+                registry.text(page, "descriptionId"),
+                registry
+                    .array(page, "keywords")
+                    .filter_map(Json::as_str)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            );
+            if matches(&hay) {
+                let id = page["id"].as_str().unwrap_or("");
+                out.push(json!({"id": format!("page:{id}"), "kind": "link", "page": id,
+                    "label": registry.text(page, "labelId"), "description": registry.text(page, "descriptionId")}));
+            }
+        }
+        let shown = |page: &str| {
+            registry
+                .page(page)
+                .is_some_and(|p| allowed(p.get("visibleWhen")))
+        };
+        for setting in registry.array(&registry.settings, "settings").filter(|s| {
+            !Settings::planned(s)
+                && allowed(s.get("visibleWhen"))
+                && shown(s["page"].as_str().unwrap_or(""))
+        }) {
+            let label = registry.text(setting, "labelId");
+            let synonyms = registry
+                .array(setting, "synonyms")
+                .filter_map(Json::as_str)
+                .collect::<Vec<_>>()
+                .join(" ");
+            let hay = format!(
+                "{label} {} {synonyms} {}",
+                registry.text(setting, "descriptionId"),
+                setting["key"].as_str().unwrap_or("")
+            );
+            if matches(&hay) {
+                let id = setting["id"].as_str().unwrap_or("");
+                let row = setting["partOf"].as_str().unwrap_or(id);
+                out.push(json!({"id": format!("setting:{id}"), "kind": "link",
+                    "page": setting["page"], "label": label,
+                    "action": format!("page:{}#{row}", setting["page"].as_str().unwrap_or("")),
+                    "description": page_title(setting["page"].as_str().unwrap_or(""))}));
+            }
+        }
+        for action in registry.array(&registry.settings, "actions").filter(|a| {
+            !Settings::planned(a)
+                && allowed(a.get("visibleWhen"))
+                && shown(a["page"].as_str().unwrap_or(""))
+        }) {
+            let label = registry.text(action, "labelId");
+            let hay = format!("{label} {}", registry.text(action, "descriptionId"));
+            if matches(&hay) {
+                let id = action["id"].as_str().unwrap_or("");
+                out.push(json!({"id": format!("action:{id}"), "kind": "link",
+                    "page": action["page"], "label": label,
+                    "action": format!("page:{}#{id}", action["page"].as_str().unwrap_or("")),
+                    "description": page_title(action["page"].as_str().unwrap_or(""))}));
+            }
+        }
+        out.truncate(MAX_RESULTS);
+        out
+    }
+    /// The control centre's Settings tab (NCV2): with no query each group's caption and its top-level pages, else
+    /// what the query finds. A row's `target` is what `nacre settings` takes: a page, or `page#row`.
+    pub fn panel_rows(&self, query: &str) -> Vec<Json> {
+        if query.trim().is_empty() {
+            let mut rows = Vec::new();
+            for (group, pages) in self.groups() {
+                rows.push(
+                    json!({"id": format!("group:{}", group["id"].as_str().unwrap_or("")),
+                    "kind": "group", "label": self.text(group, "labelId")}),
+                );
+                rows.extend(pages.into_iter().map(|page| {
+                    json!({"id": format!("page:{}", page["id"].as_str().unwrap_or("")), "kind": "link",
+                        "target": page["id"], "icon": page["icon"], "label": self.text(page, "labelId")})
+                }));
+            }
+            return rows;
+        }
+        let mut rows = self.search(query, &|_| true);
+        for row in &mut rows {
+            let page = row["page"].as_str().unwrap_or("").to_owned();
+            row["icon"] = self.page(&page).map_or(Json::Null, |p| p["icon"].clone());
+            row["target"] = match row["action"].as_str() {
+                Some(action) => action.strip_prefix("page:").unwrap_or(action).into(),
+                None => page.into(),
+            };
+        }
+        rows
+    }
     /// A page is editable only when the Bead overlay lists it (or its top-level parent).
     fn editable(&self, page: &str) -> bool {
         self.editable
@@ -1871,100 +1997,7 @@ impl Settings {
     }
 
     fn search(&self, query: &str) -> Vec<Json> {
-        // Case and punctuation do not count: "wifi" and "wi-fi" both find Wi-Fi.
-        let plain = |text: &str| -> String {
-            text.to_lowercase()
-                .chars()
-                .filter(|c| c.is_alphanumeric() || c.is_whitespace())
-                .collect()
-        };
-        let tokens: Vec<String> = query
-            .split_whitespace()
-            .map(plain)
-            .filter(|t| !t.is_empty())
-            .collect();
-        if tokens.is_empty() {
-            return Vec::new();
-        }
-        let registry = &self.registry;
-        let matches = |hay: &str| {
-            let hay = plain(hay);
-            tokens.iter().all(|t| hay.contains(t))
-        };
-        let page_title = |id: &str| {
-            registry
-                .page(id)
-                .map(|p| registry.text(p, "labelId"))
-                .unwrap_or_default()
-        };
-        let mut out = Vec::new();
-        for page in registry
-            .array(&registry.navigation, "pages")
-            .filter(|p| self.allowed(p.get("visibleWhen")))
-        {
-            let hay = format!(
-                "{} {} {}",
-                registry.text(page, "labelId"),
-                registry.text(page, "descriptionId"),
-                registry
-                    .array(page, "keywords")
-                    .filter_map(Json::as_str)
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            );
-            if matches(&hay) {
-                let id = page["id"].as_str().unwrap_or("");
-                out.push(json!({"id": format!("page:{id}"), "kind": "link", "page": id,
-                    "label": registry.text(page, "labelId"), "description": registry.text(page, "descriptionId")}));
-            }
-        }
-        let shown = |page: &str| {
-            registry
-                .page(page)
-                .is_some_and(|p| self.allowed(p.get("visibleWhen")))
-        };
-        for setting in registry.array(&registry.settings, "settings").filter(|s| {
-            !Self::planned(s)
-                && self.allowed(s.get("visibleWhen"))
-                && shown(s["page"].as_str().unwrap_or(""))
-        }) {
-            let label = registry.text(setting, "labelId");
-            let synonyms = registry
-                .array(setting, "synonyms")
-                .filter_map(Json::as_str)
-                .collect::<Vec<_>>()
-                .join(" ");
-            let hay = format!(
-                "{label} {} {synonyms} {}",
-                registry.text(setting, "descriptionId"),
-                setting["key"].as_str().unwrap_or("")
-            );
-            if matches(&hay) {
-                let id = setting["id"].as_str().unwrap_or("");
-                let row = setting["partOf"].as_str().unwrap_or(id);
-                out.push(json!({"id": format!("setting:{id}"), "kind": "link",
-                    "page": setting["page"], "label": label,
-                    "action": format!("page:{}#{row}", setting["page"].as_str().unwrap_or("")),
-                    "description": page_title(setting["page"].as_str().unwrap_or(""))}));
-            }
-        }
-        for action in registry.array(&registry.settings, "actions").filter(|a| {
-            !Self::planned(a)
-                && self.allowed(a.get("visibleWhen"))
-                && shown(a["page"].as_str().unwrap_or(""))
-        }) {
-            let label = registry.text(action, "labelId");
-            let hay = format!("{label} {}", registry.text(action, "descriptionId"));
-            if matches(&hay) {
-                let id = action["id"].as_str().unwrap_or("");
-                out.push(json!({"id": format!("action:{id}"), "kind": "link",
-                    "page": action["page"], "label": label,
-                    "action": format!("page:{}#{id}", action["page"].as_str().unwrap_or("")),
-                    "description": page_title(action["page"].as_str().unwrap_or(""))}));
-            }
-        }
-        out.truncate(MAX_RESULTS);
-        out
+        self.registry.search(query, &|c| self.allowed(c))
     }
 
     /// The page shown for `settings.page`, or the registry default for anything unknown. QML
@@ -2002,6 +2035,12 @@ impl Settings {
         // Which topics the page reads decides the leases; rows are built after they open. The
         // capability flags stay followed.
         self.refresh_caps();
+        // A deep link to a row (`nacre settings page#row`, the control centre's search) highlights it, as a
+        // search result opened here does; the projected `settings.page` is the bare page again.
+        // The one place a row is opened from outside: Bead's `bead.reveal` (B0568) can scroll to it from here.
+        if let Some((_, row)) = text("settings.page").split_once('#') {
+            self.state.borrow_mut().found = row.into();
+        }
         let page = self.page_for(&text("settings.page"));
         let mut wanted = if searching {
             Vec::new()
@@ -2155,6 +2194,13 @@ impl Settings {
         let (op, payload) = arg.split_once(':').unwrap_or((arg, ""));
         self.state.borrow_mut().found.clear();
         match op {
+            // NCV2, the header's Dock button: the control centre opens on this page's section; the host closes
+            // the window (`reload.rs`).
+            "dock" => {
+                let section = dock_section(&self.state.borrow().page);
+                crate::app::command_with("controls", &[section]);
+                return none;
+            }
             "do" if payload == "net-join-hidden" => return self.join_hidden(edit_text, wake),
             "do" => return self.do_op(payload, wake),
             "back" => {
@@ -2452,6 +2498,18 @@ pub fn tab_next(ids: &[&str], focused: Option<&str>, backward: bool) -> Option<S
         (Some(at), true) => (at + last) % order.len(),
     };
     Some(order[next].into())
+}
+
+/// The control centre section (`nacre controls <section>`) that matches a Settings page; the overview for the rest.
+pub(crate) fn dock_section(page: &str) -> &'static str {
+    match page.split('/').next().unwrap_or("") {
+        "network" => "network",
+        "bluetooth" => "bluetooth",
+        "power" => "battery",
+        "sound" => "sound",
+        "date-time-language" => "calendar",
+        _ => "home",
+    }
 }
 
 /// The Settings window as a framework `WindowSpec`: one factory, one deep-link mapping.

@@ -423,6 +423,34 @@ fn search_reads_keywords_ignores_punctuation_and_marks_the_opened_row() {
     assert!(!found(&settings.project(&stores("notifications", ""))));
 }
 
+/// NCV2: the control centre's Settings tab opens a found setting as `page#row` (`nacre settings page#row`): the
+/// page shows with that row highlighted, as a search result opened inside the window. Dock goes back to the
+/// control centre's section for the page.
+#[test]
+fn a_deep_link_to_a_row_highlights_it_and_dock_names_the_section() {
+    let (settings, _) = fixture(json!({}));
+    let model = settings.project(&stores("power#power.profiles.enabled", ""));
+    assert_eq!(model["settings.page"], Value::Text("power".into()));
+    let found = |model: &BTreeMap<String, Value>| {
+        row(&items(model), "power.profiles.enabled")["found"] == true
+    };
+    assert!(found(&model));
+    settings.act("cancel", "", wake());
+    assert!(!found(&settings.project(&stores("power", ""))));
+    for (page, section) in [
+        ("network", "network"),
+        ("network/saved", "network"),
+        ("bluetooth", "bluetooth"),
+        ("power", "battery"),
+        ("sound", "sound"),
+        ("date-time-language", "calendar"),
+        ("wallpaper", "home"),
+        ("", "home"),
+    ] {
+        assert_eq!(crate::settings::dock_section(page), section, "{page}");
+    }
+}
+
 /// F8: a store whose file has an error says which file and line, instead of only dimming the page.
 #[test]
 fn a_store_file_error_is_the_page_message() {

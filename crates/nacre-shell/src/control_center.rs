@@ -117,6 +117,10 @@ struct St {
     vpn_failed: bool,
     /// The viewport's size; `cc.max_height` is the dock's height on it (`Frame::side_height`).
     output: (f32, f32),
+    /// NCV2: the shell root, and the settings registry behind the Settings tab: read when the tab is first shown
+    /// and dropped when the panel closes (`None` inside: it could not be read).
+    root: Option<std::path::PathBuf>,
+    registry: Option<Option<crate::settings::Registry>>,
 }
 impl Default for St {
     fn default() -> Self {
@@ -134,6 +138,8 @@ impl Default for St {
             window: false,
             vpn_failed: false,
             output: (1920., 800.),
+            root: None,
+            registry: None,
         }
     }
 }
@@ -309,6 +315,40 @@ impl ControlCenter {
             notify: Default::default(),
             st: Default::default(),
         }
+    }
+    /// The shell root, for the Settings tab's registry.
+    pub fn set_root(&self, root: &std::path::Path) {
+        self.st.borrow_mut().root = Some(root.to_path_buf());
+    }
+    /// NCV2, the Settings tab (`cc.page` = `settings`): the index of pages, or what `cc.settings_query` finds.
+    /// The registry is held only while the tab shows.
+    fn settings_tab(&self, stores: &Stores) -> Vec<(String, Value)> {
+        let mut st = self.st.borrow_mut();
+        if stores.get("panel.open") == Some(&Value::Bool(false))
+            || stores.get("cc.page") != Some(&Value::Text("settings".into()))
+        {
+            st.registry = None;
+            return Vec::new();
+        }
+        if st.registry.is_none() {
+            let loaded = st.root.as_deref().map(crate::settings::Registry::load);
+            if let Some(Err(error)) = &loaded {
+                eprintln!("CONTROL_SETTINGS_REGISTRY_ERROR {error}");
+            }
+            st.registry = Some(loaded.and_then(Result::ok));
+        }
+        let query = match stores.get("cc.settings_query") {
+            Some(Value::Text(query)) => query.as_str(),
+            _ => "",
+        };
+        let registry = st.registry.as_ref().and_then(Option::as_ref);
+        vec![
+            ("cc.settings_ready".into(), Value::Bool(registry.is_some())),
+            (
+                "cc.settings_rows".into(),
+                Value::list(registry.map_or_else(Vec::new, |r| r.panel_rows(query))),
+            ),
+        ]
     }
     pub fn set_viewport(&self, width: u32, height: u32) {
         self.st.borrow_mut().output = (width as f32, height as f32);
@@ -1511,6 +1551,7 @@ impl ControlCenter {
             self.shown.set(true);
         }
         if self.shown.get() && stores.get("panel.open") == Some(&Value::Bool(false)) {
+            self.settings_tab(stores);
             return BTreeMap::new();
         }
         self.poll();
@@ -1535,6 +1576,7 @@ impl ControlCenter {
             .map(crate::status_views::battery_estimate)
             .unwrap_or_default();
         let saved = self.saved();
+        let settings = self.settings_tab(stores);
         let frame = crate::placement::Frame::current();
         let st = self.st.borrow();
         BTreeMap::from([
@@ -1596,6 +1638,7 @@ impl ControlCenter {
         .chain(self.vpn_page())
         .chain(self.updates_page())
         .chain(self.calendar_page(stores))
+        .chain(settings)
         .collect()
     }
 }
