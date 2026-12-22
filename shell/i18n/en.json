@@ -975,6 +975,8 @@
   "bead.widgets.reset": "Reset to Nacre default",
   "bead.widgets.remove-widget": "Remove {title}",
   "bead.widgets.resize-widget": "Resize {title}",
+  "bead.widgets.count": "{count} widgets",
+  "bead.widgets.count-one": "1 widget",
   "bead.widgets.zone-remove": "Remove",
   "bead.launcher.form-reminder": "Set a reminder",
   "bead.launcher.form-reminder-button": "Set reminder",

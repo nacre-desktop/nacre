@@ -312,7 +312,7 @@ local function gallery()
                 ui.Column{id="gallery-title-copy",width=0,grow=1,gap=spacing.xs,
                     label("gallery-title",ui.tr("bead.widgets.choose"),text.headline*4/3,"onSurface",{width="fill",height=28}),
                     label("gallery-subtitle",ui.tr("bead.widgets.choose-hint"),text.caption*4/3,"onSurfaceVariant",{width="fill",height=18})},
-                label("widget-count",tostring(#rows).." widgets",text.caption*4/3,"onSurfaceVariant",{height=18})},
+                label("widget-count",#rows==1 and ui.tr("bead.widgets.count-one") or ui.tr("bead.widgets.count",{count=tostring(#rows)}),text.caption*4/3,"onSurfaceVariant",{height=18})},
             ui.Row(category_nodes),
             #rows==0 and ui.Box{id="gallery-empty",grow=1,width="fill",radius=kit.tokens.radii.medium,fill="surfaceContainer",
                 label("gallery-empty-text",ui.tr("bead.widgets.no-match"),text.body*4/3,"onSurfaceVariant",{width="fill",height=24,text_align="center"})}

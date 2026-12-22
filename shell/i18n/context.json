@@ -948,6 +948,8 @@
   "bead.widgets.reset": "Widgets app: restores the default bar and desktop layout.",
   "bead.widgets.remove-widget": "Accessible name of the remove button on a widget while the Widgets app is open; {title} is the widget.",
   "bead.widgets.resize-widget": "Accessible name of the resize handle on a desktop widget; {title} is the widget's name.",
+  "bead.widgets.count": "Widgets app gallery: how many widgets the filter shows; {count} is 0 or at least 2.",
+  "bead.widgets.count-one": "Widgets app gallery: the filter shows exactly one widget.",
   "bead.widgets.zone-remove": "Drop-zone label for the removal target shown while a placed widget is dragged.",
   "bead.launcher.form-reminder": "Launcher form: title of the reminder form.",
   "bead.launcher.form-reminder-button": "Launcher form: submit button of the reminder form.",

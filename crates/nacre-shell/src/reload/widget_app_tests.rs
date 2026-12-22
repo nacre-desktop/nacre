@@ -739,3 +739,34 @@ fn a_widget_page_opens_with_a_digital_clock_on_the_desktop_at_its_preferred_size
         |primitive| matches!(primitive, bead::render::Primitive::Text { text, .. } if text == "Digital")
     ));
 }
+
+/// The Containers filter holds one widget: "1 widget", not "1 widgets".
+#[test]
+fn the_gallery_counts_one_widget_in_the_singular() {
+    crate::i18n::init();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell");
+    let mut values = crate::desktop::values(&Default::default(), "");
+    values.insert("widgets.category".into(), Value::Text("containers".into()));
+    let harness = Harness::load(
+        &root,
+        Path::new("widgets/app/main.luau"),
+        &root.join("palette.json"),
+        values,
+        Config {
+            width: 1200,
+            height: 800,
+            scale: 1.5,
+        },
+    )
+    .unwrap();
+    let texts: Vec<&str> = harness
+        .scene()
+        .primitives
+        .iter()
+        .filter_map(|p| match p {
+            bead::render::Primitive::Text { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert!(texts.contains(&"1 widget"), "{texts:?}");
+}
