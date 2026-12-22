@@ -9,14 +9,13 @@ local status_text=c.status_text
 local visual=require("../desktop-visuals")
 local function bar(props,settings,_data)
     local style=props.form_style
-    local glyph=ui.resolve_for_check(ui.bind("bead.desktop.audio")) or "volume_mute"
-    local active=glyph=="volume_up" or glyph=="headphones"
     local number=style~="icon+text" and (style=="icon+value" or ui.resolve_for_check(ui.bind("bar.status.percent"))==true)
     local content=number and ui.bind("bead.desktop.audio.label") or style=="icon+text" and "Audio" or nil
-    local value=ui.resolve_for_check(ui.bind("bead.desktop.audio.label")) or ""
-    local width=content and math.ceil(ui.text_width(number and value or content,"IBM Plex Sans",t.detail_font)) or 0
+    -- The glyph and the level are bound, never read: a volume step patches them, and the level re-runs the bar only
+    -- when its measured width changes.
+    local width=content and math.ceil(ui.text_width(content,"IBM Plex Sans",t.detail_font)) or 0
     return kit.StatusIcon{id="audio",direction="row",height=t.status_height,radius=t.status_radius,gap=content and t.item_gap or 0,padding=0,padding_left=t.status_padding,padding_right=t.status_padding,align="center",justify="center",fill="transparent",hover_fill=c.hover_tint,aria_label=popouts and ui.tr("bead.bar.open-sound") or ui.tr("bead.bar.audio-hint"),on_activate=popouts and ui.action("status.pill.open","audio") or ui.action("services.audio"),
-        status_glyph("glyph",ui.bind("bead.desktop.audio"),"audio",nil,nil,active),
+        status_glyph("glyph",ui.bind("bead.desktop.audio"),"audio"),
         content and status_text{id="value",text=content,width=width,font_size=t.detail_font,color=t.glyph_tone} or nil,
     }
 end

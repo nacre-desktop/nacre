@@ -73,7 +73,7 @@ end
 -- `color` overrides it for attention states (warn/error/success). `badge` is a 15 px glyph_tone
 -- count pill at the box's top-right corner (hidden when empty or when Settings turns badges off);
 -- `kind` is kept for callers' ids.
-local function status_glyph(id,text,_kind,color,badge,_active)
+local function status_glyph(id,text,_kind,color,badge)
     local box=t.icon_font*t.line_height
     -- A bound badge is measured, not resolved: Bead re-runs the view only when its measured width changes.
     local count=badge and badges_on and badge or nil

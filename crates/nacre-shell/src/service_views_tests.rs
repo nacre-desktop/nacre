@@ -6151,3 +6151,78 @@ mod panel_pairs {
         Ok(())
     }
 }
+
+/// A value the bar shows changes on a timer or a daemon event: the bar patches it into its cached scene (no Luau,
+/// no layout), and the patched scene is the scene a fresh bar builds from the new values.
+#[test]
+fn volatile_bar_values_patch_into_the_scene_a_fresh_bar_builds() -> Result<()> {
+    let text = |value: &str| Value::Text(value.into());
+    // (case, percentages shown, clock style, store, next value)
+    let cases = [
+        ("clock tick", false, "time", "bead.desktop.clock", text("11:03")),
+        ("clock tick, tens", false, "time", "bead.desktop.clock", text("11:10")),
+        ("clock tick, with date", false, "time+date", "bead.desktop.clock", text("11:03")),
+        ("clock second", false, "seconds", "bead.desktop.clock.seconds", text("11:02:08")),
+        ("battery glyph", false, "time", "bead.desktop.battery", text("battery_android_5")),
+        ("volume glyph", false, "time", "bead.desktop.audio", text("volume_down")),
+        ("volume level, hidden", false, "time", "bead.desktop.audio.label", text("46%")),
+        ("volume level, shown", true, "time", "bead.desktop.audio.label", text("46%")),
+        ("network glyph", false, "time", "bead.desktop.network", text("wifi_off")),
+        ("bluetooth glyph", false, "time", "bead.desktop.bluetooth", text("bluetooth_disabled")),
+        ("headset level, hidden", false, "time", "bead.desktop.bluetooth.value", text("71")),
+        ("notification count", false, "time", "bar.notifications.count", Value::Number(16.)),
+    ];
+    let mut misses = Vec::new();
+    for (case, percent, style, key, next) in cases {
+        let mut document: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/widgets-default.json"))?;
+        document["hosts"]["top_bar"]["instances"][10]["style"] = style.into();
+        let mut values = super::initial_models()?;
+        values.extend(parity_models());
+        values.extend(BTreeMap::from([
+            ("widgets.layout".into(), Value::list(vec![document])),
+            ("bead.desktop.clock.seconds".into(), text("11:02:07")),
+            ("bead.desktop.clock.date".into(), text("2026-12-22")),
+            ("bead.desktop.audio".into(), text("volume_up")),
+            ("bead.desktop.audio.label".into(), text("45%")),
+            ("bead.desktop.bluetooth".into(), text("bluetooth_connected")),
+            ("bead.desktop.bluetooth.value".into(), text("72")),
+            ("bar.status.percent".into(), Value::Bool(percent)),
+        ]));
+        let load = |values: BTreeMap<String, Value>| -> Result<Harness> {
+            let mut h = Harness::load(
+                &root(),
+                Path::new("bar/main.luau"),
+                &root().join("palette.json"),
+                values,
+                Config {
+                    width: 1920,
+                    height: 50,
+                    scale: 1.,
+                },
+            )?;
+            settle_harness_animations(&mut h)?;
+            Ok(h)
+        };
+        let mut h = load(values.clone())?;
+        let before = serde_json::to_value(&h.scene().primitives)?;
+        let layouts = h.counters().layouts;
+        h.update(BTreeMap::from([(key.into(), next.clone())]))?;
+        let ran = h.counters().layouts - layouts;
+        values.insert(key.into(), next);
+        let patched = serde_json::to_value(&h.scene().primitives)?;
+        let fresh = serde_json::to_value(&load(values)?.scene().primitives)?;
+        // `changed` is false only where the value is not drawn (a hidden percentage).
+        let line = format!(
+            "{case}: layouts={ran} same_as_fresh={} changed={}",
+            patched == fresh,
+            patched != before
+        );
+        eprintln!("BAR_PATCH {line}");
+        if ran != 0 || patched != fresh {
+            misses.push(line);
+        }
+    }
+    assert!(misses.is_empty(), "{misses:#?}");
+    Ok(())
+}

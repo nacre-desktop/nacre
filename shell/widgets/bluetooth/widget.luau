@@ -8,17 +8,22 @@ local status_glyph=c.status_glyph
 local status_text=c.status_text
 local visual=require("../desktop-visuals")
 local function bar(props,settings,_data)
-    local glyph=ui.resolve_for_check(ui.bind("bead.desktop.bluetooth")) or "bluetooth_disabled"
-    local active=glyph=="bluetooth_connected"
-    local device=ui.resolve_for_check(ui.bind("bead.desktop.bluetooth.value")) or ""
     local style=props.form_style
+    -- The glyph is bound; the state and the device level are read only by the styles that show them, so the stock
+    -- bar patches a Bluetooth change.
+    local function glyph() return ui.resolve_for_check(ui.bind("bead.desktop.bluetooth")) or "bluetooth_disabled" end
+    local content=nil
+    if style=="icon+value" then content=glyph()=="bluetooth_disabled" and "Off" or "On"
+    elseif style=="icon+text" then content="Bluetooth"
     -- D1: the connected device's battery (only when it reports one) when Settings shows percentages.
-    local content=style=="icon+value" and (glyph=="bluetooth_disabled" and "Off" or "On") or style=="icon+text" and "Bluetooth"
-        or active and device~="" and ui.resolve_for_check(ui.bind("bar.status.percent"))==true and device.." %" or nil
+    elseif ui.resolve_for_check(ui.bind("bar.status.percent"))==true and glyph()=="bluetooth_connected" then
+        local device=ui.resolve_for_check(ui.bind("bead.desktop.bluetooth.value")) or ""
+        content=device~="" and device.." %" or nil
+    end
     local width=content and math.ceil(ui.text_width(content,"IBM Plex Sans",t.detail_font)) or 0
     return (popouts and kit.StatusIcon or ui.Row){id="bluetooth",direction="row",height=t.status_height,radius=t.status_radius,gap=content and t.item_gap or nil,padding=0,padding_left=t.status_padding,padding_right=t.status_padding,fill="transparent",hover_fill=c.hover_tint,align="center",justify="center",
         aria_label=ui.tr("bead.bar.open-bluetooth"),on_activate=popouts and ui.action("status.pill.open","bluetooth") or nil,
-        status_glyph("glyph",ui.bind("bead.desktop.bluetooth"),"bluetooth",nil,nil,active),
+        status_glyph("glyph",ui.bind("bead.desktop.bluetooth"),"bluetooth"),
         content and status_text{id="value",text=content,width=width,font_size=t.detail_font,color=t.glyph_tone} or nil,
     }
 end
