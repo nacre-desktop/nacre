@@ -182,6 +182,18 @@ fn widgets_animate_with_markers_except_where_luau_needs_the_number() {
 }
 
 fn battery_texts(style: &str, glyph: &str, value: &str, plugged: bool) -> Vec<String> {
+    battery_canvas(style, glyph, value, plugged)
+        .scene()
+        .primitives
+        .iter()
+        .filter_map(|p| match p {
+            Primitive::Text { text, .. } => Some(text.to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn battery_canvas(style: &str, glyph: &str, value: &str, plugged: bool) -> Harness {
     crate::i18n::init();
     let shell = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell");
     let doc = json!({"version":1,"preset":"Nacre default","hosts":{
@@ -198,7 +210,7 @@ fn battery_texts(style: &str, glyph: &str, value: &str, plugged: bool) -> Vec<St
         Value::Text(value.into()),
     );
     stores.insert("bead.desktop.battery.plugged".into(), Value::Bool(plugged));
-    let harness = Harness::load(
+    Harness::load(
         &shell,
         Path::new("widgets/editor/canvas.luau"),
         &shell.join("palette.json"),
@@ -209,16 +221,7 @@ fn battery_texts(style: &str, glyph: &str, value: &str, plugged: bool) -> Vec<St
             scale: 1.,
         },
     )
-    .unwrap();
-    harness
-        .scene()
-        .primitives
-        .iter()
-        .filter_map(|p| match p {
-            Primitive::Text { text, .. } => Some(text.to_string()),
-            _ => None,
-        })
-        .collect()
+    .unwrap()
 }
 
 /// The desktop battery shows what the host knows: no made-up estimate or note, "Charging" only while
@@ -241,4 +244,27 @@ fn the_desktop_battery_shows_only_real_readings() {
         let texts = battery_texts(style, "battery_5_bar", "64", true);
         assert!(texts.iter().any(|t| t == "Charging"), "{style}: {texts:?}");
     }
+}
+
+/// A text box shorter than about 1.2 times its font size cuts the glyphs. Seen in a nested session on the
+/// minimal clock at its preferred size (80 px digits in 72 px rows) and on the battery line (96 px in 104).
+#[test]
+fn the_minimal_clock_and_the_battery_line_do_not_cut_their_digits() {
+    let cut = |harness: &Harness| -> Vec<String> {
+        harness
+            .scene()
+            .primitives
+            .iter()
+            .filter_map(|p| match p {
+                Primitive::Text {
+                    rect, text, size, ..
+                } if rect.h < size * 1.15 => Some(format!("{text}: {size} px in {} px", rect.h)),
+                _ => None,
+            })
+            .collect()
+    };
+    let clock = clock_canvas_at("minimal", 420, 190, "20:29", "20:29:00");
+    assert_eq!(cut(&clock), Vec::<String>::new());
+    let battery = battery_canvas("frameless", "battery_5_bar", "63", false);
+    assert_eq!(cut(&battery), Vec::<String>::new());
 }

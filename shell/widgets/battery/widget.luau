@@ -47,11 +47,12 @@ local function desktop(props,_settings,_data)
     local gauge=visual.ring("battery-gauge",math.min(h,280),percent,charging,nil)
     if style=="frameless" then
         local reading=tostring(percent)
-        local reading_width=ui.text_width(reading,visual.display_font,96)+kit.tokens.spacing.lg*4
+        -- 84 px digits in the 104 px row (a shorter row cuts them), and the suffix right after the number.
+        local reading_width=math.ceil(ui.text_width(reading,visual.display_font,84,visual.display_weight))+kit.tokens.spacing.md
         local tone=visual.tone(props.instance)
         return ui.Column{id="battery-line",width=w,height=h,fill=tone.scrim or "transparent",radius=tone.scrim and visual.radius or nil,justify="center",gap=kit.tokens.spacing.sm,
             ui.Row{id="battery-reading",width="fill",height=104,align="center",gap=kit.tokens.spacing.sm,
-                visual.display("value",reading,reading_width,104,96,tone.ink,tone.shadow),
+                visual.display("value",reading,reading_width,104,84,tone.ink,tone.shadow),
                 visual.shadow_text("suffix","% battery","fill",34,kit.tokens.text.body*4/3,tone.ink,tone.shadow or false)},
             ui.Box{id="battery-track",width=300,height=4,fill=ui.alpha(tone.ink,.25),radius=2,
                 ui.Box{id="battery-fill",position="absolute",left=0,top=0,width=300*percent/100,height=4,fill="primaryVivid",radius=2}}}

@@ -237,9 +237,11 @@ local function desktop(props,_settings,_data)
     elseif style=="minimal" then
         local hour,minute=string.match(visible_time,"^(%d%d?):(%d%d)")
         local compact=h<=120
-        local digit_size=preview and h*.25 or compact and h*.28 or math.min(110,h*.42)
-        local digit_height=preview and digit_size*1.4 or compact and h*.4 or h*.38
         local date_height=compact and 12 or 24
+        local pad,gap=kit.tokens.spacing.md,compact and 0 or kit.tokens.spacing.xs
+        -- The two digit rows and the date fill the slot; a row is 1.2 times its digits, or the glyphs are cut.
+        local digit_height=compact and h*.4 or (h-2*pad-date_height-2*gap)/2
+        local digit_size=compact and h*.28 or math.min(110,digit_height/1.2)
         local date_size=compact and kit.tokens.text.caption*4/3 or kit.tokens.text.body*4/3
         if preview then
             return ui.Box{id="clock-minimal-preview",width=w,height=h,align="center",justify="center",
@@ -247,7 +249,7 @@ local function desktop(props,_settings,_data)
                     font_size=80,font_weight=visual.display_weight,family=visual.display_font,color="onSurface",text_align="center"}}
         end
         local tone=visual.tone(props.instance)
-        return ui.Column{id="clock-minimal",width=w,height=h,padding=kit.tokens.spacing.md,justify="center",gap=compact and 0 or kit.tokens.spacing.xs,on_activate=action,
+        return ui.Column{id="clock-minimal",width=w,height=h,padding=pad,justify="center",gap=gap,on_activate=action,
             fill=tone.scrim,radius=tone.scrim and visual.radius or nil,
             visual.display("hour",hour or visible_time,"fill",digit_height,digit_size,tone.ink,tone.shadow),
             visual.display("minute",minute or "","fill",digit_height,digit_size,"primary",tone.shadow),
