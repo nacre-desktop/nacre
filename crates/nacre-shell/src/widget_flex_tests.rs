@@ -300,11 +300,15 @@ fn seconds_and_date_clock_widths_animate_to_natural_size_and_stop() {
         seconds_start < reserved as f32,
         "seconds display should use natural width within its max reservation"
     );
+    // A 24-hour seconds clock draws the daemon's seconds text itself (bound), so the shorter value arrives there.
     seconds
-        .update(BTreeMap::from([(
-            "bar.clock.text".into(),
-            Value::Text("1:2".into()),
-        )]))
+        .update(BTreeMap::from([
+            ("bar.clock.text".into(), Value::Text("1:2".into())),
+            (
+                "bead.desktop.clock.seconds".into(),
+                Value::Text("1:2:07".into()),
+            ),
+        ]))
         .expect("shorter clock value updates");
     let seconds_animation_started = seconds.session.preview_deadline().is_some();
     thread::sleep(Duration::from_millis(36));

@@ -6152,12 +6152,14 @@ mod panel_pairs {
     }
 }
 
-/// A value the bar shows changes on a timer or a daemon event: the bar patches it into its cached scene (no Luau,
-/// no layout), and the patched scene is the scene a fresh bar builds from the new values.
+/// A value the bar shows changes on a timer or a daemon event: the bar patches it into its cached scene (no Luau
+/// run, no layout), and the patched scene is the scene a fresh bar builds from the new values. A Luau run is told by
+/// its thread CPU time beside a real re-run of the same bar (a Do Not Disturb flip, which the view reads).
 #[test]
 fn volatile_bar_values_patch_into_the_scene_a_fresh_bar_builds() -> Result<()> {
     let text = |value: &str| Value::Text(value.into());
     // (case, percentages shown, clock style, store, next value)
+    #[rustfmt::skip]
     let cases = [
         ("clock tick", false, "time", "bead.desktop.clock", text("11:03")),
         ("clock tick, tens", false, "time", "bead.desktop.clock", text("11:10")),
@@ -6206,20 +6208,29 @@ fn volatile_bar_values_patch_into_the_scene_a_fresh_bar_builds() -> Result<()> {
         };
         let mut h = load(values.clone())?;
         let before = serde_json::to_value(&h.scene().primitives)?;
+        let luau = |h: &mut Harness, key: &str, value: Value| -> Result<u64> {
+            bead::core::profile::take_phases();
+            h.update(BTreeMap::from([(key.into(), value)]))?;
+            Ok(bead::core::profile::take_phases()[1])
+        };
+        luau(&mut h, "bar.dnd", Value::Bool(true))?;
+        let rerun = luau(&mut h, "bar.dnd", Value::Bool(false))?;
         let layouts = h.counters().layouts;
-        h.update(BTreeMap::from([(key.into(), next.clone())]))?;
+        let spent = luau(&mut h, key, next.clone())?;
         let ran = h.counters().layouts - layouts;
         values.insert(key.into(), next);
         let patched = serde_json::to_value(&h.scene().primitives)?;
         let fresh = serde_json::to_value(&load(values)?.scene().primitives)?;
         // `changed` is false only where the value is not drawn (a hidden percentage).
         let line = format!(
-            "{case}: layouts={ran} same_as_fresh={} changed={}",
+            "{case}: luau_us={} rerun_us={} layouts={ran} same_as_fresh={} changed={}",
+            spent / 1000,
+            rerun / 1000,
             patched == fresh,
             patched != before
         );
         eprintln!("BAR_PATCH {line}");
-        if ran != 0 || patched != fresh {
+        if spent * 4 > rerun || ran != 0 || patched != fresh {
             misses.push(line);
         }
     }

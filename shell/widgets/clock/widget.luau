@@ -14,6 +14,14 @@ local time_max=math.ceil(math.max(t.clock_min_width,ui.text_width("23:59",clock_
 local seconds_max=math.ceil(math.max(ui.text_width("23:59:59",clock_font,t.clock_font),ui.text_width("12:59:59 PM",clock_font,t.clock_font)))
 local date_max=math.ceil(math.max(ui.text_width("9999-12-31",clock_font,t.detail_font),ui.text_width("8888-88-88",clock_font,t.detail_font),ui.text_width("0000-00-00",clock_font,t.detail_font)))+kit.tokens.spacing.hairline
 local date_content_max=time_max+t.item_gap+date_max
+-- The widest a 24-hour time measures, whatever its digits: the interface font's digits need not share one width.
+local widest_digit,widest_digit_width="0",0
+for digit=0,9 do
+    local width=ui.text_width(tostring(digit),clock_font,t.clock_font)
+    if width>widest_digit_width then widest_digit,widest_digit_width=tostring(digit),width end
+end
+local time24_max=ui.text_width((string.gsub("00:00","0",widest_digit)),clock_font,t.clock_font)
+local seconds24_max=ui.text_width((string.gsub("00:00:00","0",widest_digit)),clock_font,t.clock_font)
 -- The time in onSurface 500; no calendar glyph and no divider (the item keeps the same 7 px padding as every status icon).
 local function reserve_clock(content_width)
     return t.status_padding+t.status_count_padding+content_width
@@ -60,14 +68,16 @@ local function absolute_minutes(iso,time_text)
     local days=y and days_from_civil(tonumber(y),tonumber(m),tonumber(d)) or 0
     return days*1440+minutes_of_day(time_text)
 end
--- The bar's time stays bound: Bead patches a tick into the text node and re-runs the bar only when the text's
--- measured width changes.
+-- The bar's time stays bound: Bead patches a tick into the text node and re-runs the bar only when a width the
+-- view measured from the text changes. `text` is the bound 24-hour time ("HH:MM"), whose widest form is known.
+local function bound24(text)
+    return type(text)=="table" and ui.resolve_for_check(ui.bind("bar.clock.twelve"))~=true
+end
 -- The seconds text. On a 24-hour clock it is the daemon's own "HH:MM:SS", so it stays bound and each second patches
 -- it; a 12-hour clock, a preview sample or a clock with no seconds yet composes it from the two values it reads.
 local function seconds_text()
     local seconds=ui.bind("bead.desktop.clock.seconds")
-    if type(seconds)=="table" and ui.resolve_for_check(ui.bind("bar.clock.twelve"))~=true
-        and ui.text_width(seconds,clock_font,t.clock_font)>0 then return seconds end
+    if bound24(seconds) and ui.text_width(seconds,clock_font,t.clock_font)>0 then return seconds end
     return clock_with_seconds(ui.resolve_for_check(ui.bind("bar.clock.text")) or "",ui.resolve_for_check(seconds) or "")
 end
 -- `text` (bound or not) as it is when it fits `width`; only a text too wide for its box is read and ellipsized.
@@ -75,17 +85,21 @@ local function fit(text,width)
     if width>0 and ui.text_width(text,clock_font,t.clock_font)<=width+.001 then return text end
     return measure.ellipsize(text,width,clock_font,t.clock_font)
 end
-local function natural_content_width(style)
+-- `widest`: the catalogue's width for a style no clock here draws, from the widest 24-hour time instead of the
+-- current one, so a tick does not change the catalogue (the same width when the digits share one).
+local function natural_content_width(style,widest)
     local time=ui.bind("bar.clock.text")
+    widest=widest and bound24(time)
     if style=="time" then
+        if bound24(time) and time24_max+1<=t.clock_min_width then return t.clock_min_width end
         return math.max(t.clock_min_width,ui.text_width(fit(time,time_max),clock_font,t.clock_font))
     elseif style=="seconds" then
+        if widest then return seconds24_max end
         return ui.text_width(fit(seconds_text(),seconds_max),clock_font,t.clock_font)
     end
     local date=ui.resolve_for_check(ui.bind("bead.desktop.clock.date")) or ""
-    local shown_time=fit(time,time_max)
     local shown_date=measure.ellipsize(date,date_max,clock_font,t.detail_font)
-    local time_width=ui.text_width(shown_time,clock_font,t.clock_font)
+    local time_width=widest and time24_max or ui.text_width(fit(time,time_max),clock_font,t.clock_font)
     local date_width=ui.text_width(shown_date,clock_font,t.detail_font)
     return time_width+date_width+(time_width>0 and date_width>0 and t.item_gap or 0)
 end
@@ -102,9 +116,12 @@ local function clock_content(style,instance_id,available_width)
     local time_capacity=math.min(time_max,available_width or time_max)
     local preview=type(instance_id)=="string" and string.sub(instance_id,1,8)=="preview-"
     if style=="time" then
-        local shown=fit(time,time_capacity)
-        local natural=math.min(time_capacity,math.max(math.min(t.clock_min_width,time_capacity),
-            ui.text_width(shown,clock_font,t.clock_font)))
+        local shown,natural=time,math.min(t.clock_min_width,time_capacity)
+        -- A 24-hour time the minimum box holds whatever its digits (a pixel spare for kerning) is not measured.
+        if not (bound24(time) and time24_max+1<=natural) then
+            shown=fit(time,time_capacity)
+            natural=math.min(time_capacity,math.max(natural,ui.text_width(shown,clock_font,t.clock_font)))
+        end
         -- Keeps the shared key in step with the width, so a switch to the date style animates from here; the marker is unused.
         ui.animated("clock-date-width:"..tostring(instance_id or "clock"),natural,0,"out-cubic")
         return status_text{id="time",text=shown,width=natural,max_width=time_capacity,shrink=0,font_size=t.clock_font,font_weight=500,color=t.clock_tone}
@@ -273,7 +290,8 @@ local function bar_style(title,style,preferred,requires)
         props.form_style=style
         return bar(props,settings,data)
     end}
-    descriptor.reserve_width=function(_) return reserve_clock(natural_content_width(style)) end
+    -- Only the catalogue (widgets/editing) names the style: it describes every style, drawn or not.
+    descriptor.reserve_width=function(_,catalogue_style) return reserve_clock(natural_content_width(style,catalogue_style~=nil)) end
     return descriptor
 end
 local function preferred_span(width)
