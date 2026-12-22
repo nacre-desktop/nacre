@@ -455,6 +455,7 @@ fn claim_login(paths: &Paths, instance: &str) -> Result<Option<String>> {
     let prefs = welcome_preferences(&pref_path)?;
     if prefs["showAtLogin"] == false
         || prefs.get("firstRunShown").is_some_and(|v| v == true)
+        // Read for welcome.json files from the QML era; nothing writes it now.
         || prefs.get("tourCompleted").is_some_and(|v| v == true)
     {
         return Ok(None);
@@ -603,13 +604,12 @@ pub fn welcome_helper(arguments: &[String]) -> Result<i32> {
     let paths = Paths::environment()?;
     let value_arg = arguments.get(1).map(String::as_str).unwrap_or("");
     let result: Result<Value> = (|| match action {
-        "state" | "set-startup" | "set-demo-wallpapers" | "finish-tour" => {
+        "state" | "set-startup" | "set-demo-wallpapers" => {
             let requested = match action {
                 "set-startup" | "set-demo-wallpapers" => Some(welcome_json_value(value_arg)?),
                 _ => None,
             };
-            if action == "set-startup" || action == "set-demo-wallpapers" || action == "finish-tour"
-            {
+            if action == "set-startup" || action == "set-demo-wallpapers" {
                 let _guard = welcome_helper_lock(&paths)?;
                 let path = paths.config.join("welcome.json");
                 let mut prefs = welcome_preferences(&path)?;
@@ -649,7 +649,6 @@ pub fn welcome_helper(arguments: &[String]) -> Result<i32> {
                         atomic_json(&paths.config.join("welcome.json"), &prefs)?;
                         return Ok(json!({"configured":true}));
                     }
-                    "finish-tour" => prefs["tourCompleted"] = json!(true),
                     _ => {}
                 }
                 atomic_json(&path, &prefs)?;
