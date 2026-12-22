@@ -89,6 +89,8 @@ pub struct Hub {
     pub services: BTreeMap<String, Value>,
     /// N0332: `(generation, fingerprint)` of the method set last announced on `daemon`.
     registry: (u64, u64),
+    /// Method timeouts as of the last `registry_changed`, so a call deadline needs no registry build.
+    deadlines: BTreeMap<String, u32>,
     provider: Option<(u64, BTreeMap<String, u16>)>,
     /// Calls the current provider let reach their deadline since its last reply.
     provider_misses: u32,
@@ -159,6 +161,12 @@ fn gates_methods(topic: &str, old: &Value, new: &Value) -> bool {
                 || outputs(old) != outputs(new))
         || topic == nacre_protocol::control_center::TOPIC
             && old["night_light"].is_null() != new["night_light"].is_null()
+}
+/// A frame's size for the byte caps (counted in tests: once per changed publish, event and reply).
+fn sized(message: &Message) -> Result<usize, Failure> {
+    #[cfg(test)]
+    tests::SIZED.with(|count| count.set(count.get() + 1));
+    nacre_protocol::framing::encoded_len(message)
 }
 impl Hub {
     pub fn configure_spectrum(
@@ -232,6 +240,7 @@ impl Hub {
             event_seq: BTreeMap::new(),
             services: BTreeMap::new(),
             registry: (0, 0),
+            deadlines: BTreeMap::new(),
             provider: None,
             provider_misses: 0,
             routes: BTreeMap::new(),
@@ -342,7 +351,7 @@ impl Hub {
             seq,
             data,
         };
-        let bytes = nacre_protocol::framing::encoded_len(&message)?;
+        let bytes = sized(&message)?;
         let Message::Snap { data, .. } = message else {
             unreachable!("snap message")
         };
@@ -454,6 +463,8 @@ impl Hub {
         self.clients.contains_key(&id)
     }
     fn fixed_methods(&self) -> BTreeMap<String, Method> {
+        #[cfg(test)]
+        tests::REBUILDS.with(|count| count.set(count.get() + 1));
         let mut methods = nacre_protocol::core_methods();
         methods.extend(super::bar_services::available_methods(self));
         if !self.safe {
@@ -544,8 +555,6 @@ impl Hub {
     }
     pub fn methods(&self) -> BTreeMap<String, Method> {
         use nacre_protocol::Capability;
-        #[cfg(test)]
-        tests::REBUILDS.with(|count| count.set(count.get() + 1));
         let mut methods = self.fixed_methods();
         if let Some((_, provider)) = &self.provider {
             for (name, version) in provider {
@@ -568,8 +577,8 @@ impl Hub {
         }
         methods
     }
-    /// Call deadline without building the full registry: provider methods
-    /// always carry `UI_CALL_TIMEOUT_MS` (see `methods`).
+    /// Call deadline without building the registry: provider methods always carry
+    /// `UI_CALL_TIMEOUT_MS` (see `methods`); only a name not advertised is looked up afresh.
     pub fn method_timeout(&self, method: &str) -> u32 {
         if method != nacre_protocol::menu::UI_ACTIVATE
             && self
@@ -579,9 +588,11 @@ impl Hub {
         {
             return nacre_protocol::UI_CALL_TIMEOUT_MS;
         }
-        self.fixed_methods()
+        self.deadlines
             .get(method)
-            .map_or(1000, |registered| registered.timeout)
+            .copied()
+            .or_else(|| self.fixed_methods().get(method).map(|m| m.timeout))
+            .unwrap_or(1000)
     }
     pub fn welcome(&self) -> Message {
         Message::Welcome {
@@ -620,7 +631,12 @@ impl Hub {
     /// The topic carries no methods: `generation` changes with the set, Welcome and `daemon.status`
     /// carry it.
     pub fn registry_changed(&mut self) -> Result<(), Failure> {
-        let fingerprint = fingerprint(&self.methods());
+        let methods = self.methods();
+        self.deadlines = methods
+            .iter()
+            .map(|(n, m)| (n.clone(), m.timeout))
+            .collect();
+        let fingerprint = fingerprint(&methods);
         if fingerprint != self.registry.1 {
             self.registry = (self.registry.0 + 1, fingerprint);
         }
@@ -710,7 +726,10 @@ impl Hub {
         self.refresh_interest();
     }
     pub fn enqueue(&mut self, id: u64, message: Message) -> Result<(), Failure> {
-        let bytes = nacre_protocol::framing::encoded_len(&message)?;
+        let bytes = sized(&message)?;
+        self.queue(id, message, bytes)
+    }
+    fn queue(&mut self, id: u64, message: Message, bytes: usize) -> Result<(), Failure> {
         let client = self
             .clients
             .get_mut(&id)
@@ -749,16 +768,17 @@ impl Hub {
             id: call.clone(),
             reply,
         };
-        if let Err(error) = nacre_protocol::framing::encode(&message) {
-            return self.enqueue(
+        // A reply that cannot be framed becomes its typed error; either way it is sized once.
+        match sized(&message) {
+            Ok(bytes) => self.queue(id, message, bytes),
+            Err(err) => self.enqueue(
                 id,
                 Message::Ret {
                     id: call,
-                    reply: Reply::Err { err: error },
+                    reply: Reply::Err { err },
                 },
-            );
+            ),
         }
-        self.enqueue(id, message)
     }
     pub fn event(&mut self, topic: &str, name: &str, data: Value) -> Result<(), Failure> {
         self.event_after(topic, name, data, None)
@@ -791,7 +811,7 @@ impl Hub {
             seq,
             data,
         };
-        let bytes = nacre_protocol::framing::encoded_len(&message)?;
+        let bytes = sized(&message)?;
         self.event_seq.insert(topic.into(), seq);
         if let Message::Ev {
             topic, name, data, ..
@@ -1193,6 +1213,40 @@ mod tests {
         });
     }
     thread_local!(pub(super) static REBUILDS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) });
+    thread_local!(pub(super) static SIZED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) });
+    /// A call without a timeout built the whole registry for its deadline, and every reply was
+    /// sized twice.
+    #[test]
+    fn calls_and_publishes_do_no_registry_or_repeated_sizing_work() {
+        let (mut hub, id, now) = fixture();
+        hub.service("menu", "running", 0).unwrap();
+        let counts = || {
+            (
+                REBUILDS.with(std::cell::Cell::get),
+                SIZED.with(std::cell::Cell::get),
+            )
+        };
+        let timeout = hub.methods()["menu.query"].timeout;
+        let (built, sized) = counts();
+        for call in 0..20 {
+            assert_eq!(hub.method_timeout("menu.query"), timeout);
+            hub.begin_call(id, &Id::Integer(call)).unwrap();
+            hub.finish_call(id, Id::Integer(call), Reply::Ok { ok: json!({}) })
+                .unwrap();
+            assert!(matches!(send(&mut hub, id, now), Message::Ret { .. }));
+        }
+        let (built, replies) = (counts().0 - built, counts().1 - sized);
+        assert_eq!(hub.method_timeout("no.such"), 1000);
+        let sized = counts().1;
+        // A changed publish is sized once for the caps; an unchanged one is not sized at all.
+        for v in 1..=20 {
+            hub.publish("x", json!({"v":v})).unwrap();
+            hub.publish("x", json!({"v":v})).unwrap();
+        }
+        let publishes = counts().1 - sized;
+        eprintln!("daemonperf: {built} registry builds and {replies} reply sizings for 20 calls; {publishes} sizings for 20 changed and 20 unchanged publishes");
+        assert_eq!((built, replies, publishes), (0, 20, 20));
+    }
     #[test]
     fn leased_dashboard_availability_does_not_rebuild_the_registry() {
         let mut hub = Hub::new("fixture".into(), false, Duration::from_millis(16));
