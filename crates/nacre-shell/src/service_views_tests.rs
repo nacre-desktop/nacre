@@ -3824,6 +3824,148 @@ fn status_pill_click_routes_switch_escape_and_reopen() -> Result<()> {
     Ok(())
 }
 
+/// Owner 2026-12-22: hover previews stay ("Open dropdowns on: Hover" in the Widgets app). A dwell on a
+/// status icon or the clock opens its peek under it; a click, also while the peek shows, opens the
+/// control centre on that section, which drops the peek; while the centre is open no peek opens over it.
+#[test]
+fn hover_mode_peeks_and_a_click_opens_the_control_centre_without_the_peek() -> Result<()> {
+    use bead::wayland::{SceneSource, UiEvent};
+    use std::sync::{Arc, Mutex};
+    let mut document: serde_json::Value =
+        serde_json::from_str(include_str!("../tests/widgets-default.json"))?;
+    document["dropdown_trigger"] = "hover".into();
+    let mut values = super::initial_models()?;
+    values.insert("bar.popouts".into(), Value::Bool(true));
+    values.insert("widgets.layout".into(), Value::list(vec![document]));
+    let h = Harness::load(
+        &root(),
+        Path::new("bar/main.luau"),
+        &root().join("palette.json"),
+        values,
+        Config {
+            width: 1920,
+            height: 70,
+            scale: 1.5,
+        },
+    )?;
+    let target = |label: &str| -> Result<(f32, f32)> {
+        let node = h
+            .session
+            .view_nodes()
+            .iter()
+            .find(|node| node.label == label)
+            .ok_or("status target missing")?;
+        let rect = bead::ui::rect(&node.draw);
+        Ok((rect.x + rect.w / 2., rect.y + rect.h / 2.))
+    };
+    let network = target("Open network status")?;
+    let bluetooth = target("Open Bluetooth status")?;
+    let clock = target("Open calendar")?;
+    let power = target("Open session menu")?;
+    let host = crate::desktop::start_services();
+    let mut runtime = crate::reload::Runtime::new(h.session)
+        .with_shared_desktop(host.clone(), true)?
+        .with_popout_trigger()?;
+    let events = Arc::new(Mutex::new(Vec::new()));
+    runtime.services(routed(&events));
+    // Stage `event`, then run the status pill's dwell and exit timers (they wake the runtime from a
+    // thread) for 700 ms; the routes it sent, and whether the bar says a peek shows.
+    let step = |runtime: &mut crate::reload::Runtime,
+                event: UiEvent|
+     -> Result<(Vec<String>, bool)> {
+        events.lock().unwrap().clear();
+        runtime.stage(event)?;
+        runtime.commit();
+        let until = std::time::Instant::now() + std::time::Duration::from_millis(700);
+        let mut routes = Vec::new();
+        while std::time::Instant::now() < until {
+            let drained: Vec<_> = events.lock().unwrap().drain(..).collect();
+            for event in drained {
+                match event {
+                    UiEvent::Timer { .. } => {
+                        runtime.stage(event)?;
+                        runtime.commit();
+                    }
+                    UiEvent::CompanionSelect { view, .. } => routes.push(format!("select {view}")),
+                    UiEvent::CompanionView { view, event } => {
+                        if let UiEvent::CompanionModel(model) = *event {
+                            routes.push(format!("{view} {:?}", model.get("cc.detail")));
+                        }
+                    }
+                    UiEvent::CompanionVisibility(open) => routes.push(format!("visible {open}")),
+                    _ => {}
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        routes.sort();
+        let peek = runtime.session.stores.get("status.peek.visible") == Some(&Value::Bool(true));
+        Ok((routes, peek))
+    };
+    let hover = |at: (f32, f32)| UiEvent::Hover { x: at.0, y: at.1 };
+    let away = (960., 66.);
+    let click =
+        |runtime: &mut crate::reload::Runtime, at: (f32, f32)| -> Result<(Vec<String>, bool)> {
+            runtime.stage(UiEvent::Click { x: at.0, y: at.1 })?;
+            runtime.commit();
+            step(runtime, UiEvent::Release)
+        };
+    let opened = || UiEvent::PanelOpened {
+        view: "control".into(),
+    };
+    let closed = || UiEvent::PanelClosed {
+        view: "control".into(),
+    };
+    let got = vec![
+        ("dwell network", step(&mut runtime, hover(network))?),
+        ("click network", click(&mut runtime, network)?),
+        ("centre opened", step(&mut runtime, opened())?),
+        ("dwell bluetooth", step(&mut runtime, hover(bluetooth))?),
+        ("centre closed", step(&mut runtime, closed())?),
+        ("away", step(&mut runtime, hover(away))?),
+        (
+            "dwell bluetooth again",
+            step(&mut runtime, hover(bluetooth))?,
+        ),
+        ("leave", step(&mut runtime, hover(away))?),
+        ("dwell clock", step(&mut runtime, hover(clock))?),
+        ("click clock", click(&mut runtime, clock)?),
+        ("centre opened again", step(&mut runtime, opened())?),
+        ("centre closed again", step(&mut runtime, closed())?),
+        ("away again", step(&mut runtime, hover(away))?),
+        ("dwell power", step(&mut runtime, hover(power))?),
+    ];
+    host.stop();
+    // The clock peeks through the calendar's no-focus form (a focused popout takes the keyboard and
+    // catches the next click outside it); the power button keeps the session menu. Routes are sorted.
+    let route = |view: &str| vec![format!("select {view}")];
+    let hidden = || vec!["visible false".to_owned()];
+    let centre = |page: &str| {
+        vec![
+            format!("control Some(Text({page:?}))"),
+            "select control".to_owned(),
+        ]
+    };
+    let want = vec![
+        ("dwell network", (route("peek-network"), true)),
+        ("click network", (centre("network"), true)),
+        ("centre opened", (hidden(), false)),
+        ("dwell bluetooth", (vec![], false)),
+        ("centre closed", (vec![], false)),
+        ("away", (vec![], false)),
+        ("dwell bluetooth again", (route("peek-bluetooth"), true)),
+        ("leave", (hidden(), false)),
+        ("dwell clock", (route("peek-calendar"), true)),
+        ("click clock", (centre("calendar"), true)),
+        ("centre opened again", (hidden(), false)),
+        ("centre closed again", (vec![], false)),
+        ("away again", (vec![], false)),
+        ("dwell power", (route("session"), true)),
+    ];
+    assert_eq!(got, want, "hover mode routes (step, routes, peek shows)");
+    Ok(())
+}
+
 #[test]
 fn legacy_state_distinguishes_named_views_on_one_host() -> Result<()> {
     use bead::wayland::{CommandContext, Remote, SceneSource, UiEvent};

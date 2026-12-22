@@ -2497,7 +2497,8 @@ impl Runtime {
                 self.status_pill.peek().map(|key| {
                     let kind = self.dropdown_kind(key);
                     match kind.as_str() {
-                        "calendar" | "session" => kind,
+                        // The session menu has no no-focus form: Bead's catalog is full (32 views).
+                        "session" => kind,
                         "sound" => "peek-audio".to_owned(),
                         _ => format!("peek-{kind}"),
                     }
@@ -6564,7 +6565,7 @@ impl SceneSource for Runtime {
                             .map(|view| {
                                 if !crate::widgets::dropdown_hover(
                                     node.action_arg.as_ref().unwrap(),
-                                ) || matches!(view, "calendar" | "session")
+                                ) || view == "session"
                                 {
                                     if view == "audio" {
                                         "sound".to_owned()
@@ -10532,7 +10533,15 @@ impl SceneSource for Runtime {
             UiEvent::PanelOpened { view } => {
                 self.groups.set(&view, true);
                 self.notice_panels();
-                None
+                // A peek gives way to the control centre (hover mode: a click on its icon opened it).
+                if self.bar && view == "control" {
+                    self.status_pill.escape();
+                    self.schedule_status_pill();
+                    self.sync_status_peek_route()?;
+                    self.publish_status_pill()?
+                } else {
+                    None
+                }
             }
             UiEvent::PanelClosed { view } => {
                 self.groups.set(&view, false);
@@ -10687,7 +10696,9 @@ impl SceneSource for Runtime {
                     .session
                     .with_local_feedback(|session| session.hover(x, y))?;
                 let pill = if self.bar || self.widget_canvas {
-                    if let Some(item) = pill_item {
+                    // No peek over the docked control centre (as a clicked dropdown held them off).
+                    let centre = self.bar && self.groups.open_in("control").is_some();
+                    if let Some(item) = pill_item.filter(|_| !centre) {
                         self.status_pill.enter_icon(item, std::time::Instant::now());
                     } else {
                         self.status_pill.leave_region(std::time::Instant::now());
