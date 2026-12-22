@@ -195,6 +195,7 @@ local categories={
     {id="status",label=ui.tr("bead.widgets.category-status")},
     {id="media",label=ui.tr("bead.widgets.category-media")},
     {id="system",label=ui.tr("bead.widgets.category-system")},
+    {id="desktop",label=ui.tr("bead.widgets.category-desktop")},
     {id="containers",label=ui.tr("bead.widgets.category-containers")},
     {id="yours",label=ui.tr("bead.widgets.category-yours")},
 }
@@ -220,12 +221,7 @@ end
 local function matches_category(item)
     if category=="all" then return true end
     if category=="yours" then return in_document(item.id) end
-    if category=="bar" then return item.id=="launcher" or item.id=="workspaces" or item.id=="title" end
-    if category=="status" then return table.find({"updates","sound","wifi","bluetooth","battery","notifications"},item.id)~=nil end
-    if category=="media" then return item.id=="sound" or item.id=="media" or item.id=="media-strip" end
-    if category=="system" then return item.id=="power" or item.id=="updates" or item.id=="system" end
-    if category=="containers" then return item.id=="pill" end
-    return false
+    return item.category==category
 end
 local function descriptors()
     local rows={}

@@ -50,7 +50,7 @@ local function desktop(props,_settings,_data)
             ui.Text{id="confirm-note",text="Restart and Shut down ask to confirm.",width="fill",height=18,font_size=kit.tokens.text.caption*4/3,color="onSurfaceVariant"}}})
 end
 local function style(title,preferred,render) return {title=title,min_span=1,max_span=60,preferred_span=preferred,render=render} end
-return {id="power",title="Power",icon="power_settings_new",category="bar",data={topics={},actions={}},settings={},defaults={},budget={fps_active=0,fps_idle=0,pause_on={"fullscreen","lock","battery_saver"}},
+return {id="power",title="Power",icon="power_settings_new",category="system",data={topics={},actions={}},settings={},defaults={},budget={fps_active=0,fps_idle=0,pause_on={"fullscreen","lock","battery_saver"}},
     forms={bar={default_style="icon",styles={icon=style("Icon",1,bar),["icon+text"]=style("Icon + text",2,bar)}},
         desktop={default_style="actions",styles={button={title="Stored button",min_span=1,max_span=1200,preferred_span=220,preferred_height=92,hidden=true,render=function(p,s,d) p.form_style="actions"; return desktop(p,s,d) end},
             actions={title="Actions card",min_span=1,max_span=1200,preferred_span=320,preferred_height=292,render=desktop},

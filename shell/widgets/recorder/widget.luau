@@ -11,6 +11,6 @@ local function bar(props,_settings,_data)
     if card then node.props.visible=true end
     return node
 end
-return {id="recorder",title="Recorder",icon="radio_button_checked",category="bar",data={topics={},actions={}},settings={},defaults={},
+return {id="recorder",title="Recorder",icon="radio_button_checked",category="status",data={topics={},actions={}},settings={},defaults={},
     budget={fps_active=0,fps_idle=0,pause_on={"fullscreen","lock","battery_saver"}},
     forms={bar={default_style="icon",styles={icon={title="Icon",min_span=1,max_span=60,preferred_span=1,render=bar}}}}}

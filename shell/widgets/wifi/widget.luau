@@ -37,7 +37,7 @@ local function desktop(props,_settings,_data)
         visual.shadow_text("strength",tostring(signal).."% signal","fill",22,kit.tokens.text.body*4/3,tone.secondary,tone.shadow or false)}
 end
 local function style(title,preferred,render) return {title=title,min_span=1,max_span=60,preferred_span=preferred,render=render} end
-return {id="wifi",title="Wi-Fi",icon="wifi",category="bar",data={topics={},actions={}},settings={},defaults={},budget={fps_active=0,fps_idle=0,pause_on={"fullscreen","lock","battery_saver"}},
+return {id="wifi",title="Wi-Fi",icon="wifi",category="status",data={topics={},actions={}},settings={},defaults={},budget={fps_active=0,fps_idle=0,pause_on={"fullscreen","lock","battery_saver"}},
     forms={bar={default_style="icon",styles={icon=style("Icon",1,bar),["icon+value"]=style("Icon + value",2,bar),["icon+text"]=style("Icon + text",2,bar)}},
         desktop={default_style="wallpaper",styles={status={title="Stored status",min_span=1,max_span=1200,preferred_span=300,preferred_height=80,hidden=true,render=function(p,s,d) p.form_style="wallpaper"; return desktop(p,s,d) end},
             glass={title="Network card",min_span=1,max_span=1200,preferred_span=320,preferred_height=154,hidden=true,render=function(p,s,d) p.form_style="glass"; return desktop(p,s,d) end},

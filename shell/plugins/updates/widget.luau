@@ -52,7 +52,7 @@ local function count_style(title,preferred)
     descriptor.reserve_width=function(_) return item_width end
     return descriptor
 end
-return {id="updates",title="Updates",icon="deployed_code_update",category="bar",data={topics={},actions={}},settings={},defaults={},budget={fps_active=0,fps_idle=0,pause_on={"fullscreen","lock","battery_saver"}},
+return {id="updates",title="Updates",icon="deployed_code_update",category="status",data={topics={},actions={}},settings={},defaults={},budget={fps_active=0,fps_idle=0,pause_on={"fullscreen","lock","battery_saver"}},
     forms={bar={default_style="icon+value",styles={
         icon=style("Icon",1,bar),["icon+value"]=count_style("Icon + value",1),["icon+text"]=style("Icon + text",3,bar),
     }},desktop={default_style="card",styles={

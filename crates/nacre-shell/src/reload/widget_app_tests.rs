@@ -661,3 +661,42 @@ fn the_widgets_app_accepts_the_settings_model() {
     harness.update(model).unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }
+
+/// The gallery's chips filter on each widget's own category, so a new widget needs no list in the app. The
+/// desktop tiles (weather, calendar) and the clock used to be reachable only under "All".
+#[test]
+fn the_gallery_has_a_desktop_category_with_the_clock_weather_and_calendar() {
+    crate::i18n::init();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell");
+    let mut values = crate::desktop::values(&Default::default(), "");
+    values.insert("widgets.category".into(), Value::Text("desktop".into()));
+    let harness = Harness::load(
+        &root,
+        Path::new("widgets/app/main.luau"),
+        &root.join("palette.json"),
+        values,
+        Config {
+            width: 1200,
+            height: 800,
+            scale: 1.5,
+        },
+    )
+    .unwrap();
+    let texts: Vec<&str> = harness
+        .scene()
+        .primitives
+        .iter()
+        .filter_map(|p| match p {
+            bead::render::Primitive::Text { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert!(texts.contains(&"3 widgets"), "{texts:?}");
+    // The chip, next to the sidebar's and the cards' own "Desktop" labels.
+    let node = harness
+        .session
+        .view_nodes()
+        .iter()
+        .any(|node| node.label == "Desktop" && node.action.is_some());
+    assert!(node, "no Desktop chip");
+}
