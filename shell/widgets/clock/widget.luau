@@ -276,7 +276,8 @@ local function desktop(props,_settings,_data)
     local required_height=2*padding+2*gap+rule_height+date_height+math.max(1,base_time_size*1.2+2)
     if required_height>h and props.instance and props.instance.slot then
         h=required_height
-        props.instance.slot.h=h
+        -- The canvas's own copy grows with the clock; the Widgets app's layout document is read-only.
+        if not table.isfrozen(props.instance.slot) then props.instance.slot.h=h end
     end
     local content_height=math.max(1,h-2*padding-2*gap-rule_height)
     local time_height=content_height-date_height

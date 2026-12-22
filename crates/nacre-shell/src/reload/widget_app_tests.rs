@@ -700,3 +700,42 @@ fn the_gallery_has_a_desktop_category_with_the_clock_weather_and_calendar() {
         .any(|node| node.label == "Desktop" && node.action.is_some());
     assert!(node, "no Desktop chip");
 }
+
+/// Seen in a nested session: with a digital clock on the desktop at its own preferred size, opening a
+/// widget's page failed ("Reload failed", attempt to modify a readonly table). The clock grew its slot in
+/// place, and the app's layout document is read-only.
+#[test]
+fn a_widget_page_opens_with_a_digital_clock_on_the_desktop_at_its_preferred_size() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell");
+    let doc = json!({"version":1,"preset":"Nacre default","hosts":{
+        "top_bar":{"tiles":60,"mode":"content","regions":{"left":{"start":0,"span":60},
+            "centre":{"start":0,"span":60},"right":{"start":0,"span":60}},"instances":[]},
+        "canvas":{"width":1920,"height":1200,"instances":[{"iid":"clock-2","widget":"clock","group":"clock-2",
+            "host":"canvas","style":"digital","settings":{},"slot":{"x":40,"y":60,"w":420,"h":220}}]}},
+        "widgets":{"clock-2":{"widget":"clock","settings":{},"forms":{"desktop":{"enabled":true,"style":"digital","placement":{}}}}}});
+    let mut stores = crate::desktop::values(&Default::default(), "");
+    stores.insert("widgets.layout".into(), Value::list(vec![doc]));
+    stores.insert("widgets.selected".into(), Value::Text("clock".into()));
+    stores.insert("widgets.preview".into(), Value::list(Vec::new()));
+    stores.insert("bead.desktop.clock".into(), Value::Text("21:21".into()));
+    stores.insert(
+        "bead.desktop.clock.date".into(),
+        Value::Text("2026-12-22".into()),
+    );
+    let harness = Harness::load(
+        &root,
+        Path::new("widgets/app/main.luau"),
+        &root.join("palette.json"),
+        stores,
+        Config {
+            width: 1200,
+            height: 800,
+            scale: 1.5,
+        },
+    )
+    .unwrap();
+    // The page is there: the style strip names the clock's desktop styles.
+    assert!(harness.scene().primitives.iter().any(
+        |primitive| matches!(primitive, bead::render::Primitive::Text { text, .. } if text == "Digital")
+    ));
+}
