@@ -666,6 +666,7 @@ fn start(
     });
     // N0035 catalog for the `bead` namespace; without the topic the built-in English stays.
     i18n::init();
+    calendar::use_locale();
     let _i18n_service = _ui_provider.as_ref().and_then(|client| {
         let topic = client.topic("i18n").ok()?;
         let sink: i18n_source::Sink = std::sync::Arc::new(i18n::install);

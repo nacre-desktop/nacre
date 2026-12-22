@@ -38,6 +38,9 @@ pub fn project_date(
     stores: &Stores,
 ) -> BTreeMap<String, Value> {
     let mut values = BTreeMap::from([("calendar.ready".into(), Value::Bool(date.is_some()))]);
+    if let Some(first) = FIRST_WEEKDAY.get().copied().flatten() {
+        values.insert("calendar.first_weekday".into(), Value::Number(first.into()));
+    }
     if let Some(date) = date {
         values.insert(
             "calendar.today".into(),
@@ -64,6 +67,33 @@ pub fn project_date(
     }
     values
 }
+static FIRST_WEEKDAY: std::sync::OnceLock<Option<u8>> = std::sync::OnceLock::new();
+/// Reads the session's locale once at startup (LC_ALL, LC_TIME, LANG: the first that is set). Tests do not
+/// call it, so they see each view's default.
+pub fn use_locale() {
+    let locale = ["LC_ALL", "LC_TIME", "LANG"]
+        .iter()
+        .find_map(|name| std::env::var(name).ok().filter(|value| !value.is_empty()));
+    let _ = FIRST_WEEKDAY.set(locale.as_deref().and_then(first_weekday));
+}
+/// The first day of the week (0 = Sunday .. 6 = Saturday) of a locale name such as `nb_NO.UTF-8`, by its
+/// territory (CLDR week data). None without a territory (C, POSIX): each view keeps its default.
+pub fn first_weekday(locale: &str) -> Option<u8> {
+    const SUNDAY: &str = "AG AS BD BR BS BT BW BZ CA CO DM DO ET GT GU HK HN ID IL IN JM JP KE KH KR LA MH MM MO \
+        MT MX MZ NI NP PA PE PH PK PR PT PY SA SG SV TH TT TW UM US VE VI WS YE ZA ZW";
+    const SATURDAY: &str = "AE AF BH DJ DZ EG IQ IR JO KW LY OM QA SD SY";
+    let territory = locale.split(['.', '@']).next()?.split_once('_')?.1;
+    let listed = |list: &str| list.split_whitespace().any(|code| code == territory);
+    (territory.len() == 2).then(|| {
+        if listed(SUNDAY) {
+            0
+        } else if listed(SATURDAY) {
+            6
+        } else {
+            1
+        }
+    })
+}
 /// The local date from the system clock (the control centre has no desktop clock source of its own).
 pub fn local_date() -> Option<bead::services::LocalDate> {
     // SAFETY: localtime_r writes only into the zeroed `tm` it is given.
@@ -78,5 +108,22 @@ pub fn local_date() -> Option<bead::services::LocalDate> {
             month: (tm.tm_mon + 1).try_into().ok()?,
             day: tm.tm_mday.try_into().ok()?,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_first_weekday_follows_the_locale_territory() {
+        use super::first_weekday;
+        assert_eq!(first_weekday("nb_NO.UTF-8"), Some(1));
+        assert_eq!(first_weekday("en_GB"), Some(1));
+        assert_eq!(first_weekday("en_US.UTF-8"), Some(0));
+        assert_eq!(first_weekday("ja_JP.UTF-8@cjknarrow"), Some(0));
+        assert_eq!(first_weekday("ar_EG.UTF-8"), Some(6));
+        // No territory: every view keeps its own default.
+        for none in ["C", "POSIX", "C.UTF-8", "en", ""] {
+            assert_eq!(first_weekday(none), None, "{none}");
+        }
     }
 }

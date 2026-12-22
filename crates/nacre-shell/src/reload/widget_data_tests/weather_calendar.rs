@@ -50,6 +50,7 @@ fn february() -> BTreeMap<String, Value> {
         ("calendar.today".into(), Value::Text("2024-02-29".into())),
         ("calendar.year".into(), Value::Number(2024.)),
         ("calendar.month".into(), Value::Number(2.)),
+        ("calendar.first_weekday".into(), Value::Number(0.)),
     ])
 }
 
@@ -189,4 +190,19 @@ fn the_weather_and_calendar_tiles_render_every_state_in_light_and_dark() {
                 .unwrap();
         }
     }
+}
+
+/// With Monday as the locale's first day the header starts on it and the days shift one column.
+#[test]
+fn the_calendar_tile_starts_the_week_on_the_projected_first_weekday() {
+    let mut stores = february();
+    stores.insert("calendar.first_weekday".into(), Value::Number(1.));
+    let texts = texts(&tile("calendar", (360, 240), "palette.json", stores));
+    let monday = texts.iter().position(|text| text == "Mon").unwrap();
+    assert_eq!(
+        texts[monday..monday + 7],
+        ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    );
+    // 1 February 2024 is a Thursday: three January days lead.
+    assert_eq!(texts[monday + 7..monday + 11], ["29", "30", "31", "1"]);
 }

@@ -622,6 +622,7 @@ pub(crate) const DATA_STORES: [(&str, &[&str]); 5] = [
             "calendar.follow_today",
             "calendar.year",
             "calendar.month",
+            "calendar.first_weekday",
             "dashboard.rows",
             "dashboard.detail",
         ],

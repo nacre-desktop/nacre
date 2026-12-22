@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: GPL-3.0-only
--- Desktop calendar tile: the browsed month as Today's Sunday-first grid, today on a pearl, on a lacquer tile.
+-- Desktop calendar tile: the browsed month from the locale's first weekday, today on a pearl, on a lacquer tile.
 -- Today's grid is computed by its behavior, which the canvas does not load, so the tile builds it from the same stores.
 local c=require("../context")
 local ui,kit,t=c.ui,c.kit,c.t
@@ -64,13 +64,16 @@ local function desktop(props,_settings,_data)
         local day_size=math.clamp(cell_h*.55,8,tx.body*4/3)
         local disc=math.max(0,math.min(cell_w,cell_h)-1)
         local names={id="weekdays",width="fill",height=week_h,align="center"}
+        -- 0 = Sunday (the default without a locale territory); `calendar.rs` projects the locale's.
+        local week_start=(tonumber(get("first_weekday")) or 0)%7
         for column=0,6 do
-            -- Sunday first, as Today's grid; the weekend takes the accent.
-            table.insert(names,ui.Text{id="weekday-"..column,text=ui.tr(weekdays[column+1]),width=cell_w,height=math.ceil(label_size*1.35),
-                font_size=label_size,text_align="center",color=(column==0 or column==6) and "primary" or "onSurfaceVariant"})
+            -- The weekend takes the accent.
+            local weekday=(week_start+column)%7
+            table.insert(names,ui.Text{id="weekday-"..column,text=ui.tr(weekdays[weekday+1]),width=cell_w,height=math.ceil(label_size*1.35),
+                font_size=label_size,text_align="center",color=(weekday==0 or weekday==6) and "primary" or "onSurfaceVariant"})
         end
         local adjusted=month<3 and year-1 or year
-        local first=(adjusted+math.floor(adjusted/4)-math.floor(adjusted/100)+math.floor(adjusted/400)+({0,3,2,5,0,3,5,1,4,6,2,4})[month]+1)%7
+        local first=(adjusted+math.floor(adjusted/4)-math.floor(adjusted/100)+math.floor(adjusted/400)+({0,3,2,5,0,3,5,1,4,6,2,4})[month]+1-week_start)%7
         local count,before=days_in(year,month),days_in(month==1 and year-1 or year,month==1 and 12 or month-1)
         local ty,tm,td=string.match(tostring(get("today") or ""),"^(%d%d%d%d)%-(%d%d)%-(%d%d)$")
         local today=tonumber(ty)==year and tonumber(tm)==month and tonumber(td) or nil
