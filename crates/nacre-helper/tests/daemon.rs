@@ -758,46 +758,65 @@ fn settings_writer_native_concurrency_hand_edits_and_killed_publication_keep_val
     restarted.0.wait()?;
     Ok(())
 }
-/// The settings daemon once refused every saved palette and theme bundle; a tool without a daemon writes the file itself.
-#[test]
-fn saved_palettes_and_bundles_apply_through_the_settings_daemon() -> Result<()> {
-    let home = tempfile::Builder::new().prefix("palette-").tempdir()?;
-    fs::set_permissions(home.path(), fs::Permissions::from_mode(0o700))?;
-    let source_path = home.path().join("niri.sock");
-    let _source = Source::new(source_path.clone())?;
-    let private = home.path().join("private");
-    fs::create_dir(&private)?;
-    fs::set_permissions(&private, fs::Permissions::from_mode(0o700))?;
-    let endpoint = private.join("daemon.sock");
-    let notify = home.path().join("notify.sock");
-    let notifications = UnixDatagram::bind(&notify)?;
-    notifications.set_read_timeout(Some(Duration::from_secs(10)))?;
-    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../nacre/shell-tools");
-    let start = || -> Result<Process> {
+/// A private home with a fixture niri and the daemon's socket. Tools reach only rsvg-convert of
+/// the host (the branding step needs it) and the programs a test links into `programs`.
+struct Desktop {
+    // Dropped first: the fixture's accept loop is woken through its socket inside `home`.
+    _source: Source,
+    notifications: UnixDatagram,
+    home: tempfile::TempDir,
+    source: PathBuf,
+    endpoint: PathBuf,
+    notify: PathBuf,
+    assets: PathBuf,
+    programs: PathBuf,
+}
+impl Desktop {
+    fn new(prefix: &str) -> Result<Self> {
+        let home = tempfile::Builder::new().prefix(prefix).tempdir()?;
+        fs::set_permissions(home.path(), fs::Permissions::from_mode(0o700))?;
+        let source = home.path().join("niri.sock");
+        let private = home.path().join("private");
+        fs::create_dir(&private)?;
+        fs::set_permissions(&private, fs::Permissions::from_mode(0o700))?;
+        let notify = home.path().join("notify.sock");
+        let notifications = UnixDatagram::bind(&notify)?;
+        notifications.set_read_timeout(Some(Duration::from_secs(10)))?;
+        let programs = home.path().join("bin");
+        fs::create_dir(&programs)?;
+        let renderer = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+            .map(|path| path.join("rsvg-convert"))
+            .find(|path| path.is_file())
+            .ok_or("rsvg-convert (librsvg) is not installed")?;
+        symlink(renderer, programs.join("rsvg-convert"))?;
+        Ok(Self {
+            _source: Source::new(source.clone())?,
+            notifications,
+            endpoint: private.join("daemon.sock"),
+            source,
+            notify,
+            assets: Path::new(env!("CARGO_MANIFEST_DIR")).join("../../nacre/shell-tools"),
+            programs,
+            home,
+        })
+    }
+    fn start(&self) -> Result<Process> {
         let daemon = Process(
-            command(home.path(), &source_path, &endpoint)
+            command(self.home.path(), &self.source, &self.endpoint)
                 .arg("daemon")
-                .env("NACRE_HELPER_TOOLS", &assets)
-                .env("NOTIFY_SOCKET", &notify)
+                .env("NACRE_HELPER_TOOLS", &self.assets)
+                .env("NOTIFY_SOCKET", &self.notify)
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()?,
         );
-        recv(&notifications, &mut [0; 256])?;
+        recv(&self.notifications, &mut [0; 256])?;
         Ok(daemon)
-    };
-    // The branding step needs this one program; nothing else of the host is reachable.
-    let programs = home.path().join("bin");
-    fs::create_dir(&programs)?;
-    let renderer = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
-        .map(|path| path.join("rsvg-convert"))
-        .find(|path| path.is_file())
-        .ok_or("rsvg-convert (librsvg) is not installed")?;
-    std::os::unix::fs::symlink(renderer, programs.join("rsvg-convert"))?;
-    let tool = |arguments: &[&str], input: Value| -> Result<Value> {
-        let mut child = command(home.path(), &source_path, &endpoint)
-            .env("NACRE_HELPER_TOOLS", &assets)
-            .env("PATH", &programs)
+    }
+    fn tool(&self, arguments: &[&str], input: Value) -> Result<Value> {
+        let mut child = command(self.home.path(), &self.source, &self.endpoint)
+            .env("NACRE_HELPER_TOOLS", &self.assets)
+            .env("PATH", &self.programs)
             .args(arguments)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -809,27 +828,37 @@ fn saved_palettes_and_bundles_apply_through_the_settings_daemon() -> Result<()> 
             return Err(format!("{arguments:?} failed: {output:?}").into());
         }
         Ok(serde_json::from_slice(&output.stdout).unwrap_or(Value::Null))
-    };
-    let store = |name: &str| {
+    }
+    fn store(&self, name: &str) -> Result<Value> {
         let request = json!({ "store": name }).to_string();
-        tool(&["ctl", "call", "settings.get", &request], Value::Null)
-    };
+        self.tool(&["ctl", "call", "settings.get", &request], Value::Null)
+    }
+}
+/// The settings daemon once refused every saved palette and theme bundle; a tool without a daemon writes the file itself.
+#[test]
+fn saved_palettes_and_bundles_apply_through_the_settings_daemon() -> Result<()> {
+    let desktop = Desktop::new("palette-")?;
+    let (home, source_path, endpoint) = (desktop.home.path(), &desktop.source, &desktop.endpoint);
+    let assets = &desktop.assets;
+    let start = || desktop.start();
+    let tool = |arguments: &[&str], input: Value| desktop.tool(arguments, input);
+    let store = |name: &str| desktop.store(name);
     let expect_preset = |preset: &str| -> Result<()> {
         let picker = store("wallpaper-picker")?;
         assert_eq!(picker["error"], Value::Null, "{picker}");
         assert_eq!(picker["data"]["palettePreset"], preset);
-        let presentation = home.path().join("state/nacre/presentation.json");
+        let presentation = home.join("state/nacre/presentation.json");
         let presentation: Value = serde_json::from_slice(&fs::read(presentation)?)?;
         assert_eq!(presentation["palettePreset"], preset);
         Ok(())
     };
-    let image = home.path().join("lake.png");
+    let image = home.join("lake.png");
     image::RgbImage::from_fn(320, 200, |x, y| {
         image::Rgb([(x / 2) as u8, 90 + (y / 4) as u8, 170])
     })
     .save(&image)?;
     // A wallpaper was applied before, so the first start selects none of its own.
-    let wallpaper = home.path().join("state/nacre/wallpaper");
+    let wallpaper = home.join("state/nacre/wallpaper");
     fs::create_dir_all(&wallpaper)?;
     fs::write(wallpaper.join("media.json"), "{}")?;
     let daemon = start()?;
@@ -867,7 +896,7 @@ fn saved_palettes_and_bundles_apply_through_the_settings_daemon() -> Result<()> 
     // Deleted while in use: the settings stay writable and the palette is the wallpaper's again.
     tool(&["colors", "delete"], json!({ "id": favorite }))?;
     tool(&["classic-state"], Value::Null)?;
-    let presentation = fs::read(home.path().join("state/nacre/presentation.json"))?;
+    let presentation = fs::read(home.join("state/nacre/presentation.json"))?;
     let presentation: Value = serde_json::from_slice(&presentation)?;
     assert_eq!(presentation["palettePreset"], "wallpaper");
     tool(
@@ -876,9 +905,7 @@ fn saved_palettes_and_bundles_apply_through_the_settings_daemon() -> Result<()> 
     )?;
     // A bundle's wallpaper is still drawn after a restart, with its copy in the cache or without it.
     for (mode, scope) in [("dark", "both"), ("light", "both"), ("dark", "wallpaper")] {
-        let copy = home
-            .path()
-            .join(format!("cache/nacre/theme-bundles/rose-pine-{mode}.png"));
+        let copy = home.join(format!("cache/nacre/theme-bundles/rose-pine-{mode}.png"));
         tool(
             &["software-library", "bundle-apply", "bundle:rose-pine"],
             json!({"mode":mode,"scope":scope}),
@@ -895,8 +922,7 @@ fn saved_palettes_and_bundles_apply_through_the_settings_daemon() -> Result<()> 
             }
             daemon = start()?;
             let deadline = Instant::now() + Duration::from_secs(10);
-            while status(home.path(), &source_path, &endpoint)?["services"]["wallpaper-watch"]
-                ["status"]
+            while status(home, source_path, endpoint)?["services"]["wallpaper-watch"]["status"]
                 != "running"
             {
                 if Instant::now() >= deadline {
@@ -905,7 +931,7 @@ fn saved_palettes_and_bundles_apply_through_the_settings_daemon() -> Result<()> 
                 thread::sleep(Duration::from_millis(10));
             }
             let mut watch = Process(
-                command(home.path(), &source_path, &endpoint)
+                command(home, source_path, endpoint)
                     .args(["ctl", "watch", "wallpaper.active"])
                     .stdout(Stdio::piped())
                     .spawn()?,
@@ -925,7 +951,7 @@ fn saved_palettes_and_bundles_apply_through_the_settings_daemon() -> Result<()> 
     }
     // A theme picked in the launcher keeps the mode on screen, and auto mode stays on.
     let shown = || -> Result<(Value, Value)> {
-        let presentation = fs::read(home.path().join("state/nacre/presentation.json"))?;
+        let presentation = fs::read(home.join("state/nacre/presentation.json"))?;
         let presentation: Value = serde_json::from_slice(&presentation)?;
         let picker = store("wallpaper-picker")?;
         Ok((
@@ -952,7 +978,7 @@ fn saved_palettes_and_bundles_apply_through_the_settings_daemon() -> Result<()> 
     }
     // The mode on screen counts: a desktop light by its wallpaper alone has the default "dark" stored.
     tool(theme, json!({"paletteMode":"dark"}))?;
-    let scheme = home.path().join("state/nacre/scheme.json");
+    let scheme = home.join("state/nacre/scheme.json");
     let mut light: Value = serde_json::from_slice(&fs::read(&scheme)?)?;
     light["mode"] = json!("light");
     fs::write(&scheme, light.to_string())?;
@@ -963,6 +989,126 @@ fn saved_palettes_and_bundles_apply_through_the_settings_daemon() -> Result<()> 
     chosen["paletteAutoMode"] = json!(false);
     tool(theme, chosen)?;
     assert_eq!(shown()?.0, "dark", "a mode the caller names wins");
+    Ok(())
+}
+
+/// SH-1203-7: the tools that write a settings store do it through the daemon's provider route,
+/// and the daemon accepts each write: the tool succeeds, the store's revision moves and it shows
+/// the change.
+#[test]
+fn settings_tools_write_through_the_daemon() -> Result<()> {
+    let desktop = Desktop::new("tools-")?;
+    let home = desktop.home.path();
+    // `menu-backend config defaults` opens an editor after the write; this one exits at once.
+    symlink("/usr/bin/true", desktop.programs.join("nvim"))?;
+    // The starting point Welcome's demo captured, and a theme file to import.
+    let poster = home.join("start.png");
+    image::RgbImage::from_pixel(64, 40, image::Rgb([30, 60, 90])).save(&poster)?;
+    let scheme: Value =
+        serde_json::from_slice(&fs::read(desktop.assets.join("reference-style.json"))?)?;
+    let token = "0123456789abcdef0123456789abcdef";
+    let demo = home.join("state/nacre/welcome/demo");
+    fs::create_dir_all(&demo)?;
+    let snapshot = json!({"version":1,"scheme":scheme,"poster":poster,
+        "media":{"path":poster,"poster":poster},"preferences":{"paletteMode":"dark"}});
+    fs::write(demo.join(format!("{token}.json")), snapshot.to_string())?;
+    let theme = home.join("ocean-theme.json");
+    let _daemon = desktop.start()?;
+    desktop.tool(
+        &["software-library", "theme-export", "ocean"],
+        json!({ "path": theme }),
+    )?;
+    type Arguments = Box<dyn Fn(&Value) -> Vec<String>>;
+    let fixed = |words: &[&str]| -> Arguments {
+        let words: Vec<String> = words.iter().map(|word| word.to_string()).collect();
+        Box::new(move |_| words.clone())
+    };
+    let first = |data: &Value, list: &str| data[list][0]["id"].as_str().unwrap_or("").to_owned();
+    // (store, the arguments from its data before the write, input, what it shows after)
+    type Row = (&'static str, Arguments, Value, fn(&Value) -> bool);
+    let rows: Vec<Row> = vec![
+        (
+            "wallpaper-picker",
+            fixed(&["wallpaper-media", "demo-restore", token]),
+            Value::Null,
+            |data| data["paletteMode"] == "dark",
+        ),
+        (
+            "wallpaper-picker",
+            fixed(&["wallpaper-media", "theme"]),
+            json!({"paletteMode":"light"}),
+            |data| data["paletteMode"] == "light",
+        ),
+        (
+            "colors",
+            fixed(&["app-theme", "rofi", "true"]),
+            Value::Null,
+            |data| data["appThemes"]["rofi"] == true,
+        ),
+        (
+            "colors",
+            fixed(&["software-library", "theme-import"]),
+            json!({ "path": theme }),
+            |data| {
+                data["favorites"]
+                    .as_array()
+                    .is_some_and(|rows| rows.len() == 1)
+            },
+        ),
+        (
+            "colors",
+            Box::new(move |data| {
+                let id = format!("favorite:{}", first(data, "favorites"));
+                vec!["software-library".into(), "theme-remove".into(), id]
+            }),
+            Value::Null,
+            |data| data["favorites"] == json!([]),
+        ),
+        (
+            "dashboard",
+            fixed(&[
+                "dashboard-data",
+                "preferences",
+                r#"{"calendarFile":"/tmp/home.ics"}"#,
+            ]),
+            Value::Null,
+            |data| data["calendarFile"] == "/tmp/home.ics",
+        ),
+        (
+            "launcher-workflows",
+            fixed(&["launcher-workflows", "save", "snippet"]),
+            json!({"label":"Greeting","text":"Hello"}),
+            |data| data["entries"][0]["label"] == "Greeting",
+        ),
+        (
+            "launcher-workflows",
+            Box::new(move |data| {
+                let id = first(data, "entries");
+                vec!["launcher-workflows".into(), "remove".into(), id]
+            }),
+            Value::Null,
+            |data| data["entries"] == json!([]),
+        ),
+        (
+            "apps",
+            fixed(&["menu-backend", "config", "defaults"]),
+            Value::Null,
+            |data| data["terminal"] == json!(["kitty"]),
+        ),
+    ];
+    for (store, arguments, input, shows) in rows {
+        let before = desktop.store(store)?;
+        let arguments = arguments(&before["data"]);
+        let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
+        desktop.tool(&words, input)?;
+        let after = desktop.store(store)?;
+        assert!(
+            after["error"].is_null()
+                && after["rev"].as_u64() > before["rev"].as_u64()
+                && shows(&after["data"]),
+            "{arguments:?}: {after}"
+        );
+    }
     Ok(())
 }
 
