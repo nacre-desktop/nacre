@@ -277,6 +277,8 @@ struct St {
     pending: Vec<Pending>,
     opened_at: Option<Instant>,
     message: String,
+    /// The last open failed: the status line says so until an open succeeds.
+    open_failed: bool,
     follow: bool,
     written: f64,
     viewport: (f32, f32),
@@ -795,12 +797,15 @@ impl Chat {
                     st.launcher_asked = None;
                     st.message = "bead.common.request-failed".into();
                 }
-                (Call::Open, Ok(_)) => st.opened_at = Some(Instant::now()),
+                (Call::Open, Ok(_)) => {
+                    st.opened_at = Some(Instant::now());
+                    st.open_failed = false;
+                }
                 (_, Ok(_)) => {}
                 // Retry at the next heartbeat, not in a loop.
                 (Call::Open, Err(_)) => {
                     st.opened_at = Some(Instant::now());
-                    st.message = "bead.common.request-failed".into();
+                    st.open_failed = true;
                 }
                 (_, Err(e)) if e.code == "stale_revision" => {
                     st.message = "bead.common.changed-elsewhere".into();
@@ -1196,16 +1201,19 @@ impl Chat {
             floor = question_top - 8.;
         }
 
-        // Status or error line.
+        // Status or error line: a call's error, else a failed open's until an open succeeds.
+        let message = match st.message.as_str() {
+            "" if st.open_failed => "bead.common.request-failed",
+            message => message,
+        };
         let status_text = match &state {
             Some(s) if !s.error.is_empty() => s.error.clone(),
             Some(s) if !s.status.is_empty() => s.status.clone(),
-            _ if !st.message.is_empty() => tr(&st.message, &[]),
+            _ if !message.is_empty() => tr(message, &[]),
             None if !connected => tr("bead.panel.chat-connecting", &[]),
             _ => String::new(),
         };
-        let is_error =
-            state.as_ref().is_some_and(|s| !s.error.is_empty()) || !st.message.is_empty();
+        let is_error = state.as_ref().is_some_and(|s| !s.error.is_empty()) || !message.is_empty();
         let status_h = if status_text.is_empty() {
             0.
         } else {

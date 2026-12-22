@@ -785,6 +785,28 @@ async fn a_failed_call_shows_an_error_and_a_refused_send_restores_the_text() {
     assert!(!chat.project(&typed).contains_key("chat.draft"));
 }
 
+/// A failed open's "Request failed" goes once a later open succeeds.
+#[tokio::test(flavor = "current_thread")]
+async fn a_failed_open_clears_its_error_once_a_later_open_succeeds() {
+    let _guard = serial();
+    let lab = lab(topic(&[], state(false, "", None))).await;
+    lab.fail.lock().unwrap().push("ai.chat.open".into());
+    let chat = chat_for(&lab)
+        .await
+        .with_heartbeat(Duration::from_millis(80));
+    let none = stores(&[]);
+    until(&chat, &none, "open error", |o| {
+        string(o, "chat.status") == "Request failed"
+    })
+    .await;
+    lab.fail.lock().unwrap().clear();
+    let out = until(&chat, &none, "recovered open", |o| {
+        string(o, "chat.status").is_empty()
+    })
+    .await;
+    assert_eq!(out["chat.status_error"], Value::Bool(false));
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn a_dropped_daemon_link_reopens_the_worker_and_resyncs() {
     let _guard = serial();
