@@ -313,7 +313,10 @@ pub fn apply_with(
     let wallpaper = if scope == "palette" {
         wallpaper
     } else {
-        user_copy(&paths, &wallpaper)?
+        let copy = user_copy(&paths, &wallpaper)?;
+        // The pick-time check (SH-1203-4): a still the daemon would refuse changes nothing.
+        crate::daemon::active_wallpaper::publishable_still(&copy)?;
+        copy
     };
     let guard = classic_state::publication_lock(&paths)?;
     let _preference_guard = files::lock(&paths.config.join("wallpaper-picker.lock"))?;
@@ -744,6 +747,37 @@ mod tests {
             assert_eq!(media["poster"], json!(copy));
             assert_eq!(fs::read_dir(&folder)?.count(), 1, "nothing accumulates");
         }
+        Ok(())
+    }
+    /// SH-1203-4: the pick-time check. A picture the daemon would refuse to draw is refused here,
+    /// with the daemon's reason, before anything changes; the palette alone needs no picture.
+    #[test]
+    fn a_bundle_wallpaper_the_daemon_would_refuse_changes_nothing() -> Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        let temp = tempfile::tempdir()?;
+        let paths = Paths::new(temp.path());
+        let folder = copies(&paths)?;
+        fs::create_dir_all(&folder)?;
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o775))?;
+        let apply = |scope: &str| {
+            apply_with(
+                &mut publisher(&paths)?,
+                "bundle:catppuccin",
+                Some("light"),
+                scope,
+                false,
+                |_, _, _, _| Ok(()),
+            )
+        };
+        for scope in ["both", "wallpaper"] {
+            let error = apply(scope).unwrap_err().to_string();
+            assert!(error.contains("can change them"), "{scope}: {error}");
+            assert!(!paths.config.join("wallpaper-picker.json").exists());
+            assert!(!paths.state.join("scheme.json").exists());
+            assert!(!paths.state.join("wallpaper").exists());
+        }
+        apply("palette")?;
+        assert!(!paths.state.join("wallpaper/current").exists());
         Ok(())
     }
     #[test]

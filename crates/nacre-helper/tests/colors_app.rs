@@ -10,6 +10,15 @@ use std::{
 };
 
 fn helper(home: &Path, args: &[&str], input: Option<&str>) -> Value {
+    let output = run(home, args, input);
+    assert!(
+        output.status.success(),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+fn run(home: &Path, args: &[&str], input: Option<&str>) -> std::process::Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_nacre-helper"))
         .args(args)
         .env("HOME", home)
@@ -22,6 +31,9 @@ fn helper(home: &Path, args: &[&str], input: Option<&str>) -> Value {
         .env_remove("XDG_STATE_HOME")
         .env_remove("XDG_CACHE_HOME")
         .env_remove("NACRE_DAEMON_SOCKET")
+        // Never a live daemon or session: `apply` writes.
+        .env("XDG_RUNTIME_DIR", home)
+        .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -32,13 +44,7 @@ fn helper(home: &Path, args: &[&str], input: Option<&str>) -> Value {
         stdin.write_all(input.as_bytes()).unwrap();
     }
     drop(stdin);
-    let output = child.wait_with_output().unwrap();
-    assert!(
-        output.status.success(),
-        "{args:?}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    serde_json::from_slice(&output.stdout).unwrap()
+    child.wait_with_output().unwrap()
 }
 
 #[test]
@@ -110,4 +116,36 @@ fn real_helper_output_reshapes_into_the_published_types() {
         .unwrap()
         .comparisons
         .is_empty());
+}
+
+/// SH-1203-4: Colours applies only a picture the daemon would draw. One that another account
+/// can change is refused with the daemon's reason before anything changes.
+#[test]
+fn apply_refuses_a_picture_the_daemon_would_refuse() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = tempfile::tempdir().unwrap();
+    let library = home.path().join("Pictures/Wallpapers");
+    std::fs::create_dir_all(&library).unwrap();
+    let image = library.join("shared.png");
+    image::RgbImage::from_fn(160, 100, |x, _| image::Rgb([40, 90, (x / 2) as u8]))
+        .save(&image)
+        .unwrap();
+    std::fs::set_permissions(&image, std::fs::Permissions::from_mode(0o664)).unwrap();
+    let request = json!({"image":image,"mode":"dark"});
+    let preview = helper(
+        home.path(),
+        &["colors", "preview"],
+        Some(&format!("{request}\n")),
+    );
+    let output = run(
+        home.path(),
+        &["colors", "apply"],
+        Some(&format!("{}\n", json!({"id":preview["id"]}))),
+    );
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(error.contains("can change them"), "{error}");
+    let store = std::fs::read_to_string(home.path().join(".config/nacre/colors.json"));
+    assert!(store.map_or(true, |text| !text.contains("shared.png")));
+    assert!(!home.path().join(".local/state/nacre/wallpaper").exists());
 }

@@ -708,6 +708,9 @@ impl Colors {
         let palette = &data["palette"];
         let image = request["image"].as_str().ok_or("Invalid preview image")?;
         let mut item = data["media"].clone();
+        let poster = PathBuf::from(item["poster"].as_str().ok_or("Missing wallpaper poster")?);
+        // The pick-time check (SH-1203-4): a still the daemon would refuse changes nothing.
+        crate::daemon::active_wallpaper::publishable_still(&poster)?;
         let thumbnail = self
             .paths
             .cache
@@ -758,7 +761,6 @@ impl Colors {
             choice.insert("favoriteId".into(), request["favoriteId"].clone());
         }
         choice.insert("poster".into(), item["poster"].clone());
-        let poster = PathBuf::from(item["poster"].as_str().ok_or("Missing wallpaper poster")?);
         values["wallpapers"][image] = json!(choice);
         values["wallpapers"][crate::paths::weak_canonical(&poster)?
             .to_string_lossy()
