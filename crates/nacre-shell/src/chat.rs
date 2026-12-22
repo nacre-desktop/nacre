@@ -875,9 +875,7 @@ impl Chat {
         out.insert("chat.brain".into(), Value::Bool(!self.lacks("brain")));
         if handoff {
             out.insert("bead.focused".into(), text(""));
-            if stores.get("view.detached") != Some(&Value::Bool(true))
-                && stores.get("chat.pinned") != Some(&Value::Bool(true))
-            {
+            if stores.get("view.detached") != Some(&Value::Bool(true)) {
                 out.insert("panel.open".into(), Value::Bool(false));
             }
         }

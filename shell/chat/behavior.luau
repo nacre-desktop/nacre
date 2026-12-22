@@ -6,7 +6,7 @@ return {stores={
     ["view.form"]="docked",["view.width"]=0,["view.height"]=0,["view.stage.x"]=0,["view.stage.y"]=0,["view.detachable"]=false,
     -- False through the sidebar's slides and while it is parked (reload.rs): the running dots pulse only when true.
     ["panel.settled"]=true,
-    ["chat.labels"]={},["chat.section"]="launcher",["chat.pinned"]=false,["chat.height"]=0,["chat.edge"]=0,["chat.button"]=0,["chat.inner"]=0,
+    ["chat.labels"]={},["chat.section"]="launcher",["chat.height"]=0,["chat.edge"]=0,["chat.button"]=0,["chat.inner"]=0,
     ["chat.draft"]="",["chat.placeholder"]="",
     ["chat.scroll"]=0,["chat.extent"]=0,["chat.cells"]={},["chat.empty"]=true,
     ["chat.transcript_top"]=0,["chat.transcript_height"]=0,
@@ -22,7 +22,7 @@ return {stores={
     ["launcher.search"]="",["launcher.selected"]="",["launcher.warning"]="",["launcher.empty_state"]="",
     ["launcher.quick_chat"]=false,["launcher.can_new"]=false,["launcher.can_open"]=false,["launcher.scroll"]=0,
 },actions={
-    close=function(s) s["panel.open"]=false s["chat.pinned"]=false s["panel.anchor_hovered"]=false end,
+    close=function(s) s["panel.open"]=false s["panel.anchor_hovered"]=false end,
     -- The chat Runtime authorizes and handles this host action.
     ["chat.do"]=function(_) end,
     -- The window header's Dock button and the docked Detach button (ui/components/window-header.luau); the host moves the app.
@@ -31,5 +31,5 @@ return {stores={
     ["chat.menu.toggle"]=function(s) s["chat.menu.open"]=not s["chat.menu.open"] end,
     ["chat.menu.close"]=function(s) s["chat.menu.open"]=false end,
 },computed={
-    ["panel.close_on_leave"]=function(s) return s["panel.hover_opened"] and not s["chat.pinned"] and not s["view.detached"] end,
+    ["panel.close_on_leave"]=function(s) return s["panel.hover_opened"] and not s["view.detached"] end,
 }}

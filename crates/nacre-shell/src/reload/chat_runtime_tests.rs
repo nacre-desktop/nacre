@@ -280,7 +280,7 @@ async fn typing_shift_enter_and_enter_send_the_exact_text_once() {
 }
 
 #[test]
-fn unpinned_sidebar_leaves_with_grace_reentry_and_detached_exemption() {
+fn hover_opened_sidebar_leaves_with_grace_reentry_and_detached_exemption() {
     let _guard = serial();
     let (_, chat) = crate::chat::tests::offline(json!({"available":true,"channels":{}}));
     let mut runtime = runtime(chat);
@@ -311,28 +311,10 @@ fn unpinned_sidebar_leaves_with_grace_reentry_and_detached_exemption() {
         runtime.session.hover_close_deadline().is_none(),
         "reenter cancels close"
     );
-    step(
-        &mut runtime,
-        UiEvent::Model(BTreeMap::from([(
-            "chat.pinned".into(),
-            bead::core::Value::Bool(true),
-        )])),
-    );
     step(&mut runtime, UiEvent::PointerRegion(false));
     assert!(
-        runtime.session.hover_close_deadline().is_none(),
-        "pin prevents close"
-    );
-    step(
-        &mut runtime,
-        UiEvent::Model(BTreeMap::from([(
-            "chat.pinned".into(),
-            bead::core::Value::Bool(false),
-        )])),
-    );
-    assert!(
         runtime.session.hover_close_deadline().is_some(),
-        "unpin outside starts grace"
+        "leaving again starts grace"
     );
     step(&mut runtime, UiEvent::PanelDetached(true));
     assert!(
@@ -626,43 +608,6 @@ fn the_docked_sidebar_is_side_width_wide_and_parks_warm() {
     step(&mut runtime, UiEvent::Model(BTreeMap::new()));
     assert_eq!(width(&runtime), crate::chat::WIDTH);
     assert_eq!(runtime.warm_retained_bytes(), Some(WARM_CHAT_BYTES));
-    // Rule 3's exception: the one outside press that closes every panel leaves a pinned sidebar.
-    assert!(runtime.outside_dismiss());
-    step(
-        &mut runtime,
-        UiEvent::Model(BTreeMap::from([(
-            "chat.pinned".into(),
-            bead::core::Value::Bool(true),
-        )])),
-    );
-    assert!(!runtime.outside_dismiss());
-}
-
-/// `nacre close` closes the sidebar as the outside press does: a pinned one stays (rule 3).
-#[test]
-fn nacre_close_leaves_a_pinned_sidebar_open() {
-    let _guard = serial();
-    let (_, chat) = crate::chat::tests::offline(json!({"available":true,"channels":{}}));
-    let mut runtime = runtime(chat);
-    let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let events = sent.clone();
-    runtime.wakeup = Some(std::sync::Arc::new(move |event: UiEvent| {
-        events.lock().unwrap().push(event)
-    }));
-    let model = |key: &str, on: bool| {
-        UiEvent::Model(BTreeMap::from([(key.into(), bead::core::Value::Bool(on))]))
-    };
-    let closes = || {
-        let sent = std::mem::take(&mut *sent.lock().unwrap());
-        let close = |event: &&UiEvent| matches!(event, UiEvent::CompanionVisibility(false));
-        sent.iter().filter(close).count()
-    };
-    for (pinned, expected) in [(true, 0), (false, 1)] {
-        step(&mut runtime, model("chat.pinned", pinned));
-        closes();
-        step(&mut runtime, model(CLOSE_UNPINNED, true));
-        assert_eq!(closes(), expected, "pinned: {pinned}");
-    }
 }
 
 /// Platform stage 6 (hover-open mode): a lip hover opens the in-shell sidebar without telling it (Bead sends a group

@@ -311,8 +311,6 @@ pub(crate) const WARM_CHAT_BYTES: usize = 16 * bead::core::cache::MIB;
 pub(crate) const WARM_SOURCE_BUDGET: usize = 100 * bead::core::cache::MIB;
 /// The host model a status dropdown hands its bar for "Open control centre" (the status kind).
 const CONTROL_OPEN: &str = "bar.control_open";
-/// `nacre close`'s model for the sidebar, which closes itself as on an outside press: unless pinned (rule 3).
-pub(crate) const CLOSE_UNPINNED: &str = "panel.close_unpinned";
 const WIDGET_HOVER_PREVIEW_RENEW: std::time::Duration = std::time::Duration::from_millis(1500);
 const WIDGET_HOVER_PREVIEW_DEDUPE: std::time::Duration = std::time::Duration::from_millis(1400);
 fn widget_floating_action(
@@ -6804,13 +6802,6 @@ impl SceneSource for Runtime {
             // Row 83 (3a): a sliding panel has the GPU to itself; the video wallpaper holds its frame.
             crate::wallpaper_motion::hold_for(duration);
         }
-        if let UiEvent::Model(values) = &mut event
-            && values.remove(CLOSE_UNPINNED).is_some()
-            && self.outside_dismiss()
-            && let Some(wakeup) = &self.wakeup
-        {
-            wakeup(UiEvent::CompanionVisibility(false));
-        }
         // The sidebar's running pulses wait for `panel.settled`: false from each visibility change until the
         // slide's hold ends (wakeup_at wakes the view then), so no pulse animates inside a sliding layer.
         if self.chat.is_some()
@@ -10206,16 +10197,10 @@ impl SceneSource for Runtime {
                             let close = || Box::new(UiEvent::CompanionVisibility(false));
                             wakeup(*close());
                             for view in self.groups.open() {
-                                // The sidebar judges its own pin, as on an outside press (rule 3).
-                                let event = if view == "chat" {
-                                    Box::new(UiEvent::CompanionModel(BTreeMap::from([(
-                                        CLOSE_UNPINNED.into(),
-                                        bead::core::Value::Bool(true),
-                                    )])))
-                                } else {
-                                    close()
-                                };
-                                wakeup(UiEvent::CompanionView { view, event });
+                                wakeup(UiEvent::CompanionView {
+                                    view,
+                                    event: close(),
+                                });
                             }
                             bead::services::ipc::Reply::ok(call.id, serde_json::Value::Null)
                         }
@@ -11227,9 +11212,6 @@ impl SceneSource for Runtime {
     /// (no on_settle, no plane re-bake at rest).
     fn scroll_viewports(&self) -> Vec<bead::render::ScrollViewport> {
         self.session.scroll_viewports()
-    }
-    fn outside_dismiss(&self) -> bool {
-        self.session.stores.get("chat.pinned") != Some(&bead::core::Value::Bool(true))
     }
     fn saved_state(&self) -> serde_json::Value {
         crate::pearls::capture_state(&self.session.stores)

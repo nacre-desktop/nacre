@@ -1135,15 +1135,12 @@ fn a_chat_with_an_open_session_is_listed_under_running() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn launching_a_window_releases_attached_keyboard_but_keeps_pinned_and_detached_launchers() {
+async fn launching_a_window_releases_attached_keyboard_but_keeps_detached_launchers() {
     let _guard = serial();
-    for (pinned, detached) in [(false, false), (true, false), (false, true)] {
+    for detached in [false, true] {
         let mut lab = lab(topic(&[], state(false, "", None))).await;
         let chat = chat_for(&lab).await;
-        let stores = launcher_stores(&[
-            ("chat.pinned", Value::Bool(pinned)),
-            ("view.detached", Value::Bool(detached)),
-        ]);
+        let stores = launcher_stores(&[("view.detached", Value::Bool(detached))]);
         chat.project(&stores);
         assert_eq!(call_with_timeout(&mut lab).await.0, "ai.launcher.list");
         until(
@@ -1161,7 +1158,7 @@ async fn launching_a_window_releases_attached_keyboard_but_keeps_pinned_and_deta
         .await;
         assert_eq!(
             out.get("panel.open") == Some(&Value::Bool(false)),
-            !pinned && !detached
+            !detached
         );
         assert_eq!(out["chat.section"], Value::Text("launcher".into()));
     }
