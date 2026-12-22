@@ -352,8 +352,8 @@ fn the_four_widgets_load_in_the_widgets_app_the_bar_and_the_drag_ghost() {
     }
     // A gallery drag to the desktop: the ghost paints the placeholder with the declared defaults.
     for (widget, painted) in [
-        ("media", "Playback unavailable"),
-        ("media-strip", "Playback unavailable"),
+        ("media", "Nothing playing"),
+        ("media-strip", "Nothing playing"),
         ("weather", "Weather unavailable"),
         ("calendar", "Calendar"),
         ("system", "CPU"),
@@ -461,7 +461,7 @@ fn the_media_strip_renders_full_width() {
     assert!(texts(&harness).iter().any(|text| text == "Preview track"));
     let idle = texts(&canvas(&doc, BTreeMap::new()));
     assert!(
-        idle.iter().any(|text| text == "Playback unavailable"),
+        idle.iter().any(|text| text == "Nothing playing"),
         "{idle:?}"
     );
     let default = include_str!("../../../../shell/widgets/default.luau");

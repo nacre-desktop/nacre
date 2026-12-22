@@ -244,15 +244,13 @@ fn the_media_tile_renders_playing_paused_and_unavailable_at_any_size() {
         // No daemon (the declared defaults): the calm empty state, no transport and no line.
         let idle = tile("media", size, &[], DARK);
         let shown = texts(&idle);
-        for expected in ["Playback unavailable", "Playback controls unavailable"] {
-            // A narrow slot ellipsizes the wording.
-            assert!(
-                shown
-                    .iter()
-                    .any(|t| t == expected || !roomy && t.ends_with('…')),
-                "{size:?} {expected}: {shown:?}"
-            );
-        }
+        // A narrow slot ellipsizes the wording.
+        assert!(
+            shown
+                .iter()
+                .any(|t| t == "Nothing playing" || !roomy && t.ends_with('…')),
+            "{size:?}: {shown:?}"
+        );
         assert!(
             !shown.iter().any(|t| t == "skip_next" || t == "play_arrow"),
             "{shown:?}"
@@ -520,10 +518,7 @@ fn the_media_strip_shows_the_player_and_stands_bars_behind_the_strand_only_while
         let mut idle = tile("media-strip", (1440, 88), &[], palette);
         idle.update(spectrum(true)).unwrap();
         let shown = texts(&idle);
-        assert!(
-            shown.iter().any(|t| t == "Playback unavailable"),
-            "{shown:?}"
-        );
+        assert!(shown.iter().any(|t| t == "Nothing playing"), "{shown:?}");
         assert!(!shown.iter().any(|t| t == "skip_next" || t == "play_arrow"));
         assert!(line(&idle).is_empty() && bars(&idle).is_empty());
     }

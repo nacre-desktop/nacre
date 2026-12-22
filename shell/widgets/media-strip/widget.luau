@@ -25,7 +25,7 @@ local function desktop(props,_settings,_data)
     local p=L.player()
     local band
     if not p.live then
-        local words=ui.tr("bead.dashboard.playback-unavailable")
+        local words=ui.tr("bead.widgets.media-idle")
         band=L.lacquer("band",bw,bh,pad,{ui.Row{id="idle",width="fill",height="fill",gap=sp.sm,align="center",justify="center",
             ui.Text{id="glyph",text="music_off",width=24,height=24,family=T.fonts.icon,font_size=20,text_align="center",color="onSurfaceVariant"},
             ui.Text{id="track",text=words,width=math.ceil(ui.text_width(words,T.fonts.sans,BODY))+2,height=22,font_size=BODY,color="onSurfaceVariant"}}})

@@ -553,6 +553,6 @@ fn the_media_strip_renders_with_the_spectrum_off_and_live() {
         assert!(texts(&app).iter().any(|t| t == "Media strip"));
         let mut ghost = ghost(&doc, "media-strip");
         ghost.update(data).unwrap();
-        assert!(texts(&ghost).iter().any(|t| t == "Playback unavailable"));
+        assert!(texts(&ghost).iter().any(|t| t == "Nothing playing"));
     }
 }

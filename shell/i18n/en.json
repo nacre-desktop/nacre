@@ -912,6 +912,7 @@
   "bead.widgets.clock-description": "Time and date styles",
   "bead.widgets.media-title": "Media",
   "bead.widgets.media-description": "Now playing and playback controls",
+  "bead.widgets.media-idle": "Nothing playing",
   "bead.widgets.media-strip-title": "Media strip",
   "bead.widgets.media-strip-description": "Full-width now playing strip",
   "bead.widgets.media-now-playing": "NOW PLAYING",

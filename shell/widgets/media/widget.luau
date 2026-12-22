@@ -23,13 +23,11 @@ local function desktop(props,_settings,_data)
     local iw,ih=math.max(0,w-2*pad),math.max(0,h-2*pad)
     local p=L.player()
     if not p.live then
-        -- Nothing playing or no daemon: a glyph over the existing wording, no transport.
+        -- Nothing playing or no daemon: a glyph over one line, no transport.
         local empty={
-            ui.Text{id="track",text=measure.ellipsize(ui.tr("bead.dashboard.playback-unavailable"),iw/1.06,T.fonts.sans,BODY),
-                width="fill",height=22,shrink=0,font_size=BODY,font_weight=600,text_align="center",color="onSurface"},
-            ui.Text{id="artist",text=measure.ellipsize(ui.tr("bead.dashboard.playback-unavailable-detail"),iw,T.fonts.sans,CAPTION),
-                width="fill",height=18,shrink=0,font_size=CAPTION,text_align="center",color="onSurfaceVariant"}}
-        if ih>=32+22+18+2*sp.xs then
+            ui.Text{id="track",text=measure.ellipsize(ui.tr("bead.widgets.media-idle"),iw/1.06,T.fonts.sans,BODY),
+                width="fill",height=22,shrink=0,font_size=BODY,font_weight=600,text_align="center",color="onSurfaceVariant"}}
+        if ih>=32+22+sp.xs then
             table.insert(empty,1,ui.Text{id="glyph",text="music_off",width=32,height=32,shrink=0,family=T.fonts.icon,font_size=28,text_align="center",color="onSurfaceVariant"})
         end
         return L.lacquer("media-desktop",w,h,pad,{
