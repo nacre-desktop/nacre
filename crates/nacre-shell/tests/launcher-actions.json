@@ -965,33 +965,6 @@
    "icon": "content_paste"
   },
   {
-   "id": "apps.audio.output-1",
-   "kind": "action",
-   "name": "apps.audio.output-1",
-   "operation": "audio-output",
-   "disabled": false,
-   "value": "alsa_output.pci",
-   "icon": "speaker"
-  },
-  {
-   "id": "style.wallpapers.abc",
-   "kind": "action",
-   "name": "style.wallpapers.abc",
-   "operation": "wallpaper",
-   "disabled": false,
-   "value": "/home/u/Pictures/Wallpapers/a.png",
-   "icon": "wallpaper"
-  },
-  {
-   "id": "style.accents.choice-0",
-   "kind": "action",
-   "name": "style.accents.choice-0",
-   "operation": "accent",
-   "disabled": false,
-   "value": "#7a5af8",
-   "icon": "palette"
-  },
-  {
    "id": "actions.windows.1",
    "kind": "action",
    "name": "actions.windows.1",
@@ -1465,8 +1438,7 @@
    "id": "style.wallpapers",
    "kind": "group",
    "label": "Wallpapers",
-   "icon": "wallpaper",
-   "provider": "wallpapers"
+   "icon": "wallpaper"
   },
   {
    "id": "style.personality",
@@ -1487,13 +1459,6 @@
    "icon": "contrast"
   },
   {
-   "id": "style.accents",
-   "kind": "group",
-   "label": "Accent choice",
-   "icon": "color_lens",
-   "provider": "accents"
-  },
-  {
    "id": "style.fonts",
    "kind": "group",
    "label": "Interface font",
@@ -1506,20 +1471,6 @@
    "label": "Terminal font",
    "icon": "terminal",
    "provider": "fonts"
-  },
-  {
-   "id": "setup.wifi-networks",
-   "kind": "group",
-   "label": "Wi-Fi networks",
-   "icon": "wifi",
-   "provider": "wifi"
-  },
-  {
-   "id": "setup.bluetooth-devices",
-   "kind": "group",
-   "label": "Bluetooth devices",
-   "icon": "bluetooth",
-   "provider": "bluetooth"
   },
   {
    "id": "software.discover",
@@ -1580,8 +1531,7 @@
    "id": "actions.media",
    "kind": "group",
    "label": "Media and audio",
-   "icon": "volume_up",
-   "provider": "audio"
+   "icon": "volume_up"
   },
   {
    "id": "actions.saved",

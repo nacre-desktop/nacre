@@ -260,27 +260,21 @@ impl Context {
         }
         if row["kind"] == "group" {
             let id = text::field(row, "id");
-            let children = if row["provider"] == "accents" {
-                self.provider(&id, "").unwrap_or_default()
-            } else {
-                model::children(&id, self.rows())
-                    .into_iter()
-                    .filter(|child| {
-                        self.visible(child)
-                            && matches!(
-                                child["state"].as_str(),
-                                Some(
-                                    "palette-mode" | "personality" | "background" | "power-profile"
-                                )
-                            )
-                    })
-                    .map(|child| {
-                        let mut choice = self.localized(child);
-                        choice["checked"] = json!(self.checked(child) == Some(true));
-                        choice
-                    })
-                    .collect()
-            };
+            let children: Vec<_> = model::children(&id, self.rows())
+                .into_iter()
+                .filter(|child| {
+                    self.visible(child)
+                        && matches!(
+                            child["state"].as_str(),
+                            Some("palette-mode" | "personality" | "background" | "power-profile")
+                        )
+                })
+                .map(|child| {
+                    let mut choice = self.localized(child);
+                    choice["checked"] = json!(self.checked(child) == Some(true));
+                    choice
+                })
+                .collect();
             let choices: Vec<_> = children.iter().map(|child| {
                 json!({"id":child["id"],"name":child["label"],"checked":child["checked"]})
             }).collect();
@@ -465,22 +459,5 @@ mod tests {
         assert_eq!(toggle["toggle"], true);
         assert_eq!(toggle["checked"], false);
         assert_eq!(toggle["status"], "Off");
-    }
-
-    #[test]
-    fn accent_group_uses_dynamic_palette_options() {
-        let mut context = Context::new(json!({"rows":[{"id":"style.accents","kind":"group","provider":"accents","label":"Accent choice"}]}), json!({}), "en", 0.).unwrap();
-        context.wallpapers = json!({"selectedAccent":"green","paletteOptions":[{"accent":"blue","name":"Blue"},{"accent":"green","name":"Green"}]});
-        let group = context.node("style.accents").unwrap();
-        assert_eq!(group["status"], "Green");
-        assert_eq!(group["choices"][1]["checked"], true);
-        context.wallpapers["selectedAccent"] = json!("missing");
-        assert_eq!(
-            context.node("style.accents").unwrap()["choices"]
-                .as_array()
-                .unwrap()
-                .len(),
-            2
-        );
     }
 }

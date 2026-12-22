@@ -31,12 +31,10 @@ const FORM_ROWS: [(&str, &str, &str); 9] = [
     ("tool", "install-mise", "confirm-mise"),
     ("maintenance", "restart", "confirm-restart"),
 ];
-const DAEMON_METHODS: [&str; 18] = [
+const DAEMON_METHODS: [&str; 16] = [
     "appearance.set_mode",
     "wallpaper.next",
-    "wallpaper.activate",
     "power.set_profile",
-    "audio.set_default",
     "window.focus",
     "recorder.start",
     "recorder.stop",
@@ -267,7 +265,6 @@ fn every_audited_supported_launcher_action_resolves_to_a_supported_route() {
             | Act::Flip(_)
             | Act::Desktop(..)
             | Act::Preset(_)
-            | Act::Wallpaper(_)
             | Act::Ask(_)
             | Act::ExtensionToggle(_) => {}
         }

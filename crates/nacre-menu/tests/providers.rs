@@ -3,6 +3,16 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::io::Read;
 
+/// SH-1203-14: pages whose provider arms are gone (nothing in the product fed them) and the `hidden` page the
+/// daemon never resolves; their frozen cases go with them.
+const RETIRED: [&str; 6] = [
+    "style.wallpapers",
+    "style.accents",
+    "setup.wifi-networks",
+    "setup.bluetooth-devices",
+    "actions.media",
+    "hidden",
+];
 fn reference() -> Result<Value> {
     let mut raw = Vec::new();
     flate2::read::GzDecoder::new(include_bytes!("fixtures/providers.json.gz").as_slice())
@@ -125,6 +135,7 @@ fn frozen_provider_functions_keep_full_rows_and_optional_fields() -> Result<()> 
             .unwrap()
             .iter()
             .filter(|case| case["context"] == name && case["method"] == "provider")
+            .filter(|case| !RETIRED.iter().any(|route| case["params"][0] == *route))
         {
             checked += 1;
             let params = case["params"].as_array().unwrap();
@@ -143,7 +154,7 @@ fn frozen_provider_functions_keep_full_rows_and_optional_fields() -> Result<()> 
             }
         }
     }
-    assert_eq!(checked, 316);
+    assert_eq!(checked, 256);
     assert!(
         errors.is_empty(),
         "{} differing provider cases; first{:?}",
@@ -166,7 +177,7 @@ fn theme_bundle_rows_include_the_scope_required_by_the_launcher() -> Result<()> 
     Ok(())
 }
 
-// Retain the original capture and hash; normalize only the intentional N0200 changes.
+// Retain the original capture and hash; normalize only the intentional N0200 and SH-1203-14 changes.
 fn current_content_reference(c: &Context, original: &Value) -> Value {
     let mut rows = original.as_array().unwrap().clone();
     let ai = c.snapshot["capabilities"]["ai"] == true;
@@ -178,6 +189,8 @@ fn current_content_reference(c: &Context, original: &Value) -> Value {
             && !(row["id"] == "actions.assistant" && !ai && !brain)
             && !(row["id"] == "scope-ai" && !ai)
             && !(row["id"] == "scope-brain" && !brain)
+            // SH-1203-14: the wallpaper list no longer joins the global search.
+            && row["operation"] != "wallpaper"
     });
     for row in &mut rows {
         if row["operation"] == "note" {
@@ -204,6 +217,7 @@ fn frozen_content_composition_ranking_and_source_gates_match() -> Result<()> {
             .unwrap()
             .iter()
             .filter(|case| case["context"] == name && case["method"] == "content")
+            .filter(|case| !RETIRED.iter().any(|route| case["params"][0] == *route))
         {
             checked += 1;
             let p = case["params"].as_array().unwrap();
@@ -246,7 +260,7 @@ fn frozen_content_composition_ranking_and_source_gates_match() -> Result<()> {
             }
         }
     }
-    assert_eq!(checked, 228);
+    assert_eq!(checked, 224);
     assert!(
         errors.is_empty(),
         "{} differing content cases; first{:?}",

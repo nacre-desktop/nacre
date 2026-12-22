@@ -245,7 +245,6 @@ impl Context {
     pub(crate) fn global_suffix(&self) -> Result<Vec<Value>> {
         let actions = yes(&self.source_options["actions"]);
         let mut rows = Vec::new();
-        rows.extend(self.provider("style.wallpapers", "")?);
         rows.extend(self.provider("style.fonts", "")?);
         rows.extend(self.provider("style.mono-fonts", "")?);
         rows.extend(self.install_offers());
@@ -458,18 +457,6 @@ impl Context {
         }
         if route == "apps" {
             return Ok(self.apps());
-        }
-        if route == "hidden" {
-            return Ok(self
-                .all_apps
-                .iter()
-                .filter(|app| array(&self.preferences["hidden"]).contains(&app["id"]))
-                .map(|app| {
-                    let mut row = model::application(app);
-                    row["hidden"] = json!(true);
-                    row
-                })
-                .collect());
         }
         if route == "software.discover" && shown != "all" {
             return Ok(self

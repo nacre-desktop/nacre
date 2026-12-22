@@ -63,8 +63,6 @@ pub(crate) enum Act {
     Preset(String),
     /// `player.*` on the active player of `dashboard.player`.
     Player(&'static str),
-    /// `wallpaper.activate` on the catalogue item (its id is the path).
-    Wallpaper(String),
     /// A new AI chat with this question, then the sidebar.
     Ask(String),
 }
@@ -275,10 +273,8 @@ fn query(text: &str) -> Option<MenuView> {
 /// Every operation the menu engine emits (`nacre-menu` rows and the catalogue), so a bad
 /// operand is told apart from an operation this table does not know.
 pub(crate) const KNOWN: &[&str] = &[
-    "accent",
     "ai-terminal",
     "ask",
-    "audio-output",
     "background",
     "bring-visitors",
     "calculator",
@@ -323,7 +319,6 @@ pub(crate) const KNOWN: &[&str] = &[
     "tui-launch",
     "tui-remove",
     "url",
-    "wallpaper",
     "webapp",
     "webapp-offer",
     "workflow",
@@ -395,9 +390,6 @@ fn act(row: &MenuUiRow) -> Result<(Act, bool, Option<MenuView>), Option<&'static
         "background" if matches!(text, "accent" | "wallpaper") => stay(theme(
             json!({"paletteBackgroundFromWallpaper": text == "wallpaper"}),
         )),
-        "accent" if !text.is_empty() && text.len() <= 64 => {
-            stay(theme(json!({"paletteAccent": text})))
-        }
         "software-theme"
             if row.bundle != Some(true) && word(text.strip_prefix("favorite:").unwrap_or(text)) =>
         {
@@ -420,7 +412,6 @@ fn act(row: &MenuUiRow) -> Result<(Act, bool, Option<MenuView>), Option<&'static
             stay(daemon("appearance.set_mode", json!({"mode": text})))
         }
         "next-wallpaper" => stay(daemon("wallpaper.next", json!({}))),
-        "wallpaper" if absolute(text) => stay(Act::Wallpaper(text.into())),
         "setting-toggle" if matches!(text, "animations" | "blur" | "shadow") => {
             stay(Act::Flip(text.into()))
         }
@@ -445,9 +436,6 @@ fn act(row: &MenuUiRow) -> Result<(Act, bool, Option<MenuView>), Option<&'static
             "previous" => "player.previous",
             _ => return bad,
         })),
-        "audio-output" if !id.is_empty() && id.len() <= 128 => {
-            stay(daemon("audio.set_default", json!({"node": id})))
-        }
         "focus" if !id.is_empty() && id.len() <= 128 => {
             done(daemon("window.focus", json!({"window": id})))
         }
@@ -856,19 +844,6 @@ pub(crate) async fn execute(act: Act, client: Option<Client>, shell: PathBuf) {
                 call(&client, method, json!({"player": player}))
                     .await
                     .map(drop)
-            }
-            .await
-        }
-        Act::Wallpaper(path) => {
-            async {
-                let data = topic(&client, "wallpaper.active").await?;
-                call(
-                    &client,
-                    "wallpaper.activate",
-                    json!({"revision": data["revision"], "id": path}),
-                )
-                .await
-                .map(drop)
             }
             .await
         }

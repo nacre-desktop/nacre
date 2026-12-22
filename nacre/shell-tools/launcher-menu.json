@@ -495,7 +495,6 @@
       "label": "Wallpapers",
       "icon": "wallpaper",
       "description": "Preview and choose from your collection",
-      "provider": "wallpapers",
       "labelId": "launcher.catalog.style.wallpapers.label",
       "descriptionId": "launcher.catalog.style.wallpapers.description"
     },
@@ -689,16 +688,6 @@
       "description": "",
       "state": "palette-mode",
       "labelId": "launcher.catalog.style.appearance.auto.label"
-    },
-    {
-      "id": "style.accents",
-      "kind": "group",
-      "label": "Accent choice",
-      "icon": "color_lens",
-      "description": "Choose a color family from this wallpaper",
-      "provider": "accents",
-      "labelId": "launcher.catalog.style.accents.label",
-      "descriptionId": "launcher.catalog.style.accents.description"
     },
     {
       "id": "style.fonts",
@@ -913,26 +902,6 @@
       "labelId": "launcher.catalog.setup.ai.label",
       "descriptionId": "launcher.catalog.setup.ai.description",
       "capability": "ai"
-    },
-    {
-      "id": "setup.wifi-networks",
-      "kind": "group",
-      "label": "Wi-Fi networks",
-      "icon": "wifi",
-      "description": "Nearby connections",
-      "provider": "wifi",
-      "labelId": "launcher.catalog.setup.wifi-networks.label",
-      "descriptionId": "launcher.catalog.setup.wifi-networks.description"
-    },
-    {
-      "id": "setup.bluetooth-devices",
-      "kind": "group",
-      "label": "Bluetooth devices",
-      "icon": "bluetooth",
-      "description": "Paired and nearby devices",
-      "provider": "bluetooth",
-      "labelId": "launcher.catalog.setup.bluetooth-devices.label",
-      "descriptionId": "launcher.catalog.setup.bluetooth-devices.description"
     },
     {
       "id": "setup.shortcuts",
@@ -1350,9 +1319,8 @@
       "id": "actions.media",
       "kind": "group",
       "label": "Media and audio",
-      "description": "Playback and output devices",
+      "description": "Play, pause and skip",
       "icon": "volume_up",
-      "provider": "audio",
       "labelId": "launcher.catalog.actions.media.label",
       "descriptionId": "launcher.catalog.actions.media.description"
     },
