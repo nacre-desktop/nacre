@@ -142,3 +142,41 @@ fn a_clock_tick_redraws_the_desktop_canvas_at_a_bounded_cost() {
         "the glow costs {glowing:?} against {plain:?} without it"
     );
 }
+
+/// A running eager `ui.animate` turns off the view cache: every frame re-runs the whole view (Luau, layout).
+/// `ui.animated` markers are sampled at paint. Only the uses that need the number in Luau may stay eager:
+/// the analog hands (trigonometry), the drag ghost (Bead's geometry) and the workspace strand's hover timers.
+#[test]
+fn widgets_animate_with_markers_except_where_luau_needs_the_number() {
+    let widgets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell/widgets");
+    let mut eager = Vec::new();
+    let mut pending = vec![widgets.clone()];
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                pending.push(path);
+            } else if path.extension().is_some_and(|e| e == "luau")
+                && std::fs::read_to_string(&path)
+                    .unwrap()
+                    .contains("ui.animate(")
+            {
+                eager.push(
+                    path.strip_prefix(&widgets)
+                        .unwrap()
+                        .to_string_lossy()
+                        .into_owned(),
+                );
+            }
+        }
+    }
+    eager.sort();
+    assert_eq!(
+        eager,
+        [
+            "clock/widget.luau",
+            "dragging.luau",
+            "workspaces/widget.luau"
+        ]
+    );
+}
