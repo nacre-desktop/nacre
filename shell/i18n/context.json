@@ -878,6 +878,7 @@
   "bead.dashboard.wallpaper-empty": "Wallpaper picker: shown when the wallpaper folder has no images; {folder} is the folder path the user adds images to.",
   "bead.widgets.battery-title": "Widgets app sidebar and page title for Battery.",
   "bead.widgets.battery-description": "One-line description shown below Battery and in the widget list.",
+  "bead.widgets.battery-none": "Desktop battery widget on a machine without a battery.",
   "bead.widgets.bluetooth-title": "Widgets app sidebar and page title for Bluetooth.",
   "bead.widgets.bluetooth-description": "One-line description shown below Bluetooth and in the widget list.",
   "bead.widgets.clock-title": "Widgets app sidebar and page title for Clock.",

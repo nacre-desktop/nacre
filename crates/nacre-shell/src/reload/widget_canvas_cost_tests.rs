@@ -180,3 +180,65 @@ fn widgets_animate_with_markers_except_where_luau_needs_the_number() {
         ]
     );
 }
+
+fn battery_texts(style: &str, glyph: &str, value: &str, plugged: bool) -> Vec<String> {
+    crate::i18n::init();
+    let shell = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell");
+    let doc = json!({"version":1,"preset":"Nacre default","hosts":{
+        "top_bar":{"tiles":60,"mode":"content","regions":{"left":{"start":0,"span":60},
+            "centre":{"start":0,"span":60},"right":{"start":0,"span":60}},"instances":[]},
+        "canvas":{"width":500,"height":400,"instances":[{"iid":"battery-2","widget":"battery","group":"battery-2",
+            "host":"canvas","style":style,"settings":{},"slot":{"x":40,"y":50,"w":360,"h":300}}]}},
+        "widgets":{"battery-2":{"widget":"battery","settings":{},"forms":{"desktop":{"enabled":true,"style":style,"placement":{}}}}}});
+    let mut stores = crate::desktop::values(&Default::default(), "");
+    stores.insert("widgets.layout".into(), Value::list(vec![doc]));
+    stores.insert("bead.desktop.battery".into(), Value::Text(glyph.into()));
+    stores.insert(
+        "bead.desktop.battery.value".into(),
+        Value::Text(value.into()),
+    );
+    stores.insert("bead.desktop.battery.plugged".into(), Value::Bool(plugged));
+    let harness = Harness::load(
+        &shell,
+        Path::new("widgets/editor/canvas.luau"),
+        &shell.join("palette.json"),
+        stores,
+        Config {
+            width: 500,
+            height: 400,
+            scale: 1.,
+        },
+    )
+    .unwrap();
+    harness
+        .scene()
+        .primitives
+        .iter()
+        .filter_map(|p| match p {
+            Primitive::Text { text, .. } => Some(text.to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The desktop battery shows what the host knows: no made-up estimate or note, "Charging" only while
+/// plugged in, and one calm line on a machine without a battery or without a reading.
+#[test]
+fn the_desktop_battery_shows_only_real_readings() {
+    for style in ["ring", "card", "frameless"] {
+        let texts = battery_texts(style, "battery_5_bar", "64", false);
+        assert!(texts.iter().any(|t| t.contains("64")), "{style}: {texts:?}");
+        for made_up in ["2 h 10 min left", "The fill pulses softly while charging."] {
+            assert!(!texts.iter().any(|t| t == made_up), "{style}: {texts:?}");
+        }
+        assert!(!texts.iter().any(|t| t == "Charging"), "{style}: {texts:?}");
+        let none = battery_texts(style, "", "", false);
+        assert_eq!(none, ["No battery"], "{style}");
+        let unknown = battery_texts(style, "battery_unknown", "", false);
+        assert_eq!(unknown, ["Battery level unknown"], "{style}");
+    }
+    for style in ["ring", "card"] {
+        let texts = battery_texts(style, "battery_5_bar", "64", true);
+        assert!(texts.iter().any(|t| t == "Charging"), "{style}: {texts:?}");
+    }
+}

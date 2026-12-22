@@ -949,7 +949,7 @@ return {
         ["widgets.editing"]=true,["panel.open"]=true,
         ["widgets.preview"]={{["bead.desktop.audio"]="volume_up",["bead.desktop.audio.label"]="42%",
             ["bead.desktop.network"]="wifi",["bead.desktop.bluetooth"]="bluetooth",
-            ["bead.desktop.battery"]="battery_full",["bead.desktop.battery.value"]="83%",["bar.title"]="Notes",["bar.clock.text"]="12:34",
+            ["bead.desktop.battery"]="battery_full",["bead.desktop.battery.value"]="83",["bar.title"]="Notes",["bar.clock.text"]="12:34",
             ["bead.desktop.clock.date"]="2026-10-25",["bead.desktop.clock.seconds"]={fallback="12:34:56"},
             ["bead.workspaces"]={__bind="widgets.preview.workspaces"}}},
         -- A binding alias keeps Repeat and the form's width calculation on the same sample

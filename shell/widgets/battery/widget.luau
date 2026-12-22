@@ -33,10 +33,18 @@ local function bar(props,settings,_data)
 end
 local function desktop(props,_settings,_data)
     local style=props.form_style or "ring"
-    local value=ui.resolve_for_check(ui.bind("bead.desktop.battery.value")) or "0%"
-    local percent=tonumber(string.match(tostring(value),"%d+")) or 0
+    local value=ui.resolve_for_check(ui.bind("bead.desktop.battery.value")) or ""
+    local percent=tonumber(string.match(tostring(value),"%d+"))
     local w,h=visual.slot(props.instance,320,190)
-    local gauge=visual.ring("battery-gauge",math.min(h,280),percent,"2 h 10 min left",nil)
+    if not percent then
+        -- No battery in this machine (an empty glyph from the host), or no reading yet: one calm line, no 0 %.
+        local none=ui.resolve_for_check(ui.bind("bead.desktop.battery"))==""
+        return visual.reference_glass("battery-desktop",w,h,kit.tokens.spacing.lg,{ui.Column{id="battery-empty",width="fill",height="fill",justify="center",
+            ui.Text{id="unavailable",text=ui.tr(none and "bead.widgets.battery-none" or "bead.panel.battery-level-unknown"),width="fill",height=math.ceil(kit.tokens.text.body*1.8),
+                font_size=kit.tokens.text.body*4/3,text_align="center",color="onSurfaceVariant"}}})
+    end
+    local charging=ui.resolve_for_check(ui.bind("bead.desktop.battery.plugged"))==true and ui.tr("bead.panel.battery-charging") or ""
+    local gauge=visual.ring("battery-gauge",math.min(h,280),percent,charging,nil)
     if style=="frameless" then
         local reading=tostring(percent)
         local reading_width=ui.text_width(reading,visual.display_font,96)+kit.tokens.spacing.lg*4
@@ -51,16 +59,15 @@ local function desktop(props,_settings,_data)
     if style=="card" then
         return visual.reference_glass("battery-desktop",w,h,kit.tokens.spacing.lg,{
             ui.Row{id="battery-heading",width="fill",height=24,align="center",justify="space-between",
-                ui.Text{id="title",text="Battery",font_size=kit.tokens.text.body*4/3,color="secondary"},
-                ui.Text{id="charging-note",text="",font_size=kit.tokens.text.caption*4/3,color="primary"}},
+                ui.Text{id="title",text=ui.tr("bead.widgets.battery-title"),font_size=kit.tokens.text.body*4/3,color="secondary"},
+                ui.Text{id="charging-note",text=charging,font_size=kit.tokens.text.caption*4/3,color="primary"}},
             ui.Row{id="battery-value-row",width="fill",height=80,align="center",gap=2,
                 visual.display("value",tostring(percent),ui.text_width(tostring(percent),visual.display_font,64),78,64,"onSurface"),
                 ui.Text{id="percent",text="%",width=20,height=42,font_size=26,font_weight=300,family=visual.display_font,color="onSurface"}},
             ui.Box{id="battery-track",width="fill",height=8,fill=ui.alpha("onSurface",.14),radius=4,
                 ui.Box{id="battery-fill",position="absolute",left=0,top=0,width=(w-52)*percent/100*.55,height=8,fill="primaryVivid",radius=4},
                 ui.Box{id="battery-fill-mid",position="absolute",left=(w-52)*percent/100*.55,top=0,width=(w-52)*percent/100*.25,height=8,fill=ui.tint("primaryVivid","secondaryVivid",.4),radius=4},
-                ui.Box{id="battery-fill-end",position="absolute",left=(w-52)*percent/100*.80,top=0,width=(w-52)*percent/100*.20,height=8,fill=ui.tint("secondaryVivid","tertiaryVivid",.3),radius=4}},
-            ui.Text{id="charging-note",text="The fill pulses softly while charging.",width="fill",height=20,font_size=kit.tokens.text.caption*4/3,color="secondary"}})
+                ui.Box{id="battery-fill-end",position="absolute",left=(w-52)*percent/100*.80,top=0,width=(w-52)*percent/100*.20,height=8,fill=ui.tint("secondaryVivid","tertiaryVivid",.3),radius=4}}})
     end
     return ui.Column{id="battery-ring-layout",width=w,height=h,fill="transparent",align="center",justify="center",
             ui.Box{id="battery-ring",width=math.min(h,280),height=math.min(h,280),fill="transparent",gauge}}

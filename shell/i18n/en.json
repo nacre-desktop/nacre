@@ -905,6 +905,7 @@
   "bead.dashboard.wallpaper-empty": "No wallpapers yet. Add images to {folder}",
   "bead.widgets.battery-title": "Battery",
   "bead.widgets.battery-description": "Charge and health",
+  "bead.widgets.battery-none": "No battery",
   "bead.widgets.bluetooth-title": "Bluetooth",
   "bead.widgets.bluetooth-description": "Bluetooth devices",
   "bead.widgets.clock-title": "Clock",
