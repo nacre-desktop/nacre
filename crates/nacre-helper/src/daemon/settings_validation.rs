@@ -349,6 +349,10 @@ pub fn provider_field(store: &str, key: &str, value: &Value) -> bool {
             })
         }),
         ("colors", "lastApplied") => value.as_str().is_some_and(|s| s.len() <= 128),
+        // dashboard-data writes them although Settings hides their rows (backend: planned).
+        ("dashboard", "homeZone" | "homeCity") => value
+            .as_str()
+            .is_some_and(|s| s.chars().count() <= 1024 && !s.chars().any(char::is_control)),
         ("apps", "emoji") => value.as_array().is_some_and(|items| {
             !items.is_empty()
                 && items.len() <= 32
@@ -399,6 +403,7 @@ pub fn provider_key(store: &str, key: &str) -> bool {
         || match store {
             "apps" => key == "emoji",
             "launcher-workflows" => ["entries", "roots"].contains(&key),
+            "dashboard" => ["homeZone", "homeCity"].contains(&key),
             "colors" => [
                 "favorites",
                 "history",
@@ -447,6 +452,7 @@ pub fn provider_keys(store: &str) -> Vec<String> {
     let extra: &[&str] = match store {
         "apps" => &["emoji"],
         "launcher-workflows" => &["entries", "roots"],
+        "dashboard" => &["homeZone", "homeCity"],
         "colors" => &[
             "favorites",
             "history",
