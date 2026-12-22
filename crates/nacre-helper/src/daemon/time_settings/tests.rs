@@ -392,7 +392,8 @@ fn safe_mode_refuses_and_advertises_nothing() -> Result<()> {
 
 // N0414: the automatic zone. Fakes only: the timedate1 fake above, a fake GeoClue result, a fake
 // country fetch and a zone.tab fixture.
-const TAB: &str = "TZ\t-0648+03917\tAfrica/Dar_es_Salaam\nUS\t+404251-0740023\tAmerica/New_York\nUS\t+415100-0873900\tAmerica/Chicago\n";
+const TAB: &str = "TZ\t-0648+03917\tAfrica/Dar_es_Salaam\nUS\t+404251-0740023\tAmerica/New_York\nUS\t+415100-0873900\tAmerica/Chicago\nIN\t+2232+08822\tAsia/Kolkata\n";
+const LINKS: &str = "L Asia/Kolkata Asia/Calcutta\n";
 const NO_ROUTE: &str = "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\n";
 struct Auto {
     f: Fixture,
@@ -428,6 +429,7 @@ impl Auto {
         let env = auto::Env {
             state_dir: &self.dir,
             zone_tab: TAB,
+            links: LINKS,
             route,
         };
         auto::check(
@@ -532,6 +534,23 @@ fn a_hand_picked_zone_sticks_on_its_network_only() -> Result<()> {
         let stored: Value =
             serde_json::from_slice(&std::fs::read(a.dir.join("timezone-manual.json"))?)?;
         assert_eq!(stored, json!({"zone":"UTC","connection":"Home wifi"}));
+        Ok(())
+    })
+}
+
+#[test]
+fn an_alias_of_the_current_zone_is_the_same_zone() -> Result<()> {
+    local(async {
+        let a = Auto::new(Some(true)).await?;
+        a.f.backend.state().timezone = "Asia/Calcutta".into();
+        a.run(NO_ROUTE, Some("Asia/Kolkata"), None).await;
+        a.run(NO_ROUTE, None, Some("IN")).await;
+        assert!(a.writes().is_empty());
+        // Settings too, with the host's tzdata links: no prompt for the zone's other name.
+        let reply =
+            a.f.call("time.set_timezone", json!({"zone":"Asia/Kolkata"}));
+        assert_eq!(reply.await.unwrap(), json!({"changed":false}));
+        assert!(a.writes().is_empty());
         Ok(())
     })
 }

@@ -199,7 +199,13 @@ pub async fn dispatch(
                     auto::remember(&hub, &dir, &request.zone);
                 }
             };
-            if request.zone == current.timezone {
+            // An alias (Asia/Calcutta) is the zone it names (Asia/Kolkata): nothing to change.
+            if crate::device_location::same_zone(
+                &crate::device_location::zone_table().unwrap_or_default(),
+                &crate::device_location::zone_links(),
+                &request.zone,
+                &current.timezone,
+            ) {
                 remember();
                 return Ok(json!({"changed":false}));
             }

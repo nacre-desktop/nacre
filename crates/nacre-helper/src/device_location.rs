@@ -112,6 +112,28 @@ pub(crate) fn single_zone(content: &str, country: &str) -> Option<String> {
 pub(crate) fn zone_table() -> Result<String> {
     Ok(std::fs::read_to_string(ZONE_TAB)?)
 }
+/// tzdata's compiled source; its `L zone alias` rows are the links (the `backward` file).
+pub(crate) fn zone_links() -> String {
+    std::fs::read_to_string("/usr/share/zoneinfo/tzdata.zi").unwrap_or_default()
+}
+/// A zone by its zone.tab name: an alias is the zone it links to (Asia/Calcutta is Asia/Kolkata).
+/// A zone zone.tab lists keeps its name, even when tzdata links it to another zone with the same
+/// clock since 1970 (Europe/Oslo to Europe/Berlin).
+pub(crate) fn canonical_zone<'a>(zone_tab: &str, links: &'a str, zone: &'a str) -> &'a str {
+    if zone_rows(zone_tab).any(|row| row.2 == zone) {
+        return zone;
+    }
+    links
+        .lines()
+        .find_map(|row| match row.split_whitespace().collect::<Vec<_>>()[..] {
+            ["L", target, alias] if alias == zone => Some(target),
+            _ => None,
+        })
+        .unwrap_or(zone)
+}
+pub(crate) fn same_zone(zone_tab: &str, links: &str, a: &str, b: &str) -> bool {
+    a == b || canonical_zone(zone_tab, links, a) == canonical_zone(zone_tab, links, b)
+}
 fn nearest_zone(latitude: f64, longitude: f64) -> Result<String> {
     let content = zone_table()?;
     let mut nearest: Option<(f64, &str)> = None;
@@ -323,5 +345,17 @@ mod tests {
         let (lat, lon) = zone_point(TAB, "Africa/Dar_es_Salaam").unwrap();
         assert!((lat + 6.8).abs() < 0.01 && (lon - 39.28).abs() < 0.01);
         assert_eq!(zone_point(TAB, "UTC"), None);
+    }
+    #[test]
+    fn an_alias_is_the_zone_it_links_to_unless_zone_tab_lists_it() {
+        let tab = format!("{TAB}IN\t+2232+08822\tAsia/Kolkata\nNO\t+5955+01045\tEurope/Oslo\n");
+        let links = "# tzdata.zi\nZ Asia/Kolkata 5:53:28 - LMT 1854\nL Asia/Kolkata Asia/Calcutta\nL Europe/Berlin Europe/Oslo\n";
+        assert_eq!(canonical_zone(&tab, links, "Asia/Calcutta"), "Asia/Kolkata");
+        assert_eq!(canonical_zone(&tab, links, "Asia/Kolkata"), "Asia/Kolkata");
+        assert!(same_zone(&tab, links, "Asia/Calcutta", "Asia/Kolkata"));
+        // Norway keeps its own zone: tzdata links it to Berlin only for their shared clock.
+        assert!(!same_zone(&tab, links, "Europe/Oslo", "Europe/Berlin"));
+        assert_eq!(canonical_zone(&tab, links, "Etc/Unknown"), "Etc/Unknown");
+        assert!(same_zone(&tab, "", "UTC", "UTC"));
     }
 }

@@ -95,6 +95,8 @@ pub(super) fn remember(hub: &Shared, state_dir: &Path, zone: &str) {
 pub(super) struct Env<'a> {
     pub state_dir: &'a Path,
     pub zone_tab: &'a str,
+    /// tzdata's links: an alias (Asia/Calcutta) is the zone it names (Asia/Kolkata).
+    pub links: &'a str,
     pub route: &'a str,
 }
 async fn choose<D, C>(
@@ -143,7 +145,10 @@ pub(super) async fn check<D, C>(
     };
     let (source, zone) = choose(hub, env, device, country).await;
     let mut result = current.timezone.clone();
-    if let Some(zone) = zone.filter(|zone| *zone != current.timezone && zone_valid(zone)) {
+    let same = |zone: &String| {
+        device_location::same_zone(env.zone_tab, env.links, zone, &current.timezone)
+    };
+    if let Some(zone) = zone.filter(|zone| !same(zone) && zone_valid(zone)) {
         let set = connection
             .call_method(
                 Some(DEST),
@@ -180,10 +185,12 @@ pub(super) fn spawn_single(
 /// The daemon's check: GeoClue, then one HTTPS request for the country code.
 pub(super) async fn check_live(hub: &Shared, connection: &Connection, state_dir: &Path) {
     let zone_tab = device_location::zone_table().unwrap_or_default();
+    let links = device_location::zone_links();
     let route = std::fs::read_to_string("/proc/net/route").unwrap_or_default();
     let env = Env {
         state_dir,
         zone_tab: &zone_tab,
+        links: &links,
         route: &route,
     };
     let country = || async {

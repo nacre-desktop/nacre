@@ -252,10 +252,16 @@ fn system_zone() -> String {
         .unwrap_or_default()
 }
 /// N0414: when the system zone is not the saved city's zone, the weather is for the zone's
-/// main city: its name from the zone id and its coordinates from zone.tab.
-fn zone_city(zone: &str) -> Option<(String, f64, f64)> {
-    let (lat, lon) =
-        crate::device_location::zone_point(&crate::device_location::zone_table().ok()?, zone)?;
+/// main city: its name from the zone id and its coordinates from zone.tab. Zones compare by
+/// their zone.tab names: an alias (Asia/Calcutta) is the zone it names (Asia/Kolkata).
+fn zone_city(zone: &str, home_zone: &str) -> Option<(String, f64, f64)> {
+    use crate::device_location::{canonical_zone, zone_links, zone_point, zone_table};
+    let (table, links) = (zone_table().ok()?, zone_links());
+    let zone = canonical_zone(&table, &links, zone);
+    if zone == canonical_zone(&table, &links, home_zone) {
+        return None;
+    }
+    let (lat, lon) = zone_point(&table, zone)?;
     let name = zone.rsplit('/').next()?.replace('_', " ");
     Some((name, lat, lon))
 }
@@ -315,7 +321,7 @@ fn refresh_with(
             )
         };
         let (name, lat, lon) = if !zone.is_empty() && !home_zone.is_empty() && zone != home_zone {
-            zone_city(zone).unwrap_or((location.clone(), home_lat, home_lon))
+            zone_city(zone, &home_zone).unwrap_or((location.clone(), home_lat, home_lon))
         } else {
             (location.clone(), home_lat, home_lon)
         };
@@ -627,5 +633,31 @@ mod network_tests {
         );
         let back = run("Europe/Oslo", &mut calls);
         assert_eq!(back["location"], "Kristiansand");
+    }
+    #[test]
+    fn a_zone_and_its_alias_are_the_same_zone() {
+        // Needs the host's zone.tab and tzdata.zi links (Asia/Calcutta is Asia/Kolkata).
+        let root = tempfile::tempdir().unwrap();
+        let paths = Paths::new(root.path());
+        let run = |city: &str, home_zone: &str, zone: &str| {
+            let settings = json!({ "weatherLocation": city });
+            refresh_with(&paths, &settings, zone, |endpoint| {
+                Ok(if endpoint.contains("geocoding") {
+                    json!({"results":[{"latitude":19.1,"longitude":72.9,"timezone":home_zone}]})
+                } else if endpoint.contains("air-quality") {
+                    json!({})
+                } else {
+                    forecast()
+                })
+            })["location"]
+                .clone()
+        };
+        assert_eq!(run("Mumbai", "Asia/Kolkata", "Asia/Calcutta"), "Mumbai");
+        assert_eq!(run("Pune", "Asia/Calcutta", "Asia/Kolkata"), "Pune");
+        // Away from the saved city, in a zone known by its old name: the zone's own city.
+        assert_eq!(
+            run("Kristiansand", "Europe/Oslo", "Asia/Calcutta"),
+            "Kolkata"
+        );
     }
 }
