@@ -510,8 +510,9 @@ impl Fixture {
         let address = address.trim().to_owned();
         let backend = Backend::default();
         let server = Self::server_with(&address, backend.clone(), read_only).await?;
+        // zbus's own method timeout: a host stall (5 s in CI) must not fail a call to the fake;
+        // each test's 20 s bound still catches a hang.
         let client = zbus::connection::Builder::address(address.as_str())?
-            .method_timeout(Duration::from_secs(2))
             .build()
             .await?;
         let hub =
@@ -880,7 +881,7 @@ async fn network_controls_owner_replacement_never_replays() -> crate::Result<()>
         assert!((&mut f.task).await?.is_err());
         let replacement = Backend::default();
         f.server = Fixture::server(&f.address, replacement.clone()).await?;
-        let connection = zbus::connection::Builder::address(f.address.as_str())?.method_timeout(Duration::from_secs(2)).build().await?;
+        let connection = zbus::connection::Builder::address(f.address.as_str())?.build().await?;
         let projection = new_projection(&f.hub, &Cell::new(1))?;
         f.task = tokio::task::spawn_local(observe_on_connection(f.hub.clone(), projection, connection, ObserveHooks::default()));
         f.wait(|s| s.health.available).await;
