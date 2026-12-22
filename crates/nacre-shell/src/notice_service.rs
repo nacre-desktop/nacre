@@ -322,9 +322,16 @@ fn icon_theme() -> String {
         .clone()
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How often this thread asked for the theme again (each one starts a `gsettings` process).
+    pub(crate) static ICON_THEME_REFRESHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 /// Re-read the effective icon theme only on a shell reload; a changed theme
 /// invalidates both positive and negative icon lookup results.
 pub(crate) fn refresh_icon_theme() {
+    #[cfg(test)]
+    ICON_THEME_REFRESHES.set(ICON_THEME_REFRESHES.get() + 1);
     let next = freedesktop_icons::default_theme_gtk().unwrap_or_default();
     let current = ICON_THEME.get_or_init(|| Mutex::new(next.clone()));
     let mut current = current.lock().unwrap_or_else(|poison| poison.into_inner());

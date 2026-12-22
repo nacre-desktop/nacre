@@ -943,7 +943,6 @@ pub struct Runtime {
     smooth_started_at: std::time::Instant,
     smooth_user_interacted: bool,
     smooth_bar_startup_animation: bool,
-    #[cfg(test)]
     reload_events: usize,
 }
 #[derive(Clone)]
@@ -2897,7 +2896,6 @@ impl Runtime {
             smooth_started_at: std::time::Instant::now(),
             smooth_user_interacted: false,
             smooth_bar_startup_animation: false,
-            #[cfg(test)]
             reload_events: 0,
         }
     }
@@ -6834,11 +6832,12 @@ impl SceneSource for Runtime {
             }
         }
         if matches!(&event, UiEvent::Reload) {
-            #[cfg(test)]
-            {
-                self.reload_events += 1;
+            // A runtime's first build is not a shell reload: the theme is read once on first use, and
+            // asking again starts a `gsettings` process on the panel's worker before every cold open.
+            if self.reload_events > 0 {
+                crate::notice_service::refresh_icon_theme();
             }
-            crate::notice_service::refresh_icon_theme();
+            self.reload_events += 1;
             if let Some(dashboard) = &self.dashboard {
                 dashboard.borrow().invalidate_projection();
             }

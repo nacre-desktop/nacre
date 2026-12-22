@@ -1342,9 +1342,16 @@ fn unchanged_source_and_store_revisions_do_not_reproject_dashboard_over_animatio
     runtime.services(Box::new(move |event| {
         let _ = tx.send(event);
     }));
+    let theme_refreshes = || crate::notice_service::ICON_THEME_REFRESHES.get();
+    let before = theme_refreshes();
     if let Some(scene) = runtime.stage(UiEvent::Reload)? {
         runtime.session.commit(scene);
     }
+    assert_eq!(
+        theme_refreshes(),
+        before,
+        "a panel's first build is not a shell reload: no gsettings process"
+    );
     assert!(rx.try_recv().is_err(), "a closed dashboard stays asleep");
     assert_eq!(
         runtime.test_reload_events(),
@@ -1376,6 +1383,12 @@ fn unchanged_source_and_store_revisions_do_not_reproject_dashboard_over_animatio
         "the 40 slide wakeups must not rebuild dashboard chrome"
     );
     assert_eq!(runtime.test_reload_events(), 1);
+    runtime.stage(UiEvent::Reload)?;
+    assert_eq!(
+        theme_refreshes(),
+        before + 1,
+        "a shell reload reads the theme again"
+    );
     Ok(())
 }
 

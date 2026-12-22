@@ -16,6 +16,7 @@ struct Saved {
 pub struct File {
     path: PathBuf,
     last: BTreeMap<String, Value>,
+    writing: Option<std::thread::JoinHandle<Result<(), String>>>,
 }
 fn durable(id: &str, value: &Value) -> bool {
     match value {
@@ -206,10 +207,13 @@ impl File {
             Self {
                 path,
                 last: values.clone(),
+                writing: None,
             },
             values,
         ))
     }
+    /// Queue the durable values for writing when they changed. The write and its two fsyncs run on a short
+    /// thread of their own: a commit on a panel worker must not wait on the disk.
     pub fn save(&mut self, stores: &Stores) -> Result<(), Box<dyn std::error::Error>> {
         let mut values = self.last.clone();
         for (id, value) in stores.values().iter().filter(|(id, v)| durable(id, v)) {
@@ -225,32 +229,58 @@ impl File {
         if bytes.len() > 32768 {
             return Err("panel state exceeds32KiB".into());
         }
-        let parent = self.path.parent().ok_or("invalid state path")?;
-        std::fs::create_dir_all(parent)?;
-        std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700))?;
-        let temporary = self
-            .path
-            .with_extension(format!("tmp-{}", std::process::id()));
-        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
-            let mut file = std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(&temporary)?;
-            file.write_all(&bytes)?;
-            file.sync_all()?;
-            drop(file);
-            std::fs::rename(&temporary, &self.path)?;
-            std::fs::File::open(parent)?.sync_all()?;
-            Ok(())
-        })();
-        if result.is_err() {
-            let _ = std::fs::remove_file(&temporary);
-        }
-        result?;
+        let (path, earlier) = (self.path.clone(), self.writing.take());
+        self.writing = Some(
+            std::thread::Builder::new()
+                .name("panel-state-save".into())
+                .spawn(move || {
+                    // This file's writes land in commit order.
+                    if let Some(earlier) = earlier {
+                        let _ = earlier.join();
+                    }
+                    let result = write(&path, &bytes).map_err(|error| error.to_string());
+                    if let Err(error) = &result {
+                        eprintln!("STATE_ERROR save: {error}");
+                    }
+                    result
+                })?,
+        );
         self.last = values;
         Ok(())
     }
+    /// The last queued write's result.
+    #[cfg(test)]
+    fn written(&mut self) -> Result<(), String> {
+        self.writing
+            .take()
+            .map_or(Ok(()), |write| write.join().unwrap())
+    }
+}
+/// Every panel runtime has its own `File` on the one panels.json: held across a write, so two never
+/// meet on the temporary file.
+static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+fn write(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    let _writing = WRITING.lock().unwrap_or_else(|poison| poison.into_inner());
+    let parent = path.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
+    std::fs::create_dir_all(parent)?;
+    std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700))?;
+    let temporary = path.with_extension(format!("tmp-{}", std::process::id()));
+    let result = (|| {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&temporary)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&temporary, path)?;
+        std::fs::File::open(parent)?.sync_all()
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    result
 }
 #[cfg(test)]
 mod tests {
@@ -432,6 +462,18 @@ mod tests {
             ]))
             .unwrap();
         file.save(&stores).unwrap();
+        let writer = file
+            .writing
+            .as_ref()
+            .expect("changed values are written")
+            .thread()
+            .id();
+        assert_ne!(
+            writer,
+            std::thread::current().id(),
+            "not on the committing thread"
+        );
+        file.written().unwrap();
         let (_, values) = File::open(path.clone()).unwrap();
         assert_eq!(values.len(), 1);
         assert_eq!(values["panel.page"], Value::Text("sound".into()));
@@ -460,6 +502,48 @@ mod tests {
         );
         std::fs::write(&path, b"{\"version\":2,\"values\":{}}").unwrap();
         assert!(File::open(path).is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    /// Each panel runtime holds its own `File` on the one panels.json, and two workers can save at once.
+    #[test]
+    fn two_runtimes_saving_at_once_both_succeed() {
+        let root = std::env::temp_dir().join(format!(
+            "bead-state-race-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("panels.json");
+        let start = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let workers: Vec<_> = ["dashboard.page", "control.page"]
+            .into_iter()
+            .map(|id| {
+                let (path, start) = (path.clone(), start.clone());
+                std::thread::spawn(move || {
+                    let (mut file, _) = File::open(path).unwrap();
+                    start.wait();
+                    (0..40)
+                        .filter_map(|n| {
+                            let stores = Stores::default()
+                                .reconcile(&BTreeMap::from([(
+                                    id.into(),
+                                    Value::Text(format!("page-{n}")),
+                                )]))
+                                .unwrap();
+                            file.save(&stores).unwrap();
+                            file.written().err()
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        for worker in workers {
+            assert_eq!(worker.join().unwrap(), Vec::<String>::new());
+        }
+        assert!(File::open(path).is_ok());
         std::fs::remove_dir_all(root).unwrap();
     }
 }
