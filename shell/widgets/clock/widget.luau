@@ -311,9 +311,9 @@ return {id="clock",title="Clock",icon="schedule",category="desktop",data={topics
         time={title="Stored time",min_span=1,max_span=1200,preferred_span=220,preferred_height=92,hidden=true,render=function(p,s,d) p.form_style="digital"; return desktop(p,s,d) end},
         ["time+date"]={title="Stored time and date",min_span=1,max_span=1200,preferred_span=360,preferred_height=92,hidden=true,requires={"bead.desktop.clock.date"},render=function(p,s,d) p.form_style="digital"; return desktop(p,s,d) end},
         seconds={title="Stored seconds",min_span=1,max_span=1200,preferred_span=240,preferred_height=92,hidden=true,requires={"bead.desktop.clock.seconds"},render=function(p,s,d) p.form_style="seconds"; return desktop(p,s,d) end},
-        digital=desktop_style("A · Digital","digital",420,{"bead.desktop.clock.date"},220),
-        analog=desktop_style("B · Analog","analog",420,{"bead.desktop.clock.date"},300),
-        ["analog-seconds"]=desktop_style("B2 · Analog + seconds","analog-seconds",420,{"bead.desktop.clock.seconds","bead.desktop.clock.date"},300),
-        minimal=desktop_style("C · Minimal","minimal",420,{"bead.desktop.clock.date"}),
+        digital=desktop_style("Digital","digital",420,{"bead.desktop.clock.date"},220),
+        analog=desktop_style("Analog","analog",420,{"bead.desktop.clock.date"},300),
+        ["analog-seconds"]=desktop_style("Analog with seconds","analog-seconds",420,{"bead.desktop.clock.seconds","bead.desktop.clock.date"},300),
+        minimal=desktop_style("Minimal","minimal",420,{"bead.desktop.clock.date"}),
     }},panel={styles={calendar={view="calendar"}}}}
 }

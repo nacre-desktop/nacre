@@ -76,9 +76,9 @@ local function style(title,preferred,render) return {title=title,min_span=1,max_
 return {id="battery",title="Battery",icon="battery_full",category="status",data={topics={},actions={}},settings={},defaults={},budget={fps_active=0,fps_idle=0,pause_on={"fullscreen","lock","battery_saver"}},
     forms={bar={default_style="icon",styles={icon=style("Icon",1,bar),["icon+value"]=style("Icon + value",2,bar),["icon+text"]=style("Icon + text",2,bar)}},
         desktop={default_style="ring",styles={status={title="Stored status",min_span=1,max_span=1200,preferred_span=300,preferred_height=120,hidden=true,render=function(p,s,d) p.form_style="ring"; return desktop(p,s,d) end},
-            ring={title="A · Big ring",min_span=1,max_span=1200,preferred_span=320,preferred_height=300,render=function(props,s,d) props.form_style="ring"; return desktop(props,s,d) end},
-            card={title="B · Glass card",min_span=1,max_span=1200,preferred_span=360,preferred_height=220,render=function(props,s,d) props.form_style="card"; return desktop(props,s,d) end},
+            ring={title="Ring",min_span=1,max_span=1200,preferred_span=320,preferred_height=300,render=function(props,s,d) props.form_style="ring"; return desktop(props,s,d) end},
+            card={title="Card",min_span=1,max_span=1200,preferred_span=360,preferred_height=220,render=function(props,s,d) props.form_style="card"; return desktop(props,s,d) end},
             pearl={title="Legacy gauge alias",min_span=1,max_span=1200,preferred_span=320,preferred_height=220,hidden=true,render=function(props,s,d) props.form_style="card"; return desktop(props,s,d) end},
-            frameless={title="C · Minimal line",min_span=1,max_span=1200,preferred_span=420,preferred_height=190,render=function(props,s,d) props.form_style="frameless"; return desktop(props,s,d) end}}},
+            frameless={title="Line",min_span=1,max_span=1200,preferred_span=420,preferred_height=190,render=function(props,s,d) props.form_style="frameless"; return desktop(props,s,d) end}}},
         panel={styles={battery={view="battery"}}}}
 }

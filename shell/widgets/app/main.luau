@@ -125,11 +125,10 @@ local function groups_for(widget)
     for _,group in ids do
         local row=by_id[group]
         local item=row.instance
-        local title="Desktop"
+        local title=ui.tr("bead.widgets.where-desktop")
         if item and item.host~="canvas" then
             local region=item.slot and item.slot.region or "left"
-            local region_title=({left="Left",centre="Center",right="Right"})[region] or "Left"
-            title="Bar · "..region_title
+            title=ui.tr(({centre="bead.widgets.where-centre",right="bead.widgets.where-right"})[region] or "bead.widgets.where-left")
         end
         labels[title]=(labels[title] or 0)+1
         row.title=title
@@ -252,8 +251,8 @@ local RAIL=math.min(spacing.huge*7+spacing.xl,math.max(spacing.huge*4,width*.28)
 local gallery_grid_width=math.max(1,width-RAIL-3*spacing.lg)
 local CARD_W=math.max(160,(gallery_grid_width-spacing.md)/2)
 -- The Bar and Desktop rows share one measured label width, so their previews line up.
-local FORM_LABEL_W=math.ceil(math.max(ui.text_width("Desktop",ui.default_font_family,text.caption*4/3),
-    ui.text_width("Bar only",ui.default_font_family,text.caption*4/3)))
+local FORM_LABEL_W=math.ceil(math.max(ui.text_width(ui.tr("bead.widgets.where-desktop"),ui.default_font_family,text.caption*4/3),
+    ui.text_width(ui.tr("bead.widgets.form-bar-only"),ui.default_font_family,text.caption*4/3)))
 local PREVIEW_W=math.max(48,CARD_W-2*spacing.md-FORM_LABEL_W-spacing.sm)
 local function gallery_card(item)
     local package=registry.catalogue[item.id]
@@ -272,7 +271,7 @@ local function gallery_card(item)
     return ui.Button{id="widget-card-"..item.id,width="fill",height=192,shrink=0,padding=spacing.sm,
         radius=kit.tokens.radii.medium,fill="surfaceContainer",hover_fill="surfaceContainerHigh",activate_on_release=true,
         selected=selected==item.id,selected_fill=ui.alpha("primaryVivid",.12),focus_on_pointer=false,
-        aria_label="Open "..item.title,on_activate=navigate("select",item.id),
+        aria_label=ui.tr("bead.widgets.open-widget",{title=item.title}),on_activate=navigate("select",item.id),
         ui.Column{id="card-content",width="fill",height="fill",gap=spacing.xs,
             ui.Row{id="card-heading",width="fill",height=42,align="center",gap=spacing.sm,
                 ui.Text{id="card-icon",text=item.icon or "widgets",family="Material Symbols Rounded",font_size=kit.tokens.icons.medium,width=24,height=24,color="primary"},
@@ -281,13 +280,13 @@ local function gallery_card(item)
                     label("card-description",package.description,text.caption*4/3,"onSurfaceVariant",{width="fill",height=16})},
                 ui.Text{id="card-open",text="chevron_right",family="Material Symbols Rounded",font_size=kit.tokens.icons.medium,width=20,height=24,color="onSurfaceVariant"}},
             ui.Row{id="bar-preview-row",width="fill",height=48,gap=spacing.sm,align="center",
-                label("bar-label","Bar",text.caption*4/3,"onSurfaceVariant",{width=FORM_LABEL_W,height=18}),
+                label("bar-label",ui.tr("bead.widgets.form-bar"),text.caption*4/3,"onSurfaceVariant",{width=FORM_LABEL_W,height=18}),
                 source("bar",bar)},
             ui.Row{id="desktop-preview-row",width="fill",height=56,gap=spacing.sm,align="center",
-                label("desktop-label",desktop and "Desktop" or "Bar only",text.caption*4/3,"onSurfaceVariant",{width=FORM_LABEL_W,height=18}),
+                label("desktop-label",ui.tr(desktop and "bead.widgets.where-desktop" or "bead.widgets.form-bar-only"),text.caption*4/3,"onSurfaceVariant",{width=FORM_LABEL_W,height=18}),
                 desktop and source("desktop",desktop)
                     or ui.Box{id="desktop-empty",width="fill",height=48,radius=kit.tokens.radii.small,fill="surfaceContainerHigh",
-                        label("desktop-empty-copy","This widget stays in the bar",text.caption*4/3,"onSurfaceVariant",{width="fill",height=18,text_align="center"})}},
+                        label("desktop-empty-copy",ui.tr("bead.widgets.bar-only-hint"),text.caption*4/3,"onSurfaceVariant",{width="fill",height=18,text_align="center"})}},
         }}
 end
 
@@ -316,7 +315,7 @@ local function gallery()
                 label("widget-count",tostring(#rows).." widgets",text.caption*4/3,"onSurfaceVariant",{height=18})},
             ui.Row(category_nodes),
             #rows==0 and ui.Box{id="gallery-empty",grow=1,width="fill",radius=kit.tokens.radii.medium,fill="surfaceContainer",
-                label("gallery-empty-text","No widgets match this search.",text.body*4/3,"onSurfaceVariant",{width="fill",height=24,text_align="center"})}
+                label("gallery-empty-text",ui.tr("bead.widgets.no-match"),text.body*4/3,"onSurfaceVariant",{width="fill",height=24,text_align="center"})}
                 or ui.Scroll{id="gallery-scroll",width="fill",grow=1,scroll=ui.bind("widgets.scroll"),
                     ui.Grid(card_nodes)}}
     }
@@ -456,7 +455,7 @@ local function widget_sidebar()
         end
     end
     table.insert(nav,ui.Box{id="widget-nav-plugins-rule",width="fill",height=1,shrink=0,fill="outlineVariant"})
-    table.insert(nav,row("plugins","Plugins","Add, enable and configure plugins","extension",plugins_open,navigate("select","@plugins")))
+    table.insert(nav,row("plugins",ui.tr("bead.widgets.plugins-title"),ui.tr("bead.widgets.plugins-description"),"extension",plugins_open,navigate("select","@plugins")))
     return ui.Column{id="widget-sidebar",width=RAIL,height="fill",shrink=0,gap=spacing.sm,padding=spacing.md,
         radius=kit.tokens.radii.medium,fill="surfaceContainer",
         label("widget-sidebar-title",ui.tr("bead.widgets.side-title"),text.title*4/3,"onSurface",{height=26}),
@@ -511,7 +510,7 @@ local function detail()
     local function add_column(form_name,chosen)
         return section(form_name.."-style-section",{width=0,grow=1,height=STYLE_SECTION_HEIGHT},
             ui.Row{id=form_name.."-style-heading-row",width="fill",height=22,shrink=0,align="center",gap=spacing.sm,
-                label(form_name.."-style-heading",form_name=="bar" and "Bar" or "Desktop",text.body*4/3,"onSurface",{height=22}),
+                label(form_name.."-style-heading",ui.tr(form_name=="bar" and "bead.widgets.form-bar" or "bead.widgets.where-desktop"),text.body*4/3,"onSurface",{height=22}),
                 ui.Text{id=form_name.."-drag-icon",text="drag_indicator",family="Material Symbols Rounded",font_size=kit.tokens.icons.medium,
                     width=kit.tokens.icons.medium+2,height=20,color="primary"},
                 label(form_name.."-drag-hint",ui.tr(form_name=="bar" and "bead.widgets.drag-to-bar" or "bead.widgets.drag-to-desktop"),
@@ -575,18 +574,18 @@ local function detail()
         width=stage.mini_w,height=stage.bar_h*stage.scale,clip_children=true,fill="surface",bar_node})
     for _,node in stage_desktop(stage,instance and instance.iid) do table.insert(stage_children,node) end
     table.insert(stage_children,ui.Column{id="stage-caption",position="absolute",left=spacing.md,bottom=spacing.md,gap=spacing.xs,
-        label("stage-title","Your screen",text.caption*4/3,"onSurface",{height=18}),
+        label("stage-title",ui.tr("bead.widgets.stage-title"),text.caption*4/3,"onSurface",{height=18}),
         label("stage-size",tostring(output_w).." × "..tostring(output_h),text.caption*4/3,"onSurfaceVariant",{height=16})})
     local stage_props={id="preview-stage",width="fill",height=stage.h,shrink=0,clip_children=true,
         radius=kit.tokens.radii.medium,fill="surfaceContainerHigh"}
     for _,child in stage_children do table.insert(stage_props,child) end
     table.insert(content_props,ui.Box(stage_props))
     table.insert(content_props,section("dropdown-trigger",{gap=spacing.xs},
-        label("trigger-label","Open dropdowns on",text.body*4/3,"onSurface",{height=22}),
+        label("trigger-label",ui.tr("bead.widgets.trigger-label"),text.body*4/3,"onSurface",{height=22}),
         ui.Row{id="trigger-choices",width="fill",height=spacing.huge+spacing.xs,gap=spacing.xs,
-            button("trigger-click","Click",edit({op="default-trigger",value="click"}),{
+            button("trigger-click",ui.tr("bead.widgets.trigger-click"),edit({op="default-trigger",value="click"}),{
                 width=0,grow=1,selected=(doc.dropdown_trigger or "click")=="click"}),
-            button("trigger-hover","Hover",edit({op="default-trigger",value="hover"}),{
+            button("trigger-hover",ui.tr("bead.widgets.trigger-hover"),edit({op="default-trigger",value="hover"}),{
                 width=0,grow=1,selected=doc.dropdown_trigger=="hover"})}))
     if error_message~="" or message~="" then
         table.insert(content_props,label("save-status",error_message~="" and error_message or message,
@@ -614,8 +613,8 @@ local app_content=ui.Column{id="widgets-app",width="100%",height="100%",fill="su
         ui.Row{id="app-header",width="fill",height=64,shrink=0,align="center",gap=spacing.lg,padding_left=spacing.xl,padding_right=spacing.xl,
             ui.Image{id="app-mark",path="widgets/app/assets/nacre-widgets.themed.svg",width=44,height=44,shrink=0,aria_label=ui.tr("bead.widgets.app-title")},
             label("app-title",ui.tr("bead.widgets.app-title"),text.title*4/3,"onSurface",{grow=1,height=30}),
-            button("undo","Undo",edit({op="undo"}),{enabled=undo_available and not busy}),
-            button("reset","Reset to Nacre default",edit({op="reset"}),{fill="surfaceContainerHigh",enabled=not busy})},
+            button("undo",ui.tr("bead.widgets.undo"),edit({op="undo"}),{enabled=undo_available and not busy}),
+            button("reset",ui.tr("bead.widgets.reset"),edit({op="reset"}),{fill="surfaceContainerHigh",enabled=not busy})},
         ui.Box{id="header-rule",width="fill",height=1,fill="outlineVariant"}},
     ui.Row{id="app-body",width="fill",height="fill",gap=spacing.lg,padding=spacing.lg,
         widget_sidebar(),
