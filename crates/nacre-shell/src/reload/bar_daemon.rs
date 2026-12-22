@@ -129,14 +129,22 @@ fn battery(snapshot: &Snapshot) -> BTreeMap<String, Value> {
         .filter(|state| {
             snapshot.connected
                 && CoreSnapshot::Battery(state.clone()).valid()
-                && state.health.available
                 && !state.health.stale
         });
-    let Some(state) = state else {
-        return unavailable()
+    // No battery: the daemon is connected and reports none, without an error. An empty glyph, so the bar
+    // hides the module (and the "?" of an unknown reading stays for a lost daemon or a failed read).
+    let absent = state
+        .as_ref()
+        .is_some_and(|state| !state.health.available && state.health.error.is_none());
+    let Some(state) = state.filter(|state| state.health.available) else {
+        let mut values: BTreeMap<String, Value> = unavailable()
             .into_iter()
             .filter(|(key, _)| KEYS[2..5].contains(&key.as_str()) || key == KEYS[12])
             .collect();
+        if absent {
+            values.insert(KEYS[2].into(), Value::Text(String::new()));
+        }
+        return values;
     };
     let value = state
         .percentage
@@ -412,6 +420,23 @@ mod tests {
         let unknown = battery(&snapshot(battery_data, false));
         assert_eq!(unknown[KEYS[2]], Value::Text("battery_unknown".into()));
         assert_eq!(unknown[KEYS[12]], Value::Bool(false));
+        // A machine without a battery: the daemon is there and says so. No glyph, so the bar hides the module.
+        let absent = serde_json::json!({"health":{"available":false,"stale":false}});
+        assert_eq!(
+            battery(&snapshot(absent.clone(), true))[KEYS[2]],
+            Value::Text(String::new())
+        );
+        // The same data from a lost daemon, or a read that failed, is still unknown.
+        assert_eq!(
+            battery(&snapshot(absent, false))[KEYS[2]],
+            Value::Text("battery_unknown".into())
+        );
+        let failed = serde_json::json!({"health":{"available":false,"stale":false,
+            "error":{"code":"unavailable","message":"UPower is not running","retry":true}}});
+        assert_eq!(
+            battery(&snapshot(failed, true))[KEYS[2]],
+            Value::Text("battery_unknown".into())
+        );
         // One level glyph per step; the charger is the widget's bolt overlay, not a glyph change.
         for (percentage, glyph) in [
             (100., "battery_full"),

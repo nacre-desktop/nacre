@@ -6165,7 +6165,6 @@ fn volatile_bar_values_patch_into_the_scene_a_fresh_bar_builds() -> Result<()> {
         ("clock tick, tens", false, "time", "bead.desktop.clock", text("11:10")),
         ("clock tick, with date", false, "time+date", "bead.desktop.clock", text("11:03")),
         ("clock second", false, "seconds", "bead.desktop.clock.seconds", text("11:02:08")),
-        ("battery glyph", false, "time", "bead.desktop.battery", text("battery_android_5")),
         ("volume glyph", false, "time", "bead.desktop.audio", text("volume_down")),
         ("volume level, hidden", false, "time", "bead.desktop.audio.label", text("46%")),
         ("volume level, shown", true, "time", "bead.desktop.audio.label", text("46%")),
@@ -6235,5 +6234,36 @@ fn volatile_bar_values_patch_into_the_scene_a_fresh_bar_builds() -> Result<()> {
         }
     }
     assert!(misses.is_empty(), "{misses:#?}");
+    Ok(())
+}
+
+/// A machine without a battery (the daemon reports none: an empty glyph) has no battery module on the bar; an
+/// unknown reading keeps it.
+#[test]
+fn a_machine_without_a_battery_has_no_battery_module_on_the_bar() -> Result<()> {
+    let shown = |glyph: &str| -> Result<bool> {
+        let mut values = super::initial_models()?;
+        values.extend(parity_models());
+        values.insert("bead.desktop.battery".into(), Value::Text(glyph.into()));
+        let mut h = Harness::load(
+            &root(),
+            Path::new("bar/main.luau"),
+            &root().join("palette.json"),
+            values,
+            Config {
+                width: 1920,
+                height: 50,
+                scale: 1.,
+            },
+        )?;
+        settle_harness_animations(&mut h)?;
+        Ok(h.session
+            .view_nodes()
+            .iter()
+            .any(|node| node.label == "Open battery status"))
+    };
+    assert!(shown("battery_unknown")?);
+    assert!(shown("battery_full")?);
+    assert!(!shown("")?);
     Ok(())
 }

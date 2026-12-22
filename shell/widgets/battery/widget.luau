@@ -9,6 +9,9 @@ local status_glyph=c.status_glyph
 local visual=require("../desktop-visuals")
 local function bar(props,settings,_data)
     local style=props.form_style
+    local glyph=ui.resolve_for_check(ui.bind("bead.desktop.battery")) or "battery_unknown"
+    -- No battery in this machine (the host sends an empty glyph): no module. The pill skips it.
+    if glyph=="" then return nil end
     local value=ui.resolve_for_check(ui.bind("bead.desktop.battery.value")) or ""
     -- D1 colour rule while on battery: warn (peach stands in for the Orient warn role, kit ask 6) at <= 20 %,
     -- error at <= 8 %; the percent appears in those two states, the value style and when Settings turns "Show percentages in the bar" on.
