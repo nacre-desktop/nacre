@@ -75,6 +75,22 @@ fn a_selector_prompt_routes_to_its_app_and_bad_ids_are_refused() {
     }
 }
 
+/// NCV2: `settingsApp open PAGE` (the catalogued QML route) opens the Settings app, as `nacre settings PAGE`
+/// does; it was refused as "a later native feature". Apps are unconfigured in unit tests.
+#[test]
+fn the_settings_app_route_opens_the_settings_app() {
+    for call in [
+        call("settingsApp", "open", &["bluetooth"]),
+        call("nacre", "settings", &["bluetooth"]),
+    ] {
+        let reply = map_views(call).expect_err("answered by the app route");
+        assert_eq!(
+            reply.error.as_ref().map(|e| e.message.as_str()),
+            Some("apps are not configured in this shell")
+        );
+    }
+}
+
 /// B0084: every `nacrectl ui` call Nacre's niri/Hyprland binds and app wrappers issue
 /// (`shell/keybind-calls.json`) is accepted by the provider's catalog check and then mapped, forwarded
 /// or acknowledged. Only a stated refusal may differ; a call Bead rejects as unknown fails here.

@@ -10177,6 +10177,12 @@ impl SceneSource for Runtime {
                                     bead::core::Value::Text(if detail { page } else { "" }.into()),
                                 ),
                                 ("cc.scroll".into(), bead::core::Value::Number(0.)),
+                                // The route always shows its page: without the mark, a panel already on it (or
+                                // reopening on it) took this for a status icon's second click and closed (0280).
+                                (
+                                    crate::widgets::status_quick::ROW_OPEN.into(),
+                                    bead::core::Value::Bool(true),
+                                ),
                                 (
                                     "bead.focused".into(),
                                     bead::core::Value::Text(String::new()),

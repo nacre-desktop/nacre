@@ -4219,6 +4219,78 @@ async fn a_closed_dock_reopens_on_the_overview_after_a_status_click() -> bead_te
     Ok(())
 }
 
+/// NCV2: `nacre controls home` (the CLI, and Settings' Dock button) always shows its page. Its model used to
+/// look like a status icon's second click (0280), so a panel that was open on the overview, or reopening right
+/// after a hand-over to Settings, closed again.
+#[tokio::test]
+async fn the_controls_route_never_closes_the_page_it_asks_for() -> bead_test::Result<()> {
+    use bead::wayland::{CommandContext, Remote, SceneSource, UiEvent};
+    let lab = lab(&ALL).await;
+    let mut centre = lab_view(&lab, "control/main.luau", Some(control_for(&lab).await))?;
+    centre.isolate_state(&lab.dir.join("controls-route"));
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let events = sent.clone();
+    centre.services(Box::new(move |event| events.lock().unwrap().push(event)));
+    centre.stage(UiEvent::Reload)?;
+    centre.commit();
+    centre.stage(UiEvent::PanelVisibility(true))?;
+    centre.commit();
+    for page in ["home", "bluetooth"] {
+        sent.lock().unwrap().clear();
+        let (reply, received) = std::sync::mpsc::sync_channel(1);
+        centre.stage(UiEvent::Remote(Arc::new(Remote {
+            call: bead::services::ipc::Call {
+                version: 1,
+                id: 1,
+                target: "nacre".into(),
+                method: "controls".into(),
+                args: vec![page.into()],
+                output: None,
+            },
+            reply,
+            context: CommandContext {
+                panel_open: true,
+                panel_configured: true,
+                panel_view: Some("control".into()),
+                hidden: false,
+            },
+        })))?;
+        centre.commit();
+        let response = received.recv_timeout(Duration::from_secs(1))?;
+        assert!(response.error.is_none(), "{page}: {:?}", response.error);
+        let model = sent
+            .lock()
+            .unwrap()
+            .drain(..)
+            .find_map(|event| match event {
+                UiEvent::CompanionView { view, event } if view == "control" => match *event {
+                    UiEvent::CompanionModel(model) => Some(model),
+                    _ => None,
+                },
+                _ => None,
+            });
+        let model = model.ok_or("the route sent the control centre no page")?;
+        // Twice: the first shows the page, the second finds it on screen already.
+        for _ in 0..2 {
+            centre.stage(UiEvent::Model(model.clone()))?;
+            centre.commit();
+            assert_eq!(
+                centre.session.stores.get("panel.open"),
+                Some(&Value::Bool(true)),
+                "{page}"
+            );
+        }
+        let detail = if page == "home" { "" } else { page };
+        assert_eq!(
+            centre.session.stores.get("cc.detail"),
+            Some(&Value::Text(detail.into())),
+            "{page}"
+        );
+    }
+    drop(lab);
+    Ok(())
+}
+
 /// The docked control centre (with `control`) or a status dropdown over the lab, built as its spec builds it
 /// (`popouts`, `status_quick::power`). Boxed and built here: two runtimes overflow an async test's stack.
 fn lab_view(

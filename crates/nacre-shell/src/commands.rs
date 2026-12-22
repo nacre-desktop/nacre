@@ -371,6 +371,11 @@ fn views(mut call: Call) -> Result<Call, Reply> {
     {
         return Err(crate::app::route(call.id, "settings", "open", &call.args));
     }
+    // NCV2: `settingsApp open PAGE`, the catalogued QML route, is the same deep link.
+    if call.target == "settingsApp" && call.method == "open" {
+        validate(&call)?;
+        return Err(crate::app::route(call.id, "settings", "open", &call.args));
+    }
     // N0217: `nacre brain [note]` opens the Brain app (deep link by note id or vault path).
     if call.target == "nacre"
         && call.method == "brain"
