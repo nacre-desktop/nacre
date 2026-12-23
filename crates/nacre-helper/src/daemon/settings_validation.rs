@@ -349,10 +349,11 @@ pub fn provider_field(store: &str, key: &str, value: &Value) -> bool {
             })
         }),
         ("colors", "lastApplied") => value.as_str().is_some_and(|s| s.len() <= 128),
-        // dashboard-data writes them although Settings hides their rows (backend: planned).
-        ("dashboard", "homeZone" | "homeCity") => value
-            .as_str()
-            .is_some_and(|s| s.chars().count() <= 1024 && !s.chars().any(char::is_control)),
+        // dashboard-data writes them although Settings hides their rows (backend: planned):
+        // the tool's own rule, the one each dashboard snapshot applies.
+        ("dashboard", "homeZone" | "homeCity") => {
+            crate::dashboard_data::validate(&serde_json::json!({ key: value })).is_ok()
+        }
         ("apps", "emoji") => value.as_array().is_some_and(|items| {
             !items.is_empty()
                 && items.len() <= 32
@@ -530,6 +531,24 @@ pub fn provider_change(store: &str, key: &str, value: &Value, previous: Option<&
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// The dashboard's own keys take dashboard-data's rule, the one its snapshot applies.
+    #[test]
+    fn dashboard_home_keys_take_the_tools_rule() {
+        assert!(!provider_field("dashboard", "homeZone", &json!("Bad/Zone")));
+        assert!(provider_field(
+            "dashboard",
+            "homeZone",
+            &json!("Europe/Oslo")
+        ));
+        // DEL is not below 32: the tool takes it, so the daemon does too.
+        assert!(provider_field(
+            "dashboard",
+            "homeCity",
+            &json!("Oslo\u{7f}")
+        ));
+        assert!(!provider_field("dashboard", "homeCity", &json!("a\nb")));
+    }
 
     #[test]
     fn pseudo_language_keeps_the_existing_explicit_developer_gate() {
