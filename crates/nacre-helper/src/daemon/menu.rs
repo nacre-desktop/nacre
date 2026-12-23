@@ -2204,15 +2204,27 @@ fn capability_inputs(context: &mut Context, snapshot: &Value) -> bool {
     }
     changed
 }
-/// Hub topics whose state launcher rows show: the clipboard page, shortcut keys and toggles.
-const MIRRORED: [&str; 5] = ["clipboard", "shortcuts", "audio", "network", "bluetooth"];
+/// Hub topics whose state launcher rows show: the clipboard page, shortcut keys, toggles,
+/// media, power profile and updates rows.
+const MIRRORED: [&str; 9] = [
+    "clipboard",
+    "shortcuts",
+    "audio",
+    "network",
+    "bluetooth",
+    "controls",
+    "dashboard.player",
+    "power.profiles",
+    "dashboard.updates",
+];
 fn ordered(entities: &Value) -> impl Iterator<Item = (&Value, &Value)> {
     array(&entities["order"])
         .iter()
         .filter_map(move |id| Some((id, entities["items"].get(id.as_str()?)?)))
 }
 // Each topic becomes the Context input its rows read. The prepared search holds decorated
-// rows and clips, so it is dropped only when what they show changes (not on a volume step).
+// rows and the clipboard page, so it is dropped only when what they show changes (not on a
+// volume or brightness step).
 fn topic_inputs(context: &mut Context, topic: &str, data: &Value) -> bool {
     let healthy = data["health"]["available"] == true && data["health"]["stale"] != true;
     let (field, next): (&mut Value, Value) = match topic {
@@ -2266,6 +2278,41 @@ fn topic_inputs(context: &mut Context, topic: &str, data: &Value) -> bool {
                 }),
             )
         }
+        // A member is present only while its backend is, as the control centre's tile reads it.
+        "controls" => (
+            &mut context.controls,
+            json!({
+                "nightLightSupported":healthy && data["night_light"].is_object(),
+                "nightLightEnabled":healthy && data["night_light"]["enabled"] == true,
+                "nightLightExternal":data["night_light"]["external"] == true,
+            }),
+        ),
+        // The active player's own flags gate each media row, as on the dashboard.
+        "dashboard.player" => {
+            let player = &data["players"]["items"][data["active"].as_str().unwrap_or_default()];
+            (
+                &mut context.players,
+                json!({"active":(healthy && player.is_object()).then(|| json!({
+                    "canTogglePlaying":player["can_play_pause"] == true,
+                    "canGoNext":player["can_next"] == true,
+                    "canGoPrevious":player["can_previous"] == true,
+                }))}),
+            )
+        }
+        // The menu numbers the profiles; performance needs the daemon to offer it.
+        "power.profiles" => {
+            let ids = ["power-saver", "balanced", "performance"];
+            let profile = ids.iter().position(|id| healthy && data["active"] == *id);
+            let items = &data["profiles"]["items"];
+            (
+                &mut context.power,
+                json!({
+                    "profile":profile,
+                    "hasPerformanceProfile":healthy && items["performance"]["available"] == true,
+                }),
+            )
+        }
+        "dashboard.updates" => (&mut context.updates, json!({"count":data["count"]})),
         _ => return false,
     };
     if *field == next {
@@ -3283,9 +3330,13 @@ mod tests {
     }
 
     /// Fake hub topics in the publishers' shapes: each parses as its protocol type.
-    fn topics() -> Result<[(&'static str, Value); 5]> {
+    fn topics() -> Result<[(&'static str, Value); 9]> {
         use nacre_protocol::{
-            core_services::{AudioState, BluetoothState, NetworkState},
+            control_center::ControlsState,
+            core_services::{
+                AudioState, BluetoothState, NetworkState, PlayerState, PowerProfilesState,
+                UpdatesState,
+            },
             dashboard_extras::ClipboardState,
             settings_asks::ShortcutsState,
         };
@@ -3323,12 +3374,39 @@ mod tests {
                 json!({"health":ok,"adapters":{"items":{
                 "hci0":{"name":"hci0","powered":false,"discovering":false}},"order":["hci0"]},"devices":none}),
             ),
+            (
+                "controls",
+                json!({"health":ok,"brightness":{"eDP-1":60},"night_light":{"enabled":true,"external":false}}),
+            ),
+            (
+                "dashboard.player",
+                json!({"health":ok,"active":"p1","players":{"items":{"p1":{
+                "identity":"Fixture Player","status":"playing","title":"","artist":"","album":"",
+                "can_control":true,"can_play_pause":true,"can_next":true,"can_previous":false,"can_seek":false}},
+                "order":["p1"]}}),
+            ),
+            (
+                "power.profiles",
+                json!({"health":ok,"active":"performance","profiles":{"items":{
+                "power-saver":{"name":"power-saver","available":true},
+                "balanced":{"name":"balanced","available":true},
+                "performance":{"name":"performance","available":true}},
+                "order":["power-saver","balanced","performance"]}}),
+            ),
+            (
+                "dashboard.updates",
+                json!({"health":ok,"checked":1000.0,"count":3,"text":"3","packages":[]}),
+            ),
         ];
         serde_json::from_value::<ClipboardState>(topics[0].1.clone())?;
         serde_json::from_value::<ShortcutsState>(topics[1].1.clone())?;
         serde_json::from_value::<AudioState>(topics[2].1.clone())?;
         serde_json::from_value::<NetworkState>(topics[3].1.clone())?;
         serde_json::from_value::<BluetoothState>(topics[4].1.clone())?;
+        serde_json::from_value::<ControlsState>(topics[5].1.clone())?;
+        serde_json::from_value::<PlayerState>(topics[6].1.clone())?;
+        serde_json::from_value::<PowerProfilesState>(topics[7].1.clone())?;
+        serde_json::from_value::<UpdatesState>(topics[8].1.clone())?;
         Ok(topics)
     }
     fn page(state: &mut Engine, route: &str) -> Result<Vec<Value>> {
@@ -3377,21 +3455,31 @@ mod tests {
         let context = &state.loaded.context;
         let row = |id| context.node(id).ok_or("missing launcher row");
         assert_eq!(row("actions.clipboard")?["shortcut"], "SUPER+V");
-        for (id, checked) in [
-            ("actions.controls.mute", true),
-            ("actions.controls.mic-mute", false),
-            ("actions.controls.wifi", true),
-            ("actions.controls.bluetooth", false),
+        for (id, checked, disabled) in [
+            ("actions.controls.mute", true, false),
+            ("actions.controls.mic-mute", false, false),
+            ("actions.controls.wifi", true, false),
+            ("actions.controls.bluetooth", false, false),
+            ("actions.controls.night-light", true, false),
+            ("actions.controls.profile.performance", true, false),
+            ("actions.controls.profile.balanced", false, false),
+            ("actions.media.play-pause", false, false),
+            ("actions.media.previous", false, true),
         ] {
             let row = row(id)?;
             assert_eq!(
                 (&row["disabled"], &row["checked"]),
-                (&json!(false), &json!(checked)),
+                (&json!(disabled), &json!(checked)),
                 "{id}"
             );
         }
         assert_eq!(row("actions.controls.mute")?["status"], "On");
         assert_eq!(row("actions.controls.bluetooth")?["status"], "Off");
+        assert_eq!(
+            row("actions.media.previous")?["reason"],
+            "This player does not support that action"
+        );
+        assert_eq!(row("health.updates")?["status"], "3 available");
         Ok(())
     }
 
@@ -3403,13 +3491,13 @@ mod tests {
             topic_inputs(&mut state.loaded.context, topic, data);
         }
         state.loaded.context.prepare_queries()?;
-        // No row shows the volume: the prepared candidates stay.
+        // No row shows the volume or the brightness: the prepared candidates stay.
         topics[2].1["nodes"]["items"]["out"]["volume"] = json!(0.8);
-        assert!(!topic_inputs(
-            &mut state.loaded.context,
-            "audio",
-            &topics[2].1
-        ));
+        topics[5].1["brightness"]["eDP-1"] = json!(40);
+        for index in [2, 5] {
+            let (topic, data) = &topics[index];
+            assert!(!topic_inputs(&mut state.loaded.context, topic, data));
+        }
         assert!(state.loaded.context.queries_prepared());
         // A new copy is listed at once on the clipboard page, and only there: what was copied (a
         // password, a token) never shows while someone types in the main search.
@@ -3439,10 +3527,14 @@ mod tests {
         // A source that is down or stale, or has no adapter, is unavailable rather than off.
         let down = json!({"available":false,"stale":false});
         let stale = json!({"available":true,"stale":true});
-        topics[2].1["health"] = down;
+        topics[2].1["health"] = down.clone();
         topics[3].1["devices"] = json!({"items":{
             "eth0":{"name":"eth0","kind":"ethernet","connected":true}},"order":["eth0"]});
-        topics[4].1["health"] = stale;
+        topics[4].1["health"] = stale.clone();
+        topics[5].1["health"] = stale;
+        topics[6].1["health"] = down.clone();
+        topics[7].1["health"] = down;
+        topics[8].1["count"] = json!(0);
         for (topic, data) in &topics[2..] {
             assert!(
                 topic_inputs(&mut state.loaded.context, topic, data),
@@ -3456,11 +3548,23 @@ mod tests {
             "actions.controls.mic-mute",
             "actions.controls.wifi",
             "actions.controls.bluetooth",
+            "actions.controls.night-light",
+            "actions.controls.profile.performance",
+            "actions.media.play-pause",
         ] {
             assert_eq!(row(id)?["disabled"], true, "{id}");
         }
         assert_eq!(row("actions.controls.mute")?["status"], "");
         assert_eq!(row("actions.controls.wifi")?["reason"], "No Wi-Fi adapter");
+        assert_eq!(
+            row("actions.controls.profile.performance")?["checked"],
+            false
+        );
+        assert_eq!(
+            row("actions.media.play-pause")?["reason"],
+            "No active media player"
+        );
+        assert_eq!(row("health.updates")?["status"], "Up to date");
         Ok(())
     }
 }
