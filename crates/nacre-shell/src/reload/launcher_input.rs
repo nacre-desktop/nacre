@@ -51,7 +51,7 @@ impl Runtime {
             .find(|layer| layer.id.ends_with(&format!("choice-{target}")))
             .ok_or("chooser option missing from scene")?
             .id
-            .clone();
+            .to_string();
         Ok(self.session.update(BTreeMap::from([
             ("bead.focused".into(), Value::Text(focus)),
             ("bead.focus_visible".into(), Value::Bool(true)),

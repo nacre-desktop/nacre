@@ -1845,7 +1845,7 @@ fn chat_window_header_is_its_own_header_row() -> bead_test::Result<()> {
     let ids = |h: &Harness| -> Vec<String> {
         let nodes = h.session.view_nodes().iter().map(|n| n.id.clone());
         nodes
-            .chain(h.scene().layers.iter().map(|l| l.id.clone()))
+            .chain(h.scene().layers.iter().map(|l| l.id.to_string()))
             .collect()
     };
     let (_s, chat) = offline(topic(

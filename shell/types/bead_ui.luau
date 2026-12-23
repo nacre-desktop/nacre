@@ -169,6 +169,7 @@ export type SDK = {
     window_index:(any,number,number,number)->number,
     preview_value:(string,number)->number,
     text_width:(string|{__bind:string},string,number)->number,
+    text_lines:(string,string,number,number)->number,
     text_line_height:(string,number)->number,
     model_count:(any)->number,
     tr:(string,any?)->string,
