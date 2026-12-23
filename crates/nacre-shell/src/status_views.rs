@@ -953,9 +953,7 @@ impl Status {
             control.link_message.as_deref().unwrap_or("")
         }
         .to_owned();
-        let message = if !candidate.eligible {
-            tr("bead.panel.wifi-control-unavailable", &[])
-        } else if authentication_error {
+        let message = if authentication_error {
             tr("bead.panel.network-auth-required", &[])
         } else {
             String::new()
@@ -1041,18 +1039,10 @@ impl Status {
         let candidate = bluetooth_candidate(&snapshot, &client);
         let mut base = self.project_core_bluetooth_snapshot(&snapshot);
         let mut control = control_cell.borrow_mut();
-        let message = if candidate.eligible {
-            String::new()
-        } else {
-            tr("bead.panel.bluetooth-power-unavailable", &[])
-        };
-        base.extend([
-            (
-                "bluetooth.power_visible".into(),
-                Value::Bool(candidate.fresh && candidate.adapter_id.is_some()),
-            ),
-            ("bluetooth.power_message".into(), Value::Text(message)),
-        ]);
+        base.insert(
+            "bluetooth.power_visible".into(),
+            Value::Bool(candidate.fresh && candidate.adapter_id.is_some()),
+        );
         base.extend(pairing::project(&mut control, &candidate));
         base
     }
@@ -1342,7 +1332,6 @@ struct BluetoothCandidate {
     adapter_id: Option<String>,
     adapter: Option<nacre_protocol::core_services::BluetoothAdapter>,
     fresh: bool,
-    eligible: bool,
 }
 fn wifi_candidate(
     topic: &bead::core::source::Snapshot,
@@ -1401,8 +1390,6 @@ fn bluetooth_candidate(
         let adapter = state.adapters.items.get(id)?;
         Some((id.0.clone(), adapter.clone()))
     });
-    let method = status.methods.get("bluetooth.set_power");
-    let eligible = fresh && sole.is_some() && method.is_some_and(|method| method.v == 1);
     let (adapter_id, adapter) =
         sole.map_or((None, None), |(id, adapter)| (Some(id), Some(adapter)));
     BluetoothCandidate {
@@ -1411,7 +1398,6 @@ fn bluetooth_candidate(
         adapter_id,
         adapter,
         fresh,
-        eligible,
     }
 }
 

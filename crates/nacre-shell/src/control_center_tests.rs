@@ -2365,13 +2365,20 @@ async fn audio_picker_rechecks_device_kind_and_uses_the_published_node_id() {
 
 /// The dock opened on Wi-Fi over a lab with one secured network, its list shown (`dir` isolates the saved state).
 async fn wifi_dock(dir: &str) -> bead_test::Result<(Lab, crate::reload::Runtime)> {
+    wifi_dock_with(dir, &ALL).await
+}
+/// [`wifi_dock`] over a daemon that advertises `methods` and `network.connect`.
+async fn wifi_dock_with(
+    dir: &str,
+    methods: &[&str],
+) -> bead_test::Result<(Lab, crate::reload::Runtime)> {
     use bead::wayland::{SceneSource, UiEvent};
     let network = json!({"health": {"available": true, "stale": false}, "wireless_enabled": true,
         "devices": {"order": ["wifi0"], "items": {"wifi0": {"name": "Wi-Fi", "kind": "wifi", "connected": false}}},
         "access_points": {"order": ["lab"], "items": {
             "lab": {"device": "wifi0", "name": "Lab", "strength": 50, "secured": true, "active": false}}},
         "connections": {"order": [], "items": {}}});
-    let mut methods = ALL.to_vec();
+    let mut methods = methods.to_vec();
     methods.push("network.connect");
     let lab = lab_topics(&methods, &[("network", network)]).await;
     let control = control_for(&lab).await;
@@ -2434,6 +2441,64 @@ fn click_node(runtime: &mut crate::reload::Runtime, suffix: &str) -> bead_test::
     runtime.commit();
     runtime.stage(UiEvent::Release)?;
     runtime.commit();
+    Ok(())
+}
+
+/// Lead 2026-12-23: the radio switches are gone, so a daemon that cannot switch the radios (no `network.set_wifi`,
+/// no `bluetooth.set_power`) leaves the docked Wi-Fi and Bluetooth pages on their normal state lines.
+#[tokio::test(flavor = "current_thread")]
+async fn docked_radio_pages_never_say_control_unavailable() -> bead_test::Result<()> {
+    use bead::wayland::{SceneSource, UiEvent};
+    let methods: Vec<&str> = ALL
+        .into_iter()
+        .filter(|m| !matches!(*m, "network.set_wifi" | "bluetooth.set_power"))
+        .collect();
+    let (lab, mut runtime) = wifi_dock_with("dock-no-switches", &methods).await?;
+    let shown = |runtime: &crate::reload::Runtime| -> Vec<String> {
+        let scene = runtime.session.current_scene();
+        scene
+            .primitives
+            .iter()
+            .filter_map(|p| match p {
+                bead::render::Primitive::Text { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    let network = shown(&runtime);
+    assert!(network.iter().any(|t| t.contains("Lab")), "{network:?}");
+    runtime.stage(UiEvent::Model(BTreeMap::from([
+        ("cc.page".into(), Value::Text("detail".into())),
+        ("cc.detail".into(), Value::Text("bluetooth".into())),
+    ])))?;
+    runtime.commit();
+    // Live: fresh data and one adapter (`bluetooth.power_visible`, which gated the old line).
+    let live = |runtime: &crate::reload::Runtime| {
+        runtime.session.stores.get("bluetooth.power_visible") == Some(&Value::Bool(true))
+    };
+    for _ in 0..500 {
+        if live(&runtime) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        runtime.stage(UiEvent::Model(BTreeMap::new()))?;
+        runtime.commit();
+    }
+    assert!(live(&runtime), "the Bluetooth page never went live");
+    runtime.stage(UiEvent::Model(BTreeMap::new()))?;
+    runtime.commit();
+    let bluetooth = shown(&runtime);
+    assert!(
+        bluetooth.iter().any(|t| t.contains("Buds")),
+        "{bluetooth:?}"
+    );
+    let said: Vec<&String> = network
+        .iter()
+        .chain(&bluetooth)
+        .filter(|t| t.contains("control unavailable"))
+        .collect();
+    assert!(said.is_empty(), "{said:?}");
+    drop(lab);
     Ok(())
 }
 
@@ -5470,7 +5535,6 @@ fn network_join_pages_have_goldens_at_both_scales() -> bead_test::Result<()> {
 fn bluetooth_pairing_pages_have_goldens_at_both_scales() -> bead_test::Result<()> {
     let idle = [
         ("bluetooth.power_visible", Value::Bool(true)),
-        ("bluetooth.power_message", Value::Text(String::new())),
         ("bluetooth.view", Value::Text("list".into())),
         ("bluetooth.devices", Value::list(Vec::new())),
         ("bluetooth.list_message", Value::Text(String::new())),

@@ -3488,10 +3488,6 @@ impl Runtime {
                 bead::core::Value::Bool(false),
             ),
             (
-                "bluetooth.power_message".into(),
-                bead::core::Value::Text(String::new()),
-            ),
-            (
                 "bluetooth.devices".into(),
                 bead::core::Value::list(Vec::new()),
             ),

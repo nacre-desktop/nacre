@@ -86,9 +86,6 @@ if visible then
                 color=scan_on and "onSurface" or "onSurfaceVariant"}}})
 end
 add(ui.Row(head),36)
-if visible and get("bluetooth.power_message")~="" then
-    add(ui.Text{id="bluetooth-message",text=ui.bind("bluetooth.power_message"),font_size=CAPTION,height=20,color="onSurfaceVariant"},20)
-end
 local button_w=T.spacing.huge*3+T.spacing.sm
 -- A name that does not fit its column is cut with an ellipsis (about half the font size per character).
 local name_chars=math.floor((inner-T.spacing.md-T.spacing.sm-24-T.spacing.md*2-button_w)/(BODY/2))
