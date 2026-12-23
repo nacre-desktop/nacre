@@ -932,7 +932,7 @@
   "bead.widgets.category-status": "Widgets app overview filter for status widgets.",
   "bead.widgets.category-media": "Widgets app overview filter for media widgets.",
   "bead.widgets.category-system": "Widgets app overview filter for system widgets.",
-  "bead.widgets.category-desktop": "Widgets app overview filter for the clock, weather and calendar.",
+  "bead.widgets.category-desktop": "Widgets app overview filter for the desktop-only tiles (weather, calendar).",
   "bead.widgets.category-containers": "Widgets app overview filter for containers.",
   "bead.widgets.category-yours": "Widgets app overview filter for widgets already in the layout.",
   "bead.widgets.group-label": "Widgets app sidebar group label under Overview, above the individual widgets.",
