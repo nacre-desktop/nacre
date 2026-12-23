@@ -155,6 +155,24 @@ fn p(values: &[f64], q: f64) -> f64 {
     sorted[((sorted.len() as f64 * q).ceil() as usize).clamp(1, sorted.len()) - 1]
 }
 
+/// B0580: owed rects merge as Bead's `track_repair` keeps a panel buffer's pending repairs
+/// (bead-wayland rendering.rs): a rect joins every rect it overlaps, or (B0585) whose union adds
+/// at most 30 % to their pixels. Its cap of 8 never binds: `FrameDamage::update` returns at most 4.
+fn owe(owed: &mut Vec<Damage>, mut region: Damage) {
+    let area = |d: Damage| u64::from(d.w) * u64::from(d.h);
+    let joins = |a: Damage, b: Damage| {
+        (a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h)
+            || 10 * area(a.union(b)) <= 13 * (area(a) + area(b))
+    };
+    if area(region) == 0 {
+        return;
+    }
+    while let Some(index) = owed.iter().position(|old| joins(*old, region)) {
+        region = region.union(owed.swap_remove(index));
+    }
+    owed.push(region);
+}
+
 /// One slide as `draw_current` poses it, timing each UI-thread step per frame.
 fn slide(open_scene: &Scene, opening: bool) -> Steps {
     let motion = open_scene.motion.as_ref().expect("panel motion");
@@ -258,7 +276,10 @@ fn slide(open_scene: &Scene, opening: bool) -> Steps {
             None => vec![Damage::full(w, h)],
         };
         steps.damage.push(ms(start));
-        let owed: Vec<Damage> = regions.iter().chain(previous.iter()).copied().collect();
+        let mut owed: Vec<Damage> = Vec::new();
+        for region in regions.iter().chain(previous.iter()) {
+            owe(&mut owed, *region);
+        }
         let start = Instant::now();
         for region in &owed {
             renderer
