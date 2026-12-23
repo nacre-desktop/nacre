@@ -3970,6 +3970,7 @@ fn hover_mode_peeks_and_a_click_opens_the_control_centre_without_the_peek() -> R
         ("centre closed again", Act::Panel(false), none()),
         ("away again", Act::Hover(away), none()),
         ("dwell power", Act::Hover(power), route("peek-session")),
+        ("leave power", Act::Hover(away), hidden()),
     ];
     let (mut got, mut want) = (Vec::new(), Vec::new());
     for (name, act, expected) in script {
