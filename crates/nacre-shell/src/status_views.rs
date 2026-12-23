@@ -844,14 +844,15 @@ impl Status {
             );
         }
 
-        stale_display(
+        // As Bluetooth's, the peek still names Wi-Fi and says why: never an empty card.
+        let (display, secondary) = stale_display(
             self.last_good.borrow().clone(),
             "bead.panel.network-unavailable",
             "bead.panel.network-title",
             "wifi",
             "network",
-        )
-        .0
+        );
+        core_network_values(display, false, &secondary)
     }
 
     fn project_core_network_control(&self) -> BTreeMap<String, Value> {

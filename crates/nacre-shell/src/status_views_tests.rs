@@ -649,6 +649,55 @@ fn core_bluetooth_peek_distinguishes_missing_adapter_from_power_off() -> Result<
     Ok(())
 }
 
+/// A hover peek is never an empty card: over a topic with no usable data (no NetworkManager, no battery
+/// reading, no audio server) the peek still names its service and says why, as the Bluetooth peek does.
+#[test]
+fn a_peek_over_an_unavailable_topic_names_its_service_and_says_why() -> Result<()> {
+    use bead::wayland::{SceneSource, UiEvent};
+    crate::i18n::init();
+    let palette = root().join("palette.json");
+    let colors = bead::render::Palette::read(&palette)?;
+    let cold = crate::sound::fallback(colors.get("surface")?);
+    for (kind, wanted) in [
+        ("battery", ["Battery", "Battery unavailable"]),
+        ("audio", ["Sound", "Audio unavailable"]),
+        ("network", ["Wi-Fi", "Network unavailable"]),
+    ] {
+        let source: Arc<dyn Source> = Arc::new(FakeSource::new(serde_json::json!({}))?);
+        let runtime = crate::reload::Runtime::new(bead::ui::Session::new(
+            root(),
+            "status/peek.luau".into(),
+            palette.clone(),
+            colors.clone(),
+            cold.clone(),
+        ));
+        let mut runtime = match kind {
+            "battery" => runtime.with_core_battery_status(source)?,
+            "audio" => runtime.with_core_audio_status(source, None)?,
+            _ => runtime.with_core_network_status(source)?,
+        };
+        runtime.services(Box::new(|_| {}));
+        let scene = runtime
+            .stage(UiEvent::Reload)?
+            .ok_or("the peek did not render")?;
+        let texts: Vec<&str> = scene
+            .primitives
+            .iter()
+            .filter_map(|primitive| match primitive {
+                bead::render::Primitive::Text { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        for text in wanted {
+            assert!(
+                texts.contains(&text),
+                "{kind} peek: no {text:?} in {texts:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn status_peek_luau_limits_rows_and_localizes_the_overflow() -> Result<()> {
     crate::i18n::init();
