@@ -17,6 +17,8 @@ pub struct File {
     path: PathBuf,
     last: BTreeMap<String, Value>,
     writing: Option<std::thread::JoinHandle<Result<(), String>>>,
+    /// The newest write failed: the next save queues it again.
+    failed: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 fn durable(id: &str, value: &Value) -> bool {
     match value {
@@ -173,10 +175,8 @@ impl File {
     pub fn path() -> Result<PathBuf, String> {
         Ok(shell_dir()?.join("panels.json"))
     }
-    pub fn open(
-        path: PathBuf,
-    ) -> Result<(Self, BTreeMap<String, Value>), Box<dyn std::error::Error>> {
-        let values = match std::fs::File::open(&path) {
+    fn read(path: &std::path::Path) -> Result<BTreeMap<String, Value>, Box<dyn std::error::Error>> {
+        Ok(match std::fs::File::open(path) {
             Ok(file) => {
                 let mut bytes = Vec::new();
                 file.take(32769).read_to_end(&mut bytes)?;
@@ -202,33 +202,39 @@ impl File {
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
             Err(error) => return Err(error.into()),
-        };
+        })
+    }
+    pub fn open(
+        path: PathBuf,
+    ) -> Result<(Self, BTreeMap<String, Value>), Box<dyn std::error::Error>> {
+        let values = Self::read(&path)?;
         Ok((
             Self {
                 path,
                 last: values.clone(),
                 writing: None,
+                failed: Default::default(),
             },
             values,
         ))
     }
-    /// Queue the durable values for writing when they changed. The write and its two fsyncs run on a short
-    /// thread of their own: a commit on a panel worker must not wait on the disk.
+    /// Queue this runtime's durable values for writing when they changed. The write and its two fsyncs run
+    /// on a short thread of their own: a commit on a panel worker must not wait on the disk. A change saved
+    /// in the last few milliseconds before the shell is stopped can be lost.
     pub fn save(&mut self, stores: &Stores) -> Result<(), Box<dyn std::error::Error>> {
-        let mut values = self.last.clone();
-        for (id, value) in stores.values().iter().filter(|(id, v)| durable(id, v)) {
-            values.insert(id.clone(), value.clone());
-        }
-        if values == self.last {
+        let values: BTreeMap<String, Value> = stores
+            .values()
+            .iter()
+            .filter(|(id, v)| durable(id, v))
+            .map(|(id, v)| (id.clone(), v.clone()))
+            .collect();
+        let failed = self.failed.clone();
+        if values.iter().all(|(id, v)| self.last.get(id) == Some(v))
+            && !failed.load(std::sync::atomic::Ordering::Relaxed)
+        {
             return Ok(());
         }
-        let bytes = serde_json::to_vec(&Saved {
-            version: 1,
-            values: values.clone(),
-        })?;
-        if bytes.len() > 32768 {
-            return Err("panel state exceeds32KiB".into());
-        }
+        self.last.extend(values.clone());
         let (path, earlier) = (self.path.clone(), self.writing.take());
         self.writing = Some(
             std::thread::Builder::new()
@@ -238,14 +244,14 @@ impl File {
                     if let Some(earlier) = earlier {
                         let _ = earlier.join();
                     }
-                    let result = write(&path, &bytes).map_err(|error| error.to_string());
+                    let result = write(&path, values).map_err(|error| error.to_string());
                     if let Err(error) = &result {
                         eprintln!("STATE_ERROR save: {error}");
                     }
+                    failed.store(result.is_err(), std::sync::atomic::Ordering::Relaxed);
                     result
                 })?,
         );
-        self.last = values;
         Ok(())
     }
     /// The last queued write's result.
@@ -256,12 +262,22 @@ impl File {
             .map_or(Ok(()), |write| write.join().unwrap())
     }
 }
-/// Every panel runtime has its own `File` on the one panels.json: held across a write, so two never
-/// meet on the temporary file.
+/// Every panel runtime has its own `File` on the one panels.json. Held across a write, so two never meet on
+/// the temporary file, and each write lays its runtime's keys over what the others saved.
 static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
-fn write(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+fn write(
+    path: &std::path::Path,
+    own: BTreeMap<String, Value>,
+) -> Result<(), Box<dyn std::error::Error>> {
     let _writing = WRITING.lock().unwrap_or_else(|poison| poison.into_inner());
-    let parent = path.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
+    // A file that stopped parsing is replaced.
+    let mut values = File::read(path).unwrap_or_default();
+    values.extend(own);
+    let bytes = serde_json::to_vec(&Saved { version: 1, values })?;
+    if bytes.len() > 32768 {
+        return Err("panel state exceeds32KiB".into());
+    }
+    let parent = path.parent().ok_or("invalid state path")?;
     std::fs::create_dir_all(parent)?;
     std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700))?;
     let temporary = path.with_extension(format!("tmp-{}", std::process::id()));
@@ -271,7 +287,7 @@ fn write(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
             .create_new(true)
             .mode(0o600)
             .open(&temporary)?;
-        file.write_all(bytes)?;
+        file.write_all(&bytes)?;
         file.sync_all()?;
         drop(file);
         std::fs::rename(&temporary, path)?;
@@ -280,7 +296,7 @@ fn write(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     if result.is_err() {
         let _ = std::fs::remove_file(&temporary);
     }
-    result
+    Ok(result?)
 }
 #[cfg(test)]
 mod tests {
@@ -544,6 +560,70 @@ mod tests {
             assert_eq!(worker.join().unwrap(), Vec::<String>::new());
         }
         assert!(File::open(path).is_ok());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    fn lab(name: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!(
+            "bead-state-{name}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        root
+    }
+    fn page(id: &str, value: &str) -> Stores {
+        Stores::default()
+            .reconcile(&BTreeMap::from([(id.into(), Value::Text(value.into()))]))
+            .unwrap()
+    }
+    #[test]
+    fn a_failed_write_is_retried_by_the_next_save() {
+        let root = lab("retry");
+        // A file where the state directory should be: the write cannot make its parent.
+        std::fs::write(root.join("state"), b"").unwrap();
+        let path = root.join("state/panels.json");
+        let (mut file, _) = File::open(root.join("panels.json")).unwrap();
+        file.path = path.clone();
+        let stores = page("panel.page", "sound");
+        file.save(&stores).unwrap();
+        assert!(file.written().is_err());
+        std::fs::remove_file(root.join("state")).unwrap();
+        file.save(&stores).unwrap();
+        file.written().unwrap();
+        let (_, values) = File::open(path).unwrap();
+        assert_eq!(values["panel.page"], Value::Text("sound".into()));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn one_runtimes_saves_land_in_commit_order() {
+        let root = lab("order");
+        let path = root.join("panels.json");
+        let (mut file, _) = File::open(path.clone()).unwrap();
+        for n in 0..20 {
+            file.save(&page("panel.page", &format!("page-{n}")))
+                .unwrap();
+        }
+        file.written().unwrap();
+        let (_, values) = File::open(path).unwrap();
+        assert_eq!(values["panel.page"], Value::Text("page-19".into()));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn one_runtimes_save_keeps_another_runtimes_key() {
+        let root = lab("keys");
+        let path = root.join("panels.json");
+        let (mut dashboard, _) = File::open(path.clone()).unwrap();
+        let (mut control, _) = File::open(path.clone()).unwrap();
+        dashboard.save(&page("dashboard.page", "today")).unwrap();
+        dashboard.written().unwrap();
+        control.save(&page("control.page", "sound")).unwrap();
+        control.written().unwrap();
+        let (_, values) = File::open(path).unwrap();
+        assert_eq!(values["dashboard.page"], Value::Text("today".into()));
+        assert_eq!(values["control.page"], Value::Text("sound".into()));
         std::fs::remove_dir_all(root).unwrap();
     }
 }
