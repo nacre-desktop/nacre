@@ -90,6 +90,7 @@ pub struct Hub {
     /// N0332: `(generation, fingerprint)` of the method set last announced on `daemon`.
     registry: (u64, u64),
     /// Method timeouts as of the last `registry_changed`, so a call deadline needs no registry build.
+    /// Invariant: a method's timeout depends only on its name, so an entry here is never wrong.
     deadlines: BTreeMap<String, u32>,
     provider: Option<(u64, BTreeMap<String, u16>)>,
     /// Calls the current provider let reach their deadline since its last reply.
