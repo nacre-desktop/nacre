@@ -1640,11 +1640,10 @@ mod core_tests {
             .await?)
     }
 
+    // zbus's own method timeout: a host stall (5 s in CI) must not fail a call to the fake;
+    // each test's 20 s bound still catches a hang.
     async fn fixture_client(address: &str) -> Result<zbus::Connection> {
-        Ok(zbus::connection::Builder::address(address)?
-            .method_timeout(Duration::from_secs(3))
-            .build()
-            .await?)
+        Ok(zbus::connection::Builder::address(address)?.build().await?)
     }
 
     async fn fixture_owner(connection: &zbus::Connection) -> Result<String> {
@@ -2526,7 +2525,6 @@ mod core_tests {
             .build()
             .await?;
         let client = zbus::connection::Builder::address(address.trim())?
-            .method_timeout(Duration::from_secs(3))
             .build()
             .await?;
         let mut ids = IdentityTable::new(1);
