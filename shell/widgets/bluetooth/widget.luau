@@ -42,9 +42,7 @@ local function desktop(props,_settings,_data)
     return visual.glass("bluetooth-desktop",w,h,kit.tokens.spacing.lg,{
         ui.Column{id="device-card",width="fill",height="fill",gap=kit.tokens.spacing.md,
             ui.Row{id="heading",width="fill",height=28,gap=kit.tokens.spacing.sm,align="center",
-                ui.Text{id="title",text="Bluetooth",width=0,grow=1,font_size=kit.tokens.text.title*4/3,color="onSurface"},
-                kit.Switch{id="radio-toggle",checked=ui.bind("bluetooth.power_checked"),aria_label="Bluetooth",
-                    on_activate=ui.action("bluetooth.toggle_power")}},
+                ui.Text{id="title",text="Bluetooth",width=0,grow=1,font_size=kit.tokens.text.title*4/3,color="onSurface"}},
             content}})
 end
 local function style(title,preferred,render) return {title=title,min_span=1,max_span=60,preferred_span=preferred,render=render} end

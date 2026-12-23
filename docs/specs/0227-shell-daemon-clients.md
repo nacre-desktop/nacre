@@ -10,7 +10,7 @@ Shell lead decision 2026-11-13 on Platform's architecture review E, recommendati
 | Bluetooth pill | `bead.desktop.bluetooth` ← `bluetooth.powered` | `bluetooth` (any adapter powered) | Daemon, `bar_daemon.rs` |
 | Battery pill | `bead.desktop.battery*` ← `battery.{available,charging,percentage}` | `battery` (`percentage`, `charging`, health) | Daemon, `bar_daemon.rs` |
 | Audio pill, scroll, mute | `bead.desktop.audio*` ← `audio.{volume,muted,default_sink}`; `services.audio*` → Bead `Action::Volume/Mute` | `audio` (default output readback); `audio.adjust_volume`, `audio.toggle_mute` (`bar_routes.rs`) | Daemon; in-process audio client and action arms deleted |
-| Sound popout | none | `audio` lease, `audio.set_volume`/`set_mute` (`popouts::core_sound`, `sound/core.luau`) | Unchanged (already daemon) |
+| Sound page and peek | none | Control centre Sound page: `audio` and, for its meter, `audio.peak` leases, `audio.set_volume`/`set_mute` (`Runtime::with_docked_details`, `sound/body.luau`). Hover peek: `audio` lease only, never `audio.peak` (`popouts::status_peek`, `status/peek.luau`) | Unchanged (already daemon) |
 | Volume OSD | `audio_changed` on in-process audio (`--notification-bus` fixture mode only) | daemon `osd` events (`--notices`, production) | In-process path deleted |
 | Tray pill/list | `bead.desktop.tray` ← Bead bus-lane `system_tray::Client` (a StatusNotifierHost; `tray_watcher` only adds the watcher) | `tray` topic + tray routes (title, visibility, icon, attention and menu); no tooltip description field | Bar list/actions use the daemon; tooltip shows its title only. The Bead host still runs while `bus` is on (B1) |
 | Media | none: the pinned Bead `Desktop` has no MPRIS client | `dashboard.player` | Nothing to switch. Bead main's new opt-in MPRIS/power-profile/Bluetooth host services stay off in Nacre |
@@ -25,7 +25,7 @@ Shell lead decision 2026-11-13 on Platform's architecture review E, recommendati
 - Bar goldens are unchanged. The pill stores and their projections did not move; only their in-process fallback stopped carrying audio.
 - No daemon change, no Bead change.
 
-Temporary: `shell/sound/main.luau` is no longer reachable from the product. It stays only as the QML-paired fixture for right/left edge-attached panels (`placement_pixels_tests`, `contour.rs`, route smoke, hover lifecycle). Delete it, its i18n ids and the `sound`/`sound-left` placement cases when those tests move to a product attached panel. Expiry: 2026-11-27.
+Done 2026-12-23 (HOVER-S2): `shell/sound/main.luau`, `sound/core.luau` and their i18n ids are deleted. The `sound`/`sound-left` placement cases stay in `placement-qt.json` as QML geometry fixtures, checked at their recorded size without rendering a view.
 
 ## Gaps and requests
 

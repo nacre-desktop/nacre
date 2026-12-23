@@ -1409,9 +1409,7 @@ impl Runtime {
             // availability as the bar; keep these at the adapter edge.
             "launcher.apps",
             "bluetooth.devices",
-            "bluetooth.power_checked",
             "network.rows",
-            "network.wifi_enabled",
             "notifications.rows",
             "status.updates_checked",
             "status.updates_can_open",
@@ -3412,7 +3410,6 @@ impl Runtime {
                 "network.wifi_enabled".into(),
                 bead::core::Value::Bool(false),
             ),
-            ("network.wifi_busy".into(), bead::core::Value::Bool(false)),
             (
                 "network.wifi_message".into(),
                 bead::core::Value::Text(String::new()),
@@ -3488,18 +3485,6 @@ impl Runtime {
         runtime.session.stores = runtime.session.stores.reconcile(&BTreeMap::from([
             (
                 "bluetooth.power_visible".into(),
-                bead::core::Value::Bool(false),
-            ),
-            (
-                "bluetooth.power_checked".into(),
-                bead::core::Value::Bool(false),
-            ),
-            (
-                "bluetooth.power_enabled".into(),
-                bead::core::Value::Bool(false),
-            ),
-            (
-                "bluetooth.power_busy".into(),
                 bead::core::Value::Bool(false),
             ),
             (

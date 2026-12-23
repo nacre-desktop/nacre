@@ -245,8 +245,8 @@ return {
         ["widgets.drag.app_width"]=0,["widgets.drag.app_height"]=0,["widgets.drag.target_output_id"]="",
         ["widgets.app.open"]=false,["widgets.screen_width"]=0,["widgets.screen_height"]=0,
         ["widgets.screen_origin_x"]=0,["widgets.screen_origin_y"]=0,["widgets.screen_id"]="",["widgets.outputs"]={},
-        ["launcher.apps"]={},["dashboard.host"]={},["dashboard.host.uptime"]="",["bluetooth.devices"]={},["bluetooth.power_checked"]=false,
-        ["network.rows"]={},["network.wifi_enabled"]=false,["notifications.rows"]={},
+        ["launcher.apps"]={},["dashboard.host"]={},["dashboard.host.uptime"]="",["bluetooth.devices"]={},
+        ["network.rows"]={},["notifications.rows"]={},
         ["status.updates_checked"]="Never checked",["status.updates_can_open"]=false,["status.updates_can_refresh"]=false,
         ["session.enabled"]=false,["session.busy"]=false,["session.confirm"]="",["session.confirm_action"]="",
         ["session.message"]="",
@@ -334,7 +334,6 @@ return {
         ["notifications.dismiss"]=function(_) end,
         ["updates.open"]=function(_) end,
         ["services.audio"]=function(_) end,
-        ["bluetooth.toggle_power"]=function(_) end,
         ["view.open"]=function(_) end,
         -- The host routes the media widget's transport to the dashboard's own handling.
         ["dashboard.do"]=function(_) end,

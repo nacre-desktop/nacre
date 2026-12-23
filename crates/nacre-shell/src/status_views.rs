@@ -102,12 +102,10 @@ struct Held {
 }
 struct WifiControl {
     client: crate::nacre_source::Client,
-    pending: Option<(String, crate::nacre_source::CallTicket)>,
     link: Option<LinkOp>,
     /// `network.scan` in flight (B0086): the reply arrives when the scan has finished.
     scan: Option<crate::nacre_source::CallTicket>,
     link_message: Option<String>,
-    message: Option<String>,
     last_boot: Option<String>,
     checked: bool,
     /// Join/forget flow (N0042); the view itself lives in Luau, the flow stays at this edge.
@@ -160,10 +158,6 @@ struct LinkRow {
 }
 struct BluetoothControl {
     client: crate::nacre_source::Client,
-    pending: Option<(String, String, crate::nacre_source::CallTicket)>,
-    message: Option<String>,
-    last_boot: Option<String>,
-    checked: bool,
     /// Pairing started from the device list (N0055 edge in `pairing.rs`) and its last notice.
     flow: Option<pairing::Flow>,
     notice: Option<&'static str>,
@@ -232,11 +226,9 @@ impl Status {
             last_good: RefCell::new(None),
             wifi_control: Some(RefCell::new(WifiControl {
                 client,
-                pending: None,
                 link: None,
                 scan: None,
                 link_message: None,
-                message: None,
                 last_boot: None,
                 checked: false,
                 page: Page::List,
@@ -279,10 +271,6 @@ impl Status {
             wifi_control: None,
             bluetooth_control: Some(RefCell::new(BluetoothControl {
                 client,
-                pending: None,
-                message: None,
-                last_boot: None,
-                checked: false,
                 flow: None,
                 notice: None,
                 scan: None,
@@ -464,7 +452,7 @@ impl Status {
             return;
         };
         let mut control = control.borrow_mut();
-        if !candidate.fresh || control.pending.is_some() || control.link.is_some() {
+        if !candidate.fresh || control.link.is_some() {
             return;
         }
         let status = client.status();
@@ -792,7 +780,6 @@ impl Status {
                 .as_deref()
                 .is_some_and(|previous| previous != boot)
         {
-            control.message = None;
             control.link_message = None;
             control.scan = None;
             control.reset_flow();
@@ -803,33 +790,6 @@ impl Status {
         if !candidate.fresh {
             control.reset_flow();
         }
-        let current_identity = candidate.eligible_identity.as_deref();
-        if control.pending.as_ref().is_some_and(|(boot, _)| {
-            !candidate.link_connected || current_identity != Some(boot.as_str())
-        }) {
-            control.pending = None;
-        }
-        let terminal = control
-            .pending
-            .as_mut()
-            .and_then(|(_, ticket)| ticket.try_take());
-        if let Some(result) = terminal {
-            control.pending = None;
-            control.message = match result {
-                Ok(payload)
-                    if payload.as_object().is_some_and(|object| {
-                        object.len() == 1
-                            && object
-                                .get("changed")
-                                .and_then(serde_json::Value::as_bool)
-                                .is_some()
-                    }) =>
-                {
-                    None
-                }
-                _ => Some(tr("bead.panel.wifi-change-failed", &[])),
-            };
-        }
         let checked = candidate
             .state
             .as_ref()
@@ -838,7 +798,6 @@ impl Status {
         if candidate.fresh {
             control.checked = checked;
         }
-        let busy = control.pending.is_some();
         let authentication_error = candidate.state.as_ref().is_some_and(authentication_error);
         if candidate
             .topic_boot
@@ -973,7 +932,7 @@ impl Status {
                         "secured": row.secured,
                         "group": row.group,
                         "strength": row.strength,
-                        "enabled": allowed && !link_busy && !busy,
+                        "enabled": allowed && !link_busy,
                     })
                 })
                 .collect(),
@@ -996,20 +955,17 @@ impl Status {
         .to_owned();
         let message = if !candidate.eligible {
             tr("bead.panel.wifi-control-unavailable", &[])
-        } else if busy {
-            tr("bead.panel.wifi-changing", &[])
         } else if authentication_error {
             tr("bead.panel.network-auth-required", &[])
         } else {
-            control.message.clone().unwrap_or_default()
+            String::new()
         };
         base.extend([
             ("network.wifi_checked".into(), Value::Bool(control.checked)),
             (
                 "network.wifi_enabled".into(),
-                Value::Bool(candidate.eligible && !busy),
+                Value::Bool(candidate.eligible),
             ),
-            ("network.wifi_busy".into(), Value::Bool(busy)),
             ("network.wifi_message".into(), Value::Text(message)),
             (
                 "network.health_message".into(),
@@ -1085,80 +1041,16 @@ impl Status {
         let candidate = bluetooth_candidate(&snapshot, &client);
         let mut base = self.project_core_bluetooth_snapshot(&snapshot);
         let mut control = control_cell.borrow_mut();
-        if candidate.topic_boot.as_ref().is_some_and(|boot| {
-            control
-                .last_boot
-                .as_deref()
-                .is_some_and(|previous| previous != boot)
-        }) {
-            control.message = None;
-        }
-        if let Some(boot) = candidate.topic_boot.as_ref() {
-            control.last_boot = Some(boot.clone());
-        }
-        let same_target = candidate
-            .eligible_identity
-            .as_ref()
-            .is_some_and(|(boot, adapter)| {
-                control
-                    .pending
-                    .as_ref()
-                    .is_some_and(|(pending_boot, pending_adapter, _)| {
-                        boot == pending_boot && adapter == pending_adapter
-                    })
-            });
-        if control.pending.is_some() && (!candidate.link_connected || !same_target) {
-            control.pending = None;
-        }
-        let terminal = control
-            .pending
-            .as_mut()
-            .and_then(|(_, _, ticket)| ticket.try_take());
-        if let Some(result) = terminal {
-            control.pending = None;
-            control.message = match result {
-                Ok(payload)
-                    if payload.as_object().is_some_and(|object| {
-                        object.len() == 1
-                            && object
-                                .get("changed")
-                                .and_then(serde_json::Value::as_bool)
-                                .is_some()
-                    }) =>
-                {
-                    None
-                }
-                _ => Some(tr("bead.panel.bluetooth-power-failed", &[])),
-            };
-        }
-        if candidate.fresh {
-            control.checked = candidate
-                .adapter
-                .as_ref()
-                .is_some_and(|adapter| adapter.powered);
-        }
-        let busy = control.pending.is_some();
-        let message = if !candidate.eligible {
-            tr("bead.panel.bluetooth-power-unavailable", &[])
-        } else if busy {
-            tr("bead.panel.bluetooth-power-changing", &[])
+        let message = if candidate.eligible {
+            String::new()
         } else {
-            control.message.clone().unwrap_or_default()
+            tr("bead.panel.bluetooth-power-unavailable", &[])
         };
         base.extend([
             (
                 "bluetooth.power_visible".into(),
                 Value::Bool(candidate.fresh && candidate.adapter_id.is_some()),
             ),
-            (
-                "bluetooth.power_checked".into(),
-                Value::Bool(control.checked),
-            ),
-            (
-                "bluetooth.power_enabled".into(),
-                Value::Bool(candidate.eligible && !busy),
-            ),
-            ("bluetooth.power_busy".into(), Value::Bool(busy)),
             ("bluetooth.power_message".into(), Value::Text(message)),
         ]);
         base.extend(pairing::project(&mut control, &candidate));
@@ -1439,7 +1331,6 @@ fn updates_route(action: &str) -> Option<(&'static str, serde_json::Value)> {
 
 struct WifiCandidate {
     topic_boot: Option<String>,
-    eligible_identity: Option<String>,
     state: Option<NetworkState>,
     fresh: bool,
     link_connected: bool,
@@ -1448,11 +1339,9 @@ struct WifiCandidate {
 struct BluetoothCandidate {
     state: Option<BluetoothState>,
     topic_boot: Option<String>,
-    eligible_identity: Option<(String, String)>,
     adapter_id: Option<String>,
     adapter: Option<nacre_protocol::core_services::BluetoothAdapter>,
     fresh: bool,
-    link_connected: bool,
     eligible: bool,
 }
 fn wifi_candidate(
@@ -1478,7 +1367,6 @@ fn wifi_candidate(
     let eligible = fresh && method.is_some_and(|method| method.v == 1);
     WifiCandidate {
         topic_boot: Some(topic_boot),
-        eligible_identity: identity_matches.then(|| topic.epoch.clone()),
         state,
         fresh,
         link_connected: link.connected,
@@ -1519,16 +1407,10 @@ fn bluetooth_candidate(
         sole.map_or((None, None), |(id, adapter)| (Some(id), Some(adapter)));
     BluetoothCandidate {
         state,
-        topic_boot: Some(topic_boot.clone()),
-        eligible_identity: if identity_matches && eligible {
-            adapter_id.clone().map(|id| (topic_boot, id))
-        } else {
-            None
-        },
+        topic_boot: Some(topic_boot),
         adapter_id,
         adapter,
         fresh,
-        link_connected: link.connected,
         eligible,
     }
 }

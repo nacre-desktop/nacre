@@ -363,7 +363,7 @@ fn start(
     key: &str,
     wake: CallWake,
 ) {
-    if control.flow.is_some() || control.pending.is_some() {
+    if control.flow.is_some() {
         return;
     }
     let (Some(boot), Some(state), true) = (

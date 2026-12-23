@@ -46,7 +46,6 @@ impl Status {
         let Some(device) = wifi_device(state).filter(|_| {
             state.wireless_enabled
                 && control.scan.is_none()
-                && control.pending.is_none()
                 && control.link.is_none()
                 && advertised(&client, SCAN).is_some()
         }) else {
@@ -79,7 +78,6 @@ pub(super) fn project(
     }
     let scanning = control.scan.is_some();
     let enabled = !scanning
-        && control.pending.is_none()
         && control.link.is_none()
         && state.is_some_and(|state| state.wireless_enabled && wifi_device(state).is_some())
         && advertised(&control.client, SCAN).is_some();

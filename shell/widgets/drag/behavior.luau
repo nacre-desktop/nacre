@@ -44,8 +44,8 @@ return {stores={
     ["bead.desktop.bluetooth"]="bluetooth_disabled",["bead.desktop.tray"]={},
     ["bead.desktop.menu"]={},["bead.desktop.tray.tooltip"]="",
     ["bead.desktop.tray.tooltip.visible"]=false,
-        ["launcher.apps"]={},["dashboard.host"]={},["dashboard.host.uptime"]="",["bluetooth.devices"]={},["bluetooth.power_checked"]=false,
-    ["network.rows"]={},["network.wifi_enabled"]=false,["notifications.rows"]={},
+        ["launcher.apps"]={},["dashboard.host"]={},["dashboard.host.uptime"]="",["bluetooth.devices"]={},
+    ["network.rows"]={},["notifications.rows"]={},
     ["status.updates_checked"]="Never checked",["status.updates_can_open"]=false,["status.updates_can_refresh"]=false,
     ["session.enabled"]=false,["session.busy"]=false,["session.confirm"]="",["session.confirm_action"]="",["session.message"]="",
     -- W0 data widgets (crate::widgets::DATA_STORES; the editor and app behaviors declare the same).

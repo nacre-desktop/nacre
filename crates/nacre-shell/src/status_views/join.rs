@@ -224,7 +224,7 @@ impl Status {
     /// [`SECRET_STORE`] afterwards whatever the outcome.
     pub fn network_join(&self, stores: &Stores, wake: CallWake) {
         self.flow(|control, client, boot, state| {
-            if control.pending.is_some() || control.link.is_some() {
+            if control.link.is_some() {
                 return;
             }
             let Some(timeout) = advertised(client, "network.connect") else {
@@ -312,7 +312,7 @@ impl Status {
     /// for `CONFIRM_TIMEOUT`; only the second call for the same row sends `network.forget`.
     pub fn network_forget(&self, key: &str, confirm: bool, wake: CallWake) {
         self.flow(|control, client, boot, state| {
-            if control.link.is_some() || control.pending.is_some() {
+            if control.link.is_some() {
                 return;
             }
             let Some(timeout) = advertised(client, "network.forget") else {

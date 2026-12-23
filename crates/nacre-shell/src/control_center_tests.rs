@@ -5470,7 +5470,6 @@ fn network_join_pages_have_goldens_at_both_scales() -> bead_test::Result<()> {
 fn bluetooth_pairing_pages_have_goldens_at_both_scales() -> bead_test::Result<()> {
     let idle = [
         ("bluetooth.power_visible", Value::Bool(true)),
-        ("bluetooth.power_checked", Value::Bool(true)),
         ("bluetooth.power_message", Value::Text(String::new())),
         ("bluetooth.view", Value::Text("list".into())),
         ("bluetooth.devices", Value::list(Vec::new())),
@@ -5532,7 +5531,6 @@ fn bluetooth_pairing_pages_have_goldens_at_both_scales() -> bead_test::Result<()
         (
             "off",
             vec![
-                ("bluetooth.power_checked", Value::Bool(false)),
                 ("bluetooth.scan_enabled", Value::Bool(false)),
                 (
                     "bluetooth.empty_text",

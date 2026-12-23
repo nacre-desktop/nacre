@@ -199,11 +199,7 @@ pub(super) fn project(
             control.scan_owned = None;
         }
     }
-    let idle = candidate.fresh
-        && powered
-        && control.flow.is_none()
-        && control.pending.is_none()
-        && control.link.is_none();
+    let idle = candidate.fresh && powered && control.flow.is_none() && control.link.is_none();
     let rules = Rules {
         idle,
         can_pair: advertised(&control.client, "bluetooth.pair").is_some(),
@@ -287,7 +283,6 @@ impl Status {
             || adapter.discovering
             || control.scan.is_some()
             || control.flow.is_some()
-            || control.pending.is_some()
             || control.link.is_some()
             || advertised(&client, SET_DISCOVERY).is_none()
         {
@@ -313,7 +308,7 @@ impl Status {
         let client = control.borrow().client.clone();
         let candidate = super::bluetooth_candidate(&snapshot, &client);
         let mut control = control.borrow_mut();
-        if control.flow.is_some() || control.pending.is_some() || control.link.is_some() {
+        if control.flow.is_some() || control.link.is_some() {
             return;
         }
         let (Some(boot), Some(state), true) = (
