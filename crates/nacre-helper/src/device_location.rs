@@ -120,6 +120,10 @@ pub(crate) fn zone_links() -> String {
 /// A zone zone.tab lists keeps its name, even when tzdata links it to another zone with the same
 /// clock since 1970 (Europe/Oslo to Europe/Berlin).
 pub(crate) fn canonical_zone<'a>(zone_tab: &str, links: &'a str, zone: &'a str) -> &'a str {
+    // Without zone.tab a link cannot tell an alias from a listed zone: keep the name.
+    if zone_tab.is_empty() {
+        return zone;
+    }
     if zone_rows(zone_tab).any(|row| row.2 == zone) {
         return zone;
     }
@@ -357,5 +361,12 @@ mod tests {
         assert!(!same_zone(&tab, links, "Europe/Oslo", "Europe/Berlin"));
         assert_eq!(canonical_zone(&tab, links, "Etc/Unknown"), "Etc/Unknown");
         assert!(same_zone(&tab, "", "UTC", "UTC"));
+    }
+    #[test]
+    fn without_zone_tab_no_zone_takes_another_name() {
+        // An unreadable zone.tab must not turn Oslo into Berlin: the zones compare as named.
+        let links = "L Europe/Berlin Europe/Oslo\n";
+        assert_eq!(canonical_zone("", links, "Europe/Oslo"), "Europe/Oslo");
+        assert!(!same_zone("", links, "Europe/Oslo", "Europe/Berlin"));
     }
 }
