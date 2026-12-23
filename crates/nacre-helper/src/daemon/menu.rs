@@ -1189,6 +1189,7 @@ async fn run_inner(
             .snapshot_ref("capabilities")
             .unwrap_or(&Value::Null),
     );
+    hub_inputs(&mut engine.loaded.context, &hub.borrow());
     engine.prepare_queries().await?;
     hub.borrow_mut().publish("menu", engine.status())?;
     let pool = hub.borrow().providers.clone();
@@ -1507,12 +1508,17 @@ async fn run_inner(
                         let changed={let hub=hub.borrow();hub.snapshot_ref("compositor").map(|snapshot|compositor_inputs(&mut engine.loaded.context,snapshot))};
                         if let Some(changed)=changed {engine.prepare_queries().await?;if changed {hub.borrow_mut().publish_transition("menu",engine.status())?;}}
                     },
+                    Ok(super::hub::Notice::Changed{topic,..}) if MIRRORED.contains(&topic.as_str())=>{
+                        let changed={let hub=hub.borrow();hub.snapshot_ref(&topic).is_some_and(|data|topic_inputs(&mut engine.loaded.context,&topic,data))};
+                        if changed {engine.prepare_queries().await?;hub.borrow_mut().publish_transition("menu",engine.status())?;}
+                    },
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_))=>{
                         tracing::warn!("Launcher missed state updates; resynchronizing current inputs");
                         let capabilities_changed=capability_inputs(&mut engine.loaded.context,hub.borrow().snapshot_ref("capabilities").unwrap_or(&Value::Null));
                         let backend_changed={let hub=hub.borrow();hub.snapshot_ref("compositor").is_some_and(|snapshot|compositor_inputs(&mut engine.loaded.context,snapshot))};
+                        let mirrored_changed=hub_inputs(&mut engine.loaded.context,&hub.borrow());
                         engine.prepare_queries().await?;
-                        if capabilities_changed || backend_changed {hub.borrow_mut().publish_transition("menu",engine.status())?;}
+                        if capabilities_changed || backend_changed || mirrored_changed {hub.borrow_mut().publish_transition("menu",engine.status())?;}
                     },
                     Err(tokio::sync::broadcast::error::RecvError::Closed)=>return Err("Launcher state observer ended".into()),
                     _=>{},
@@ -1528,7 +1534,7 @@ async fn run_inner(
                 }).await? {
                     Ok(mut loaded)=>{
                         watches.add(loaded.directories.iter().cloned().chain(roots.iter().cloned()))?;
-                        loaded.context.snapshot=engine.loaded.context.snapshot.clone();loaded.context.library=engine.loaded.context.library.clone();loaded.context.workflows=engine.loaded.context.workflows.clone();loaded.context.compositor=engine.loaded.context.compositor.clone();loaded.context.palette_windows=engine.loaded.context.palette_windows.clone();
+                        loaded.context.snapshot=engine.loaded.context.snapshot.clone();loaded.context.library=engine.loaded.context.library.clone();loaded.context.workflows=engine.loaded.context.workflows.clone();loaded.context.compositor=engine.loaded.context.compositor.clone();loaded.context.palette_windows=engine.loaded.context.palette_windows.clone();hub_inputs(&mut loaded.context,&hub.borrow());
                         let changed = engine.loaded.fingerprint != loaded.fingerprint;
                         engine.replace(loaded)?;engine.prepare_queries().await?;hub.borrow_mut().publish("menu",engine.status())?;
                         if changed {
@@ -1582,6 +1588,7 @@ mod activation_tests {
     struct Fixture {
         _home: TempDir,
         paths: Paths,
+        hub: Shared,
         settings: Rc<Service>,
         menu: Requests,
         launches: mpsc::UnboundedReceiver<TestRequest>,
@@ -1656,6 +1663,7 @@ mod activation_tests {
         Fixture {
             _home: home,
             paths,
+            hub,
             settings,
             menu,
             launches,
@@ -2003,6 +2011,70 @@ mod activation_tests {
             })
             .await;
     }
+
+    async fn clip_names(menu: &Requests) -> Vec<Value> {
+        let result = menu
+            .call(
+                "menu.query",
+                json!({"query":"","mode":"apps","route":"actions.clipboard"}),
+            )
+            .await
+            .expect("clipboard page query failed");
+        array(&result["order"])
+            .iter()
+            .map(|id| result["items"][id.as_str().unwrap()]["name"].clone())
+            .collect()
+    }
+
+    async fn until(what: &str, done: impl Fn() -> bool) {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !done() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("{what}"));
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn hub_topics_reach_the_running_menu_and_survive_a_catalog_reload() {
+        LocalSet::new()
+            .run_until(async {
+                let fixture = fixture().await;
+                let hub = fixture.hub.clone();
+                let menu = |field: &str| hub.borrow().snapshot("menu").unwrap()[field].clone();
+                assert!(clip_names(&fixture.menu).await.is_empty());
+                let seq = hub.borrow().topic_seq("menu");
+                hub.borrow_mut()
+                    .publish(
+                        "clipboard",
+                        json!({"health":{"available":true,"stale":false},"entries":{
+                            "items":{"c7":{"kind":"text","preview":"pasted in the session","created_ms":1}},
+                            "order":["c7"]}}),
+                    )
+                    .unwrap();
+                // Open views query again when the menu topic moves.
+                until("menu topic did not move", || hub.borrow().topic_seq("menu") != seq).await;
+                assert_eq!(
+                    clip_names(&fixture.menu).await,
+                    [json!("pasted in the session")]
+                );
+
+                // A reload builds a new Context; the mirrored inputs come with it.
+                let rev = menu("catalog_rev");
+                fs::write(
+                    fixture._home.path().join("applications/second.desktop"),
+                    "[Desktop Entry]\nType=Application\nName=Second App\nExec=/bin/true\n",
+                )
+                .unwrap();
+                until("catalog was not reloaded", || menu("catalog_rev") != rev).await;
+                assert_eq!(
+                    clip_names(&fixture.menu).await,
+                    [json!("pasted in the session")]
+                );
+            })
+            .await;
+    }
 }
 
 fn preference_input(params: &Value) -> std::result::Result<(String, Value), Failure> {
@@ -2128,6 +2200,86 @@ fn capability_inputs(context: &mut Context, snapshot: &Value) -> bool {
                 context.snapshot["capabilities"] = json!({});
             }
             context.snapshot["capabilities"][name] = json!(enabled);
+        }
+    }
+    changed
+}
+/// Hub topics whose state launcher rows show: the clipboard page, shortcut keys and toggles.
+const MIRRORED: [&str; 5] = ["clipboard", "shortcuts", "audio", "network", "bluetooth"];
+fn ordered(entities: &Value) -> impl Iterator<Item = (&Value, &Value)> {
+    array(&entities["order"])
+        .iter()
+        .filter_map(move |id| Some((id, entities["items"].get(id.as_str()?)?)))
+}
+// Each topic becomes the Context input its rows read. The prepared search holds decorated
+// rows and clips, so it is dropped only when what they show changes (not on a volume step).
+fn topic_inputs(context: &mut Context, topic: &str, data: &Value) -> bool {
+    let healthy = data["health"]["available"] == true && data["health"]["stale"] != true;
+    let (field, next): (&mut Value, Value) = match topic {
+        // Newest first; the id is what `clipboard.copy` takes. Previews stay in this process
+        // and the local views it answers, as on the dashboard.
+        "clipboard" => (
+            &mut context.extras["clips"],
+            ordered(&data["entries"])
+                .map(|(id, clip)| json!({"id":id,"title":clip["preview"]}))
+                .collect(),
+        ),
+        "shortcuts" => (
+            &mut context.extras["keys"],
+            ordered(&data["items"])
+                .map(|(_, key)| key.clone())
+                .collect(),
+        ),
+        "audio" => {
+            // As the control centre reads it: the readback, else a ready node's own state.
+            let muted = |default: &str| {
+                let node = &data["nodes"]["items"][data[default].as_str().unwrap_or_default()];
+                let own = node["muted"].as_bool().filter(|_| node["ready"] == true);
+                node["readback"]["muted"]
+                    .as_bool()
+                    .or(own)
+                    .filter(|_| healthy)
+            };
+            let (output, input) = (muted("default_output"), muted("default_input"));
+            (
+                &mut context.audio,
+                json!({"available":output.is_some(),"muted":output,"micAvailable":input.is_some(),"micMuted":input}),
+            )
+        }
+        "network" => (
+            &mut context.network,
+            json!({
+                "wifiEnabled":data["wireless_enabled"].as_bool().filter(|_| healthy),
+                "wifiAvailable":healthy && ordered(&data["devices"]).any(|(_, device)| device["kind"] == "wifi"),
+            }),
+        ),
+        "bluetooth" => {
+            let powered: Vec<_> = ordered(&data["adapters"])
+                .map(|(_, adapter)| adapter["powered"] == true)
+                .collect();
+            // The control centre's toggle powers the sole adapter.
+            (
+                &mut context.bluetooth,
+                json!({
+                    "available":healthy && powered.len() == 1,
+                    "powered":(healthy && !powered.is_empty()).then(|| powered.contains(&true)),
+                }),
+            )
+        }
+        _ => return false,
+    };
+    if *field == next {
+        return false;
+    }
+    *field = next;
+    context.inputs_changed();
+    true
+}
+fn hub_inputs(context: &mut Context, hub: &super::hub::Hub) -> bool {
+    let mut changed = false;
+    for topic in MIRRORED {
+        if let Some(data) = hub.snapshot_ref(topic) {
+            changed |= topic_inputs(context, topic, data);
         }
     }
     changed
@@ -3127,6 +3279,180 @@ mod tests {
             state.loaded.context.snapshot["capabilities"]["brain"],
             false
         );
+        Ok(())
+    }
+
+    /// Fake hub topics in the publishers' shapes: each parses as its protocol type.
+    fn topics() -> Result<[(&'static str, Value); 5]> {
+        use nacre_protocol::{
+            core_services::{AudioState, BluetoothState, NetworkState},
+            dashboard_extras::ClipboardState,
+            settings_asks::ShortcutsState,
+        };
+        let ok = json!({"available":true,"stale":false});
+        let none = json!({"items":{},"order":[]});
+        let topics = [
+            (
+                "clipboard",
+                json!({"health":ok,"entries":{"items":{
+                "c12":{"kind":"text","preview":"newest pasted fixture","created_ms":2000},
+                "c3":{"kind":"image","preview":"[[ binary data 2 KiB png 8x8 ]]","created_ms":1000}},
+                "order":["c12","c3"]}}),
+            ),
+            (
+                "shortcuts",
+                json!({"health":ok,"items":{"items":{
+                "k0":{"key":"SUPER+V","description":"Clipboard history","menu":"actions.clipboard"},
+                "k1":{"key":"SUPER+SPACE","description":"Launcher"}},"order":["k0","k1"]}}),
+            ),
+            (
+                "audio",
+                json!({"health":ok,"default_output":"out","default_input":"in","nodes":{"items":{
+                "out":{"name":"Speakers","kind":"output","volume":0.5,"muted":true,"ready":true},
+                "in":{"name":"Microphone","kind":"input","volume":0.5,"muted":true,"ready":false,"readback":{"muted":false}}},
+                "order":["out","in"]}}),
+            ),
+            (
+                "network",
+                json!({"health":ok,"wireless_enabled":true,"devices":{"items":{
+                "wlan0":{"name":"wlan0","kind":"wifi","connected":true}},"order":["wlan0"]},
+                "access_points":none,"connections":none}),
+            ),
+            (
+                "bluetooth",
+                json!({"health":ok,"adapters":{"items":{
+                "hci0":{"name":"hci0","powered":false,"discovering":false}},"order":["hci0"]},"devices":none}),
+            ),
+        ];
+        serde_json::from_value::<ClipboardState>(topics[0].1.clone())?;
+        serde_json::from_value::<ShortcutsState>(topics[1].1.clone())?;
+        serde_json::from_value::<AudioState>(topics[2].1.clone())?;
+        serde_json::from_value::<NetworkState>(topics[3].1.clone())?;
+        serde_json::from_value::<BluetoothState>(topics[4].1.clone())?;
+        Ok(topics)
+    }
+    fn page(state: &mut Engine, route: &str) -> Result<Vec<Value>> {
+        let result = state.query(serde_json::from_value(
+            json!({"query":"","mode":"apps","route":route}),
+        )?)?;
+        Ok(array(&result["order"])
+            .iter()
+            .map(|id| result["items"][id.as_str().unwrap_or_default()].clone())
+            .collect())
+    }
+    fn field<'a>(rows: &'a [Value], name: &str) -> Vec<&'a Value> {
+        rows.iter().map(|row| &row[name]).collect()
+    }
+
+    #[test]
+    fn hub_topics_fill_the_clipboard_and_shortcut_pages_and_the_toggle_rows() -> Result<()> {
+        let mut state = engine()?;
+        for (topic, data) in topics()? {
+            assert!(
+                topic_inputs(&mut state.loaded.context, topic, &data),
+                "{topic} was not mirrored"
+            );
+        }
+        let clips = page(&mut state, "actions.clipboard")?;
+        assert_eq!(
+            field(&clips, "name"),
+            ["newest pasted fixture", "[[ binary data 2 KiB png 8x8 ]]"]
+        );
+        // Copying hands `clipboard.copy` the topic's own entry id.
+        let result = state.query(serde_json::from_value(
+            json!({"query":"","mode":"apps","route":"actions.clipboard"}),
+        )?)?;
+        let id = result["order"][0].as_str().ok_or("no clip row")?;
+        let activated = state.activate(serde_json::from_value(json!({
+            "id":id,"activation":result["items"][id]["activation"],"catalog_rev":state.rev}))?)?;
+        assert_eq!(activated["uiRow"]["operation"], "copy-clip");
+        assert_eq!(activated["uiRow"]["value"], "c12");
+
+        let keys = page(&mut state, "learn.shortcuts")?;
+        assert_eq!(field(&keys, "name"), ["Clipboard history", "Launcher"]);
+        assert_eq!(field(&keys, "description"), ["SUPER+V", "SUPER+SPACE"]);
+        let context = &state.loaded.context;
+        let row = |id| context.node(id).ok_or("missing launcher row");
+        assert_eq!(row("actions.clipboard")?["shortcut"], "SUPER+V");
+        for (id, checked) in [
+            ("actions.controls.mute", true),
+            ("actions.controls.mic-mute", false),
+            ("actions.controls.wifi", true),
+            ("actions.controls.bluetooth", false),
+        ] {
+            let row = row(id)?;
+            assert_eq!(
+                (&row["disabled"], &row["checked"]),
+                (&json!(false), &json!(checked)),
+                "{id}"
+            );
+        }
+        assert_eq!(row("actions.controls.mute")?["status"], "On");
+        assert_eq!(row("actions.controls.bluetooth")?["status"], "Off");
+        Ok(())
+    }
+
+    #[test]
+    fn mirrored_topics_drop_prepared_search_only_for_shown_changes_and_read_health() -> Result<()> {
+        let mut state = engine()?;
+        let mut topics = topics()?;
+        for (topic, data) in &topics {
+            topic_inputs(&mut state.loaded.context, topic, data);
+        }
+        state.loaded.context.prepare_queries()?;
+        // No row shows the volume: the prepared candidates stay.
+        topics[2].1["nodes"]["items"]["out"]["volume"] = json!(0.8);
+        assert!(!topic_inputs(
+            &mut state.loaded.context,
+            "audio",
+            &topics[2].1
+        ));
+        assert!(state.loaded.context.queries_prepared());
+        // A new copy is shown, and global search finds it at once.
+        let clipboard = &mut topics[0].1["entries"];
+        clipboard["items"]["c13"] =
+            json!({"kind":"text","preview":"freshly copied words","created_ms":3000});
+        clipboard["order"] = json!(["c13", "c12", "c3"]);
+        assert!(topic_inputs(
+            &mut state.loaded.context,
+            "clipboard",
+            &topics[0].1
+        ));
+        assert!(!state.loaded.context.queries_prepared());
+        let result = state.query(serde_json::from_value(
+            json!({"query":"freshly copied","mode":"apps"}),
+        )?)?;
+        assert!(result["items"]
+            .as_object()
+            .ok_or("no items")?
+            .values()
+            .any(|row| row["name"] == "freshly copied words"));
+
+        // A source that is down or stale, or has no adapter, is unavailable rather than off.
+        let down = json!({"available":false,"stale":false});
+        let stale = json!({"available":true,"stale":true});
+        topics[2].1["health"] = down;
+        topics[3].1["devices"] = json!({"items":{
+            "eth0":{"name":"eth0","kind":"ethernet","connected":true}},"order":["eth0"]});
+        topics[4].1["health"] = stale;
+        for (topic, data) in &topics[2..] {
+            assert!(
+                topic_inputs(&mut state.loaded.context, topic, data),
+                "{topic}"
+            );
+        }
+        let context = &state.loaded.context;
+        let row = |id| context.node(id).ok_or("missing launcher row");
+        for id in [
+            "actions.controls.mute",
+            "actions.controls.mic-mute",
+            "actions.controls.wifi",
+            "actions.controls.bluetooth",
+        ] {
+            assert_eq!(row(id)?["disabled"], true, "{id}");
+        }
+        assert_eq!(row("actions.controls.mute")?["status"], "");
+        assert_eq!(row("actions.controls.wifi")?["reason"], "No Wi-Fi adapter");
         Ok(())
     }
 }
