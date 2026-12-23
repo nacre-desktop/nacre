@@ -451,29 +451,64 @@ fn a_deep_link_to_a_row_highlights_it_and_dock_names_the_section() {
     }
 }
 
+/// NCV2: Dock asks the shell off the UI thread. A call the shell does not answer (no host here) never runs the
+/// action's wake, which is what closes the window; the next projection carries the error line instead.
+#[test]
+fn a_failed_dock_keeps_the_window_and_says_so() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    crate::i18n::init();
+    let (settings, _) = fixture(json!({}));
+    let (sent, woken) = std::sync::mpsc::channel();
+    settings.subscribe(Arc::new(move || {
+        let _ = sent.send(());
+    }));
+    let closed = Arc::new(AtomicBool::new(false));
+    let close = closed.clone();
+    settings.act(
+        "dock",
+        "",
+        Arc::new(move || close.store(true, Ordering::Relaxed)),
+    );
+    woken
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("the failure wakes the window");
+    assert!(!closed.load(Ordering::Relaxed));
+    let model = settings.project(&stores("bluetooth", ""));
+    assert_eq!(
+        model["settings.message"],
+        Value::Text("Settings cannot be changed right now.".into())
+    );
+}
+
 /// NCV2: the header ends with the Dock button, inside the window, and it sends `dock`.
 #[test]
 fn the_header_ends_with_a_dock_button() {
-    let h = harness(
-        BTreeMap::from([
-            ("settings.items".into(), Value::list(Vec::new())),
-            ("settings.title".into(), Value::Text("Bluetooth".into())),
-            ("settings.description".into(), Value::Text("".into())),
-            ("settings.searching".into(), Value::Bool(false)),
-        ]),
-        960,
-        640,
-        1.,
-    );
-    let nodes = h.session.view_nodes();
-    let dock = nodes
-        .iter()
-        .find(|node| node.id.ends_with("header.dock"))
-        .expect("the Dock button");
-    assert_eq!(dock.action.as_deref(), Some("settings.do"));
-    assert_eq!(dock.action_arg, Some(Value::Text("dock".into())));
-    let rect = bead::ui::rect(&dock.draw);
-    assert!(rect.x > 480. && rect.x + rect.w <= 960., "{rect:?}");
+    for width in [960, 544] {
+        let h = harness(
+            BTreeMap::from([
+                ("settings.items".into(), Value::list(Vec::new())),
+                ("settings.title".into(), Value::Text("Bluetooth".into())),
+                ("settings.description".into(), Value::Text("".into())),
+                ("settings.searching".into(), Value::Bool(false)),
+            ]),
+            width,
+            640,
+            1.,
+        );
+        let nodes = h.session.view_nodes();
+        let dock = nodes
+            .iter()
+            .find(|node| node.id.ends_with("header.dock"))
+            .expect("the Dock button");
+        assert_eq!(dock.action.as_deref(), Some("settings.do"));
+        assert_eq!(dock.action_arg, Some(Value::Text("dock".into())));
+        let rect = bead::ui::rect(&dock.draw);
+        let width = width as f32;
+        assert!(
+            rect.x > width / 2. && rect.x + rect.w <= width,
+            "{width}: {rect:?}"
+        );
+    }
 }
 
 /// F8: a store whose file has an error says which file and line, instead of only dimming the page.

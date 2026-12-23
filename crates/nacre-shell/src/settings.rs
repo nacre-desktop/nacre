@@ -759,6 +759,8 @@ pub struct Settings {
     caps: RefCell<Option<Json>>,
     /// One bounded catalogue thumbnail, retained only while its preview row is visible.
     wallpaper_image: RefCell<Option<(std::path::PathBuf, Arc<[u8]>)>>,
+    /// NCV2: the Dock call to the shell failed; the next projection says so.
+    dock_failed: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Settings {
@@ -772,6 +774,7 @@ impl Settings {
             state: Default::default(),
             caps: Default::default(),
             wallpaper_image: Default::default(),
+            dock_failed: Default::default(),
         })
     }
 
@@ -2035,6 +2038,12 @@ impl Settings {
         // Which topics the page reads decides the leases; rows are built after they open. The
         // capability flags stay followed.
         self.refresh_caps();
+        if self
+            .dock_failed
+            .swap(false, std::sync::atomic::Ordering::Relaxed)
+        {
+            self.say("bead.settings.unavailable-now");
+        }
         // A deep link to a row (`nacre settings page#row`, the control centre's search) highlights it, as a
         // search result opened here does; the projected `settings.page` is the bare page again.
         // The one place a row is opened from outside: Bead's `bead.reveal` (B0568) can scroll to it from here.
@@ -2194,11 +2203,23 @@ impl Settings {
         let (op, payload) = arg.split_once(':').unwrap_or((arg, ""));
         self.state.borrow_mut().found.clear();
         match op {
-            // NCV2, the header's Dock button: the control centre opens on this page's section; the host closes
-            // the window (`reload.rs`).
+            // NCV2, the header's Dock button: the control centre opens on this page's section. Only then is
+            // `wake` called, which for this action closes the window (`reload.rs`); a failed call leaves the
+            // window open with the error line.
             "dock" => {
                 let section = dock_section(&self.state.borrow().page);
-                crate::app::command_with("controls", &[section]);
+                let (failed, retry) = (self.dock_failed.clone(), self.wake.borrow().clone());
+                // Off the UI thread: the shell may take its whole 800 ms to answer.
+                std::thread::spawn(move || {
+                    if crate::app::command_with("controls", &[section]) {
+                        wake();
+                    } else {
+                        failed.store(true, std::sync::atomic::Ordering::Relaxed);
+                        if let Some(retry) = retry {
+                            retry();
+                        }
+                    }
+                });
                 return none;
             }
             "do" if payload == "net-join-hidden" => return self.join_hidden(edit_text, wake),

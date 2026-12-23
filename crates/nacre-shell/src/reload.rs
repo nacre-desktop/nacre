@@ -8744,8 +8744,14 @@ impl SceneSource for Runtime {
                 .wakeup
                 .clone()
                 .ok_or("settings completion event channel unavailable")?;
+            // NCV2: Dock's completion (the shell opened the control centre) retires the window, as Welcome's does.
+            let dock = arg == "dock";
             let wake: crate::nacre_source::CallWake = std::sync::Arc::new(move || {
-                wakeup(UiEvent::Model(BTreeMap::new()));
+                wakeup(if dock {
+                    UiEvent::CompanionVisibility(false)
+                } else {
+                    UiEvent::Model(BTreeMap::new())
+                });
             });
             let edit = match self.session.stores.get("settings.edit.text") {
                 Some(bead::core::Value::Text(t)) => t.clone(),
@@ -8770,12 +8776,6 @@ impl SceneSource for Runtime {
                 .split_once(':')
                 .is_some_and(|(row, _)| row.parse::<usize>().is_ok());
             let mut changes = settings.act(arg, &edit, wake);
-            // NCV2: Dock asked the shell for the control centre; the window retires itself, as Welcome's does.
-            if arg == "dock"
-                && let Some(wakeup) = &self.wakeup
-            {
-                wakeup(UiEvent::CompanionVisibility(false));
-            }
             if from_field || cell {
                 let focused = if cell { id.clone() } else { String::new() };
                 changes.insert("bead.focused".into(), bead::core::Value::Text(focused));
