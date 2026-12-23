@@ -4430,6 +4430,16 @@ async fn the_settings_tab_and_the_detach_tool_hand_over_to_settings() -> bead_te
             .iter()
             .any(|node| node.id.ends_with(suffix))
     };
+    // What a control hands over: its `cc.do` argument names the route and the Settings page.
+    let hands_over = |centre: &crate::reload::Runtime, suffix: &str| {
+        let nodes = centre.session.view_nodes();
+        let node = nodes
+            .iter()
+            .find(|node| node.id.ends_with(suffix))
+            .unwrap_or_else(|| panic!("no {suffix}"));
+        assert_eq!(node.action.as_deref(), Some("cc.do"), "{suffix}");
+        node.action_arg.clone()
+    };
     for height in [1200, 760] {
         centre.viewport(1920, height);
         open(&mut centre)?;
@@ -4464,7 +4474,12 @@ async fn the_settings_tab_and_the_detach_tool_hand_over_to_settings() -> bead_te
     centre.commit();
     let found = row_count(centre.session.view_nodes());
     assert!((1..20).contains(&found), "{found} results");
-    assert!(has(&centre, "settings-rows.r1"));
+    assert_eq!(
+        hands_over(&centre, "settings-rows.r1"),
+        Some(Value::Text(
+            "open:settings:power#power.profiles.enabled".into()
+        ))
+    );
     centre.stage(UiEvent::Command {
         command: "enter".into(),
         shift: false,
@@ -4495,16 +4510,39 @@ async fn the_settings_tab_and_the_detach_tool_hand_over_to_settings() -> bead_te
     centre.commit();
     assert_eq!(row_count(centre.session.view_nodes()), 20);
     // A row hands over: the panel closes (the route itself is unconfigured in unit tests).
+    assert_eq!(
+        hands_over(&centre, "settings-rows.r2"),
+        Some(Value::Text("open:settings:wallpaper".into()))
+    );
     click_node(&mut centre, "settings-rows.r2")?;
     assert!(!is_open(&centre), "a row handed over and closed the panel");
     // A section's header has the Detach tool; the overview's header-less pages have none.
     open(&mut centre)?;
     assert!(!has(&centre, "header.detach"));
-    centre.stage(UiEvent::Model(BTreeMap::from([
-        ("cc.page".into(), Value::Text("detail".into())),
-        ("cc.detail".into(), Value::Text("bluetooth".into())),
-    ])))?;
-    centre.commit();
+    // Every mapped section names its own Settings page; Bluetooth is last and is the one clicked.
+    for (section, page) in [
+        ("network", "network"),
+        ("vpn", "network"),
+        ("battery", "power"),
+        ("audio", "sound"),
+        ("calendar", "date-time-language"),
+        ("notifications", "notifications"),
+        ("dnd", "notifications"),
+        ("updates", "system"),
+        ("session", "power"),
+        ("bluetooth", "bluetooth"),
+    ] {
+        centre.stage(UiEvent::Model(BTreeMap::from([
+            ("cc.page".into(), Value::Text("detail".into())),
+            ("cc.detail".into(), Value::Text(section.into())),
+        ])))?;
+        centre.commit();
+        assert_eq!(
+            hands_over(&centre, "header.detach"),
+            Some(Value::Text(format!("open:settings:{page}"))),
+            "{section}"
+        );
+    }
     let nodes = centre.session.view_nodes();
     let detach = nodes
         .iter()
