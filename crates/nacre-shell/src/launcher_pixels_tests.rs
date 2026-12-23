@@ -1776,8 +1776,8 @@ fn result_rows_show_their_shortcut_key_beside_the_favorite() -> Result<()> {
     for scale in [1., 1.5] {
         let mut h = harness_at_scale("a", 0., scale)?;
         let keys = [
-            ("keyed", "SUPER+V"),
-            ("long", "SUPER+SHIFT+SPACE"),
+            ("keyed", "Super+V"),
+            ("long", "Super+Shift+Space"),
             ("plain", ""),
         ];
         let rows = keys
