@@ -2,10 +2,13 @@ use nacre_menu::{config, context::Context, Result};
 use serde_json::{json, Value};
 
 fn context() -> Result<Context> {
+    custom("")
+}
+fn custom(user: &str) -> Result<Context> {
     Context::new(
         config::merge(
             include_str!("../../../nacre/shell-tools/launcher-menu.json"),
-            "",
+            user,
         )?,
         serde_json::from_str(include_str!("../data/defaults.json"))?,
         "en-US",
@@ -232,5 +235,50 @@ fn a_searched_page_never_shows_old_rows() -> Result<()> {
     c.library["themes"] = json!([{"id":"sea","name":"Pink sand"}]);
     c.inputs_changed();
     assert_eq!(first(&c, "software.themes", "pin")?, "Pink sand");
+    Ok(())
+}
+
+/// SH-1203-14: Wallpapers and Media and audio lost their providers but still list their own rows.
+#[test]
+fn wallpapers_and_media_pages_still_list_their_static_rows() -> Result<()> {
+    let c = context()?;
+    for (route, expected) in [
+        ("style.wallpapers", vec!["style.wallpapers.next"]),
+        (
+            "actions.media",
+            vec![
+                "actions.media.next",
+                "actions.media.play-pause",
+                "actions.media.previous",
+            ],
+        ),
+    ] {
+        let rows = c.content(route, "", "all", "all")?;
+        let mut listed = ids(&rows);
+        listed.sort_unstable();
+        assert_eq!(listed, expected, "{route}");
+    }
+    Ok(())
+}
+
+/// SH-1203-14: user menus may still name a retired provider; the page opens empty and a favourite
+/// under it keeps Home working.
+#[test]
+fn a_user_group_with_a_retired_provider_opens_empty() -> Result<()> {
+    for provider in ["wifi", "bluetooth", "audio", "wallpapers", "accents"] {
+        let user = json!({"version":1,"entries":[{"id":"setup.mine","kind":"group","label":"Mine","provider":provider}]});
+        let mut c = custom(&user.to_string())?;
+        assert!(
+            c.rows().iter().any(|row| row["id"] == "setup.mine"),
+            "{provider}"
+        );
+        assert!(
+            c.content("setup.mine", "", "all", "all")?.is_empty(),
+            "{provider}"
+        );
+        c.preferences["favorites"] = json!(["nacre-menu:setup.mine.gone"]);
+        c.favorites()?;
+        c.content("home", "", "all", "all")?;
+    }
     Ok(())
 }

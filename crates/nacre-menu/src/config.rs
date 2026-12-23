@@ -56,6 +56,13 @@ const PROVIDERS: &[&str] = &[
     "system-hardware",
     "system-speed",
 ];
+/// SH-1203-14: pages gone from the catalog. A user row at or under one is skipped instead of
+/// rejecting the whole extension.
+const RETIRED: &[&str] = &[
+    "style.accents",
+    "setup.wifi-networks",
+    "setup.bluetooth-devices",
+];
 const FIELDS: &[&str] = &[
     "labelId",
     "descriptionId",
@@ -336,6 +343,12 @@ pub fn merge_with(
             let mut seen = BTreeSet::new();
             for row in array(&extension["entries"]) {
                 let id = text::field(row, "id");
+                if RETIRED
+                    .iter()
+                    .any(|r| id == *r || id.starts_with(&format!("{r}.")))
+                {
+                    continue;
+                }
                 validate(row, positions.contains_key(&id), tr)?;
                 if !seen.insert(id.clone()) {
                     return Err(message(

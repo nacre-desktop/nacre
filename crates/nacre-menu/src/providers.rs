@@ -94,6 +94,8 @@ impl Context {
             "system-setup" => self.system_rows("setup"),
             "health-fixits" => self.system_rows("health"),
             "tui-apps" => self.tui_rows(),
+            // SH-1203-14: retired sources that user menus may still name.
+            "wifi" | "bluetooth" | "audio" | "wallpapers" | "accents" => Vec::new(),
             _ => return Err(format!("Unknown provider {kind}").into()),
         })
     }
