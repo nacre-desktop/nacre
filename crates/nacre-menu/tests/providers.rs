@@ -234,6 +234,13 @@ fn frozen_content_composition_ranking_and_source_gates_match() -> Result<()> {
                 continue;
             }
             let mut expected = current_content_reference(&c, &case["result"]);
+            // Clips now list only on their own page; the reference searched them everywhere.
+            if route != "actions.clipboard" && !query.is_empty() {
+                expected
+                    .as_array_mut()
+                    .unwrap()
+                    .retain(|row| row["operation"] != "copy-clip");
+            }
             // A page's own matches now come first; the reference ranked them among everything.
             if route == "software.packages" && scope["kind"] == "all" {
                 expected.as_array_mut().unwrap().sort_by_key(|row| {

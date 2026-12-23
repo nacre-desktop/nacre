@@ -3332,8 +3332,11 @@ mod tests {
         Ok(topics)
     }
     fn page(state: &mut Engine, route: &str) -> Result<Vec<Value>> {
+        search(state, route, "")
+    }
+    fn search(state: &mut Engine, route: &str, query: &str) -> Result<Vec<Value>> {
         let result = state.query(serde_json::from_value(
-            json!({"query":"","mode":"apps","route":route}),
+            json!({"query":query,"mode":"apps","route":route}),
         )?)?;
         Ok(array(&result["order"])
             .iter()
@@ -3408,7 +3411,8 @@ mod tests {
             &topics[2].1
         ));
         assert!(state.loaded.context.queries_prepared());
-        // A new copy is shown, and global search finds it at once.
+        // A new copy is listed at once on the clipboard page, and only there: what was copied (a
+        // password, a token) never shows while someone types in the main search.
         let clipboard = &mut topics[0].1["entries"];
         clipboard["items"]["c13"] =
             json!({"kind":"text","preview":"freshly copied words","created_ms":3000});
@@ -3419,14 +3423,18 @@ mod tests {
             &topics[0].1
         ));
         assert!(!state.loaded.context.queries_prepared());
-        let result = state.query(serde_json::from_value(
-            json!({"query":"freshly copied","mode":"apps"}),
-        )?)?;
-        assert!(result["items"]
-            .as_object()
-            .ok_or("no items")?
-            .values()
-            .any(|row| row["name"] == "freshly copied words"));
+        let copied = |rows: &[Value]| rows.iter().any(|row| row["name"] == "freshly copied words");
+        assert!(!copied(&search(&mut state, "home", "freshly copied")?));
+        assert!(!copied(&search(&mut state, "apps", "freshly copied")?));
+        assert_eq!(
+            page(&mut state, "actions.clipboard")?[0]["name"],
+            "freshly copied words"
+        );
+        assert!(copied(&search(
+            &mut state,
+            "actions.clipboard",
+            "freshly copied"
+        )?));
 
         // A source that is down or stale, or has no adapter, is unavailable rather than off.
         let down = json!({"available":false,"stale":false});

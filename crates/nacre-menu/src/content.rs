@@ -233,13 +233,14 @@ impl Context {
             .filter(|r| r["category"] == "ai" && yes(&r["checked"]) && !yes(&r["desktopId"]))
             .collect()
     }
+    /// Clips are left out: they list only on their own page, so what was copied (a password, a
+    /// token) never shows while someone types in the main search.
     pub(crate) fn global_prefix(&self) -> Result<Vec<Value>> {
         let actions = yes(&self.source_options["actions"]);
         let mut rows = self.apps();
         rows.extend(self.all_static().into_iter().filter(|r| {
             actions || r["kind"] == "group" || text::field(r, "id").starts_with("software.")
         }));
-        rows.extend(self.provider("actions.clipboard", "")?);
         Ok(rows)
     }
     pub(crate) fn global_suffix(&self) -> Result<Vec<Value>> {
