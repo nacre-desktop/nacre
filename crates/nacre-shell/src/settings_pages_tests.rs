@@ -2788,7 +2788,7 @@ fn drawn_texts(h: &mut bead_test::Harness) -> Vec<(String, bead::render::Rect, S
 
 /// Help lines wrap to their full length at every window width (the minimum, the preferred minimum and the
 /// owner's 941 px): each is drawn whole, in boxes that each hold their line, so the renderer never wraps one
-/// into a row nobody reserved and drops the rest.
+/// into a row nobody reserved and drops the rest. Their rows grow to hold them: no line lies over other text.
 #[test]
 fn help_lines_wrap_to_their_full_length_at_every_width() {
     use super::settings_tests::harness;
@@ -2814,7 +2814,7 @@ fn help_lines_wrap_to_their_full_length_at_every_width() {
                     for (end, (text, ..)) in texts.iter().enumerate().skip(start) {
                         rest = rest.strip_prefix(text.as_str())?;
                         if rest.is_empty() {
-                            return Some(&texts[start..=end]);
+                            return Some(start..=end);
                         }
                         rest = rest.strip_prefix(' ').unwrap_or(rest);
                     }
@@ -2823,7 +2823,7 @@ fn help_lines_wrap_to_their_full_length_at_every_width() {
                     cut.push(format!("{page} at {width} px: {line:?} is not drawn whole"));
                     continue;
                 };
-                for (text, rect, family, size) in drawn {
+                for (text, rect, family, size) in &texts[drawn.clone()] {
                     let need = bead::render::text_width(h.scene(), text, family, *size).unwrap();
                     if need > rect.w + 0.5 {
                         cut.push(format!(
@@ -2831,11 +2831,71 @@ fn help_lines_wrap_to_their_full_length_at_every_width() {
                             rect.w
                         ));
                     }
+                    // A row that kept its height would let its lines run into the row under it.
+                    let over = |other: &bead::render::Rect| {
+                        rect.x < other.x + other.w - 0.5
+                            && other.x < rect.x + rect.w - 0.5
+                            && rect.y < other.y + other.h - 0.5
+                            && other.y < rect.y + rect.h - 0.5
+                    };
+                    for (index, (other, other_rect, ..)) in texts.iter().enumerate() {
+                        if !drawn.contains(&index) && !other.is_empty() && over(other_rect) {
+                            cut.push(format!(
+                                "{page} at {width} px: {text:?} lies over {other:?}"
+                            ));
+                        }
+                    }
                 }
             }
         }
     }
     assert!(cut.is_empty(), "{}", cut.join("\n"));
+}
+
+/// Measured lines without `max_lines` (Settings help) take at least one glyph a line, so a box no glyph fits
+/// still ends: the text is drawn whole, a glyph a line, instead of looping until the markup budget stops it.
+#[test]
+fn text_lines_take_a_glyph_a_line_when_none_fits() {
+    let dir = std::env::temp_dir().join(format!("nacre-text-lines-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(
+        root().join("ui/components/text-lines.luau"),
+        dir.join("text-lines.luau"),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("behavior.luau"),
+        "return {stores={},actions={},computed={}}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("main.luau"),
+        r#"local ui=require("bead.ui")
+local Lines=require("./text-lines")
+return ui.Column{id="root",width="100%",height="100%",
+    Lines{id="lines",text="Wrap me",width=1,line_height=16,font_size=13,color="onSurface"}}
+"#,
+    )
+    .unwrap();
+    crate::i18n::init();
+    let mut h = bead_test::Harness::load(
+        &dir,
+        Path::new("main.luau"),
+        &root().join("palette.json"),
+        BTreeMap::new(),
+        bead_test::Config {
+            width: 200,
+            height: 400,
+            scale: 1.,
+        },
+    )
+    .unwrap();
+    let texts: Vec<String> = drawn_texts(&mut h)
+        .into_iter()
+        .map(|(text, ..)| text)
+        .collect();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(texts, ["W", "r", "a", "p", "m", "e"]);
 }
 
 /// The header names the open page at its right, inside the window, at the smallest and the owner's width.

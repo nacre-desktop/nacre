@@ -21,6 +21,8 @@ return function(p)
             local mid=math.ceil((lo+hi)/2)
             if fits(prefix(part,mid)..suffix) then lo=mid else hi=mid-1 end
         end
+        -- A line takes a glyph at least, so a box too narrow for one still ends.
+        if lo==0 and part~="" and not truncated then lo=1 end
         local line=prefix(part,lo)
         if lo<(utf8.len(part) or #part) and not truncated then
             local boundary=line:match("^.*()%s")

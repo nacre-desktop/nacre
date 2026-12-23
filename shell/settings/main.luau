@@ -53,19 +53,24 @@ local function extent(node)
     return w
 end
 -- A form row (a `labels` column of label and description beside its controls) `width` wide: a description too long
--- for the column wraps there and the row grows. shortcut: this reaches into kit.FormRow's tree; drop it when the
--- kit's rows wrap.
+-- for the column wraps there and the row grows, or goes under the row when the column is too narrow.
+-- shortcut: this reaches into kit.FormRow's tree; drop it when the kit's rows wrap.
 local function wrap(row,width)
     local p=row.props
     local labels,w=nil,width-(p.padding_left or 0)-(p.padding_right or 0)
     for _,child in ipairs(row.children) do
         if child.props.id=="labels" then labels=child else w=w-extent(child)-(p.gap or 0) end
     end
+    -- A row of another shape (a later kit) stays as it is.
+    if not labels or not labels.children[2] then return row end
     local text=labels.children[2].props.text
-    -- A column narrower than this (the controls fill a small window) keeps it, and the row runs wide.
-    local least=sp.huge*4
-    if type(text)~="string" or text=="" or (w>=least and fits(text,w)) then return row end
-    if w<least then w=least end
+    if type(text)~="string" or text=="" or (w>=sp.huge*4 and fits(text,w)) then return row end
+    if w<sp.huge*4 then
+        -- The controls leave too narrow a column (a small window): the description goes under the row, as wide.
+        labels.children[2].props.visible=false
+        return ui.Column{id="stacked",width="fill",shrink=0,row,ui.Row{id="under",width="fill",shrink=0,
+            padding_left=p.padding_left,padding_bottom=sp.sm,help("description",text,width-(p.padding_left or 0)-(p.padding_right or 0))}}
+    end
     labels.children[2]=help("description",text,w)
     labels.children[2].props.width=w -- the column holds the lines' width
     local h,n=2*sp.sm,0
@@ -216,7 +221,7 @@ function control(item,inside,width)
     local node
     if k=="section" then return section(item)
     elseif k=="help" and item.note then return unavailable(item,width)
-    elseif k=="help" then return help("help",item.label,width,20)
+    elseif k=="help" then return help("help",item.label or "",width,20)
     elseif k=="link" then
         -- A row that opens a page or a tool (D12): title and description like every row, a chevron at the
         -- right. Inside a section card the row is flat; at the top of a page it is its own card.
@@ -320,7 +325,7 @@ function control(item,inside,width)
             width=sp.huge*(item.wide and 10 or 8),open=opened==id,on_toggle=ui.action("settings.dropdown",id),on_change="settings.do",
             scroll=ui.bind("settings.select.scroll"),field=item.filter and ui.bind("settings.pick.text") or nil,
             placeholder=item.filter,empty=item.empty,more=item.more}
-        wrap(node.children[1],width)
+        node.children[1]=wrap(node.children[1],width)
     elseif k=="number" then
         local n=item.number
         node=wrap(kit.NumberRow{id="number",label=item.label,description=item.description,enabled=on,text=item.text,unit=item.unit~="" and " "..item.unit or "",
@@ -379,7 +384,7 @@ function control(item,inside,width)
         -- kit.ListEditor has no description; it goes under the label, as a picker's does.
         if (item.description or "")~="" then table.insert(node.children,2,help("description",item.description,width-2*sp.sm,20)) end
     else
-        return help("help",item.label,width,20)
+        return help("help",item.label or "",width,20)
     end
     if item.staged then
         return ui.Column{id="staged",width="fill",shrink=0,gap=sp.xs,node,
