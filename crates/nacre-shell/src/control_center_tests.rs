@@ -81,11 +81,9 @@ fn topic_data(name: &str) -> Json {
 fn store(tiles: Json, rev: u64) -> Json {
     json!({"store": STORE, "rev": rev, "exists": true, "data": {"version": 2, "tiles": tiles}, "dirty": false})
 }
+/// The catalog views main.rs hands the control centre (the status dropdowns left it, lead 2026-12-23).
 fn views() -> Vec<String> {
     [
-        "network",
-        "bluetooth",
-        "battery",
         "session",
         "dashboard-clipboard",
         "dashboard-system",
@@ -1743,6 +1741,17 @@ fn control_centre_window_header_is_its_status_row_on_the_overview() -> bead_test
                 assert!(ids.contains(&id), "{id} in {ids:?}");
             }
             assert!(ids.iter().any(|i| i.contains("tile-network")), "{ids:?}");
+            // The battery button opens the dock's battery page, which needs no catalog view.
+            let battery = h
+                .session
+                .view_nodes()
+                .iter()
+                .find(|n| n.id == "control-center.window-header.battery-status")
+                .map(|n| (n.action.clone(), n.action_arg.clone()));
+            assert_eq!(
+                battery,
+                Some((Some("detail".into()), Some(Value::Text("battery".into()))))
+            );
             crate::icon_centre_tests::assert_buttons(h, 1., false).unwrap();
         },
     )?;

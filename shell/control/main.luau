@@ -331,7 +331,7 @@ local function status_row()
     if window and textw(estimate,note)>status_w-27-pct_w-5 then estimate="" end
     local parts={
         kit.Button{id="battery-status",width=status_w,height=HEAD,padding=0,fill="transparent",hover_fill="transparent",
-            aria_label=ui.tr("bead.panel.control-battery-details"),on_activate=views.battery and ui.action("detail","battery") or nil,
+            aria_label=ui.tr("bead.panel.control-battery-details"),on_activate=ui.action("detail","battery"),
             ui.Row{id="battery-row",width=status_w,height=HEAD,gap=5,align="center",
                 glyph("battery-glyph",get("cc.battery_icon"),"primaryVivid",T.icons.medium*4/3),
                 ui.Text{id="battery-text",text=percent,width=estimate=="" and status_w-27 or pct_w,height=24,font_size=pct,font_weight=500,color="onSurface"},
