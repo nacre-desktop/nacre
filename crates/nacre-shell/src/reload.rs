@@ -5939,6 +5939,11 @@ impl SceneSource for Runtime {
         }
     }
 
+    // B0577: a quiet session collects its Luau garbage before the worker's trim.
+    fn collect_garbage(&mut self) {
+        self.session.collect_garbage();
+    }
+
     fn frame_interval(&mut self, interval: std::time::Duration) {
         self.session.set_frame_interval(interval);
         self.smooth_frame_interval = interval.max(std::time::Duration::from_millis(1));
