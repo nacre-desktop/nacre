@@ -3724,6 +3724,13 @@ fn status_pill_click_routes_switch_escape_and_reopen() -> Result<()> {
     let network = target("Open network status")?;
     let bluetooth = target("Open Bluetooth status")?;
     let power = target("Open session menu")?;
+    let network_id = h
+        .session
+        .view_nodes()
+        .iter()
+        .find(|node| node.label == "Open network status")
+        .map(|node| node.id.clone())
+        .ok_or("network target missing")?;
     let host = crate::desktop::start_services();
     let mut runtime = crate::reload::Runtime::new(h.session)
         .with_shared_desktop(host.clone(), true)?
@@ -3802,6 +3809,17 @@ fn status_pill_click_routes_switch_escape_and_reopen() -> Result<()> {
             "session: {events:?}"
         );
     }
+    // Keyboard Enter on a focused status icon does what a click does (lead 2026-12-23).
+    events.lock().unwrap().clear();
+    if let Some(scene) = runtime.session.focus_id(&network_id)? {
+        runtime.session.commit(scene);
+    }
+    runtime.stage(UiEvent::Command {
+        command: "enter".into(),
+        shift: false,
+    })?;
+    runtime.commit();
+    opens("network");
     // A dropdown's "Open control centre" row hands the bar its kind (a panel cannot address another panel's
     // group): the bar opens the control centre and patches its group with the kind's page.
     events.lock().unwrap().clear();
@@ -3947,7 +3965,11 @@ fn hover_mode_peeks_and_a_click_opens_the_control_centre_without_the_peek() -> R
         ("dwell bluetooth", Act::Hover(bluetooth), none()),
         ("centre closed", Act::Panel(false), none()),
         ("away", Act::Hover(away), none()),
-        ("dwell bluetooth again", Act::Hover(bluetooth), route("peek-bluetooth")),
+        (
+            "dwell bluetooth again",
+            Act::Hover(bluetooth),
+            route("peek-bluetooth"),
+        ),
         ("leave", Act::Hover(away), hidden()),
         ("dwell clock", Act::Hover(clock), route("peek-calendar")),
         ("click clock", Act::Click(clock), centre("calendar")),
@@ -3977,6 +3999,76 @@ fn hover_mode_peeks_and_a_click_opens_the_control_centre_without_the_peek() -> R
     }
     host.stop();
     assert_eq!(got, want, "hover mode routes (step, routes, peek shows)");
+    Ok(())
+}
+
+/// Lead 2026-12-23: the old status dropdowns' IPC routes open the control centre on the section, as a click does.
+#[test]
+fn status_ipc_routes_open_the_control_centre_section() -> Result<()> {
+    use bead::wayland::{CommandContext, Remote, SceneSource, UiEvent};
+    use std::sync::{Arc, Mutex};
+    let mut values = super::initial_models()?;
+    values.insert("bar.popouts".into(), Value::Bool(true));
+    let h = Harness::load(
+        &root(),
+        Path::new("bar/main.luau"),
+        &root().join("palette.json"),
+        values,
+        Config {
+            width: 1920,
+            height: 70,
+            scale: 1.5,
+        },
+    )?;
+    let host = crate::desktop::start_services();
+    let mut runtime = crate::reload::Runtime::new(h.session)
+        .with_shared_desktop(host.clone(), true)?
+        .with_popout_trigger()?;
+    let events = Arc::new(Mutex::new(Vec::new()));
+    runtime.services(routed(&events));
+    for (target, method, args, page) in [
+        ("nacre", "popout", &["network", "1512.5"][..], "network"),
+        ("nacre", "popout", &["bluetooth", "1512.5"], "bluetooth"),
+        ("nacre", "popout", &["battery", "1512.5"], "battery"),
+        ("nacre", "popout", &["sound", "1512.5"], "audio"),
+        ("drawers", "toggle", &["sound"], "audio"),
+        ("nacre", "controls", &["updates"], "updates"),
+    ] {
+        events.lock().unwrap().clear();
+        let strings: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
+        let call = crate::commands::map_views(crate::commands::from_strings(
+            target.into(),
+            method.into(),
+            &strings,
+        )?)
+        .ok()
+        .ok_or("route refused")?;
+        let (reply, received) = std::sync::mpsc::sync_channel(1);
+        runtime.stage(UiEvent::Remote(Arc::new(Remote {
+            call,
+            reply,
+            context: CommandContext {
+                panel_open: false,
+                panel_configured: true,
+                panel_view: None,
+                hidden: false,
+            },
+        })))?;
+        let response = received.recv_timeout(std::time::Duration::from_secs(1))?;
+        assert!(
+            response.error.is_none(),
+            "{target} {method} {args:?}: {response:?}"
+        );
+        let events = events.lock().unwrap();
+        assert!(
+            matches!(events.as_slice(),
+                [UiEvent::CompanionSelect { view, .. }, UiEvent::CompanionView { view: shown, event }]
+                    if view == "control" && shown == "control" && matches!(&**event,
+                        UiEvent::CompanionModel(model) if model.get("cc.detail") == Some(&Value::Text(page.into())))),
+            "{target} {method} {args:?}: {events:?}"
+        );
+    }
+    host.stop();
     Ok(())
 }
 

@@ -8327,15 +8327,12 @@ impl SceneSource for Runtime {
         }
         // The control centre on one section, from the bar's power button (its Session page, owner
         // 2026-11-14) or a quick dropdown's "Open control centre" row (`control.open`, D.1).
-        let pressed = matches!(&event, UiEvent::Click { .. } | UiEvent::Release);
+        // A click, or Enter on a focused icon (lead 2026-12-23).
+        let pressed = matches!(&event, UiEvent::Click { .. } | UiEvent::Release)
+            || matches!(&event, UiEvent::Command { command, .. } if command == "enter");
         if let Some((_, name, bead::core::Value::Text(kind))) = &host_action
             && let Some(grant) = match name.as_str() {
-                "control.open"
-                    if pressed
-                        || matches!(&event, UiEvent::Command { command, .. } if command == "enter") =>
-                {
-                    Some("control.open")
-                }
+                "control.open" if pressed => Some("control.open"),
                 "status.pill.open"
                     if self.bar && pressed && crate::widgets::control_page(kind).is_some() =>
                 {
@@ -8363,6 +8360,10 @@ impl SceneSource for Runtime {
                     bead::core::Value::Text(kind.clone()),
                 )])));
                 wakeup(UiEvent::CompanionVisibility(false));
+            }
+            // Enter has no press feedback, and the bar's script has no handler for the host action.
+            if matches!(&event, UiEvent::Command { .. }) {
+                return self.finish_scene(None);
             }
             // The press/release feedback still renders; only the dropdown route is dropped.
             host_action = None;
@@ -10148,6 +10149,7 @@ impl SceneSource for Runtime {
                                             | "audio"
                                             | "sound"
                                             | "calendar"
+                                            | "updates"
                                     )
                                 }) =>
                         {

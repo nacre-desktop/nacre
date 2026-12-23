@@ -293,6 +293,13 @@ fn views(mut call: Call) -> Result<Call, Reply> {
                 call.args = vec![Value::String("session".into())];
                 return Ok(call);
             }
+            // The old sound dropdown's key opens the control centre's sound section, as a click does.
+            Some("sound") => {
+                validate(&call)?;
+                call.target = "nacre".into();
+                call.method = "controls".into();
+                return Ok(call);
+            }
             Some("osd" | "leftPinned" | "dashboardPinned" | "previewOnly") => {
                 validate(&call)?;
                 return Err(Reply::error(
@@ -306,16 +313,6 @@ fn views(mut call: Call) -> Result<Call, Reply> {
     }
     // The control view owns its docked pages. Keep the section for the bar runtime,
     // which selects the dock and sends the page through CompanionModel.
-    if call.target == "nacre"
-        && call.method == "controls"
-        && call.args.first().and_then(Value::as_str) == Some("updates")
-    {
-        validate(&call)?;
-        call.target = "bead.panel".into();
-        call.method = "open".into();
-        call.args = vec![Value::String("updates".into())];
-        return Ok(call);
-    }
     if call.target == "nacre"
         && call.method == "controls"
         && call
@@ -333,6 +330,7 @@ fn views(mut call: Call) -> Result<Call, Reply> {
                         | "audio"
                         | "sound"
                         | "calendar"
+                        | "updates"
                 )
             })
     {
@@ -453,7 +451,7 @@ fn views(mut call: Call) -> Result<Call, Reply> {
         return Ok(call);
     }
     if call.target == "nacre"
-        && matches!(call.method.as_str(), "popout" | "controls")
+        && call.method == "popout"
         && call
             .args
             .first()
@@ -466,16 +464,14 @@ fn views(mut call: Call) -> Result<Call, Reply> {
             })
     {
         validate(&call)?;
-        let view = match call.args[0].as_str() {
-            Some("audio") => Value::String("sound".into()),
-            _ => call.args[0].clone(),
-        };
-        let center = (call.method == "popout").then(|| call.args[1].clone());
-        call.target = "bead.panel".into();
-        call.method = if center.is_some() { "toggle" } else { "open" }.into();
-        call.args = vec![view];
-        if let Some(center) = center {
-            call.args.push(center);
+        // The old status dropdowns open their control centre section, as a click does (lead 2026-12-23); the
+        // calendar popout stays (the desktop clock opens it).
+        if call.args[0].as_str() == Some("calendar") {
+            call.target = "bead.panel".into();
+            call.method = "toggle".into();
+        } else {
+            call.method = "controls".into();
+            call.args.truncate(1);
         }
         return Ok(call);
     }
@@ -848,12 +844,12 @@ mod tests {
         );
     }
     #[test]
-    fn updates_control_route_opens_the_status_popout() {
+    fn updates_control_route_opens_the_control_centre_page() {
         let call = from_strings("nacre".into(), "controls".into(), &["updates".into()]).unwrap();
         let mapped = map_views(call).unwrap();
         assert_eq!(
             (mapped.target.as_str(), mapped.method.as_str()),
-            ("bead.panel", "open")
+            ("nacre", "controls")
         );
         assert_eq!(mapped.args, vec![Value::String("updates".into())]);
     }
@@ -916,45 +912,28 @@ mod tests {
         assert_eq!(mapped.args, vec![Value::String("calendar".into())]);
     }
     #[test]
-    fn read_only_status_routes_keep_named_views_and_their_popout_centers() {
-        for view in ["network", "bluetooth", "battery"] {
-            let call = from_strings(
-                "nacre".into(),
-                "popout".into(),
-                &[view.into(), "1512.5".into()],
-            )
-            .unwrap();
-            let mapped = map_views(call).unwrap();
+    fn status_dropdown_routes_open_their_control_centre_section() {
+        // Lead 2026-12-23: the old status dropdowns' routes open the control centre section, as a click does.
+        for (target, method, args) in [
+            ("nacre", "popout", &["network", "1512.5"][..]),
+            ("nacre", "popout", &["bluetooth", "1512.5"]),
+            ("nacre", "popout", &["battery", "1512.5"]),
+            ("nacre", "popout", &["sound", "1512.5"]),
+            ("nacre", "popout", &["audio", "1512.5"]),
+            ("nacre", "controls", &["network"]),
+            ("drawers", "toggle", &["sound"]),
+        ] {
+            let strings: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
+            let mapped =
+                map_views(from_strings(target.into(), method.into(), &strings).unwrap()).unwrap();
             assert_eq!(
-                (mapped.target.as_str(), mapped.method.as_str()),
-                ("bead.panel", "toggle")
-            );
-            assert_eq!(
-                mapped.args,
-                vec![Value::String(view.into()), Value::from(1512.5)]
-            );
-            let call = from_strings("nacre".into(), "controls".into(), &[view.into()]).unwrap();
-            let mapped = map_views(call).unwrap();
-            if view == "calendar" {
-                assert_eq!(mapped.method, "open");
-            } else {
-                assert_eq!(mapped.target, "nacre");
-                assert_eq!(mapped.method, "controls");
-            }
-            assert_eq!(mapped.args, vec![Value::String(view.into())]);
-        }
-        for route in ["sound", "audio"] {
-            let call = from_strings(
-                "nacre".into(),
-                "popout".into(),
-                &[route.into(), "1512.5".into()],
-            )
-            .unwrap();
-            let mapped = map_views(call).unwrap();
-            assert_eq!(mapped.method, "toggle");
-            assert_eq!(
-                mapped.args,
-                vec![Value::String("sound".into()), Value::from(1512.5)]
+                (
+                    mapped.target.as_str(),
+                    mapped.method.as_str(),
+                    mapped.args.as_slice()
+                ),
+                ("nacre", "controls", &[Value::String(args[0].into())][..]),
+                "{target} {method} {args:?}"
             );
         }
     }
