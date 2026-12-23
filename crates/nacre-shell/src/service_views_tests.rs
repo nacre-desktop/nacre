@@ -651,6 +651,21 @@ fn real_bar_calendar_action_enqueues_a_view_and_audio_scroll_does_not_toggle_it(
         )),
         "{prepared:?}"
     );
+    // Nor does it prepare with no name, which would warm the catalog default (the launcher).
+    let status: Vec<String> = runtime
+        .session
+        .view_nodes()
+        .iter()
+        .filter(|n| n.action.as_deref() == Some("status.pill.open"))
+        .map(|n| n.id.clone())
+        .collect();
+    assert!(!status.is_empty());
+    let preparing: Vec<_> = regions
+        .iter()
+        .filter(|r| r.prepare_panel && status.contains(&r.id))
+        .map(|r| r.id.clone())
+        .collect();
+    assert!(preparing.is_empty(), "{preparing:?}");
     events.lock().unwrap().clear();
     runtime.stage(UiEvent::Click {
         x: calendar.0,

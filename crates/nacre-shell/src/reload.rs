@@ -6489,9 +6489,15 @@ impl SceneSource for Runtime {
                         || node.input.is_some()
                         || node.drag_action.is_some(),
                     id: node.id.clone(),
+                    // A status icon prepares its peek in hover mode only: a click opens the control centre, and an
+                    // unnamed preparation would warm the catalog default (the launcher).
                     prepare_panel: self.bar
                         && (node.action.as_deref() == Some("view.open")
-                            || node.action.as_deref() == Some("status.pill.open")
+                            || (node.action.as_deref() == Some("status.pill.open")
+                                && node
+                                    .action_arg
+                                    .as_ref()
+                                    .is_some_and(crate::widgets::dropdown_hover))
                             || (self.launcher_trigger
                                 && node.action.as_deref() == Some("launcher.open"))),
                     prepare_view: if self.bar && node.action.as_deref() == Some("view.open") {
@@ -6502,14 +6508,18 @@ impl SceneSource for Runtime {
                         }
                     } else if self.bar
                         && node.action.as_deref() == Some("status.pill.open")
-                        && !matches!(&node.action_arg, Some(bead::core::Value::Text(kind)) if crate::widgets::control_page(kind).is_some())
-                        && node.action_arg.as_ref().is_some_and(crate::widgets::dropdown_hover)
+                        && node
+                            .action_arg
+                            .as_ref()
+                            .is_some_and(crate::widgets::dropdown_hover)
                     {
                         // Hover mode prepares the icon's peek (a click opens the control centre).
                         node.action_arg
                             .as_ref()
                             .and_then(crate::widgets::dropdown_view)
-                            .map(|view| format!("peek-{}", if view == "sound" { "audio" } else { view }))
+                            .map(|view| {
+                                format!("peek-{}", if view == "sound" { "audio" } else { view })
+                            })
                     } else {
                         None
                     },
