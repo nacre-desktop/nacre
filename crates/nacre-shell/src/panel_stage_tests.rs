@@ -206,6 +206,7 @@ pub(crate) fn header(
     more: impl Fn(&Harness),
 ) -> Result<()> {
     crate::i18n::init();
+    let mut header_top = None;
     for &size in sizes {
         for (mode, palette) in [
             ("dark", "palette.json"),
@@ -258,6 +259,13 @@ pub(crate) fn header(
                 .find(|n| n.id == docks[0])
                 .map(|n| bead::ui::rect(&n.draw))
                 .ok_or("no dock")?;
+            // Larger than its layout, a window keeps the layout at its top, where the docked card has it: tiling the
+            // window and floating it back to dock never move the content.
+            assert_eq!(
+                *header_top.get_or_insert(dock.y - body.y),
+                dock.y - body.y,
+                "{name} {size:?}: the header moved"
+            );
             let title = crate::i18n::tr(title, &[]);
             assert!(
                 h.scene().primitives.iter().any(|p| matches!(p,

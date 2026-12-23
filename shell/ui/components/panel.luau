@@ -2,8 +2,9 @@
 -- The panel apps' root (design D1: 1.2, 5 and Addendum B). The host gives `view.form` ("docked" or "window") and
 -- `view.width`/`view.height`, the size the view must fit; 0 keeps the size its panel spec gives (docked today).
 -- The view lays out at `p.width` x `p.height`, its minimum or more. A smaller given size shows that layout in a scroll
--- stage of the given size, scrolling on each overflowing axis (`view.stage.x`, `view.stage.y`); a larger one centres
--- it. Nothing is cropped and nothing is larger than the given size.
+-- stage of the given size, scrolling on each overflowing axis (`view.stage.x`, `view.stage.y`); a larger one keeps
+-- it at the panel's home edge (`p.edge`), where the docked panel has it, and centres it on the other axis. Nothing is
+-- cropped and nothing is larger than the given size.
 local ui=require("bead.ui")
 local kit=require("bead.kit")
 local function get(name) return ui.resolve_for_check(ui.bind(name)) end
@@ -36,7 +37,10 @@ function P.Panel(p)
     if w<p.width then body=ui.Scroll{id="stage-x",scoped=false,axis="x",direction="row",scroll=ui.bind("view.stage.x"),width=w,height=p.height,shrink=0,body} end
     -- No overscan: no raster larger than the given size.
     if h<p.height then body=ui.Scroll{id="stage-y",scoped=false,scroll=ui.bind("view.stage.y"),overscan=0,width=w,height=h,align="center",body} end
-    p.width,p.height,p.max_width,p.max_height,p.padding,p.align,p.justify=w,h,nil,nil,0,"center","center"
+    local near={left="start",top="start",right="end",bottom="end"}
+    local side=p.edge=="left" or p.edge=="right"
+    p.width,p.height,p.max_width,p.max_height,p.padding=w,h,nil,nil,0
+    p.align,p.justify=side and near[p.edge] or "center",not side and near[p.edge] or "center"
     p[1]=body
     return kit.Panel(p)
 end
