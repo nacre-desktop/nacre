@@ -395,7 +395,10 @@ local function header()
         ui.Row{id="header",width="fill",height=64,shrink=0,align="center",gap=sp.lg,padding_left=sp.xl,padding_right=sp.xl,
             ui.Image{id="logo",path="settings/assets/nacre-logo.themed.svg",width=kit.tokens.icons.hero,height=kit.tokens.icons.hero,shrink=0,aria_label=ui.tr("bead.settings.title")},
             ui.Text{id="window-title",text=ui.tr("bead.settings.title"),height=28,grow=1,shrink=1,font_size=tx.title*4/3,color="onSurface"},
-            ui.Text{id="current",text=ui.bind("settings.title"),width="content",height=20,font_size=tx.caption*4/3,color="onSurfaceVariant"}},
+            ui.Text{id="current",text=ui.bind("settings.title"),width="content",height=20,font_size=tx.caption*4/3,color="onSurfaceVariant"},
+            -- NCV2: Dock goes back to the control centre, on this page's section, and closes the window.
+            kit.IconButton{id="dock",text="dock_to_right",font_size=17*4/3,width=sp.huge,height=sp.huge,padding=0,radius=kit.tokens.radii.full,shrink=0,
+                fill="transparent",hover_fill="surfaceContainerHighest",color="onSurface",aria_label=ui.tr("bead.panel.window-dock"),on_activate=act("dock")}},
         ui.Box{id="rule",width="fill",height=1,fill="outlineVariant"}}
 end
 local description=help("description",ui.resolve_for_check(ui.bind("settings.description")) or "",PAGE,20,tx.body*4/3)

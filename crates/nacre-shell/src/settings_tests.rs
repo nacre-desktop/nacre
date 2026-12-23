@@ -451,6 +451,31 @@ fn a_deep_link_to_a_row_highlights_it_and_dock_names_the_section() {
     }
 }
 
+/// NCV2: the header ends with the Dock button, inside the window, and it sends `dock`.
+#[test]
+fn the_header_ends_with_a_dock_button() {
+    let h = harness(
+        BTreeMap::from([
+            ("settings.items".into(), Value::list(Vec::new())),
+            ("settings.title".into(), Value::Text("Bluetooth".into())),
+            ("settings.description".into(), Value::Text("".into())),
+            ("settings.searching".into(), Value::Bool(false)),
+        ]),
+        960,
+        640,
+        1.,
+    );
+    let nodes = h.session.view_nodes();
+    let dock = nodes
+        .iter()
+        .find(|node| node.id.ends_with("header.dock"))
+        .expect("the Dock button");
+    assert_eq!(dock.action.as_deref(), Some("settings.do"));
+    assert_eq!(dock.action_arg, Some(Value::Text("dock".into())));
+    let rect = bead::ui::rect(&dock.draw);
+    assert!(rect.x > 480. && rect.x + rect.w <= 960., "{rect:?}");
+}
+
 /// F8: a store whose file has an error says which file and line, instead of only dimming the page.
 #[test]
 fn a_store_file_error_is_the_page_message() {
