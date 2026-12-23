@@ -121,6 +121,8 @@ struct St {
     /// and dropped when the panel closes (`None` inside: it could not be read).
     root: Option<std::path::PathBuf>,
     registry: Option<Option<crate::settings::Registry>>,
+    /// The `capabilities` topic, followed only with that registry: its flags hide what Settings hides.
+    caps: Option<(Arc<dyn Source>, Option<Subscription>)>,
 }
 impl Default for St {
     fn default() -> Self {
@@ -140,6 +142,7 @@ impl Default for St {
             output: (1920., 800.),
             root: None,
             registry: None,
+            caps: None,
         }
     }
 }
@@ -328,9 +331,31 @@ impl ControlCenter {
             || stores.get("cc.page") != Some(&Value::Text("settings".into()))
         {
             st.registry = None;
+            st.caps = None;
             return Vec::new();
         }
         if st.registry.is_none() {
+            let source =
+                self.client
+                    .as_ref()
+                    .and_then(|client| match client.topic("capabilities") {
+                        Ok(topic) => Some(Arc::new(topic) as Arc<dyn Source>),
+                        Err(_) => client
+                            .lease_topic("capabilities")
+                            .ok()
+                            .map(|t| Arc::new(t) as _),
+                    });
+            st.caps = source.map(|source| {
+                let notify = self.notify.borrow().clone();
+                let follow = notify.and_then(|notify| {
+                    source
+                        .subscribe(Arc::new(move |_| {
+                            notify(bead::wayland::UiEvent::Model(BTreeMap::new()))
+                        }))
+                        .ok()
+                });
+                (source, follow)
+            });
             let loaded = st.root.as_deref().map(crate::settings::Registry::load);
             if let Some(Err(error)) = &loaded {
                 eprintln!("CONTROL_SETTINGS_REGISTRY_ERROR {error}");
@@ -342,11 +367,21 @@ impl ControlCenter {
             _ => "",
         };
         let registry = st.registry.as_ref().and_then(Option::as_ref);
+        let flags = st
+            .caps
+            .as_ref()
+            .map(|(source, _)| source.snapshot())
+            .and_then(|caps| {
+                (caps.connected && caps.data["flags"].is_object())
+                    .then(|| caps.data["flags"].clone())
+            });
         vec![
             ("cc.settings_ready".into(), Value::Bool(registry.is_some())),
             (
                 "cc.settings_rows".into(),
-                Value::list(registry.map_or_else(Vec::new, |r| r.panel_rows(query))),
+                Value::list(
+                    registry.map_or_else(Vec::new, |r| r.panel_rows(query, flags.as_ref())),
+                ),
             ),
         ]
     }

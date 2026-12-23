@@ -233,10 +233,19 @@ impl Registry {
     }
     /// The control centre's Settings tab (NCV2): with no query each group's caption and its top-level pages, else
     /// what the query finds. A row's `target` is what `nacre settings` takes: a page, or `page#row`.
-    pub fn panel_rows(&self, query: &str) -> Vec<Json> {
+    pub fn panel_rows(&self, query: &str, flags: Option<&Json>) -> Vec<Json> {
+        // Settings' own rule (`Settings::allowed`): no condition, or no published flags, shows everything.
+        let allowed = |condition: Option<&Json>| match (condition, flags) {
+            (Some(condition), Some(flags)) => holds(flags, condition),
+            _ => true,
+        };
         if query.trim().is_empty() {
             let mut rows = Vec::new();
-            for (group, pages) in self.groups() {
+            for (group, mut pages) in self.groups() {
+                pages.retain(|page| allowed(page.get("visibleWhen")));
+                if pages.is_empty() {
+                    continue;
+                }
                 rows.push(
                     json!({"id": format!("group:{}", group["id"].as_str().unwrap_or("")),
                     "kind": "group", "label": self.text(group, "labelId")}),
@@ -248,7 +257,7 @@ impl Registry {
             }
             return rows;
         }
-        let mut rows = self.search(query, &|_| true);
+        let mut rows = self.search(query, &allowed);
         for row in &mut rows {
             let page = row["page"].as_str().unwrap_or("").to_owned();
             row["icon"] = self.page(&page).map_or(Json::Null, |p| p["icon"].clone());
@@ -267,6 +276,25 @@ impl Registry {
     }
 }
 
+/// A flag of the `capabilities` topic. A flag the topic does not name is false (as QML).
+fn flag(flags: &Json, name: &str) -> bool {
+    flags.get(name).and_then(Json::as_bool).unwrap_or(false)
+}
+fn holds(flags: &Json, condition: &Json) -> bool {
+    if let Some(name) = condition["capability"].as_str() {
+        return flag(flags, name);
+    }
+    if let Some(all) = condition["all"].as_array() {
+        return all.iter().all(|c| holds(flags, c));
+    }
+    if let Some(any) = condition["any"].as_array() {
+        return any.iter().any(|c| holds(flags, c));
+    }
+    if let Some(not) = condition.get("not") {
+        return !holds(flags, not);
+    }
+    true
+}
 /// Dotted-path read of a store document.
 fn dig<'a>(data: &'a Json, key: &[&str]) -> Option<&'a Json> {
     key.iter().try_fold(data, |at, k| at.get(*k))
@@ -1541,30 +1569,11 @@ impl Settings {
             .filter(Json::is_object);
         *self.caps.borrow_mut() = flags;
     }
-    /// A flag of the `capabilities` topic. A flag the topic does not name is false (as QML).
-    fn flag(&self, flags: &Json, name: &str) -> bool {
-        flags.get(name).and_then(Json::as_bool).unwrap_or(false)
-    }
-    fn holds(&self, flags: &Json, condition: &Json) -> bool {
-        if let Some(name) = condition["capability"].as_str() {
-            return self.flag(flags, name);
-        }
-        if let Some(all) = condition["all"].as_array() {
-            return all.iter().all(|c| self.holds(flags, c));
-        }
-        if let Some(any) = condition["any"].as_array() {
-            return any.iter().any(|c| self.holds(flags, c));
-        }
-        if let Some(not) = condition.get("not") {
-            return !self.holds(flags, not);
-        }
-        true
-    }
     /// A registry `visibleWhen`/`enabledWhen` condition. No condition, or no published flags,
     /// allows everything.
     fn allowed(&self, condition: Option<&Json>) -> bool {
         match (condition, &*self.caps.borrow()) {
-            (Some(condition), Some(flags)) => self.holds(flags, condition),
+            (Some(condition), Some(flags)) => holds(flags, condition),
             _ => true,
         }
     }

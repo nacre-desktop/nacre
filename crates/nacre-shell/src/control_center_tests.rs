@@ -4352,6 +4352,27 @@ fn the_settings_tab_lists_every_page_and_finds_settings() {
     assert_eq!(profile[0]["target"], "power#power.profiles.enabled");
     assert_eq!(profile[0]["description"], "Power & battery");
     assert_eq!(tab("settings", "zzzz"), (true, Vec::new()));
+    // A host without Bluetooth (its capability flag is false): no Bluetooth page in the index or the search,
+    // by the rule Settings itself applies. Unpublished flags hide nothing (above).
+    let flags = json!({"flags": {"bluetooth": false, "battery": true}});
+    control.st.borrow_mut().caps = Some((
+        Arc::new(FakeSource::new(flags).unwrap()) as Arc<dyn Source>,
+        None,
+    ));
+    let targets = |query: &str| -> Vec<String> {
+        let rows = tab("settings", query).1;
+        rows.iter()
+            .filter_map(|row| row["target"].as_str().map(str::to_owned))
+            .collect()
+    };
+    let index = targets("");
+    assert_eq!(index.len(), 19, "{index:?}");
+    assert!(index.contains(&"power".to_owned()) && !index.contains(&"bluetooth".to_owned()));
+    let found = targets("bluetooth");
+    assert!(
+        found.iter().all(|target| !target.starts_with("bluetooth")),
+        "{found:?}"
+    );
     // Leaving the tab, or closing the panel, lets the registry go.
     assert!(control.st.borrow().registry.is_some());
     tab("home", "");
