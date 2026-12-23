@@ -1741,3 +1741,123 @@ fn launcher_island_open_and_mid_slide_goldens() -> Result<()> {
     }
     Ok(())
 }
+
+/// Passive text drawn inside `area`, with its box, family and size.
+fn texts_in(
+    scene: &bead::render::Scene,
+    area: bead::render::Rect,
+) -> Vec<(String, bead::render::Rect, String, f32)> {
+    scene
+        .primitives
+        .iter()
+        .filter_map(|primitive| match primitive {
+            bead::render::Primitive::Text {
+                text, family, size, ..
+            } => Some((
+                text.clone(),
+                bead::ui::rect(primitive),
+                family.clone(),
+                *size,
+            )),
+            _ => None,
+        })
+        .filter(|(_, rect, ..)| {
+            rect.x >= area.x
+                && rect.y >= area.y
+                && rect.x + rect.w <= area.x + area.w + 0.5
+                && rect.y + rect.h <= area.y + area.h + 0.5
+        })
+        .collect()
+}
+
+/// A row's bound key trails it in the prefix chips' style, clear of its name and favorite button.
+#[test]
+fn result_rows_show_their_shortcut_key_beside_the_favorite() -> Result<()> {
+    for scale in [1., 1.5] {
+        let mut h = harness_at_scale("a", 0., scale)?;
+        let keys = [
+            ("keyed", "SUPER+V"),
+            ("long", "SUPER+SHIFT+SPACE"),
+            ("plain", ""),
+        ];
+        let rows = keys
+            .iter()
+            .map(|(id, key)| {
+                serde_json::json!({"id":id,"name":"Clipboard history",
+                "description":"Reuse copied text","icon":"fixture","selected":*id == "keyed",
+                "favorite":false,"favoriteId":id,"shortcut":key})
+            })
+            .collect();
+        h.update(BTreeMap::from([
+            ("launcher.apps".into(), Value::list(rows)),
+            ("launcher.total_count".into(), Value::Number(3.)),
+            ("launcher.result_count".into(), Value::Number(3.)),
+        ]))?;
+        let nodes = h.session.view_nodes();
+        let node = |action: &str, id: &str| {
+            nodes
+                .iter()
+                .find(|n| {
+                    n.action.as_deref() == Some(action)
+                        && n.action_arg == Some(Value::Text(id.into()))
+                })
+                .map(|n| bead::ui::rect(&n.draw))
+        };
+        for (id, key) in keys {
+            let row = node("select_app", id).ok_or("missing row")?;
+            let texts = texts_in(h.scene(), row);
+            let name = texts
+                .iter()
+                .find(|(text, ..)| text == "Clipboard history")
+                .ok_or("missing name")?;
+            let chip = texts.iter().find(|(text, ..)| text == key);
+            if key.is_empty() {
+                assert_eq!(texts.len(), 2, "scale {scale}: {texts:?}");
+                continue;
+            }
+            let (_, rect, family, size) = chip.ok_or("missing shortcut")?;
+            assert!(bead::render::text_width(h.scene(), key, family, *size)? <= rect.w);
+            assert!(
+                name.1.x + name.1.w <= rect.x,
+                "scale {scale}: {name:?} {rect:?}"
+            );
+            let star = node("toggle_favorite", id).map_or(row.x + row.w - 35., |star| star.x);
+            assert!(
+                rect.x + rect.w <= star,
+                "scale {scale}: {id} {rect:?} {star}"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// The clipboard page and Quick controls are grids of their own: each is headed by its name, not "Applications".
+#[test]
+fn grid_pages_are_headed_by_their_own_name() -> Result<()> {
+    for (route, title, heading) in [
+        ("apps", "All apps", "Applications"),
+        ("actions.clipboard", "Actions", "Clipboard history"),
+        ("actions.controls", "Actions", "Quick controls"),
+    ] {
+        let mut h = harness("", 0.)?;
+        h.update(BTreeMap::from([(
+            "launcher.engine_route".into(),
+            Value::Text(route.into()),
+        )]))?;
+        let texts = texts_in(h.scene(), h.scene().bounds);
+        // The page title is the rightmost one (the rail lists it too); the heading sits right under it.
+        let (_, top, ..) = texts
+            .iter()
+            .filter(|(text, ..)| text == title)
+            .max_by(|a, b| a.1.x.total_cmp(&b.1.x))
+            .ok_or("missing page title")?;
+        let under = texts
+            .iter()
+            .find(|(_, rect, ..)| {
+                (rect.x - top.x).abs() < 0.5 && rect.y > top.y + 1. && rect.y < top.y + 60.
+            })
+            .map(|(text, ..)| text.as_str());
+        assert_eq!(under, Some(heading), "{route}");
+    }
+    Ok(())
+}

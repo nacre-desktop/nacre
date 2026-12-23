@@ -222,6 +222,15 @@ fn prepare(reply: Json, expected_query: Option<&str>) -> source::Result<Prepared
         {
             row["toggle"] = Json::Bool(true);
         }
+        // The bound key (the `shortcuts` topic's), shown at the row's end.
+        if let Some(key) = item
+            .presentation
+            .as_ref()
+            .and_then(|value| value["shortcut"].as_str())
+            .filter(|key| !key.is_empty())
+        {
+            row["shortcut"] = Json::String(key.into());
+        }
         rows.push(row);
     }
     Ok(Prepared {
@@ -2097,6 +2106,21 @@ mod tests {
             prepared.rows[0]["choices"][0]["id"],
             "style.appearance.dark"
         );
+    }
+    #[test]
+    fn prepared_rows_keep_a_bound_shortcut_key() {
+        let reply = fixture_reply(
+            "",
+            vec![
+                json!({"id":"actions.clipboard","name":"Clipboard history","kind":"group",
+                "presentation":{"shortcut":"SUPER+V"}}),
+                json!({"id":"actions.capture","name":"Capture","kind":"group",
+                "presentation":{"shortcut":""}}),
+            ],
+        );
+        let prepared = prepare(reply, Some("")).unwrap();
+        assert_eq!(prepared.rows[0]["shortcut"], "SUPER+V");
+        assert!(prepared.rows[1].get("shortcut").is_none());
     }
     fn project_wait(
         menu: &Menu,

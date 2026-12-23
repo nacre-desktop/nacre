@@ -9,12 +9,16 @@ local Row=ui.component("ResultRow",{item={id="string",name="string",icon="string
     local item=p.item
     local toggle=item.toggle==true
     local value_group=type(item.choices)=="table" and #item.choices>0
-    local width=M.content_width(ui.resolve_for_check(ui.bind("bead.viewport.width")),ui.resolve_for_check(ui.bind("launcher.quick_allowed")))-12-(toggle and 110 or value_group and 72 or 42)-M.result_icon-11
+    local trailing=toggle and 110 or value_group and 72 or 42
+    -- The bound key, as a chip like the search field's prefix hints, before the trailing controls.
+    local key=type(item.shortcut)=="string" and item.shortcut or ""
+    local key_width=key~="" and math.min(math.floor(#key*7.2+14),160) or 0
+    local width=M.content_width(ui.resolve_for_check(ui.bind("bead.viewport.width")),ui.resolve_for_check(ui.bind("launcher.quick_allowed")))-12-trailing-M.result_icon-11-(key~="" and key_width+8 or 0)
     local activate=ui.action("select_app",item.id)
     return ui.Box{id="result-wrap",width="fill",height=M.result_row_height,
       kit.Button{id="result",width="fill",height="fill",radius=10,padding_left=12,padding_right=toggle and 82 or 42,padding_top=8,padding_bottom=8,fill="transparent",selected=item.selected,border_color="transparent",
         selected_fill=ui.tint("surface","primaryVivid",.13),hover_fill=ui.tint("surface","onSurface",.04),
-        on_activate=activate,aria_label=item.name..(item.status and (". "..item.status) or ""),
+        on_activate=activate,aria_label=item.name..(item.status and (". "..item.status) or "")..(key~="" and (". "..key) or ""),
         ui.Box{id="rule",position="absolute",left=12,right=12,bottom=0,height=1,fill=ui.alpha("onSurface",.07),visible=not item.selected},
         ui.Row{gap=11,align="center",grow=1,
             type(item.emoji)=="string" and item.emoji~="" and ui.Text{text=item.emoji,font_size=24,width=M.result_icon,height=M.result_icon} or Icon(item,M.result_icon),
@@ -23,6 +27,8 @@ local Row=ui.component("ResultRow",{item={id="string",name="string",icon="string
                 Lines{id="description",text=value_group and (item.status and item.status~="" and item.status or item.description) or item.description,width=width,font_size=M.result_description_font,line_height=M.result_description_height,max_lines=2,color="onSurfaceVariant"},
             },
         },
+        key~="" and ui.Box{id="shortcut",position="absolute",right=trailing,top=(M.result_row_height-24)/2,width=key_width,height=24,radius=6,border_width=1,border_color=ui.alpha("onSurface",.12),
+            ui.Text{position="absolute",left=0,top=3,width=key_width,height=18,text=key,font_size=11.333,text_align="center",color="onSurfaceVariant"}} or nil,
         value_group and ui.Text{id="chevron",position="absolute",right=10,top=17,width=20,height=20,text="chevron_right",family="Material Symbols Rounded",font_size=18,color="onSurfaceVariant"} or nil,
       },
       ui.Button{id="favorite",position="absolute",right=value_group and 38 or 12,top=16,width=23,height=23,radius=7,padding=0,
