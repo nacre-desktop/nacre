@@ -4011,6 +4011,10 @@ fn status_ipc_routes_open_the_control_centre_section() -> Result<()> {
         ("nacre", "popout", &["sound", "1512.5"], "audio"),
         ("drawers", "toggle", &["sound"], "audio"),
         ("nacre", "controls", &["updates"], "updates"),
+        // An old raw bind names a view that left the catalog (coordinator 2026-12-23).
+        ("bead.panel", "open", &["network"], "network"),
+        ("bead.panel", "toggle", &["sound"], "audio"),
+        ("bead.panel", "open", &["updates"], "updates"),
     ] {
         events.lock().unwrap().clear();
         let strings: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();

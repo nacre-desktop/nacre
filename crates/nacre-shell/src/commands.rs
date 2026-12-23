@@ -450,6 +450,26 @@ fn views(mut call: Call) -> Result<Call, Reply> {
         call.args = vec![Value::String(format!("dashboard-{}", page.name()))];
         return Ok(call);
     }
+    // Old raw binds (`bead.panel open|toggle network`, ...) name the status dropdowns that left the catalog: they
+    // open the control centre section, as the `nacre popout` routes below do (coordinator 2026-12-23).
+    if call.target == "bead.panel"
+        && matches!(call.method.as_str(), "open" | "toggle")
+        && call
+            .args
+            .first()
+            .and_then(Value::as_str)
+            .is_some_and(|view| {
+                matches!(
+                    view,
+                    "network" | "bluetooth" | "battery" | "sound" | "audio" | "updates"
+                )
+            })
+    {
+        call.target = "nacre".into();
+        call.method = "controls".into();
+        call.args.truncate(1);
+        return Ok(call);
+    }
     if call.target == "nacre"
         && call.method == "popout"
         && call
@@ -922,6 +942,14 @@ mod tests {
             ("nacre", "popout", &["audio", "1512.5"]),
             ("nacre", "controls", &["network"]),
             ("drawers", "toggle", &["sound"]),
+            // Old raw binds name the views that left the catalog (coordinator 2026-12-23).
+            ("bead.panel", "open", &["network"]),
+            ("bead.panel", "toggle", &["network", "1512.5"]),
+            ("bead.panel", "open", &["bluetooth"]),
+            ("bead.panel", "toggle", &["battery"]),
+            ("bead.panel", "toggle", &["sound"]),
+            ("bead.panel", "open", &["audio"]),
+            ("bead.panel", "open", &["updates"]),
         ] {
             let strings: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
             let mapped =
