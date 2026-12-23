@@ -3876,6 +3876,15 @@ impl Runtime {
                         .and_then(|page| pages.get(page))
             {
                 values.extend(status.project());
+                // A page's own focus (the Bluetooth PIN field) names its node inside the dock.
+                if let Some(bead::core::Value::Text(field)) = values.get("bead.focused")
+                    && field.starts_with("status-popout.")
+                    && let Some(bead::core::Value::Text(prefix)) =
+                        stores.get("cc.detail_focus_prefix")
+                {
+                    let field = format!("{prefix}{field}");
+                    values.insert("bead.focused".into(), bead::core::Value::Text(field));
+                }
                 // A Wi-Fi prompt or form that just opened (a tap, or a refused password) takes
                 // the keys: its first field is focused, so typing and Enter work at once.
                 if let Some(bead::core::Value::Text(view)) = values.get("network.view")
@@ -3992,10 +4001,11 @@ impl Runtime {
         peak: Option<crate::nacre_source::Client>,
     ) -> Result<Self, Box<dyn Error>> {
         let mut status = crate::status_views::Status::core_audio(source);
+        // The stores first, so building takes no capture: the meter leases once it is shown.
+        self.session.stores = self.session.stores.reconcile(&status.project())?;
         if let Some(client) = peak {
             status = status.with_audio_peak(client);
         }
-        self.session.stores = self.session.stores.reconcile(&status.project())?;
         self.with_status_projector(status)
     }
     pub fn with_core_updates_status(
