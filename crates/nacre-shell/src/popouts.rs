@@ -535,7 +535,9 @@ pub(crate) fn status_peek(
                                 vec![("power.profiles", profiles)],
                             )
                     }
-                    Some("audio") => runtime.with_core_audio_status(source, client.clone()),
+                    // Lead 2026-12-23: a hover never captures the microphone; the live meter is the
+                    // control centre's Sound page, which the user opens on purpose.
+                    Some("audio") => runtime.with_core_audio_status(source, None),
                     Some("dashboard.updates") => runtime.with_core_updates_status(
                         source,
                         client.as_ref().ok_or("daemon client unavailable")?.clone(),

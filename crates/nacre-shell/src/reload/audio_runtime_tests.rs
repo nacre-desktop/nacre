@@ -225,3 +225,140 @@ async fn a_closed_meter_holds_no_peak_lease_and_reopens_on_the_level_it_showed()
     drop(lab);
     Ok(())
 }
+
+/// Lead 2026-12-23: a hover peek never captures the microphone. Over a live, unmuted default input
+/// the Sound peek leases `audio` alone; the live meter is the control centre's Sound page. The peek
+/// runs in a child whose working directory is the repository: its view root is the relative `shell`.
+#[test]
+fn the_sound_peek_over_a_live_microphone_leases_no_meter() {
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "reload::audio_runtime_tests::sound_peek_child",
+            "--ignored",
+        ])
+        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+}
+#[tokio::test(flavor = "current_thread")]
+#[ignore = "private child of the_sound_peek_over_a_live_microphone_leases_no_meter"]
+async fn sound_peek_child() -> Result<(), Box<dyn std::error::Error>> {
+    let lab = Lab::new();
+    let listener = lab.bind();
+    let (drawn_tx, drawn_rx) = tokio::sync::oneshot::channel::<()>();
+    let server = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let (read, mut writer) = stream.into_split();
+        let mut reader = framing::Reader::new(BufReader::new(read));
+        assert!(matches!(next(&mut reader).await, Message::Hello { .. }));
+        framing::write(&mut writer, &welcome()).await.unwrap();
+        expect_topics(&mut reader, false, "audio").await;
+        let snap = Message::Snap {
+            topic: "audio".into(),
+            seq: 0,
+            data: audio(false),
+        };
+        framing::write(&mut writer, &snap).await.unwrap();
+        tokio::select! {
+            message = reader.next() => panic!("the peek asked for more: {message:?}"),
+            _ = drawn_rx => {}
+        }
+        expect_topics(&mut reader, true, "audio").await;
+    });
+    let client = Client::start(Config::new(lab.0.join("daemon.sock"), vec![]))?;
+    let palette = Arc::new(
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../shell/palette.json"),
+    );
+    let colors = Arc::new(bead::render::Palette::read(&palette)?);
+    let spec = crate::popouts::status_peek(
+        crate::status_views::Kind::Audio,
+        palette,
+        colors,
+        Arc::new(std::sync::OnceLock::new()),
+        Some(client.clone()),
+        12.,
+        false,
+    )?;
+    let mut peek = (spec.factory)(true)?;
+    peek.services(Box::new(|_| {}));
+    // The peek has drawn the live input's snapshot (its output device), so it has projected it.
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let scene = peek
+                .stage(UiEvent::Reload)
+                .unwrap()
+                .expect("the peek paints");
+            peek.commit();
+            let drawn = scene.primitives.iter().any(
+                |p| matches!(p, bead::render::Primitive::Text { text, .. } if text == "Speakers"),
+            );
+            if drawn {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await?;
+    // A stray lease would reach the daemon well within this.
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    drawn_tx.send(()).unwrap();
+    drop(peek);
+    server.await?;
+    Source::stop(&client).await?;
+    drop(lab);
+    Ok(())
+}
+
+/// Leaving the Sound page for the overview, with the dock still open, ends the capture.
+#[tokio::test(flavor = "current_thread")]
+async fn leaving_the_sound_page_releases_the_meter() -> Result<(), Box<dyn std::error::Error>> {
+    let lab = Lab::new();
+    let listener = lab.bind();
+    let (released_tx, released_rx) = tokio::sync::oneshot::channel::<()>();
+    let server = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let (read, mut writer) = stream.into_split();
+        let mut reader = framing::Reader::new(BufReader::new(read));
+        assert!(matches!(next(&mut reader).await, Message::Hello { .. }));
+        framing::write(&mut writer, &welcome()).await.unwrap();
+        expect_topics(&mut reader, false, "audio").await;
+        let snap = |topic: &str, seq, data| Message::Snap {
+            topic: topic.into(),
+            seq,
+            data,
+        };
+        framing::write(&mut writer, &snap("audio", 0, audio(false)))
+            .await
+            .unwrap();
+        expect_topics(&mut reader, false, "audio.peak").await;
+        framing::write(&mut writer, &snap("audio.peak", 0, peak(0.5)))
+            .await
+            .unwrap();
+        expect_topics(&mut reader, true, "audio.peak").await;
+        released_tx.send(()).unwrap();
+        expect_topics(&mut reader, true, "audio").await;
+    });
+    let client = Client::start(Config::new(lab.0.join("daemon.sock"), vec![]))?;
+    let mut runtime = sound(&client, &lab).await?;
+    until(&mut runtime, |r| {
+        flag(r, "audio.peak_on") && number(r, "audio.peak") == 0.5
+    })
+    .await;
+    runtime.stage(UiEvent::Model(BTreeMap::from([
+        ("cc.page".into(), Value::Text("home".into())),
+        ("cc.detail".into(), Value::Text(String::new())),
+    ])))?;
+    runtime.commit();
+    tokio::time::timeout(std::time::Duration::from_secs(5), released_rx).await??;
+    drop(runtime);
+    server.await?;
+    Source::stop(&client).await?;
+    drop(lab);
+    Ok(())
+}
