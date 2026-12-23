@@ -178,10 +178,6 @@ pub(super) fn docked_runtime(
     let mut runtime = Box::new(compose(
         Runtime::new(session).with_control_center(control)?,
     )?);
-    // The full dock declares its pages' `status.*` stores with its Sound page (`with_core_audio_status`).
-    let sound = bead_test::source::FakeSource::new(serde_json::json!({}))?;
-    let sound = crate::status_views::Status::core_audio(Arc::new(sound)).project();
-    runtime.session.stores = runtime.session.stores.reconcile(&sound)?;
     runtime.docked(page)?;
     runtime.dock(client.clone())?;
     isolate_runtime(&mut runtime, recovery);

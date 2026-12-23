@@ -135,6 +135,10 @@ for key,value in pairs({
     ["bluetooth.secret"]="",["bluetooth.reveal"]=false,["battery.level"]=0,
     ["status.primary"]="",["status.secondary"]="",["status.detail"]="",["cc.audio_devices"]={},["cc.streams"]={},
     ["audio.peak"]=0,["audio.peak_on"]=false,
+    -- The docked pages' own projections (`Status::project`), declared here rather than by whichever page's builder ran.
+    ["status.ready"]=false,["status.active"]=false,["status.heading"]="",["status.icon"]="",["status.kind"]="",["status.health"]="",
+    ["status.device"]="",["status.mute"]="",["audio.input_device"]="",["audio.level"]=0,["audio.level_available"]=false,
+    ["status.peek.title"]="",["status.peek.summary"]="",["status.peek.detail"]="",["status.peek.devices"]={},
     ["network.scan_enabled"]=false,["network.scanning"]=false,["network.scan_label"]="",
 }) do behavior.stores[key]=value end
 for _,name in ipairs({"network.scan","network.connect","network.disconnect","network.open","network.cancel",
