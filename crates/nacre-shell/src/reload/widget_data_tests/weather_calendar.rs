@@ -50,16 +50,16 @@ fn february() -> BTreeMap<String, Value> {
         ("calendar.today".into(), Value::Text("2024-02-29".into())),
         ("calendar.year".into(), Value::Number(2024.)),
         ("calendar.month".into(), Value::Number(2.)),
-        ("calendar.first_weekday".into(), Value::Number(0.)),
+        ("calendar.first_weekday".into(), Value::Number(1.)),
     ])
 }
 
-/// The 42 day labels, after the weekday header that ends on Saturday.
+/// The 42 day labels, after the weekday header that ends on Sunday.
 fn grid(harness: &Harness) -> Vec<String> {
     let texts = texts(harness);
     let from = texts
         .iter()
-        .position(|text| text == "Sat")
+        .position(|text| text == "Sun")
         .expect("weekday header")
         + 1;
     texts[from..from + 42].to_vec()
@@ -98,17 +98,17 @@ fn the_weather_tile_shows_the_reading_and_the_next_days_when_they_fit() {
 }
 
 #[test]
-fn the_calendar_tile_draws_the_sunday_first_month_and_browses_with_its_buttons() {
+fn the_calendar_tile_draws_the_monday_first_month_and_browses_with_its_buttons() {
     let mut harness = tile("calendar", (360, 240), "palette.json", february());
     let texts = texts(&harness);
     assert!(texts.iter().any(|text| text == "February"), "{texts:?}");
     assert!(texts.iter().any(|text| text.trim() == "2024"), "{texts:?}");
     let days = grid(&harness);
-    // 1 February 2024 is a Thursday: four January days lead, 29 February is followed by March.
-    assert_eq!(days[..5], ["28", "29", "30", "31", "1"]);
+    // 1 February 2024 is a Thursday: three January days lead, 29 February is followed by March.
+    assert_eq!(days[..4], ["29", "30", "31", "1"]);
     assert_eq!(
-        (days[32].as_str(), days[33].as_str(), days[41].as_str()),
-        ("29", "1", "9")
+        (days[31].as_str(), days[32].as_str(), days[41].as_str()),
+        ("29", "1", "10")
     );
     let next = harness
         .session
@@ -137,7 +137,7 @@ fn the_calendar_tile_draws_the_sunday_first_month_and_browses_with_its_buttons()
     );
     assert!(super::texts(&harness).iter().any(|text| text == "March"));
     // 1 March 2024 is a Friday, after the leap day.
-    assert_eq!(grid(&harness)[..6], ["25", "26", "27", "28", "29", "1"]);
+    assert_eq!(grid(&harness)[..5], ["26", "27", "28", "29", "1"]);
 }
 
 /// Every state renders in both palettes; with NACRE_WIDGET_SHOTS set they are saved for review.
@@ -192,17 +192,17 @@ fn the_weather_and_calendar_tiles_render_every_state_in_light_and_dark() {
     }
 }
 
-/// With Monday as the locale's first day the header starts on it and the days shift one column.
+/// The tile follows the one first-weekday store: Sunday first when a setting says so.
 #[test]
 fn the_calendar_tile_starts_the_week_on_the_projected_first_weekday() {
     let mut stores = february();
-    stores.insert("calendar.first_weekday".into(), Value::Number(1.));
+    stores.insert("calendar.first_weekday".into(), Value::Number(0.));
     let texts = texts(&tile("calendar", (360, 240), "palette.json", stores));
-    let monday = texts.iter().position(|text| text == "Mon").unwrap();
+    let sunday = texts.iter().position(|text| text == "Sun").unwrap();
     assert_eq!(
-        texts[monday..monday + 7],
-        ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+        texts[sunday..sunday + 7],
+        ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
     );
-    // 1 February 2024 is a Thursday: three January days lead.
-    assert_eq!(texts[monday + 7..monday + 11], ["29", "30", "31", "1"]);
+    // 1 February 2024 is a Thursday: four January days lead.
+    assert_eq!(texts[sunday + 7..sunday + 12], ["28", "29", "30", "31", "1"]);
 }

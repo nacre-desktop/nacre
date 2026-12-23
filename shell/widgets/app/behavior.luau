@@ -927,7 +927,7 @@ return {
         ["media.spectrum.25"]=0,["media.spectrum.26"]=0,["media.spectrum.27"]=0,["media.spectrum.28"]=0,["media.spectrum.29"]=0,["media.spectrum.30"]=0,["media.spectrum.31"]=0,["media.spectrum.32"]=0,
         ["dashboard.weather.ready"]=false,["dashboard.weather.stale"]=false,["dashboard.weather.heading"]="",["dashboard.weather.summary"]="",["dashboard.weather.detail"]="",["dashboard.weather.metric"]="",
         ["dashboard.weather.rows"]={},["dashboard.weather.secondary"]={},["dashboard.weather.code"]=-1,["dashboard.weather.day"]=true,["dashboard.weather.city"]="",["dashboard.weather.metrics"]={},["dashboard.weather.sun_times"]="",
-        ["calendar.ready"]=false,["calendar.first_weekday"]=0,["calendar.today"]="",["calendar.initialized"]=false,["calendar.follow_today"]=false,["calendar.year"]=1970,["calendar.month"]=1,["dashboard.rows"]={},["dashboard.detail"]="",
+        ["calendar.ready"]=false,["calendar.first_weekday"]=1,["calendar.today"]="",["calendar.initialized"]=false,["calendar.follow_today"]=false,["calendar.year"]=1970,["calendar.month"]=1,["dashboard.rows"]={},["dashboard.detail"]="",
         ["dashboard.gauges"]={},["dashboard.gauge.cpu.value"]="—",["dashboard.gauge.cpu.sweep"]=0,["dashboard.gauge.memory.value"]="—",["dashboard.gauge.memory.sweep"]=0,["dashboard.gauge.storage.value"]="—",["dashboard.gauge.storage.sweep"]=0,
         ["status.hovered"]="",["status.peek.visible"]=false,["status.peek.kind"]="",["status.panel.kind"]="",
         ["widgets.drag.active"]=false,["widgets.drag.source"]={},["widgets.drag.destination"]="",

@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: GPL-3.0-only
--- Desktop calendar tile: the browsed month from the locale's first weekday, today on a pearl, on a lacquer tile.
+-- Desktop calendar tile: the browsed month, Monday first like the control centre's, today on a pearl, on a lacquer tile.
 -- Today's grid is computed by its behavior, which the canvas does not load, so the tile builds it from the same stores.
 local c=require("../context")
 local ui,kit,t=c.ui,c.kit,c.t
@@ -64,8 +64,8 @@ local function desktop(props,_settings,_data)
         local day_size=math.clamp(cell_h*.55,8,tx.body*4/3)
         local disc=math.max(0,math.min(cell_w,cell_h)-1)
         local names={id="weekdays",width="fill",height=week_h,align="center"}
-        -- 0 = Sunday (the default without a locale territory); `calendar.rs` projects the locale's.
-        local week_start=(tonumber(get("first_weekday")) or 0)%7
+        -- 0 = Sunday, 1 = Monday: the one store every calendar reads (`calendar.rs` projects it).
+        local week_start=(tonumber(get("first_weekday")) or 1)%7
         for column=0,6 do
             -- The weekend takes the accent.
             local weekday=(week_start+column)%7
