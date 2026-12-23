@@ -69,6 +69,24 @@ fn populated() -> MenuQueryResult {
     serde_json::from_value(frame["ok"].clone()).unwrap()
 }
 #[test]
+fn a_page_title_is_optional_bounded_and_round_trips() {
+    let old = serde_json::to_value(populated()).unwrap();
+    assert!(
+        old.get("title").is_none(),
+        "Readers that predate it see no title"
+    );
+    let mut reply = old.clone();
+    reply["title"] = json!("Clipboard history");
+    let result: MenuQueryResult = serde_json::from_value(reply.clone()).unwrap();
+    result.validate().unwrap();
+    assert_eq!(serde_json::to_value(&result).unwrap(), reply);
+    for bad in [json!("\u{0}"), json!("x".repeat(4097))] {
+        reply["title"] = bad;
+        let result: MenuQueryResult = serde_json::from_value(reply.clone()).unwrap();
+        assert!(result.validate().is_err());
+    }
+}
+#[test]
 fn result_order_is_authoritative_and_invalid_members_do_not_validate() {
     let mut result = populated();
     result.order.reverse();

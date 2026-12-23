@@ -901,6 +901,15 @@ impl Engine {
         // Provider terms are not globally unique: ":" and Home both have an
         // empty term. Only expose provider feedback while its scope is active.
         let message = provider_message(&self.loaded.context, &scoped);
+        // The page's name, localized with the rows as `menu.groups` labels are.
+        let title = self
+            .loaded
+            .context
+            .rows()
+            .iter()
+            .find(|row| row["id"] == route.as_str())
+            .map(|row| text::field(row, "label"))
+            .filter(|label| !label.is_empty());
         let result = MenuQueryResult {
             query: request.query,
             mode: request.mode,
@@ -911,6 +920,7 @@ impl Engine {
             total: Some(total),
             conversion,
             message,
+            title,
         };
         result.validate()?;
         serde_json::to_value(result).map_err(|_| {
@@ -2986,6 +2996,38 @@ mod tests {
             assert!(group["icon"].is_string());
         }
         assert_eq!(groups[0]["id"], "home");
+        Ok(())
+    }
+    #[test]
+    fn query_replies_name_the_page_as_the_rail_and_catalog_do() -> Result<()> {
+        let mut engine = engine()?;
+        let groups = engine.groups()?;
+        let rail = |id: &str| {
+            array(&groups["groups"])
+                .iter()
+                .find(|group| group["id"] == id)
+                .map(|group| group["label"].clone())
+        };
+        for (route, title) in [
+            ("setup", rail("setup").ok_or("no Setup group")?),
+            ("health", rail("health").ok_or("no Health group")?),
+            ("power", rail("power").ok_or("no Power group")?),
+            ("apps", rail("apps").ok_or("no apps group")?),
+            ("actions.clipboard", json!("Clipboard history")),
+            ("actions.controls", json!("Quick controls")),
+            // An alias names the page it resolves to.
+            ("settings", rail("setup").ok_or("no Setup group")?),
+        ] {
+            let result = engine.query(serde_json::from_value(
+                json!({"query":"","mode":"apps","route":route}),
+            )?)?;
+            assert_eq!(result["title"], title, "{route}");
+        }
+        assert_eq!(rail("setup"), Some(json!("Setup")));
+        let palette = engine.query(serde_json::from_value(
+            json!({"query":"","mode":"palette"}),
+        )?)?;
+        assert!(palette.get("title").is_none());
         Ok(())
     }
     #[test]

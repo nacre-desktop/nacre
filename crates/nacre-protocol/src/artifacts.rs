@@ -488,6 +488,7 @@ pub fn menu_transcripts() -> BTreeMap<String, String> {
         total: Some(320),
         conversion: None,
         message: None,
+        title: None,
     };
     let query = MenuQuery {
         query: "".into(),
@@ -516,6 +517,7 @@ pub fn menu_transcripts() -> BTreeMap<String, String> {
         total: Some(0),
         conversion: None,
         message: None,
+        title: None,
     };
     cases.push((
         "menu-empty",
@@ -549,6 +551,7 @@ pub fn menu_transcripts() -> BTreeMap<String, String> {
         total: Some(3),
         conversion: None,
         message: None,
+        title: None,
     };
     cases.push((
         "menu-palette",
@@ -586,6 +589,7 @@ pub fn menu_transcripts() -> BTreeMap<String, String> {
             total: Some(1),
             conversion: None,
             message: None,
+            title: None,
         };
         steps.push(
             json!({"t":"call","id":10+i,"m":"menu.query","p":{"query":query,"mode":"search"}}),

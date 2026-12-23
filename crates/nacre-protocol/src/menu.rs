@@ -124,6 +124,11 @@ pub struct MenuQueryResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(max = 4096))]
     pub message: Option<String>,
+    /// The page's localized name (its catalog row's label, as the rail shows a group's);
+    /// absent for the palette and for readers that predate it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 4096))]
+    pub title: Option<String>,
 }
 
 /// `menu.groups` takes no parameters.
@@ -309,6 +314,7 @@ impl MenuQueryResult {
         };
         request.validate()?;
         if self.message.as_ref().is_some_and(|s| !text(s, 4096, true))
+            || self.title.as_ref().is_some_and(|s| !text(s, 4096, true))
             || self.conversion.as_ref().is_some_and(|v| {
                 v.value.as_ref().is_some_and(|s| !text(s, 2048, true))
                     || v.description.as_ref().is_some_and(|s| !text(s, 4096, true))

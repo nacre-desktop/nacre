@@ -61,6 +61,14 @@
         "null"
       ],
       "maxLength": 4096
+    },
+    "title": {
+      "description": "The page's localized name (its catalog row's label, as the rail shows a group's);\nabsent for the palette and for readers that predate it.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 4096
     }
   },
   "required": [

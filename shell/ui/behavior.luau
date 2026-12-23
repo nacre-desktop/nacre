@@ -12,7 +12,7 @@ return {
     ["launcher.focus_template"]="",
     ["launcher.search.text"] = "", ["launcher.result_query"] = "", ["launcher.scroll.y"] = 0,
     ["launcher.conversion.value"]="", ["launcher.conversion.description"]="",
-    ["launcher.conversion.error"]="", ["launcher.message"]="",
+    ["launcher.conversion.error"]="", ["launcher.message"]="", ["launcher.page_title"]="",
     ["launcher.hint_ai"]=false, ["launcher.hint_brain"]=false, ["launcher.quick"]={}, ["launcher.quick_error"]="", ["launcher.updates.count"]=-1,
     ["launcher.plugin.scroll"]=0, ["launcher.plugin.active"]=false, ["launcher.plugin.source"]="", ["launcher.plugin.rows"]={},
     ["launcher.plugin.notice"]="", ["plugins.message"]="",
@@ -56,8 +56,8 @@ return {
     ["launcher.home"]=function(s) return (s["launcher.engine_route"]:match("^[^.]+"))=="home" and s["launcher.display_query"]:match("^%s*$")~=nil end,
     ["launcher.hints"]=function(s) return s["launcher.display_query"]=="" end,
     ["launcher.empty_text"]=function(s) return (s["launcher.engine_route"]:match("^[^.]+"))=="home" and s["launcher.display_query"]:match("^%s*$")~=nil and tr("bead.launcher.home-empty") or tr("bead.launcher.no-results") end,
-    -- A grid is the app list unless the page is one of its own (the clipboard, Quick controls).
-    ["launcher.subtitle"]=function(s) if s["launcher.message"]~="" and s["launcher.result_count"]>0 then return s["launcher.message"] end if s["launcher.plugin.active"] then return tr("bead.launcher.plugins-subtitle") end if s["launcher.home"] then return tr("bead.launcher.favorites") end return s["launcher.grid"] and tr(({["actions.clipboard"]="bead.dashboard.clipboard-heading",["actions.controls"]="bead.launcher.quick-title"})[s["launcher.engine_route"]] or "bead.launcher.apps") or tr("bead.launcher.results") end,
+    -- A grid page is headed by its own name (`menu.query`'s title); the app list, or a page without one, by "Applications".
+    ["launcher.subtitle"]=function(s) if s["launcher.message"]~="" and s["launcher.result_count"]>0 then return s["launcher.message"] end if s["launcher.plugin.active"] then return tr("bead.launcher.plugins-subtitle") end if s["launcher.home"] then return tr("bead.launcher.favorites") end if not s["launcher.grid"] then return tr("bead.launcher.results") end local page=s["launcher.engine_route"]:match("^[^.]+") return page and page~="apps" and s["launcher.page_title"]~="" and s["launcher.page_title"] or tr("bead.launcher.apps") end,
     ["launcher.grid"]=function(s) return s["launcher.mode"]=="apps" and s["launcher.display_query"]:match("^%s*$")~=nil end,
     ["launcher.has_detail"]=function(s) return s["launcher.conversion.value"]~="" or s["launcher.conversion.description"]~="" or s["launcher.conversion.error"]~="" or (s["launcher.message"]~="" and s["launcher.result_count"]==0) end,
     ["launcher.empty"]=function(s) return s["launcher.result_count"]==0 and s["launcher.error"]=="" and not s["launcher.pending"] and not s["launcher.has_detail"] end,

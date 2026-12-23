@@ -122,6 +122,7 @@ struct Prepared {
     catalog_rev: u64,
     conversion: Option<MenuConversion>,
     message: String,
+    title: String,
 }
 /// "SUPER+SHIFT+Space" reads "Super+Shift+Space": the topic's capitalised modifiers in title
 /// case; the key itself (and any modifier already in mixed case, such as "Mod5") as given.
@@ -256,6 +257,7 @@ fn prepare(reply: Json, expected_query: Option<&str>) -> source::Result<Prepared
         catalog_rev: result.catalog_rev,
         conversion: result.conversion,
         message: result.message.unwrap_or_default(),
+        title: result.title.unwrap_or_default(),
     })
 }
 pub fn rows(reply: Json) -> source::Result<Vec<Json>> {
@@ -557,6 +559,7 @@ struct GridResult {
     catalog_rev: u64,
     conversion: Option<MenuConversion>,
     message: String,
+    title: String,
 }
 #[derive(Default)]
 struct View {
@@ -578,6 +581,7 @@ struct View {
     error: String,
     conversion: Option<MenuConversion>,
     message: String,
+    title: String,
 }
 #[derive(Clone)]
 struct QueryTask {
@@ -1427,6 +1431,7 @@ impl Menu {
         view.total = prepared.total;
         view.conversion = prepared.conversion;
         view.message = prepared.message;
+        view.title = prepared.title;
         view.error.clear();
         view.grid = None;
         Ok(())
@@ -1615,6 +1620,7 @@ impl Menu {
                     view.catalog_rev = prepared.catalog_rev;
                     view.conversion = prepared.conversion;
                     view.message = prepared.message;
+                    view.title = prepared.title;
                     view.error.clear();
                     view.result_request = Some(request.clone());
                     view.result_stamp = completion.task.stamp.clone();
@@ -1637,13 +1643,14 @@ impl Menu {
             && let Some(grid) = view.grid.as_ref().filter(|grid| grid.stamp == stamp)
         {
             reply_applied = true;
-            let (rows, total, actions, rev, conversion, message) = (
+            let (rows, total, actions, rev, conversion, message, title) = (
                 grid.rows.clone(),
                 grid.total,
                 grid.actions.clone(),
                 grid.catalog_rev,
                 grid.conversion.clone(),
                 grid.message.clone(),
+                grid.title.clone(),
             );
             view.rows = rows;
             view.total = total;
@@ -1651,6 +1658,7 @@ impl Menu {
             view.catalog_rev = rev;
             view.conversion = conversion;
             view.message = message;
+            view.title = title;
             view.error.clear();
             view.pending = None;
             view.pending_limited = false;
@@ -1774,6 +1782,7 @@ impl Menu {
                     view.error.clear();
                     view.conversion = None;
                     view.message.clear();
+                    view.title.clear();
                     view.result_request = None;
                     view.result_stamp = None;
                 }
@@ -1914,6 +1923,7 @@ impl Menu {
                 conversion.and_then(|v| v.error.clone()).unwrap_or_default(),
             ),
             ("launcher.message", view.message.clone()),
+            ("launcher.page_title", view.title.clone()),
         ] {
             if stores.get(key) != Some(&Value::Text(value.clone())) {
                 delta.insert(key.into(), Value::Text(value));
@@ -1973,6 +1983,7 @@ impl Menu {
                 catalog_rev: view.catalog_rev,
                 conversion: view.conversion.clone(),
                 message: view.message.clone(),
+                title: view.title.clone(),
             });
         }
         Ok(delta)
@@ -3077,6 +3088,8 @@ mod tests {
             json!({"ok":true,"value":"10 km = 6.213711922 mi","description":"Engine description"});
         let mut guidance = fixture_reply("= units", vec![]);
         guidance["message"] = json!("Install qalc for unit conversion");
+        // The page's name, like guidance, is the engine's and goes with the next reply.
+        guidance["title"] = json!("System updates");
         let mut failure = fixture_reply("= invalid", vec![]);
         failure["conversion"] = json!({"ok":false,"error":"Engine conversion error"});
         let source = Arc::new(
@@ -3088,11 +3101,17 @@ mod tests {
         );
         let menu = Menu::new(Some(source)).unwrap();
         let mut stores = Stores::default();
-        for (query, value, message, error) in [
-            ("= 10 km to miles", "10 km = 6.213711922 mi", "", ""),
-            ("= units", "", "Install qalc for unit conversion", ""),
-            ("= invalid", "", "", "Engine conversion error"),
-            ("plain", "", "", ""),
+        for (query, value, message, error, title) in [
+            ("= 10 km to miles", "10 km = 6.213711922 mi", "", "", ""),
+            (
+                "= units",
+                "",
+                "Install qalc for unit conversion",
+                "",
+                "System updates",
+            ),
+            ("= invalid", "", "", "Engine conversion error", ""),
+            ("plain", "", "", "", ""),
         ] {
             let edit = BTreeMap::from([("launcher.search.text".into(), Value::Text(query.into()))]);
             stores = stores.reconcile(&edit).unwrap();
@@ -3104,8 +3123,13 @@ mod tests {
                 ("launcher.conversion.value", value),
                 ("launcher.message", message),
                 ("launcher.conversion.error", error),
+                ("launcher.page_title", title),
             ] {
-                assert_eq!(stores.get(key), Some(&Value::Text(expected.into())));
+                assert_eq!(
+                    stores.get(key),
+                    Some(&Value::Text(expected.into())),
+                    "{key}"
+                );
             }
             assert!(!stores.values().keys().any(|k| k.contains("activation")));
         }

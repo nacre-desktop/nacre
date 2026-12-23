@@ -1834,22 +1834,46 @@ fn result_rows_show_their_shortcut_key_beside_the_favorite() -> Result<()> {
 /// The clipboard page and Quick controls are grids of their own: each is headed by its name, not "Applications".
 #[test]
 fn grid_pages_are_headed_by_their_own_name() -> Result<()> {
-    for (route, title, heading) in [
-        ("apps", "All apps", "Applications"),
-        ("actions.clipboard", "Actions", "Clipboard history"),
-        ("actions.controls", "Actions", "Quick controls"),
+    // (engine route, `menu.query` title, rail title, heading). A rail page's heading would repeat
+    // its title, so D11 drops it; the app list, and a page the engine gave no name, read "Applications".
+    for (route, page, title, heading) in [
+        ("apps", "All apps", "All apps", Some("Applications")),
+        ("", "All apps", "Applications", None),
+        ("setup", "Setup", "Setup", None),
+        ("health", "Health", "Health", None),
+        ("power", "Power", "Power", None),
+        (
+            "health.updates",
+            "System updates",
+            "Health",
+            Some("System updates"),
+        ),
+        (
+            "actions.clipboard",
+            "Clipboard history",
+            "Actions",
+            Some("Clipboard history"),
+        ),
+        (
+            "actions.controls",
+            "Quick controls",
+            "Actions",
+            Some("Quick controls"),
+        ),
+        ("actions.controls", "", "Actions", Some("Applications")),
     ] {
         let mut h = harness("", 0.)?;
-        h.update(BTreeMap::from([(
-            "launcher.engine_route".into(),
-            Value::Text(route.into()),
-        )]))?;
+        h.update(BTreeMap::from([
+            ("launcher.engine_route".into(), Value::Text(route.into())),
+            ("launcher.page_title".into(), Value::Text(page.into())),
+        ]))?;
         let texts = texts_in(h.scene(), h.scene().bounds);
-        // The page title is the rightmost one (the rail lists it too); the heading sits right under it.
+        // The page title is the rightmost one (the rail lists it too), and the upper one of a
+        // repeated heading; the heading sits right under it.
         let (_, top, ..) = texts
             .iter()
             .filter(|(text, ..)| text == title)
-            .max_by(|a, b| a.1.x.total_cmp(&b.1.x))
+            .max_by(|a, b| a.1.x.total_cmp(&b.1.x).then(b.1.y.total_cmp(&a.1.y)))
             .ok_or("missing page title")?;
         let under = texts
             .iter()
@@ -1857,7 +1881,13 @@ fn grid_pages_are_headed_by_their_own_name() -> Result<()> {
                 (rect.x - top.x).abs() < 0.5 && rect.y > top.y + 1. && rect.y < top.y + 60.
             })
             .map(|(text, ..)| text.as_str());
-        assert_eq!(under, Some(heading), "{route}");
+        match heading {
+            Some(heading) => assert_eq!(under, Some(heading), "{route}"),
+            None => assert!(
+                under.is_none_or(|text| text != "Applications" && text != title),
+                "{route}: {under:?}"
+            ),
+        }
     }
     Ok(())
 }
