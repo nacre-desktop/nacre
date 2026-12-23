@@ -204,5 +204,8 @@ fn the_calendar_tile_starts_the_week_on_the_projected_first_weekday() {
         ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
     );
     // 1 February 2024 is a Thursday: four January days lead.
-    assert_eq!(texts[sunday + 7..sunday + 12], ["28", "29", "30", "31", "1"]);
+    assert_eq!(
+        texts[sunday + 7..sunday + 12],
+        ["28", "29", "30", "31", "1"]
+    );
 }
