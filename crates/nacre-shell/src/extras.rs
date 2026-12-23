@@ -2613,10 +2613,12 @@ fn ordered<'a>(items: &'a Json, order: &'a Json) -> impl Iterator<Item = (&'a st
         .take(2048)
         .filter_map(move |id| Some((id.as_str()?, items.get(id.as_str()?)?)))
 }
+/// The sheet shows `key` as every view labels it; `raw_key` (the topic's) keeps "return" finding Enter.
 fn shortcut_rows(data: &Json) -> Vec<Json> {
     ordered(&data["items"]["items"], &data["items"]["order"])
         .map(|(id, row)| {
-            json!({"id":id,"key":row["key"].as_str().unwrap_or_default(),"description":row["description"].as_str().unwrap_or_default()})
+            let raw = row["key"].as_str().unwrap_or_default();
+            json!({"id":id,"key":crate::i18n::key_label(raw),"raw_key":raw,"description":row["description"].as_str().unwrap_or_default()})
         })
         .collect()
 }

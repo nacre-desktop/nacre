@@ -30,10 +30,60 @@ pub fn tr_n(id: &str, count: u64, args: &[(&str, &str)]) -> String {
     init();
     bead::ui::i18n::tr_n(id, count, args)
 }
+/// A key combo as every view shows it (the launcher chip, Settings, the Super+K sheet, Welcome's
+/// caps): the `shortcuts` topic's `SUPER+SHIFT+RETURN` reads `Super+Shift+Enter`. Names in capitals
+/// are title-cased and a few are renamed; mixed-case names such as `XF86AudioMute` or `Mod5` stay as
+/// the compositor wrote them, and so does a single letter.
+pub fn key_label(combo: &str) -> String {
+    let parts = combo
+        .split('+')
+        .map(str::trim)
+        .filter(|part| !part.is_empty());
+    let label = |part: &str| {
+        let upper = part.to_ascii_uppercase();
+        match upper.as_str() {
+            "RETURN" => "Enter".into(),
+            "ESCAPE" => "Esc".into(),
+            "PERIOD" => ".".into(),
+            "COMMA" => ",".into(),
+            _ if part.len() > 1 && part == upper => part
+                .chars()
+                .enumerate()
+                .map(|(i, c)| if i == 0 { c } else { c.to_ascii_lowercase() })
+                .collect(),
+            _ => part.to_owned(),
+        }
+    };
+    parts.map(label).collect::<Vec<String>>().join("+")
+}
 
 #[cfg(test)]
 mod tests {
     use std::{collections::BTreeSet, fs, path::Path};
+
+    #[test]
+    fn key_labels_title_case_capitals_rename_a_few_and_keep_mixed_case() {
+        for (topic, label) in [
+            ("SUPER+V", "Super+V"),
+            (
+                "SUPER+CTRL+ALT+SHIFT+Page_Down",
+                "Super+Ctrl+Alt+Shift+Page_Down",
+            ),
+            ("SUPER+SPACE", "Super+Space"),
+            ("SUPER+RETURN", "Super+Enter"),
+            ("SUPER+Escape", "Super+Esc"),
+            ("SUPER+PERIOD", "Super+."),
+            ("SUPER+COMMA", "Super+,"),
+            ("SUPER+Mod5+Space", "Super+Mod5+Space"),
+            ("Super + K", "Super+K"),
+            ("Print", "Print"),
+            ("XF86AudioMute", "XF86AudioMute"),
+            ("L", "L"),
+            ("ÆØ+Å", "ÆØ+Å"),
+        ] {
+            assert_eq!(super::key_label(topic), label, "{topic}");
+        }
+    }
 
     const SURFACES: [&str; 14] = [
         "bar",

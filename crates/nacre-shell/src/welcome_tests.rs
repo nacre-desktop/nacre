@@ -129,7 +129,9 @@ fn shortcut_fixtures_keep_their_order_and_empty_state() {
     };
     assert_eq!(rows.len(), 11);
     assert_eq!(rows[0]["title"], "Open the AI sidebar");
-    assert_eq!(rows[0]["key"], "SUPER+A");
+    // Keys are labelled by the host (i18n::key_label); the page only splits them into caps.
+    assert_eq!(rows[0]["key"], "Super+A");
+    assert_eq!(rows[4]["key"], "Super+Enter");
     assert_eq!(rows[0]["action"], "ai-sidebar");
     let empty = Welcome::new(None).with_shortcuts(Vec::new());
     assert_eq!(

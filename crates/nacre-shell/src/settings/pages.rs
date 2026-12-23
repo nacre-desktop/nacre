@@ -1447,7 +1447,10 @@ impl Settings {
         let mut rows: Vec<Json> = entities(&topic["items"])
             .take(SHORTCUT_ROWS)
             .map(|(id, item)| {
-                let key = short(item["key"].as_str().unwrap_or(""), 64);
+                let key = short(
+                    &crate::i18n::key_label(item["key"].as_str().unwrap_or("")),
+                    64,
+                );
                 let description = short(item["description"].as_str().unwrap_or(""), 120);
                 let label = if description.is_empty() {
                     key.clone()

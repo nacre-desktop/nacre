@@ -55,7 +55,8 @@ local function includes(kind, query, item, s)
   if kind == "overview" then
     return ((tostring(item.title or "").." "..tostring(item.app_id or "")):lower()):find(query,1,true) ~= nil
   elseif kind == "keybindings" then
-    return ((tostring(item.key or "").." "..tostring(item.description or "")):lower()):find(query,1,true) ~= nil
+    -- The shown label and the topic's key: "enter" and "return" both find a Return bind.
+    return ((tostring(item.key or "").." "..tostring(item.raw_key or "").." "..tostring(item.description or "")):lower()):find(query,1,true) ~= nil
   elseif kind == "wallpaper" then
     return wallpaper_item_matches(item,s)
   end

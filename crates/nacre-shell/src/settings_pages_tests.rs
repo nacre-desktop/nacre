@@ -1752,10 +1752,11 @@ async fn keyboard_page_writes_layouts_and_touchpad_and_lists_the_shortcuts() {
     assert_eq!(l.call().await, ("shortcuts.refresh".into(), json!({})));
     let rows = items(&model);
     assert_eq!(row(&rows, "key:k0")["label"], "Close window");
-    assert_eq!(row(&rows, "key:k0")["value"], "SUPER+Q");
+    // Keys read as every view shows them (i18n::key_label), not as the topic writes them.
+    assert_eq!(row(&rows, "key:k0")["value"], "Super+Q");
     assert_eq!(
         row(&rows, "key:k1")["label"],
-        "SUPER+SHIFT+S",
+        "Super+Shift+S",
         "no description: the key"
     );
     assert_eq!(

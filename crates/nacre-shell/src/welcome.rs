@@ -112,6 +112,9 @@ impl Welcome {
         if let Some(fixture) = &self.fixture {
             found = fixture.clone();
         }
+        for row in &mut found {
+            row["key"] = crate::i18n::key_label(row["key"].as_str().unwrap_or("")).into();
+        }
         let available = snapshot
             .as_ref()
             .is_some_and(|s| s.connected && s.data["health"]["available"] == true);

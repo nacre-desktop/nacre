@@ -5270,6 +5270,60 @@ fn long_shortcut_lists_materialize_only_the_viewport() -> bead_test::Result<()> 
     Ok(())
 }
 
+/// The sheet shows Welcome's labels (Enter, Esc) but a query still finds a bind by the key the
+/// topic gives, so "return", "escape" and "super" keep working.
+#[test]
+fn keybindings_search_matches_the_shown_label_and_the_raw_key() -> bead_test::Result<()> {
+    let topic = json!({"health":{"available":true,"stale":false},"items":{"order":["k0","k1","k2"],"items":{
+        "k0":{"key":"SUPER+Return","description":"Open terminal"},
+        "k1":{"key":"SUPER+Escape","description":"Lock screen"},
+        "k2":{"key":"SUPER+V","description":"Clipboard history"}}}});
+    let rows = shortcut_rows(&topic);
+    assert_eq!(rows[0]["key"], "Super+Enter");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell");
+    let mut h = bead_test::Harness::load(
+        &root,
+        std::path::Path::new("extras/main.luau"),
+        &root.join("palette.json"),
+        BTreeMap::from([
+            ("panel.open".into(), Value::Bool(true)),
+            ("extras.kind".into(), Value::Text("keybindings".into())),
+            ("extras.rows".into(), Value::list(rows)),
+        ]),
+        bead_test::Config {
+            width: 1280,
+            height: 1000,
+            scale: 1.,
+        },
+    )?;
+    let cases: [(&str, &[&str]); 6] = [
+        ("return", &["Super+Enter"]),
+        ("enter", &["Super+Enter"]),
+        ("escape", &["Super+Esc"]),
+        ("RETURN", &["Super+Enter"]),
+        ("super", &["Super+Enter", "Super+Esc", "Super+V"]),
+        ("clipboard", &["Super+V"]),
+    ];
+    for (query, shown) in cases {
+        h.update(BTreeMap::from([(
+            "extras.query".into(),
+            Value::Text(query.into()),
+        )]))?;
+        h.render()?;
+        let keys: Vec<&str> = ["Super+Enter", "Super+Esc", "Super+V"]
+            .into_iter()
+            .filter(|key| {
+                h.scene().primitives.iter().any(|primitive| {
+                    matches!(primitive, bead::render::Primitive::Text { text, .. } if text == key)
+                })
+            })
+            .collect();
+        assert_eq!(keys, shown, "{query}");
+    }
+    assert_eq!(shortcut_rows(&topic)[0]["raw_key"], "SUPER+Return");
+    Ok(())
+}
+
 #[test]
 fn live_shortcuts_topic_shape_renders_in_keybindings_view() -> bead_test::Result<()> {
     let mut items = serde_json::Map::new();
@@ -5286,7 +5340,8 @@ fn live_shortcuts_topic_shape_renders_in_keybindings_view() -> bead_test::Result
         json!({"health":{"available":true,"stale":false},"items":{"items":items,"order":order}});
     let rows = shortcut_rows(&topic);
     assert_eq!(rows.len(), 91);
-    assert_eq!(rows[0]["key"], "SUPER+0");
+    // The sheet shows the key as every view does (i18n::key_label).
+    assert_eq!(rows[0]["key"], "Super+0");
     assert_eq!(rows[90]["description"], "Shortcut action 90");
 
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell");
@@ -5307,7 +5362,7 @@ fn live_shortcuts_topic_shape_renders_in_keybindings_view() -> bead_test::Result
     )?;
     h.render()?;
     assert!(h.scene().primitives.iter().any(|primitive|
-        matches!(primitive, bead::render::Primitive::Text { text, .. } if text == "SUPER+0")));
+        matches!(primitive, bead::render::Primitive::Text { text, .. } if text == "Super+0")));
     assert!(h.scene().primitives.iter().any(|primitive|
         matches!(primitive, bead::render::Primitive::Text { text, .. } if text == "Shortcut action 0")));
     Ok(())

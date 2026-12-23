@@ -184,18 +184,10 @@ function pages.colors()
         muted("colors-intro",ui.tr("bead.welcome.colors-intro"),12),
         ui.Repeat{id="demo-view",model=ui.bind("welcome.demo"),key="id",render=demo})
 end
--- A key as caps: `SUPER+SHIFT+S` -> Super, Shift, S (all-caps names are title-cased, a few are renamed
--- such as RETURN -> Enter; mixed-case keys such as `XF86AudioMute` stay as the compositor wrote them).
-local keyNames={SUPER="Super",CTRL="Ctrl",RETURN="Enter",ESCAPE="Esc",PERIOD=".",COMMA=","}
+-- A key as caps: the host's label (`Super+Shift+S`, i18n.rs `key_label`) split at "+".
 local function caps(key)
     local out={}
-    for part in string.gmatch(key,"[^+]+") do
-        part=string.match(part,"^%s*(.-)%s*$")
-        local up=string.upper(part)
-        if part~="" then
-            out[#out+1]=keyNames[up] or ((#part>1 and part==up) and string.sub(part,1,1)..string.lower(string.sub(part,2)) or part)
-        end
-    end
+    for part in string.gmatch(key,"[^+]+") do out[#out+1]=part end
     return out
 end
 -- Key cap (kit ask: kit.KeyCap): mono caption on the highest container, 1 px outline.

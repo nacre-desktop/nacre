@@ -124,19 +124,6 @@ struct Prepared {
     message: String,
     title: String,
 }
-/// "SUPER+SHIFT+Space" reads "Super+Shift+Space": the topic's capitalised modifiers in title
-/// case; the key itself (and any modifier already in mixed case, such as "Mod5") as given.
-fn key_label(combo: &str) -> String {
-    let mut parts: Vec<String> = combo.split('+').map(str::to_owned).collect();
-    let key = parts.len() - 1;
-    for part in &mut parts[..key] {
-        if part.len() > 1 && part.is_ascii() && !part.chars().any(|c| c.is_ascii_lowercase()) {
-            part.make_ascii_lowercase();
-            part[..1].make_ascii_uppercase();
-        }
-    }
-    parts.join("+")
-}
 fn invalid_menu() -> source::Error {
     source::Error::new("validation", "Invalid menu method payload", false)
 }
@@ -243,7 +230,7 @@ fn prepare(reply: Json, expected_query: Option<&str>) -> source::Result<Prepared
             .and_then(|value| value["shortcut"].as_str())
             .filter(|key| !key.is_empty())
         {
-            row["shortcut"] = Json::String(key_label(key));
+            row["shortcut"] = Json::String(crate::i18n::key_label(key));
         }
         rows.push(row);
     }
@@ -2145,24 +2132,6 @@ mod tests {
         let prepared = prepare(reply, Some("")).unwrap();
         assert_eq!(prepared.rows[0]["shortcut"], "Super+V");
         assert!(prepared.rows[1].get("shortcut").is_none());
-    }
-    #[test]
-    fn shortcut_keys_read_with_title_case_modifiers_and_the_key_as_given() {
-        for (topic, label) in [
-            ("SUPER+V", "Super+V"),
-            (
-                "SUPER+CTRL+ALT+SHIFT+Page_Down",
-                "Super+Ctrl+Alt+Shift+Page_Down",
-            ),
-            ("SUPER+Mod5+Space", "Super+Mod5+Space"),
-            ("SUPER+Q", "Super+Q"),
-            ("Print", "Print"),
-            ("XF86AudioMute", "XF86AudioMute"),
-            ("F", "F"),
-            ("ÆØ+Å", "ÆØ+Å"),
-        ] {
-            assert_eq!(key_label(topic), label, "{topic}");
-        }
     }
     fn project_wait(
         menu: &Menu,
