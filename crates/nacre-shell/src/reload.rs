@@ -10635,9 +10635,14 @@ impl SceneSource for Runtime {
             // The Welcome layout reads the window size: a resize projects it again.
             UiEvent::Relayout if self.welcome.is_some() => self.session.update(BTreeMap::new())?,
             // An app window lays out at its new size, and projects again (the chat's height follows `view.height`).
+            // `viewport` has committed the size already, so a view that projects nothing from it (the launcher)
+            // answers the update with no scene.
             UiEvent::Relayout if self.window_form => {
                 let values = self.form_values();
-                self.session.update(values)?
+                match self.session.update(values)? {
+                    None => self.session.relayout()?,
+                    scene => scene,
+                }
             }
             UiEvent::Relayout => self.session.relayout()?,
             UiEvent::PanelDetached(detached) => {

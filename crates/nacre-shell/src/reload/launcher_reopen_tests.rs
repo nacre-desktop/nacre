@@ -184,6 +184,34 @@ fn esc_in_a_launcher_window_clears_the_query_and_keeps_it_open() {
     }
 }
 
+/// A launcher window lays out at its window's size: detached at the docked body's size, then tiled taller.
+#[test]
+fn a_launcher_window_follows_its_windows_size() {
+    crate::i18n::init();
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../shell");
+    let palette = root.join("palette.json");
+    let colors = bead::render::Palette::read(&palette).unwrap();
+    let fallback = crate::sound::fallback(colors.get("surface").unwrap());
+    let session = bead::ui::Session::new(root, "ui/main.luau".into(), palette, colors, fallback);
+    let mut runtime = Runtime::new(session).with_launcher(None).unwrap();
+    runtime.state_file = None;
+    runtime.session.restore_on_start(BTreeMap::new());
+    runtime.viewport(1920, 1200);
+    runtime.stage(UiEvent::Reload).unwrap();
+    runtime.commit();
+    let mut sized = |event: Option<UiEvent>, (width, height): (u32, u32)| {
+        runtime.viewport(width, height);
+        let scene = runtime.stage(event.unwrap_or(UiEvent::Relayout)).unwrap();
+        runtime.commit();
+        let body = runtime.session.paint_bounds("launcher").unwrap();
+        (scene.is_some(), body.w, body.h)
+    };
+    let detach = Some(UiEvent::PanelDetached(true));
+    assert_eq!(sized(detach, (1100, 590)), (true, 1100., 590.));
+    assert_eq!(sized(None, (1100, 1108)), (true, 1100., 1108.));
+    assert_eq!(sized(None, (900, 700)), (true, 900., 700.));
+}
+
 #[test]
 fn runtime_scroll_over_launcher_actions_only_scrolls_and_click_still_activates() {
     crate::i18n::init();
