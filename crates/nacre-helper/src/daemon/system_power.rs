@@ -260,6 +260,17 @@ fn empty_battery() -> BatteryState {
         on_battery: None,
     }
 }
+/// A battery that could not be read (before the first read, UPower gone, a percentage out of range): an
+/// error, so readers can tell it from a machine without a battery, which is `empty_battery`.
+fn unread_battery() -> BatteryState {
+    let mut state = empty_battery();
+    state.health.error = Some(nacre_protocol::Failure::new(
+        nacre_protocol::ErrorCode::Unavailable,
+        "battery state was not read",
+        true,
+    ));
+    state
+}
 fn empty_profiles() -> PowerProfilesState {
     PowerProfilesState {
         health: unavailable_health(),
@@ -275,7 +286,7 @@ fn empty_profiles() -> PowerProfilesState {
 
 pub fn initial(hub: &Shared) -> Result<()> {
     hub.borrow_mut()
-        .publish(BATTERY, serde_json::to_value(empty_battery())?)?;
+        .publish(BATTERY, serde_json::to_value(unread_battery())?)?;
     hub.borrow_mut()
         .publish(PROFILES, serde_json::to_value(empty_profiles())?)?;
     Ok(())
@@ -327,6 +338,9 @@ async fn battery(system: &zbus::Connection, power: &PowerSupply) -> BatteryState
         all_properties(system, UPOWER, DISPLAY, "org.freedesktop.UPower.Device"),
         all_properties(system, UPOWER, UPOWER_PATH, UPOWER),
     );
+    if device.is_empty() {
+        return unread_battery();
+    }
     let present: Option<bool> = take(&mut device, "IsPresent");
     let kind: Option<u32> = take(&mut device, "Type");
     let percentage: Option<f64> = take(&mut device, "Percentage");
@@ -346,6 +360,9 @@ async fn battery(system: &zbus::Connection, power: &PowerSupply) -> BatteryState
     }
     result.health.available =
         percentage.is_some_and(|p| p.is_finite() && (0.0..=100.0).contains(&p));
+    if !result.health.available {
+        result.health.error = unread_battery().health.error;
+    }
     result.percentage =
         percentage.filter(|value| value.is_finite() && (0.0..=100.0).contains(value));
     result.charging = charging;
@@ -483,6 +500,18 @@ pub async fn run(hub: Shared) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Before the first read the battery is unknown (an error), which the bar draws as "?"; only a
+    /// DisplayDevice that says there is none comes without an error, and the bar hides the module for it.
+    #[test]
+    fn the_battery_is_unknown_until_it_is_read() {
+        let hub = Hub::new("power-initial".into(), false, Duration::from_millis(1)).shared();
+        initial(&hub).unwrap();
+        let health = hub.borrow().snapshot(BATTERY).unwrap()["health"].clone();
+        assert_eq!(health["available"], false);
+        assert_eq!(health["error"]["code"], "unavailable");
+        assert!(empty_battery().health.error.is_none());
+    }
     use crate::daemon::hub::Hub;
     use std::{
         io::{BufRead, BufReader},
@@ -904,10 +933,14 @@ mod tests {
             assert_eq!(p.profiles.order.len(), 3);
             // DisplayDevice exists on machines without a battery, too.
             state.lock().unwrap().0 = false;
-            assert!(!battery(&client, &none).await.health.available);
+            let absent = battery(&client, &none).await.health;
+            assert!(!absent.available && absent.error.is_none());
             state.lock().unwrap().0 = true;
             state.lock().unwrap().1 = 0;
             assert_eq!(battery(&client, &none).await.charging, None);
+            // A battery whose percentage cannot be read is unknown, not absent.
+            state.lock().unwrap().2 = 150.0;
+            assert!(battery(&client, &none).await.health.error.is_some());
             // The wedged-EC states: (A) unplugged while UPower says AC and full; (B) plugged while UPower
             // and the battery's status say discharging.
             *state.lock().unwrap() = (true, 4, 100.0, 0, 0, false);

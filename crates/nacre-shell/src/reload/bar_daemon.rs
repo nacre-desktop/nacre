@@ -432,7 +432,7 @@ mod tests {
             Value::Text("battery_unknown".into())
         );
         let failed = serde_json::json!({"health":{"available":false,"stale":false,
-            "error":{"code":"unavailable","message":"UPower is not running","retry":true}}});
+            "error":{"code":"unavailable","message":"battery state was not read","retry":true}}});
         assert_eq!(
             battery(&snapshot(failed, true))[KEYS[2]],
             Value::Text("battery_unknown".into())

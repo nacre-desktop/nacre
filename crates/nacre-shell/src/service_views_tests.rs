@@ -6265,5 +6265,32 @@ fn a_machine_without_a_battery_has_no_battery_module_on_the_bar() -> Result<()> 
     assert!(shown("battery_unknown")?);
     assert!(shown("battery_full")?);
     assert!(!shown("")?);
+    // A running bar follows the glyph both ways.
+    let mut values = super::initial_models()?;
+    values.extend(parity_models());
+    let mut h = Harness::load(
+        &root(),
+        Path::new("bar/main.luau"),
+        &root().join("palette.json"),
+        values,
+        Config {
+            width: 1920,
+            height: 50,
+            scale: 1.,
+        },
+    )?;
+    for (glyph, there) in [("battery_full", true), ("", false), ("battery_full", true)] {
+        h.update(BTreeMap::from([(
+            "bead.desktop.battery".into(),
+            Value::Text(glyph.into()),
+        )]))?;
+        settle_harness_animations(&mut h)?;
+        let shown = h
+            .session
+            .view_nodes()
+            .iter()
+            .any(|node| node.label == "Open battery status");
+        assert_eq!(shown, there, "{glyph:?}");
+    }
     Ok(())
 }
