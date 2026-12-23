@@ -11,7 +11,8 @@ One check runs at daemon start and again 10 s after each change of the `network`
 `primary_connection` (debounced). No timer, polling or retry.
 
 1. A precise GeoClue fix (`device_location::device_zone`: no geoip, stale, inaccurate or
-   zone-boundary fix) gives the zone.
+   zone-boundary fix) gives the zone, unless the zone was picked by hand on this network: on
+   the same primary connection the hand-picked zone still wins (see Safeguards).
 2. Else the network's country, only when the Privacy switch `timezoneFromCountry` is on
    (default on; off while the settings store has not loaded), no VPN carries the traffic
    (an active `vpn` topic connection, or a default route through `tun*`/`wg*`), and the zone
@@ -37,9 +38,12 @@ One check runs at daemon start and again 10 s after each change of the `network`
 
 `weather::refresh_with` compares the system zone (`/etc/localtime`) with the saved city's
 zone (Open-Meteo's geocoding `timezone`, cached with the city's coordinates as `homeCity`,
-`homeLatitude`, `homeLongitude`, `homeZone`). When they differ and zone.tab lists the system
-zone, the forecast is for that zone's city (name from the zone id, coordinates from zone.tab)
-and the topic's location shows it; otherwise the saved city. An empty `weatherLocation`
+`homeLatitude`, `homeLongitude`, `homeZone`). Zones compare by canonical name: the zone.tab
+name, or for a tzdata backward link (Asia/Calcutta) the zone it links to (Asia/Kolkata); the
+travel check and `time.set_timezone` (`changed:false`) treat an alias of the current zone the
+same way. When they differ and zone.tab lists the system zone, the forecast is for the
+canonical zone's city (name from its id, coordinates from zone.tab) and the topic's location
+shows it; otherwise the saved city. An empty `weatherLocation`
 still makes no request. Weather never uses the IP.
 
 ## Tests
