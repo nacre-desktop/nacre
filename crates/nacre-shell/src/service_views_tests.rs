@@ -3868,17 +3868,25 @@ fn hover_mode_peeks_and_a_click_opens_the_control_centre_without_the_peek() -> R
         .with_popout_trigger()?;
     let events = Arc::new(Mutex::new(Vec::new()));
     runtime.services(routed(&events));
-    // Stage `event`, then run the status pill's dwell and exit timers (they wake the runtime from a
-    // thread) for 700 ms; the routes it sent, and whether the bar says a peek shows.
+    // Stage `event`, then run the status pill's dwell and exit timers (they wake the runtime from a thread) until
+    // the step's routes and peek state arrive (2 s cap); a step that expects nothing waits out a dwell and an
+    // exit (600 ms). Timers still due from the step before run first instead of being dropped.
     let step = |runtime: &mut crate::reload::Runtime,
-                event: UiEvent|
+                event: UiEvent,
+                want: &(Vec<String>, bool)|
      -> Result<(Vec<String>, bool)> {
-        events.lock().unwrap().clear();
+        let stale: Vec<_> = events.lock().unwrap().drain(..).collect();
+        for event in stale {
+            if matches!(event, UiEvent::Timer { .. }) {
+                runtime.stage(event)?;
+                runtime.commit();
+            }
+        }
         runtime.stage(event)?;
         runtime.commit();
-        let until = std::time::Instant::now() + std::time::Duration::from_millis(700);
+        let start = std::time::Instant::now();
         let mut routes = Vec::new();
-        while std::time::Instant::now() < until {
+        loop {
             let drained: Vec<_> = events.lock().unwrap().drain(..).collect();
             for event in drained {
                 match event {
@@ -3896,72 +3904,78 @@ fn hover_mode_peeks_and_a_click_opens_the_control_centre_without_the_peek() -> R
                     _ => {}
                 }
             }
+            routes.sort();
+            let got = (
+                routes.clone(),
+                runtime.session.stores.get("status.peek.visible") == Some(&Value::Bool(true)),
+            );
+            let elapsed = start.elapsed();
+            if elapsed >= std::time::Duration::from_secs(2)
+                || if want.0.is_empty() {
+                    elapsed >= std::time::Duration::from_millis(600)
+                } else {
+                    got == *want
+                }
+            {
+                return Ok(got);
+            }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        routes.sort();
-        let peek = runtime.session.stores.get("status.peek.visible") == Some(&Value::Bool(true));
-        Ok((routes, peek))
     };
-    let hover = |at: (f32, f32)| UiEvent::Hover { x: at.0, y: at.1 };
-    let away = (960., 66.);
-    let click =
-        |runtime: &mut crate::reload::Runtime, at: (f32, f32)| -> Result<(Vec<String>, bool)> {
-            runtime.stage(UiEvent::Click { x: at.0, y: at.1 })?;
-            runtime.commit();
-            step(runtime, UiEvent::Release)
-        };
-    let opened = || UiEvent::PanelOpened {
-        view: "control".into(),
-    };
-    let closed = || UiEvent::PanelClosed {
-        view: "control".into(),
-    };
-    let got = vec![
-        ("dwell network", step(&mut runtime, hover(network))?),
-        ("click network", click(&mut runtime, network)?),
-        ("centre opened", step(&mut runtime, opened())?),
-        ("dwell bluetooth", step(&mut runtime, hover(bluetooth))?),
-        ("centre closed", step(&mut runtime, closed())?),
-        ("away", step(&mut runtime, hover(away))?),
-        (
-            "dwell bluetooth again",
-            step(&mut runtime, hover(bluetooth))?,
-        ),
-        ("leave", step(&mut runtime, hover(away))?),
-        ("dwell clock", step(&mut runtime, hover(clock))?),
-        ("click clock", click(&mut runtime, clock)?),
-        ("centre opened again", step(&mut runtime, opened())?),
-        ("centre closed again", step(&mut runtime, closed())?),
-        ("away again", step(&mut runtime, hover(away))?),
-        ("dwell power", step(&mut runtime, hover(power))?),
-    ];
-    host.stop();
+    enum Act {
+        Hover((f32, f32)),
+        Click((f32, f32)),
+        Panel(bool),
+    }
     // The clock peeks through the calendar's no-focus form (a focused popout takes the keyboard and
     // catches the next click outside it); the power button keeps the session menu. Routes are sorted.
-    let route = |view: &str| vec![format!("select {view}")];
-    let hidden = || vec!["visible false".to_owned()];
+    let route = |view: &str| (vec![format!("select {view}")], true);
+    let hidden = || (vec!["visible false".to_owned()], false);
+    let none = || (Vec::new(), false);
     let centre = |page: &str| {
-        vec![
+        let routes = vec![
             format!("control Some(Text({page:?}))"),
             "select control".to_owned(),
-        ]
+        ];
+        (routes, true)
     };
-    let want = vec![
-        ("dwell network", (route("peek-network"), true)),
-        ("click network", (centre("network"), true)),
-        ("centre opened", (hidden(), false)),
-        ("dwell bluetooth", (vec![], false)),
-        ("centre closed", (vec![], false)),
-        ("away", (vec![], false)),
-        ("dwell bluetooth again", (route("peek-bluetooth"), true)),
-        ("leave", (hidden(), false)),
-        ("dwell clock", (route("peek-calendar"), true)),
-        ("click clock", (centre("calendar"), true)),
-        ("centre opened again", (hidden(), false)),
-        ("centre closed again", (vec![], false)),
-        ("away again", (vec![], false)),
-        ("dwell power", (route("session"), true)),
+    let away = (960., 66.);
+    let script = [
+        ("dwell network", Act::Hover(network), route("peek-network")),
+        ("click network", Act::Click(network), centre("network")),
+        ("centre opened", Act::Panel(true), hidden()),
+        ("dwell bluetooth", Act::Hover(bluetooth), none()),
+        ("centre closed", Act::Panel(false), none()),
+        ("away", Act::Hover(away), none()),
+        ("dwell bluetooth again", Act::Hover(bluetooth), route("peek-bluetooth")),
+        ("leave", Act::Hover(away), hidden()),
+        ("dwell clock", Act::Hover(clock), route("peek-calendar")),
+        ("click clock", Act::Click(clock), centre("calendar")),
+        ("centre opened again", Act::Panel(true), hidden()),
+        ("centre closed again", Act::Panel(false), none()),
+        ("away again", Act::Hover(away), none()),
+        ("dwell power", Act::Hover(power), route("session")),
     ];
+    let (mut got, mut want) = (Vec::new(), Vec::new());
+    for (name, act, expected) in script {
+        let event = match act {
+            Act::Hover((x, y)) => UiEvent::Hover { x, y },
+            Act::Click((x, y)) => {
+                runtime.stage(UiEvent::Click { x, y })?;
+                runtime.commit();
+                UiEvent::Release
+            }
+            Act::Panel(true) => UiEvent::PanelOpened {
+                view: "control".into(),
+            },
+            Act::Panel(false) => UiEvent::PanelClosed {
+                view: "control".into(),
+            },
+        };
+        got.push((name, step(&mut runtime, event, &expected)?));
+        want.push((name, expected));
+    }
+    host.stop();
     assert_eq!(got, want, "hover mode routes (step, routes, peek shows)");
     Ok(())
 }

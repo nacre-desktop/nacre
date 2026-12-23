@@ -10540,8 +10540,8 @@ impl SceneSource for Runtime {
                 }
                 self.publish_status_pill()?
             }
-            // An app group opened, switched views (closed, then opened) or closed. It never replaces the popout,
-            // so a status route stays.
+            // An app group opened, switched views (closed, then opened) or closed. It never replaces the popout;
+            // the control centre opening drops a status peek (below).
             UiEvent::PanelOpened { view } => {
                 self.groups.set(&view, true);
                 self.notice_panels();
@@ -10713,7 +10713,8 @@ impl SceneSource for Runtime {
                     .session
                     .with_local_feedback(|session| session.hover(x, y))?;
                 let pill = if self.bar || self.widget_canvas {
-                    // No peek over the docked control centre (as a clicked dropdown held them off).
+                    // No peek over the docked control centre (as a clicked dropdown held them off). The groups are
+                    // shell-wide, so a centre on one output also holds off peeks on another (accepted).
                     let centre = self.bar && self.groups.open_in("control").is_some();
                     if let Some(item) = pill_item.filter(|_| !centre) {
                         self.status_pill.enter_icon(item, std::time::Instant::now());
