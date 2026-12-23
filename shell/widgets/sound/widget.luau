@@ -49,6 +49,5 @@ return {id="sound",title="Sound",icon="volume_up",category="status",data={topics
         desktop={default_style="ring",styles={level={title="Stored level",min_span=1,max_span=1200,preferred_span=260,preferred_height=96,hidden=true,render=function(p,s,d) p.form_style="ring"; return desktop(p,s,d) end},
             ring={title="Volume ring",min_span=1,max_span=1200,preferred_span=320,preferred_height=176,render=function(p,s,d) p.form_style="ring"; return desktop(p,s,d) end},
             pearl={title="Pearl dial",min_span=1,max_span=1200,preferred_span=320,preferred_height=176,hidden=true,render=function(p,s,d) p.form_style="pearl"; return desktop(p,s,d) end},
-            frameless={title="Wallpaper type",min_span=1,max_span=1200,preferred_span=420,preferred_height=176,hidden=true,render=function(p,s,d) p.form_style="frameless"; return desktop(p,s,d) end}}},
-        panel={styles={audio={view="audio"}}}}
+            frameless={title="Wallpaper type",min_span=1,max_span=1200,preferred_span=420,preferred_height=176,hidden=true,render=function(p,s,d) p.form_style="frameless"; return desktop(p,s,d) end}}}}
 }

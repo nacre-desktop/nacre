@@ -80,6 +80,5 @@ return {id="battery",title="Battery",icon="battery_full",category="status",data=
             ring={title="Ring",min_span=1,max_span=1200,preferred_span=320,preferred_height=300,render=function(props,s,d) props.form_style="ring"; return desktop(props,s,d) end},
             card={title="Card",min_span=1,max_span=1200,preferred_span=360,preferred_height=220,render=function(props,s,d) props.form_style="card"; return desktop(props,s,d) end},
             pearl={title="Legacy gauge alias",min_span=1,max_span=1200,preferred_span=320,preferred_height=220,hidden=true,render=function(props,s,d) props.form_style="card"; return desktop(props,s,d) end},
-            frameless={title="Line",min_span=1,max_span=1200,preferred_span=420,preferred_height=190,render=function(props,s,d) props.form_style="frameless"; return desktop(props,s,d) end}}},
-        panel={styles={battery={view="battery"}}}}
+            frameless={title="Line",min_span=1,max_span=1200,preferred_span=420,preferred_height=190,render=function(props,s,d) props.form_style="frameless"; return desktop(props,s,d) end}}}}
 }

@@ -750,8 +750,8 @@ impl Default for Policy {
 }
 impl Policy {
     pub fn allows(&self, view: &str) -> bool {
-        // These are the concrete `forms.panel.styles[*].view` values in the built-in
-        // status-widget packages. Their dropdowns are settings/control surfaces, not pearls.
+        // The status widgets' views and their hover peeks (`peek-*`) are settings/control
+        // surfaces, not pearls.
         let widget_view = view.strip_prefix("peek-").unwrap_or(view);
         if matches!(
             widget_view,

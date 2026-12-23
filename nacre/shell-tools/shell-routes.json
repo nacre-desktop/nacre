@@ -129,7 +129,7 @@
    ],
    "bead": "partial",
    "spec": "B0049, B0068",
-   "note": "home/edit open the control centre; calendar/network/bluetooth/battery/sound open their panel; session and notifications open the session view and the Notices page; `updates` is refused (no Bead updates view)."
+   "note": "home/edit open the control centre; calendar/network/bluetooth/battery/sound (or audio)/updates open its section; session and notifications open the session view and the dashboard's notification page."
   },
   {
    "id": "nacre.session",

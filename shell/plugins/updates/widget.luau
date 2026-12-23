@@ -59,7 +59,6 @@ return {id="updates",title="Updates",icon="deployed_code_update",category="statu
         summary={title="Legacy update summary",min_span=1,max_span=1200,preferred_span=280,preferred_height=80,hidden=true,render=desktop},
         card={title="Update card",min_span=1,max_span=1200,preferred_span=320,preferred_height=160,render=desktop},
         pearl={title="Legacy update panel",min_span=1,max_span=1200,preferred_span=320,preferred_height=160,hidden=true,render=desktop},
-        wallpaper={title="Legacy wallpaper count",min_span=1,max_span=1200,preferred_span=280,preferred_height=150,hidden=true,render=desktop}}},
-        panel={styles={updates={view="updates"}}}}
+        wallpaper={title="Legacy wallpaper count",min_span=1,max_span=1200,preferred_span=280,preferred_height=150,hidden=true,render=desktop}}}}
 }
 end

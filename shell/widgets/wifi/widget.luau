@@ -42,6 +42,5 @@ return {id="wifi",title="Wi-Fi",icon="wifi",category="status",data={topics={},ac
         desktop={default_style="wallpaper",styles={status={title="Stored status",min_span=1,max_span=1200,preferred_span=300,preferred_height=80,hidden=true,render=function(p,s,d) p.form_style="wallpaper"; return desktop(p,s,d) end},
             glass={title="Network card",min_span=1,max_span=1200,preferred_span=320,preferred_height=154,hidden=true,render=function(p,s,d) p.form_style="glass"; return desktop(p,s,d) end},
             pearl={title="Pearl panel",min_span=1,max_span=1200,preferred_span=320,preferred_height=154,hidden=true,render=function(p,s,d) p.form_style="pearl"; return desktop(p,s,d) end},
-            wallpaper={title="Frameless",min_span=1,max_span=1200,preferred_span=360,preferred_height=150,render=desktop}}},
-        panel={styles={network={view="network"}}}}
+            wallpaper={title="Frameless",min_span=1,max_span=1200,preferred_span=360,preferred_height=150,render=desktop}}}}
 }

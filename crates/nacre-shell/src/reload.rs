@@ -4625,11 +4625,7 @@ impl Runtime {
     }
     fn popout_center(&self, id: &str, view: &str) -> Option<f32> {
         // Top-bar popouts center on their invoking control, including keyboard activation.
-        ((self.bar
-            && matches!(
-                view,
-                "calendar" | "network" | "bluetooth" | "battery" | "sound" | "tray" | "collections"
-            ))
+        ((self.bar && matches!(view, "calendar" | "tray" | "collections"))
             || (self.bar && view.starts_with("peek-")))
         .then(|| {
             self.session

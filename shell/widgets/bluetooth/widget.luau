@@ -52,6 +52,5 @@ return {id="bluetooth",title="Bluetooth",icon="bluetooth",category="status",data
     forms={bar={default_style="icon",styles={icon=style("Icon",1,bar),["icon+value"]=style("Icon + value",2,bar),["icon+text"]=style("Icon + text",3,bar)}},
         desktop={default_style="devices",styles={status={title="Stored status",min_span=1,max_span=1200,preferred_span=300,preferred_height=80,hidden=true,render=function(p,s,d) p.form_style="quiet"; return desktop(p,s,d) end},
             devices={title="Device stack",min_span=1,max_span=1200,preferred_span=320,preferred_height=220,render=desktop},
-            quiet={title="Quiet glass",min_span=1,max_span=1200,preferred_span=360,preferred_height=170,hidden=true,render=desktop}}},
-        panel={styles={bluetooth={view="bluetooth"}}}}
+            quiet={title="Quiet glass",min_span=1,max_span=1200,preferred_span=360,preferred_height=170,hidden=true,render=desktop}}}}
 }
