@@ -140,6 +140,13 @@ for key,value in pairs({
     ["status.device"]="",["status.mute"]="",["audio.input_device"]="",["audio.level"]=0,["audio.level_available"]=false,
     ["status.peek.title"]="",["status.peek.summary"]="",["status.peek.detail"]="",["status.peek.devices"]={},
     ["network.scan_enabled"]=false,["network.scanning"]=false,["network.scan_label"]="",
+    ["network.wifi_checked"]=false,["network.wifi_message"]="",["network.rows"]={},["network.saved"]={},["network.view"]="list",
+    ["network.link_visible"]=false,["network.link_message"]="",["network.prompt_label"]="",["network.form_error"]="",
+    ["network.form_busy"]=false,["network.can_hidden"]=false,["network.can_forget"]=false,
+    ["bluetooth.power_visible"]=false,["bluetooth.devices"]={},["bluetooth.list_message"]="",["bluetooth.empty_text"]="",
+    ["bluetooth.scan_label"]="",["bluetooth.scan_enabled"]=false,["bluetooth.scanning"]=false,["bluetooth.view"]="list",
+    ["bluetooth.pair_title"]="",["bluetooth.pair_kind"]="waiting",["bluetooth.pair_text"]="",["bluetooth.pair_countdown"]="",
+    ["bluetooth.pair_error"]="",["bluetooth.pair_busy"]=false,["bluetooth.pair_retry"]=false,
 }) do behavior.stores[key]=value end
 for _,name in ipairs({"network.scan","network.connect","network.disconnect","network.open","network.cancel",
     "network.join","network.forget_ask","network.forget","bluetooth.pair","bluetooth.scan",

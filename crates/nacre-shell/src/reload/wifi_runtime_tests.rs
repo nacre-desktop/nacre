@@ -105,7 +105,6 @@ async fn wifi_runtime_surfaces_authoritative_authentication_health_without_retry
             ))
     })
     .await;
-    assert!(flag(&runtime, "network.wifi_enabled"));
     assert!(flag(&runtime, "network.wifi_checked"));
     drop(runtime);
     tokio::time::timeout(Duration::from_secs(5), done_rx).await??;

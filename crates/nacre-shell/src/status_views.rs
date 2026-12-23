@@ -953,17 +953,15 @@ impl Status {
             control.link_message.as_deref().unwrap_or("")
         }
         .to_owned();
-        let message = if authentication_error {
-            tr("bead.panel.network-auth-required", &[])
-        } else {
-            String::new()
+        // The adapter line comes from the topic's devices, like Bluetooth's: a missing write method says nothing.
+        let message = match candidate.state.as_ref().filter(|_| candidate.fresh) {
+            Some(state) if !has_wifi(state) => tr("bead.panel.network-no-adapter", &[]),
+            Some(state) if !state.wireless_enabled => tr("bead.panel.wifi-off", &[]),
+            _ if authentication_error => tr("bead.panel.network-auth-required", &[]),
+            _ => String::new(),
         };
         base.extend([
             ("network.wifi_checked".into(), Value::Bool(control.checked)),
-            (
-                "network.wifi_enabled".into(),
-                Value::Bool(candidate.eligible),
-            ),
             ("network.wifi_message".into(), Value::Text(message)),
             (
                 "network.health_message".into(),
@@ -1324,7 +1322,6 @@ struct WifiCandidate {
     state: Option<NetworkState>,
     fresh: bool,
     link_connected: bool,
-    eligible: bool,
 }
 struct BluetoothCandidate {
     state: Option<BluetoothState>,
@@ -1352,14 +1349,11 @@ fn wifi_candidate(
                 && !state.health.stale
                 && CoreSnapshot::Network(state.clone()).valid()
         });
-    let method = status.methods.get("network.set_wifi");
-    let eligible = fresh && method.is_some_and(|method| method.v == 1);
     WifiCandidate {
         topic_boot: Some(topic_boot),
         state,
         fresh,
         link_connected: link.connected,
-        eligible,
     }
 }
 
@@ -1630,6 +1624,14 @@ fn link_rows(state: &NetworkState) -> Vec<LinkRow> {
     rows
 }
 
+/// Whether the topic lists a Wi-Fi adapter.
+fn has_wifi(state: &NetworkState) -> bool {
+    state
+        .devices
+        .items
+        .values()
+        .any(|device| matches!(device.kind.as_str(), "wifi" | "wireless"))
+}
 fn core_network_display(state: &NetworkState) -> BTreeMap<String, Value> {
     let primary = state.primary_connection.as_ref();
     let wired_connected = state
@@ -1637,11 +1639,7 @@ fn core_network_display(state: &NetworkState) -> BTreeMap<String, Value> {
         .items
         .values()
         .any(|device| matches!(device.kind.as_str(), "ethernet" | "wired") && device.connected);
-    let wifi_available = state
-        .devices
-        .items
-        .values()
-        .any(|device| matches!(device.kind.as_str(), "wifi" | "wireless"));
+    let wifi_available = has_wifi(state);
     let connection = primary.and_then(|id| state.connections.items.get(id));
     let matching_ap = primary.and_then(|id| {
         state

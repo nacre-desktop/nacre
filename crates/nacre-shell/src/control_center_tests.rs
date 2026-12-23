@@ -2365,19 +2365,44 @@ async fn audio_picker_rechecks_device_kind_and_uses_the_published_node_id() {
 
 /// The dock opened on Wi-Fi over a lab with one secured network, its list shown (`dir` isolates the saved state).
 async fn wifi_dock(dir: &str) -> bead_test::Result<(Lab, crate::reload::Runtime)> {
-    wifi_dock_with(dir, &ALL).await
+    wifi_dock_with(dir, &ALL, lab_network(), listed).await
 }
-/// [`wifi_dock`] over a daemon that advertises `methods` and `network.connect`.
-async fn wifi_dock_with(
-    dir: &str,
-    methods: &[&str],
-) -> bead_test::Result<(Lab, crate::reload::Runtime)> {
-    use bead::wayland::{SceneSource, UiEvent};
-    let network = json!({"health": {"available": true, "stale": false}, "wireless_enabled": true,
+fn lab_network() -> Json {
+    json!({"health": {"available": true, "stale": false}, "wireless_enabled": true,
         "devices": {"order": ["wifi0"], "items": {"wifi0": {"name": "Wi-Fi", "kind": "wifi", "connected": false}}},
         "access_points": {"order": ["lab"], "items": {
             "lab": {"device": "wifi0", "name": "Lab", "strength": 50, "secured": true, "active": false}}},
-        "connections": {"order": [], "items": {}}});
+        "connections": {"order": [], "items": {}}})
+}
+/// The Wi-Fi page lists a network to join.
+fn listed(runtime: &crate::reload::Runtime) -> bool {
+    runtime
+        .session
+        .view_nodes()
+        .iter()
+        .any(|n| n.id.ends_with("available-action"))
+}
+/// The texts of the accepted scene.
+fn scene_texts(runtime: &crate::reload::Runtime) -> Vec<String> {
+    let scene = runtime.session.current_scene();
+    scene
+        .primitives
+        .iter()
+        .filter_map(|p| match p {
+            bead::render::Primitive::Text { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+/// [`wifi_dock`] over a daemon that publishes `network` and advertises `methods` and `network.connect`, waiting
+/// (up to 5 s) until `ready`.
+async fn wifi_dock_with(
+    dir: &str,
+    methods: &[&str],
+    network: Json,
+    ready: impl Fn(&crate::reload::Runtime) -> bool,
+) -> bead_test::Result<(Lab, crate::reload::Runtime)> {
+    use bead::wayland::{SceneSource, UiEvent};
     let mut methods = methods.to_vec();
     methods.push("network.connect");
     let lab = lab_topics(&methods, &[("network", network)]).await;
@@ -2409,8 +2434,7 @@ async fn wifi_dock_with(
     ])))?;
     runtime.commit();
     for _ in 0..500 {
-        let nodes = runtime.session.view_nodes();
-        if nodes.iter().any(|n| n.id.ends_with("available-action")) {
+        if ready(&runtime) {
             break;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
@@ -2453,19 +2477,9 @@ async fn docked_radio_pages_never_say_control_unavailable() -> bead_test::Result
         .into_iter()
         .filter(|m| !matches!(*m, "network.set_wifi" | "bluetooth.set_power"))
         .collect();
-    let (lab, mut runtime) = wifi_dock_with("dock-no-switches", &methods).await?;
-    let shown = |runtime: &crate::reload::Runtime| -> Vec<String> {
-        let scene = runtime.session.current_scene();
-        scene
-            .primitives
-            .iter()
-            .filter_map(|p| match p {
-                bead::render::Primitive::Text { text, .. } => Some(text.clone()),
-                _ => None,
-            })
-            .collect()
-    };
-    let network = shown(&runtime);
+    let (lab, mut runtime) =
+        wifi_dock_with("dock-no-switches", &methods, lab_network(), listed).await?;
+    let network = scene_texts(&runtime);
     assert!(network.iter().any(|t| t.contains("Lab")), "{network:?}");
     runtime.stage(UiEvent::Model(BTreeMap::from([
         ("cc.page".into(), Value::Text("detail".into())),
@@ -2487,7 +2501,7 @@ async fn docked_radio_pages_never_say_control_unavailable() -> bead_test::Result
     assert!(live(&runtime), "the Bluetooth page never went live");
     runtime.stage(UiEvent::Model(BTreeMap::new()))?;
     runtime.commit();
-    let bluetooth = shown(&runtime);
+    let bluetooth = scene_texts(&runtime);
     assert!(
         bluetooth.iter().any(|t| t.contains("Buds")),
         "{bluetooth:?}"
@@ -2499,6 +2513,86 @@ async fn docked_radio_pages_never_say_control_unavailable() -> bead_test::Result
         .collect();
     assert!(said.is_empty(), "{said:?}");
     drop(lab);
+    Ok(())
+}
+
+/// Lead 2026-12-23: the Wi-Fi page's adapter line comes from the topic's devices, not the write methods. An adapter
+/// with its radio off says "Wi-Fi off" without `network.set_wifi`; no Wi-Fi device says "No Wi-Fi adapter" with it.
+#[tokio::test(flavor = "current_thread")]
+async fn the_docked_wifi_page_reads_the_adapter_from_the_devices() -> bead_test::Result<()> {
+    let empty = json!({"order": [], "items": {}});
+    let off = json!({"health": {"available": true, "stale": false}, "wireless_enabled": false,
+        "devices": {"order": ["wifi0"], "items": {"wifi0": {"name": "Wi-Fi", "kind": "wifi", "connected": false}}},
+        "access_points": empty, "connections": empty});
+    let none = json!({"health": {"available": true, "stale": false}, "wireless_enabled": true,
+        "devices": empty, "access_points": empty, "connections": empty});
+    let no_switch: Vec<&str> = ALL
+        .into_iter()
+        .filter(|m| *m != "network.set_wifi")
+        .collect();
+    let mut wrong = Vec::new();
+    for (dir, methods, network, says, not) in [
+        (
+            "dock-radio-off",
+            &no_switch[..],
+            off,
+            "Wi-Fi off",
+            "No Wi-Fi adapter",
+        ),
+        (
+            "dock-no-adapter",
+            &ALL[..],
+            none,
+            "No Wi-Fi adapter",
+            "Wi-Fi off",
+        ),
+    ] {
+        let said = |runtime: &crate::reload::Runtime| {
+            scene_texts(runtime).iter().any(|t| t.contains(says))
+        };
+        let (lab, runtime) = wifi_dock_with(dir, methods, network, said).await?;
+        let texts = scene_texts(&runtime);
+        if !said(&runtime) || texts.iter().any(|t| t.contains(not)) {
+            wrong.push(format!("{dir}: {texts:?}"));
+        }
+        drop(lab);
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    Ok(())
+}
+
+/// Lead 2026-12-23: a docked page routed before its own projection builds from the stores the dock declares
+/// (control/behavior.luau), never failing on an unknown binding. Luau prints CONTROL_BODY_ERROR to the process's
+/// stdout, past the test capture, so a child renders the pages and this test reads what it printed.
+#[test]
+fn every_docked_body_builds_from_the_docks_own_stores() -> bead_test::Result<()> {
+    let out = std::process::Command::new(std::env::current_exe()?)
+        .args([
+            "--exact",
+            "control_center::tests::docked_bodies_child",
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .output()?;
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success() && text.contains("1 passed"), "{text}");
+    assert!(!text.contains("CONTROL_BODY_ERROR"), "{text}");
+    Ok(())
+}
+#[test]
+#[ignore = "private child of every_docked_body_builds_from_the_docks_own_stores"]
+fn docked_bodies_child() -> bead_test::Result<()> {
+    crate::i18n::init();
+    for page in ["network", "bluetooth", "battery", "audio", "vpn"] {
+        let mut out = base();
+        out.insert("cc.detail".into(), Value::Text(page.into()));
+        harness(out, "detail", 1.)?;
+    }
     Ok(())
 }
 
@@ -5469,7 +5563,6 @@ fn page_goldens(page: &str, name: &str, stores: &[(&str, Value)]) -> bead_test::
 fn network_join_pages_have_goldens_at_both_scales() -> bead_test::Result<()> {
     let idle = [
         ("network.wifi_checked", Value::Bool(true)),
-        ("network.wifi_enabled", Value::Bool(true)),
         ("network.wifi_message", Value::Text(String::new())),
         ("network.health_message", Value::Text(String::new())),
         ("network.rows", Value::list(Vec::new())),

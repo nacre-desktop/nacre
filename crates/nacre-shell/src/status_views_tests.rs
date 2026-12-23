@@ -404,6 +404,50 @@ fn a_peek_over_an_unavailable_topic_names_its_service_and_says_why() -> Result<(
     Ok(())
 }
 
+/// Lead 2026-12-23: the Wi-Fi peek says "Off" for an adapter with its radio off and "No Wi-Fi adapter" only when the
+/// topic lists no Wi-Fi device; it reads no write methods.
+#[test]
+fn the_wifi_peek_reads_the_adapter_from_the_devices() -> Result<()> {
+    use bead::wayland::{SceneSource, UiEvent};
+    crate::i18n::init();
+    let palette = root().join("palette.json");
+    let colors = bead::render::Palette::read(&palette)?;
+    let cold = crate::sound::fallback(colors.get("surface")?);
+    let mut off = core_network();
+    off["wireless_enabled"] = serde_json::json!(false);
+    off.as_object_mut().unwrap().remove("primary_connection");
+    let mut none = core_network();
+    none["devices"] = serde_json::json!({"order": [], "items": {}});
+    none["access_points"] = serde_json::json!({"order": [], "items": {}});
+    for (data, says) in [(off, "Off"), (none, "No Wi-Fi adapter")] {
+        let mut runtime = crate::reload::Runtime::new(bead::ui::Session::new(
+            root(),
+            "status/peek.luau".into(),
+            palette.clone(),
+            colors.clone(),
+            cold.clone(),
+        ))
+        .with_core_network_status(Arc::new(FakeSource::new(data)?))?;
+        runtime.services(Box::new(|_| {}));
+        let scene = runtime
+            .stage(UiEvent::Reload)?
+            .ok_or("the peek did not render")?;
+        let texts: Vec<&str> = scene
+            .primitives
+            .iter()
+            .filter_map(|primitive| match primitive {
+                bead::render::Primitive::Text { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            texts.contains(&"Wi-Fi") && texts.contains(&says),
+            "{says}: {texts:?}"
+        );
+    }
+    Ok(())
+}
+
 #[test]
 fn status_peek_luau_limits_rows_and_localizes_the_overflow() -> Result<()> {
     crate::i18n::init();

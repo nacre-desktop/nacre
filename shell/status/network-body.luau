@@ -7,7 +7,6 @@ local kit=require("bead.kit")
 return function(options)
 local T=kit.tokens
 local function get(name) return ui.resolve_for_check(ui.bind(name)) end
-local enabled=get("network.wifi_enabled")
 local checked=get("network.wifi_checked")
 local view=get("network.view")
 local gap=T.spacing.compact
@@ -19,7 +18,7 @@ local can_hidden=get("network.can_hidden")
 local can_forget=get("network.can_forget")
 local can_more=can_hidden or can_forget
 local scan_on=get("network.scan_enabled")
-local adapter_text=not checked and (not enabled and ui.tr("bead.panel.network-no-adapter") or ui.tr("bead.panel.wifi-off")) or get("network.wifi_message")
+local adapter_text=get("network.wifi_message")
 local adapter_note=kit.Paragraph{id="wifi-message",text=adapter_text,width=width,font_size=BODY,color="onSurfaceVariant"}
 local health_text=get("network.health_message")
 local health_note=kit.Paragraph{id="network-health",text=health_text,width=width,font_size=BODY,color="onSurfaceVariant"}

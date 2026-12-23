@@ -3407,10 +3407,6 @@ impl Runtime {
                 bead::core::Value::Bool(false),
             ),
             (
-                "network.wifi_enabled".into(),
-                bead::core::Value::Bool(false),
-            ),
-            (
                 "network.wifi_message".into(),
                 bead::core::Value::Text(String::new()),
             ),
