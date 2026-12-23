@@ -686,7 +686,12 @@ impl Chat {
                 true
             }
             Err(_) => {
-                st.message = "bead.common.request-failed".into();
+                // A failed open shows until an open succeeds, as when its reply fails.
+                if call == Call::Open {
+                    st.open_failed = true;
+                } else {
+                    st.message = "bead.common.request-failed".into();
+                }
                 false
             }
         }
