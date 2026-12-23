@@ -141,21 +141,8 @@ struct LinkOp {
     cleared: u64,
 }
 const LINK_READBACK: Duration = Duration::from_secs(30);
-/// Rows the popout shows without scrolling (its height).
-const MAX_LINK_ROWS: usize = 5;
-/// Rows the list carries; the popout scrolls past `MAX_LINK_ROWS` and the docked page grows.
+/// Rows the list carries; the docked page grows with them.
 const MAX_LIST_ROWS: usize = 24;
-/// Empty-list body height. Populated lists use 56 px cards and 8 px gaps; the
-/// frontend adds its form footer only when those controls are available.
-pub(crate) const NETWORK_BASE_HEIGHT: f64 = 246.;
-pub(crate) fn network_popout_height(rows: usize, message: bool) -> f64 {
-    let rows = rows.min(MAX_LINK_ROWS);
-    (if rows == 0 {
-        NETWORK_BASE_HEIGHT
-    } else {
-        130. + 64. * rows as f64
-    }) + if message { 28. } else { 0. }
-}
 struct LinkTarget {
     method: &'static str,
     params: serde_json::Value,
@@ -457,42 +444,6 @@ impl Status {
             false,
         ))
     }
-    pub fn wifi_action(&self, wake: crate::nacre_source::CallWake) {
-        let Some(control) = &self.wifi_control else {
-            return;
-        };
-        let snapshot = self.source.snapshot();
-        let client = control.borrow().client.clone();
-        let candidate = wifi_candidate(&snapshot, &client);
-        if !candidate.eligible {
-            return;
-        }
-        let Some(boot) = candidate.topic_boot.clone() else {
-            return;
-        };
-        let Some(state) = candidate.state else {
-            return;
-        };
-        let mut control = control.borrow_mut();
-        if control.pending.is_some() || control.link.is_some() {
-            return;
-        }
-        control.last_boot = Some(boot.clone());
-        control.message = None;
-        match client.begin_call(
-            "network.set_wifi".into(),
-            serde_json::json!({"enabled": !state.wireless_enabled}),
-            Duration::from_millis(candidate.timeout_ms.min(10_000) as u64),
-            crate::nacre_source::CallGuard {
-                boot: boot.clone(),
-                version: 1,
-            },
-            Some(wake),
-        ) {
-            Ok(ticket) => control.pending = Some((boot, ticket)),
-            Err(_) => control.message = Some(tr("bead.panel.wifi-change-failed", &[])),
-        }
-    }
     /// Connect (`network.connect`) or disconnect (`network.disconnect`) the row
     /// `key`. The row is re-resolved against the current fresh topic; a missing
     /// or changed row sends nothing. Never retries.
@@ -549,44 +500,6 @@ impl Status {
             authentication_error(state),
             wake,
         );
-    }
-    pub fn bluetooth_action(&self, wake: crate::nacre_source::CallWake) {
-        let Some(control) = &self.bluetooth_control else {
-            return;
-        };
-        let snapshot = self.source.snapshot();
-        let client = control.borrow().client.clone();
-        let candidate = bluetooth_candidate(&snapshot, &client);
-        if !candidate.eligible {
-            return;
-        }
-        let (Some(boot), Some(adapter_id)) =
-            (candidate.topic_boot.clone(), candidate.adapter_id.clone())
-        else {
-            return;
-        };
-        let Some(adapter) = candidate.adapter.as_ref() else {
-            return;
-        };
-        let mut control = control.borrow_mut();
-        if control.pending.is_some() {
-            return;
-        }
-        control.last_boot = Some(boot.clone());
-        control.message = None;
-        match client.begin_call(
-            "bluetooth.set_power".into(),
-            serde_json::json!({"adapter": adapter_id, "powered": !adapter.powered}),
-            Duration::from_millis(candidate.timeout_ms.min(10_000) as u64),
-            crate::nacre_source::CallGuard {
-                boot: boot.clone(),
-                version: 1,
-            },
-            Some(wake),
-        ) {
-            Ok(ticket) => control.pending = Some((boot, adapter_id, ticket)),
-            Err(_) => control.message = Some(tr("bead.panel.bluetooth-power-failed", &[])),
-        }
     }
     pub fn project(&self) -> BTreeMap<String, Value> {
         match self.mode {
@@ -1066,7 +979,6 @@ impl Status {
                 .collect(),
             None => Vec::new(),
         };
-        let row_count = rows.len();
         let forms = join::project(
             &mut control,
             candidate.state.as_ref().filter(|_| candidate.fresh),
@@ -1111,10 +1023,6 @@ impl Status {
                 )),
             ),
             ("network.rows".into(), Value::list(rows)),
-            (
-                "network.height".into(),
-                Value::Number(network_popout_height(row_count, !link_message.is_empty())),
-            ),
             (
                 "network.link_visible".into(),
                 Value::Bool(!link_message.is_empty()),
@@ -1536,7 +1444,6 @@ struct WifiCandidate {
     fresh: bool,
     link_connected: bool,
     eligible: bool,
-    timeout_ms: u32,
 }
 struct BluetoothCandidate {
     state: Option<BluetoothState>,
@@ -1547,7 +1454,6 @@ struct BluetoothCandidate {
     fresh: bool,
     link_connected: bool,
     eligible: bool,
-    timeout_ms: u32,
 }
 fn wifi_candidate(
     topic: &bead::core::source::Snapshot,
@@ -1577,7 +1483,6 @@ fn wifi_candidate(
         fresh,
         link_connected: link.connected,
         eligible,
-        timeout_ms: method.map_or(10_000, |method| method.timeout.min(10_000)),
     }
 }
 
@@ -1625,7 +1530,6 @@ fn bluetooth_candidate(
         fresh,
         link_connected: link.connected,
         eligible,
-        timeout_ms: method.map_or(10_000, |method| method.timeout.min(10_000)),
     }
 }
 

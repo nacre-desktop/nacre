@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! B0055: Bluetooth device list and pairing against a fake daemon, through the real Bluetooth
-//! popout template and its input events (one test per prompt kind of N0045).
+//! B0055: Bluetooth device list and pairing against a fake daemon, through the control centre's
+//! Bluetooth page and its input events (one test per prompt kind of N0045).
 use super::join_runtime_tests::{enter, type_text};
-use super::wifi_runtime_tests::{Lab, project};
+use super::wifi_runtime_tests::{DOCKED, Lab, docked_runtime, project, show};
 use super::*;
 use crate::nacre_source::{Client, Config};
 use bead::core::{Value, source::Source};
@@ -159,7 +159,7 @@ impl Daemon {
 
 async fn setup(
     with_pair: bool,
-) -> Result<(Lab, Client, Runtime, Daemon), Box<dyn std::error::Error>> {
+) -> Result<(Lab, Client, Box<Runtime>, Daemon), Box<dyn std::error::Error>> {
     let lab = Lab::new();
     let socket = lab.0.join("daemon.sock");
     let listener = UnixListener::bind(&socket)?;
@@ -209,24 +209,17 @@ async fn setup(
 fn controlled_runtime(
     client: &Client,
     recovery: PathBuf,
-) -> Result<Runtime, Box<dyn std::error::Error>> {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../shell");
-    let palette = root.join("palette.json");
-    let colors = bead::render::Palette::read(&palette)?;
-    let cold = crate::sound::fallback(colors.get("surface")?);
-    let session =
-        bead::ui::Session::new(root, "status/bluetooth.luau".into(), palette, colors, cold);
-    let mut runtime = Runtime::new(session)
-        .with_core_bluetooth_control(Arc::new(client.lease_topic("bluetooth")?), client.clone())?;
-    runtime.state_file = None;
-    runtime.session.restore_on_start(BTreeMap::new());
-    runtime.session.enable_recovery(recovery);
-    runtime.services(Box::new(|_| {}));
-    runtime
-        .stage(UiEvent::Reload)?
-        .expect("controlled template loads");
-    runtime.commit();
-    Ok(runtime)
+) -> Result<Box<Runtime>, Box<dyn std::error::Error>> {
+    let source = Arc::new(client.lease_topic("bluetooth")?);
+    docked_runtime(
+        client,
+        &recovery,
+        (
+            "bluetooth",
+            crate::control_center::ControlCenter::new(None, Vec::new(), None, Vec::new()),
+        ),
+        move |runtime| runtime.with_core_bluetooth_control(source, client.clone()),
+    )
 }
 async fn until(runtime: &mut Runtime, predicate: impl Fn(&Runtime) -> bool) {
     let waited = tokio::time::timeout(Duration::from_secs(5), async {
@@ -277,14 +270,14 @@ fn click_node(runtime: &mut Runtime, pick: impl Fn(&bead::ui::Node) -> bool) {
     runtime.commit();
 }
 fn click(runtime: &mut Runtime, id: &str) {
-    let full = format!("status-popout.{id}");
+    let full = format!("{DOCKED}status-popout.{id}");
     click_node(runtime, |n| n.id == full);
 }
 fn press_pair(runtime: &mut Runtime) {
     click_node(runtime, |n| n.action.as_deref() == Some("bluetooth.pair"));
 }
 async fn finish(
-    runtime: Runtime,
+    runtime: Box<Runtime>,
     client: Client,
     daemon: Daemon,
     lab: Lab,
@@ -368,8 +361,7 @@ async fn without_the_pair_method_rows_are_disabled_and_nothing_is_sent()
     let (lab, client, mut runtime, mut daemon) = setup(false).await?;
     assert_eq!(list(&runtime, "bluetooth.devices")[1]["enabled"], false);
     runtime
-        .status
-        .as_ref()
+        .active_status()
         .unwrap()
         .bluetooth_pair("dev:dev_B", Arc::new(|| {}));
     project(&mut runtime);
@@ -560,10 +552,10 @@ async fn display_shows_the_code_and_only_offers_cancel() -> Result<(), Box<dyn s
         .session
         .view_nodes()
         .iter()
-        .filter(|n| n.id.starts_with("status-popout.actions."))
+        .filter(|n| n.id.starts_with(&format!("{DOCKED}status-popout.actions.")))
         .map(|n| n.id.clone())
         .collect();
-    assert_eq!(ids, ["status-popout.actions.cancel"]);
+    assert_eq!(ids, [format!("{DOCKED}status-popout.actions.cancel")]);
     // The device finishes pairing by itself once the code was typed there.
     succeed(&mut runtime, &mut daemon, pair_id).await;
     finish(runtime, client, daemon, lab).await
@@ -763,6 +755,8 @@ async fn closing_mid_pairing_cancels_once_and_keeps_the_page_until_the_next_open
     tokio::time::sleep(Duration::from_millis(100)).await;
     runtime.stage(UiEvent::PanelVisibility(true)).unwrap();
     runtime.commit();
+    // A reopened dock shows the overview; the Bluetooth page then shows the list.
+    show(&mut runtime, "bluetooth");
     assert_eq!(text(&runtime, "bluetooth.view"), "list");
     drop(runtime);
     let rest = daemon.drain().await;
@@ -840,7 +834,7 @@ fn press(runtime: &mut Runtime, action: &str) {
 }
 /// A press on a row or button that is not drawn as active: the host must refuse it itself.
 fn force(runtime: &Runtime, scan: bool, device: &str) {
-    let status = runtime.status.as_ref().unwrap();
+    let status = runtime.active_status().unwrap();
     if scan {
         status.bluetooth_scan(Arc::new(|| {}));
     } else {

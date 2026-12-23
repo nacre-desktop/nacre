@@ -1,20 +1,17 @@
 -- SPDX-License-Identifier: GPL-3.0-only
--- Bluetooth popout on kit components: heading with Find devices and the power switch (B0018,
--- B0062), device cards with Pair/Connect/Disconnect (B0055, B0062) and the pairing page (B0055). `bluetooth.view` (list|pair) is the flow state the adapter owns and
+-- The control centre's Bluetooth page on kit components: Find devices (B0018, B0062; its overview row's switch is the
+-- power switch), device cards with Pair/Connect/Disconnect (B0055, B0062) and the pairing page (B0055).
+-- `bluetooth.view` (list|pair) is the flow state the adapter owns and
 -- `bluetooth.pair_kind` selects the pairing prompt; every size comes from the size-scale tokens.
 local ui=require("bead.ui")
 local kit=require("bead.kit")
 return function(options)
-local embedded=options~=nil
-local panel=require("./body")
 local T=kit.tokens
 local function get(name) return ui.resolve_for_check(ui.bind(name)) end
 local visible=get("bluetooth.power_visible")
-local enabled=get("bluetooth.power_enabled")
 local view=get("bluetooth.view")
-local padding=embedded and 0 or T.spacing.panel
 local gap=T.spacing.compact
-local width=embedded and options.width or get("view.width")
+local width=options.width
 local BODY,CAPTION,TITLE=(T.text.caption+1)*4/3,T.text.caption*4/3,T.text.title*4/3
 local FIELD,ROW=40,68
 if view=="pair" then
@@ -27,7 +24,7 @@ if view=="pair" then
     local busy=get("bluetooth.pair_busy")
     add(ui.Text{id="title",text=ui.bind("bluetooth.pair_title"),height=24,font_size=TITLE,color="onSurface"},24)
     -- Wrapped text needs its lines up front: about 0.47 em per character of the caption size.
-    local per_line=math.floor((width-padding*2)/(CAPTION*.466))
+    local per_line=math.floor(width/(CAPTION*.466))
     local lines=math.min(3,math.max(1,math.ceil((utf8.len(get("bluetooth.pair_text")) or 0)/per_line)))
     add(ui.Text{id="prompt",text=ui.bind("bluetooth.pair_text"),height=lines*20,font_size=CAPTION,
         color=kind=="error" and "error" or "onSurfaceVariant"},lines*20)
@@ -63,27 +60,21 @@ if view=="pair" then
     end
     buttons.id="actions";buttons.height=36;buttons.gap=gap
     add(ui.Row(buttons),36)
-    local total=2*padding+gap*(#heights-1)
+    local total=gap*(#heights-1)
     for _,h in heights do total=total+h end
-    return panel(embedded,{id="status-popout",edge=get("view.edge"),
-        open=ui.bind("panel.open"),width=width,height=total,padding=padding,
-        gap=gap,radius=T.radii.medium,fill="surface",table.unpack(kids)})
+    return ui.Column{id="status-popout",width=width,height=total,gap=gap,table.unpack(kids)},total
 end
--- List page, as the QML popup: heading with Find devices and the power switch, one card per
--- device (glyph, name, battery or state, Pair/Connect/Disconnect), then the empty or error text.
+-- List page, as the QML popup: Find devices, one card per device (glyph, name, battery or state,
+-- Pair/Connect/Disconnect), then the empty or error text.
 local kids,heights={},{}
 local function add(node,h) table.insert(kids,node);table.insert(heights,h) end
 local count=#get("bluetooth.devices")
 local message=get("bluetooth.list_message")~=""
 local scanning=get("bluetooth.scanning")
 local scan_on=get("bluetooth.scan_enabled")
-local inner=width-padding*2
-local scan_w,switch_w=T.spacing.huge*4,48
--- The heading takes what the buttons leave (a growing text would push them out of the panel).
-local head_w=inner-(visible and scan_w+switch_w+gap*2 or 0)
-local head={id="bluetooth-row",width=inner,height=36,align="center",gap=T.spacing.sm,
-    ui.Text{id="heading",visible=not embedded,text=ui.tr("bead.panel.bluetooth"),height=28,width=head_w,font_size=(T.text.body+1)*4/3,
-        color=(visible and not enabled) and "onSurfaceVariant" or "onSurface"}}
+local inner=width
+local scan_w=T.spacing.huge*4
+local head={id="bluetooth-row",width=inner,height=36,align="center",gap=T.spacing.sm}
 if visible then
     local inner_w=scan_w-T.spacing.sm*2
     table.insert(head,kit.Button{id="scan",width=scan_w,height=34,padding=0,padding_top=5,radius=T.radii.full,justify="center",align="center",
@@ -93,11 +84,6 @@ if visible then
                 font_size=T.icons.medium*4/3,width=T.icons.medium*4/3,height=24,shrink=0,color=scanning and "primaryVivid" or (scan_on and "onSurface" or "onSurfaceVariant")},
             ui.Text{id="scan-label",text=ui.bind("bluetooth.scan_label"),height=24,width=inner_w-T.icons.medium*4/3-T.spacing.xs,text_align="center",font_size=CAPTION,
                 color=scan_on and "onSurface" or "onSurfaceVariant"}}})
-    -- docked, the control centre's Bluetooth row switch is the power switch
-    if not embedded then
-        table.insert(head,kit.Switch{id="bluetooth-power",checked=ui.bind("bluetooth.power_checked"),aria_label=ui.tr("bead.panel.bluetooth-radio"),
-            on_activate=enabled and ui.action("bluetooth.toggle_power") or nil})
-    end
 end
 add(ui.Row(head),36)
 if visible and get("bluetooth.power_message")~="" then
@@ -140,9 +126,7 @@ end
 if message then
     add(ui.Text{id="list-message",text=ui.bind("bluetooth.list_message"),font_size=CAPTION,height=20,color="onSurfaceVariant"},20)
 end
-local total=2*padding+gap*(#heights-1)
+local total=gap*(#heights-1)
 for _,h in heights do total=total+h end
-return panel(embedded,{id="status-popout",edge=get("view.edge"),
-    open=ui.bind("panel.open"),width=width,height=total,padding=padding,
-    gap=gap,radius=T.radii.medium,fill="surface",table.unpack(kids)})
+return ui.Column{id="status-popout",width=width,height=total,gap=gap,table.unpack(kids)},total
 end

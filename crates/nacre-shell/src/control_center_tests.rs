@@ -4240,7 +4240,7 @@ async fn a_closed_dock_reopens_on_the_overview_after_a_status_click() -> bead_te
 async fn the_controls_route_never_closes_the_page_it_asks_for() -> bead_test::Result<()> {
     use bead::wayland::{CommandContext, Remote, SceneSource, UiEvent};
     let lab = lab(&ALL).await;
-    let mut centre = lab_view(&lab, "control/main.luau", Some(control_for(&lab).await))?;
+    let mut centre = lab_view(&lab, control_for(&lab).await)?;
     centre.isolate_state(&lab.dir.join("controls-route"));
     let sent = Arc::new(Mutex::new(Vec::new()));
     let events = sent.clone();
@@ -4407,7 +4407,7 @@ fn the_settings_tab_lists_every_page_and_finds_settings() {
 async fn the_settings_tab_and_the_detach_tool_hand_over_to_settings() -> bead_test::Result<()> {
     use bead::wayland::{SceneSource, UiEvent};
     let lab = lab(&ALL).await;
-    let mut centre = lab_view(&lab, "control/main.luau", Some(control_for(&lab).await))?;
+    let mut centre = lab_view(&lab, control_for(&lab).await)?;
     centre.isolate_state(&lab.dir.join("settings-tab"));
     centre.services(Box::new(|_| {}));
     centre.stage(UiEvent::Reload)?;
@@ -4564,58 +4564,23 @@ async fn the_settings_tab_and_the_detach_tool_hand_over_to_settings() -> bead_te
     Ok(())
 }
 
-/// The docked control centre (with `control`) or a status dropdown over the lab, built as its spec builds it
-/// (`popouts`). Boxed and built here: two runtimes overflow an async test's stack.
-fn lab_view(
-    lab: &Lab,
-    entry: &str,
-    control: Option<ControlCenter>,
-) -> bead_test::Result<Box<crate::reload::Runtime>> {
+/// The docked control centre over the lab, built as its spec builds it (`popouts`). Boxed and built here: two
+/// runtimes overflow an async test's stack.
+fn lab_view(lab: &Lab, control: ControlCenter) -> bead_test::Result<Box<crate::reload::Runtime>> {
     let palette_path = root().join("palette.json");
     let colors = bead::render::Palette::read(&palette_path)?;
     let cold = crate::sound::fallback(colors.get("surface")?);
     let view = crate::reload::Runtime::new(bead::ui::Session::new(
         root(),
-        entry.into(),
+        "control/main.luau".into(),
         palette_path,
         colors,
         cold,
     ));
-    let client = lab.client.clone();
-    let lease = |topic: &str| -> bead_test::Result<Arc<dyn bead::core::source::Source>> {
-        Ok(Arc::new(client.lease_topic(topic)?))
-    };
-    if let Some(control) = control {
-        return Ok(Box::new(
-            view.with_control_center(control)?
-                .with_docked_details(client.clone())?,
-        ));
-    }
-    let view = view
-        .with_view_edge("top")?
-        .with_panel_geometry(382., 286.)?;
-    Ok(Box::new(match entry {
-        "status/network.luau" => {
-            view.with_core_network_control(lease("network")?, client.clone())?
-        }
-        "status/bluetooth.luau" => {
-            view.with_core_bluetooth_control(lease("bluetooth")?, client.clone())?
-        }
-        "status/battery.luau" => view
-            .with_core_battery_status(lease("battery")?)?
-            .with_status_controls(
-                Some(client.clone()),
-                vec![
-                    ("power.profiles", lease("power.profiles")?),
-                    ("controls", client.view_topic("controls")?),
-                ],
-            )?,
-        _ => {
-            let audio = lease("audio")?;
-            view.with_core_audio_status(audio.clone(), Some(client.clone()))?
-                .with_status_controls(Some(client.clone()), vec![("audio", audio)])?
-        }
-    }))
+    Ok(Box::new(
+        view.with_control_center(control)?
+            .with_docked_details(lab.client.clone())?,
+    ))
 }
 
 /// A status icon's route with no warm control centre (before its prewarm, or evicted): the centre is built for the open,
@@ -4636,7 +4601,7 @@ async fn a_cold_control_centre_opens_on_the_routed_page() -> bead_test::Result<(
     let UiEvent::CompanionModel(model) = *event else {
         return Err("no model".into());
     };
-    let mut centre = lab_view(&lab, "control/main.luau", Some(control))?;
+    let mut centre = lab_view(&lab, control)?;
     centre.isolate_state(&lab.dir.join("open-control-cold"));
     centre.services(Box::new(|_| {}));
     // A cold open's first event is its Reload (the worker commits each stage before the next); the bar's
@@ -4664,7 +4629,7 @@ async fn the_docked_width_follows_the_output_and_a_frame_settings_change() -> be
     use bead::wayland::SceneSource;
     let methods = ALL.to_vec();
     let lab = lab(&methods).await;
-    let mut centre = lab_view(&lab, "control/main.luau", Some(control_for(&lab).await))?;
+    let mut centre = lab_view(&lab, control_for(&lab).await)?;
     let width = |centre: &crate::reload::Runtime| match centre.session.stores.get("view.width") {
         Some(Value::Number(width)) => *width as f32,
         other => panic!("{other:?}"),
@@ -4716,7 +4681,7 @@ async fn a_window_takes_its_own_width_and_docking_back_restores_the_side_width()
     use bead::wayland::{SceneSource, UiEvent};
     let methods = ALL.to_vec();
     let lab = lab(&methods).await;
-    let mut centre = lab_view(&lab, "control/main.luau", Some(control_for(&lab).await))?;
+    let mut centre = lab_view(&lab, control_for(&lab).await)?;
     centre.isolate_state(&lab.dir.join("window-width"));
     centre.services(Box::new(|_| {}));
     let store =
@@ -4777,7 +4742,7 @@ async fn docking_back_follows_the_panel_windows_setting() -> bead_test::Result<(
     use bead::wayland::{SceneSource, UiEvent};
     let methods = ALL.to_vec();
     let lab = lab(&methods).await;
-    let mut centre = lab_view(&lab, "control/main.luau", Some(control_for(&lab).await))?;
+    let mut centre = lab_view(&lab, control_for(&lab).await)?;
     centre.isolate_state(&lab.dir.join("dock-detachable"));
     centre.services(Box::new(|_| {}));
     let detach = |centre: &crate::reload::Runtime| {
@@ -4822,7 +4787,7 @@ async fn esc_in_a_window_steps_back_and_never_closes_it() -> bead_test::Result<(
     use bead::wayland::{SceneSource, UiEvent};
     let methods = ALL.to_vec();
     let lab = lab(&methods).await;
-    let mut centre = lab_view(&lab, "control/main.luau", Some(control_for(&lab).await))?;
+    let mut centre = lab_view(&lab, control_for(&lab).await)?;
     centre.isolate_state(&lab.dir.join("window-escape"));
     centre.services(Box::new(|_| {}));
     centre.viewport(450, 700);
@@ -4870,7 +4835,7 @@ async fn an_outside_press_may_close_the_control_centre() -> bead_test::Result<()
         crate::popouts::control_center(lab.client.clone(), palette, colors, Vec::new(), false)?;
     assert!(spec.keyboard_focus && !spec.passive && !spec.text_focus_only && !spec.overlay);
     assert_eq!(crate::popouts::panel_app("control"), Some("control"));
-    let mut centre = lab_view(&lab, "control/main.luau", Some(control_for(&lab).await))?;
+    let mut centre = lab_view(&lab, control_for(&lab).await)?;
     centre.isolate_state(&lab.dir.join("outside-press"));
     centre.services(Box::new(|_| {}));
     centre.viewport(1920, 1080);
@@ -5052,8 +5017,7 @@ async fn leased(lab: &Lab, names: &[&'static str]) -> Vec<(&'static str, Arc<dyn
     topics
 }
 
-/// Row 73: a closed control centre, notification history or battery popout holds none of its own
-/// daemon leases (`controls` reads lights and runs tools every 2 s while leased); reopening leases
+/// Row 73: a closed control centre or notification history holds none of its own daemon leases (`controls` reads lights and runs tools every 2 s while leased); reopening leases
 /// them again and the first frame draws the values the panel closed on, never a missing tile.
 #[tokio::test(flavor = "current_thread")]
 async fn closed_control_panels_hold_no_lease_and_reopen_on_the_values_they_showed()
@@ -5090,14 +5054,13 @@ async fn closed_control_panels_hold_no_lease_and_reopen_on_the_values_they_showe
             ][..],
         ),
         ("notifications", &["notifications", "controls"][..]),
-        ("battery", &["power.profiles"][..]),
     ] {
         let mut lab = lab(&ALL).await;
         let mut runtime = match panel {
             "control" => crate::reload::Runtime::new(session("control/main.luau")?)
                 .with_control_center(control_for(&lab).await)?
                 .with_docked_details(lab.client.clone())?,
-            "notifications" => {
+            _ => {
                 let topics = leased(&lab, &["notifications", "controls"]).await;
                 crate::reload::Runtime::new(session("control/main.luau")?)
                     .with_view_edge("top")?
@@ -5107,14 +5070,6 @@ async fn closed_control_panels_hold_no_lease_and_reopen_on_the_values_they_showe
                         None,
                         Vec::new(),
                     ))?
-            }
-            _ => {
-                let battery = leased(&lab, &["battery"]).await.remove(0).1;
-                let profiles = leased(&lab, &["power.profiles"]).await;
-                crate::reload::Runtime::new(session("status/battery.luau")?)
-                    .with_view_edge("top")?
-                    .with_core_battery_status(battery)?
-                    .with_status_controls(Some(lab.client.clone()), profiles)?
             }
         };
         let own: BTreeSet<String> = own.iter().map(|name| name.to_string()).collect();
@@ -5421,4 +5376,276 @@ fn a_prepared_control_centre_projects_until_it_has_been_shown() {
         control.project(&stores).is_empty(),
         "a shown control centre freezes while closed"
     );
+}
+
+/// The page `page` of the docked control centre over `stores` (the dock's projection of that page), golden at both
+/// reference scales as `control-{name}`.
+fn page_goldens(page: &str, name: &str, stores: &[(&str, Value)]) -> bead_test::Result<()> {
+    crate::i18n::init();
+    let mut out = base();
+    out.insert("cc.detail".into(), Value::Text(page.into()));
+    out.extend(stores.iter().map(|(k, v)| ((*k).into(), v.clone())));
+    for scale in [1., 1.5] {
+        golden(name, &mut harness(out.clone(), "detail", scale)?, scale)?;
+    }
+    Ok(())
+}
+
+/// B0050 goldens: the Wi-Fi page's password prompt, hidden-network form and saved list, and Scan networks enabled.
+#[test]
+fn network_join_pages_have_goldens_at_both_scales() -> bead_test::Result<()> {
+    let idle = [
+        ("network.wifi_checked", Value::Bool(true)),
+        ("network.wifi_enabled", Value::Bool(true)),
+        ("network.wifi_message", Value::Text(String::new())),
+        ("network.health_message", Value::Text(String::new())),
+        ("network.rows", Value::list(Vec::new())),
+        ("network.link_visible", Value::Bool(false)),
+        ("network.link_message", Value::Text(String::new())),
+        ("network.view", Value::Text("list".into())),
+        ("network.prompt_label", Value::Text(String::new())),
+        ("network.form_error", Value::Text(String::new())),
+        ("network.form_busy", Value::Bool(false)),
+        ("network.can_hidden", Value::Bool(true)),
+        ("network.can_forget", Value::Bool(true)),
+        ("network.saved", Value::list(Vec::new())),
+        ("network.scan_enabled", Value::Bool(false)),
+    ];
+    let saved = |confirming: bool| {
+        Value::list(vec![
+            json!({"id":"forget:c0","label":"Home","caption":"Secured","confirming":false,"enabled":true}),
+            json!({"id":"forget:c9","label":"Old flat","caption":"Secured","confirming":confirming,"enabled":true}),
+            json!({"id":"forget:c4","label":"Guest","caption":"Open","confirming":false,"enabled":true}),
+        ])
+    };
+    let prompt = ("network.view", Value::Text("prompt".into()));
+    let label = ("network.prompt_label", Value::Text("Lab network".into()));
+    let secret = ("network.secret", Value::Text("hunter2pass".into()));
+    let error = (
+        "network.form_error",
+        Value::Text("Wrong password. Try again.".into()),
+    );
+    let pages: [(&str, Vec<(&str, Value)>); 6] = [
+        (
+            "prompt",
+            vec![prompt.clone(), label.clone(), secret.clone()],
+        ),
+        ("reprompt", vec![prompt, label, error]),
+        (
+            "hidden",
+            vec![
+                ("network.view", Value::Text("hidden".into())),
+                ("network.hidden_ssid", Value::Text("Hidden Lab".into())),
+                ("network.hidden_security", Value::Text("sae".into())),
+                secret,
+                ("network.reveal", Value::Bool(false)),
+            ],
+        ),
+        (
+            "saved",
+            vec![
+                ("network.view", Value::Text("saved".into())),
+                ("network.saved", saved(false)),
+            ],
+        ),
+        (
+            "saved-confirm",
+            vec![
+                ("network.view", Value::Text("saved".into())),
+                ("network.saved", saved(true)),
+            ],
+        ),
+        ("scan", vec![("network.scan_enabled", Value::Bool(true))]),
+    ];
+    for (name, extra) in pages {
+        let mut stores = idle.to_vec();
+        stores.extend(extra);
+        page_goldens("network", &format!("network-{name}"), &stores)?;
+    }
+    Ok(())
+}
+
+/// B0055 goldens: the Bluetooth page's device list (idle, scanning and off) and every pairing page.
+#[test]
+fn bluetooth_pairing_pages_have_goldens_at_both_scales() -> bead_test::Result<()> {
+    let idle = [
+        ("bluetooth.power_visible", Value::Bool(true)),
+        ("bluetooth.power_checked", Value::Bool(true)),
+        ("bluetooth.power_message", Value::Text(String::new())),
+        ("bluetooth.view", Value::Text("list".into())),
+        ("bluetooth.devices", Value::list(Vec::new())),
+        ("bluetooth.list_message", Value::Text(String::new())),
+        ("bluetooth.scan_label", Value::Text("Find devices".into())),
+        ("bluetooth.scan_enabled", Value::Bool(true)),
+        ("bluetooth.scanning", Value::Bool(false)),
+        ("bluetooth.empty_text", Value::Text(String::new())),
+        ("bluetooth.pair_title", Value::Text(String::new())),
+        ("bluetooth.pair_kind", Value::Text("waiting".into())),
+        ("bluetooth.pair_text", Value::Text(String::new())),
+        ("bluetooth.pair_countdown", Value::Text(String::new())),
+        ("bluetooth.pair_error", Value::Text(String::new())),
+        ("bluetooth.pair_busy", Value::Bool(false)),
+        ("bluetooth.pair_retry", Value::Bool(false)),
+    ];
+    let devices = Value::list(vec![
+        json!({"id":"dev:dev_A","label":"Fixture headphones","caption":"80%","battery":"battery_full","icon":"headphones","kind":"link","action":"Disconnect","active":true,"enabled":true}),
+        json!({"id":"dev:dev_B","label":"Fixture keyboard","caption":"Ready to pair","battery":"","icon":"keyboard","kind":"pair","action":"Pair","active":false,"enabled":true}),
+        json!({"id":"dev:dev_C","label":"Fixture phone","caption":"Paired","battery":"","icon":"smartphone","kind":"link","action":"Connect","active":false,"enabled":true}),
+    ]);
+    // Scanning with a connection in flight: the busy row and the other buttons dimmed.
+    let busy = Value::list(vec![
+        json!({"id":"dev:dev_A","label":"Fixture headphones","caption":"80%","battery":"battery_full","icon":"headphones","kind":"link","action":"Disconnect","active":true,"enabled":false}),
+        json!({"id":"dev:dev_B","label":"Fixture keyboard","caption":"Ready to pair","battery":"","icon":"keyboard","kind":"pair","action":"Pair","active":false,"enabled":false}),
+        json!({"id":"dev:dev_C","label":"Fixture phone","caption":"15%","battery":"battery_full","icon":"smartphone","kind":"link","action":"Connecting…","active":false,"enabled":false}),
+    ]);
+    let pair = |kind: &str, text: &str, extra: Vec<(&'static str, Value)>| {
+        let mut page = vec![
+            ("bluetooth.view", Value::Text("pair".into())),
+            (
+                "bluetooth.pair_title",
+                Value::Text("Pair with Fixture keyboard".into()),
+            ),
+            ("bluetooth.pair_kind", Value::Text(kind.into())),
+            ("bluetooth.pair_text", Value::Text(text.into())),
+        ];
+        page.extend(extra);
+        page
+    };
+    let countdown = (
+        "bluetooth.pair_countdown",
+        Value::Text("Expires in 52 s".into()),
+    );
+    let pages: [(&str, Vec<(&str, Value)>); 9] = [
+        ("list", vec![("bluetooth.devices", devices)]),
+        (
+            "scanning",
+            vec![
+                ("bluetooth.devices", busy),
+                ("bluetooth.scan_label", Value::Text("Scanning…".into())),
+                ("bluetooth.scanning", Value::Bool(true)),
+                (
+                    "bluetooth.list_message",
+                    Value::Text("Bluetooth is busy. Try again.".into()),
+                ),
+            ],
+        ),
+        (
+            "off",
+            vec![
+                ("bluetooth.power_checked", Value::Bool(false)),
+                ("bluetooth.scan_enabled", Value::Bool(false)),
+                (
+                    "bluetooth.empty_text",
+                    Value::Text("Bluetooth is off".into()),
+                ),
+            ],
+        ),
+        (
+            "waiting",
+            pair("waiting", "Confirm pairing on your device.", vec![]),
+        ),
+        (
+            "pin",
+            pair(
+                "pin",
+                "Enter the pairing code from your device.",
+                vec![
+                    countdown.clone(),
+                    ("bluetooth.secret", Value::Text("1234".into())),
+                ],
+            ),
+        ),
+        (
+            "confirm",
+            pair(
+                "confirm",
+                "Does 123456 match the code on your device?",
+                vec![countdown.clone()],
+            ),
+        ),
+        (
+            "display",
+            pair(
+                "display",
+                "Type 654321 on your device, then press Enter.",
+                vec![countdown.clone()],
+            ),
+        ),
+        (
+            "authorize",
+            pair(
+                "authorize",
+                "Allow this device to connect?",
+                vec![countdown],
+            ),
+        ),
+        (
+            "error",
+            pair(
+                "error",
+                "Wrong code. Try again.",
+                vec![("bluetooth.pair_retry", Value::Bool(true))],
+            ),
+        ),
+    ];
+    for (name, extra) in pages {
+        let mut stores = idle.to_vec();
+        stores.extend(extra);
+        page_goldens("bluetooth", &format!("bluetooth-{name}"), &stores)?;
+    }
+    Ok(())
+}
+
+/// B0086 golden: the Sound page with application cards and a live microphone meter.
+#[test]
+fn the_sound_page_with_streams_has_goldens_at_both_scales() -> bead_test::Result<()> {
+    let streams = Value::list(vec![
+        json!({"id":"sink-input:7","label":"Fixture player","icon":"","value":65.0,"status":"65%","muted":false,"enabled":true}),
+        json!({"id":"source-output:3","label":"Fixture recorder","icon":"","value":30.0,"status":"30%","muted":true,"enabled":true}),
+    ]);
+    page_goldens(
+        "audio",
+        "audio-streams",
+        &[
+            ("status.device", Value::Text("Speakers".into())),
+            ("audio.input_device", Value::Text("Microphone".into())),
+            ("cc.streams", streams),
+            ("audio.peak", Value::Number(0.6)),
+            ("audio.peak_on", Value::Bool(true)),
+        ],
+    )
+}
+
+/// N0059: the power page shows the profile daemon's degradation reason under the picker, and a failed call's
+/// message takes that line instead.
+#[test]
+fn the_power_page_shows_the_degradation_reason_until_a_message_replaces_it() -> bead_test::Result<()>
+{
+    let line = |message: &str| -> bead_test::Result<bool> {
+        let mut out = base();
+        out.insert("cc.detail".into(), Value::Text("battery".into()));
+        out.insert("cc.message".into(), Value::Text(message.into()));
+        let Value::List(items) = out["cc.src"].clone() else {
+            panic!()
+        };
+        let noted: Vec<Json> = items
+            .iter()
+            .map(|item| {
+                let mut item = item.clone();
+                if item["id"] == "power.profile" {
+                    item["note"] = json!("thermal");
+                }
+                item
+            })
+            .collect();
+        out.insert("cc.src".into(), Value::list(noted));
+        let h = harness(out, "detail", 1.)?;
+        Ok(h.scene()
+            .primitives
+            .iter()
+            .any(|p| matches!(p, bead::render::Primitive::Text { text, .. } if text == "thermal")))
+    };
+    assert!(line("")?);
+    assert!(!line("Request failed")?);
+    Ok(())
 }

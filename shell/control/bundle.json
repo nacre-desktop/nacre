@@ -3,7 +3,6 @@
     "status/network-body.luau",
     "status/bluetooth-body.luau",
     "status/battery-body.luau",
-    "status/body.luau",
     "sound/body.luau",
     "control/vpn-body.luau",
     "dashboard/today/summary-calendar.luau",

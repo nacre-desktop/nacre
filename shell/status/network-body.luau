@@ -1,20 +1,17 @@
 -- SPDX-License-Identifier: GPL-3.0-only
--- Network popout: link list (B0017), password prompt, hidden-network form and saved list (B0050)
+-- The control centre's Wi-Fi page: link list (B0017), password prompt, hidden-network form and saved list (B0050)
 -- on kit components. `network.view` (list|prompt|hidden|saved) is the flow state the adapter owns;
 -- every size comes from the size-scale tokens.
 local ui=require("bead.ui")
 local kit=require("bead.kit")
 return function(options)
-local embedded=options~=nil
-local panel=require("./body")
 local T=kit.tokens
 local function get(name) return ui.resolve_for_check(ui.bind(name)) end
 local enabled=get("network.wifi_enabled")
 local checked=get("network.wifi_checked")
 local view=get("network.view")
-local padding=embedded and 0 or T.spacing.panel
 local gap=T.spacing.compact
-local width=embedded and options.width or get("view.width")
+local width=options.width
 local BODY,CAPTION,TITLE=T.text.body*4/3,T.text.caption*4/3,T.text.title*4/3
 local FIELD,BUTTON=40,36
 local rows=get("network.rows")
@@ -23,20 +20,18 @@ local can_forget=get("network.can_forget")
 local can_more=can_hidden or can_forget
 local scan_on=get("network.scan_enabled")
 local adapter_text=not checked and (not enabled and ui.tr("bead.panel.network-no-adapter") or ui.tr("bead.panel.wifi-off")) or get("network.wifi_message")
-local adapter_note=kit.Paragraph{id="wifi-message",text=adapter_text,width=width-padding*2,font_size=BODY,color="onSurfaceVariant"}
+local adapter_note=kit.Paragraph{id="wifi-message",text=adapter_text,width=width,font_size=BODY,color="onSurfaceVariant"}
 local health_text=get("network.health_message")
-local health_note=kit.Paragraph{id="network-health",text=health_text,width=width-padding*2,font_size=BODY,color="onSurfaceVariant"}
+local health_note=kit.Paragraph{id="network-health",text=health_text,width=width,font_size=BODY,color="onSurfaceVariant"}
 -- Page children with their heights, so the panel height follows the content and tokens.
 local kids,heights={},{}
 local function add(node,h)
     table.insert(kids,node);table.insert(heights,h)
 end
 local function Page()
-    local total=2*padding+gap*(#heights-1)
+    local total=gap*(#heights-1)
     for _,h in heights do total=total+h end
-    return panel(embedded,{id="status-popout",edge=get("view.edge"),
-        open=ui.bind("panel.open"),width=width,height=total,padding=padding,
-        gap=gap,radius=T.radii.medium,fill="surface",table.unpack(kids)})
+    return ui.Column{id="status-popout",width=width,height=total,gap=gap,table.unpack(kids)},total
 end
 local function button(id,label,action,primary,h)
     return kit.ActionButton{id=id,label=label,on_activate=action,primary=primary,height=h}
@@ -110,8 +105,8 @@ end
 local LINE=1.295
 local ICON=(T.icons.large-1)*4/3
 local NAME=(T.text.caption+1)*4/3
-local ROWH,LIST_MAX,GROUP_GAP,ROW_GAP=56,210,16,6
-local content=width-padding*2
+local ROWH,GROUP_GAP,ROW_GAP=56,16,6
+local content=width
 local titles={connected=ui.tr("bead.common.connected"),known=ui.tr("bead.panel.network-known"),available=ui.tr("bead.panel.network-available")}
 local hints={connected=ui.tr("bead.common.not-connected"),known=ui.tr("bead.panel.network-none-known"),available=ui.tr("bead.panel.network-no-nearby")}
 -- QML ActionButton (compact): a pill of the content plus 18 px, 34 px high; dimmed when it cannot act.
@@ -158,23 +153,14 @@ for _,g in ipairs({"connected","known","available"}) do
 end
 list_height=list_height+GROUP_GAP*(#list_children-1)
 local groups=ui.Column{id="groups",width=content,gap=GROUP_GAP,shrink=0,table.unpack(list_children)}
-local list_node,list_shown=groups,list_height
-if not embedded and list_height>LIST_MAX then
-    list_node=ui.Scroll{id="links",scroll=ui.bind("network.scroll"),width=content,height=LIST_MAX,groups}
-    list_shown=LIST_MAX
-end
 local head_height=34
 local out_kids,out_heights={},{}
 local function put(node,h) table.insert(out_kids,node);table.insert(out_heights,h) end
+-- The control centre's Wi-Fi row switch is the radio switch.
 put(ui.Row{id="wifi-row",width=content,height=head_height,align="center",gap=T.spacing.md,
-    ui.Text{id="wifi-label",visible=not embedded,text=ui.tr("bead.panel.wifi"),height=(T.text.body+1)*4/3*LINE,width=content-pill_width(ui.tr("bead.panel.network-scan"),"refresh")-46-T.spacing.md*2,shrink=0,font_size=(T.text.body+1)*4/3,
-        color=enabled and "onSurface" or "onSurfaceVariant"},
-    pill("scan",ui.tr("bead.panel.network-scan"),"refresh",ui.action("network.scan"),scan_on),
-    -- docked, the control centre's Wi-Fi row switch is the radio switch
-    not embedded and kit.Switch{id="wifi-radio",checked=ui.bind("network.wifi_checked"),aria_label=ui.tr("bead.panel.wifi-radio"),
-        on_activate=enabled and ui.action("network.toggle_wifi") or nil} or nil},head_height)
+    pill("scan",ui.tr("bead.panel.network-scan"),"refresh",ui.action("network.scan"),scan_on)},head_height)
 if adapter_text~="" and adapter_text~=nil then put(adapter_note,adapter_note.props.height) end
-put(list_node,list_shown)
+put(groups,list_height)
 if #rows==0 and checked then
     put(ui.Text{id="no-nearby",text=ui.tr("bead.panel.network-no-nearby"),width=content,height=NAME*LINE,font_size=NAME,color="onSurfaceVariant"},NAME*LINE)
 end
@@ -183,9 +169,7 @@ if get("network.link_visible") then
 end
 if health_text~="" and health_text~=nil then put(health_note,health_note.props.height) end
 for _,node in ipairs(footer) do put(node,32) end
-local total=2*padding+gap*(#out_heights-1)
+local total=gap*(#out_heights-1)
 for _,h in ipairs(out_heights) do total=total+h end
-return panel(embedded,{id="status-popout",edge=get("view.edge"),
-    open=ui.bind("panel.open"),width=width,height=total,padding=padding,
-    gap=gap,radius=T.radii.medium,fill="surface",table.unpack(out_kids)})
+return ui.Column{id="status-popout",width=width,height=total,gap=gap,table.unpack(out_kids)},total
 end

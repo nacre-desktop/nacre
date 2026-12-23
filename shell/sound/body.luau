@@ -1,13 +1,11 @@
 -- SPDX-License-Identifier: GPL-3.0-only
 local ui=require("bead.ui")
 local kit=require("bead.kit")
+-- The control centre's Sound page: output and input devices with their levels, the microphone meter and the
+-- application streams.
 return function(options)
-local embedded=options~=nil
-local panel=require("../status/body")
 local T=kit.tokens
-local padding=embedded and 0 or T.spacing.panel
-local content_width=embedded and options.width or T.spacing.huge*11
-local width=content_width+padding*2
+local content_width=options.width
 local sources=ui.resolve_for_check(ui.bind("cc.src")) or {}
 local function source(id)
  for _,item in ipairs(sources) do if item.id==id then return item end end
@@ -91,8 +89,8 @@ local output_height=HEAD+T.spacing.xs+devices_height(output_count)+ROW
 local input_height=HEAD+T.spacing.xs+devices_height(input_count)+ROW+T.spacing.xs+LEVEL_ROW
 local stream_height=#streams==0 and 36 or #streams*64+(#streams-1)*T.spacing.xs
 local apps_height=HEAD+T.spacing.xs+stream_height
-local height=padding*2+output_height+input_height+apps_height+T.spacing.md*2
-return panel(embedded,{id="sound",edge="top",open=ui.bind("panel.open"),width=width,height=height,padding=padding,gap=T.spacing.md,
+local height=output_height+input_height+apps_height+T.spacing.md*2
+return ui.Column{id="sound",width=content_width,height=height,gap=T.spacing.md,
  ui.Column{id="output",width=content_width,height=output_height,gap=T.spacing.xs,
   ui.Text{id="output-heading",text=ui.tr("bead.dashboard.audio-output"),width=content_width,height=HEAD,font_size=T.text.body*4/3,font_weight=500,color="onSurface"},
   output_devices,
@@ -116,5 +114,5 @@ return panel(embedded,{id="sound",edge="top",open=ui.bind("panel.open"),width=wi
   else
    ui.Column{id="apps",width=content_width,gap=T.spacing.xs,table.unpack(app_cards)}
  },
-})
+},height
 end

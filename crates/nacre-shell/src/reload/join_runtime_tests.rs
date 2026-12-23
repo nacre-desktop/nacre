@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! B0050: Wi-Fi password prompt, hidden join and forget against a fake daemon, through the real
-//! network popout template and its input events.
-use super::wifi_runtime_tests::{Lab, controlled_runtime, next, project};
+//! control centre's Wi-Fi page and its input events.
+use super::wifi_runtime_tests::{DOCKED, Lab, controlled_runtime, next, project, show};
 use super::*;
 use crate::nacre_source::{Client, Config};
 use bead::core::{Value, source::Source};
@@ -72,7 +72,7 @@ type Script = tokio::task::JoinHandle<()>;
 type Reader = framing::Reader<BufReader<tokio::net::unix::OwnedReadHalf>>;
 async fn setup(
     script: impl Send + 'static + FnOnce(Reader, tokio::net::unix::OwnedWriteHalf) -> Script,
-) -> Result<(Lab, Client, Runtime, Script), Box<dyn std::error::Error>> {
+) -> Result<(Lab, Client, Box<Runtime>, Script), Box<dyn std::error::Error>> {
     let lab = Lab::new();
     let listener = lab.bind();
     let (tx, rx) = tokio::sync::oneshot::channel();
@@ -98,7 +98,7 @@ async fn setup(
     let client = Client::start(Config::new(lab.0.join("daemon.sock"), vec![]))?;
     let mut runtime = controlled_runtime(&client, &lab.0.join("recovery"))?;
     until(&mut runtime, |r| {
-        rows(r).len() == 4 && r.status.is_some() && can(r, "network.can_forget")
+        rows(r).len() == 4 && r.active_status().is_some() && can(r, "network.can_forget")
     })
     .await;
     server.await?;
@@ -142,7 +142,7 @@ async fn until(runtime: &mut Runtime, predicate: impl Fn(&Runtime) -> bool) {
     );
 }
 fn click(runtime: &mut Runtime, id: &str) {
-    let full = format!("status-popout.{id}");
+    let full = format!("{DOCKED}status-popout.{id}");
     let rect = {
         let node = runtime
             .session
@@ -200,8 +200,7 @@ pub(super) fn enter(runtime: &mut Runtime) {
 }
 fn tap(runtime: &Runtime, key: &str) {
     runtime
-        .status
-        .as_ref()
+        .active_status()
         .unwrap()
         .network_link_action("network.connect", key, Arc::new(|| {}));
 }
@@ -211,7 +210,7 @@ fn ok(changed: bool) -> Reply {
     }
 }
 async fn finish(
-    runtime: Runtime,
+    runtime: Box<Runtime>,
     script: Script,
     client: Client,
     lab: Lab,
@@ -472,7 +471,7 @@ async fn refused_again(burst: bool) -> Result<(), Box<dyn std::error::Error>> {
         // Both snapshots arrive before the next projection (revisions: 0 setup, 1 old error,
         // 2 cleared, 3 refused again).
         steps.send(Step::Snap(topic(true, true))).await?;
-        let status = runtime.status.clone().unwrap();
+        let status = runtime.active_status().unwrap();
         while status.revision_for_test() < 3 {
             tokio::time::sleep(Duration::from_millis(2)).await;
         }
@@ -614,8 +613,7 @@ async fn saved_networks_forget_needs_an_inline_confirm_that_expires()
     })
     .await?;
     runtime
-        .status
-        .as_ref()
+        .active_status()
         .unwrap()
         .set_confirm_timeout_for_test(Duration::from_millis(200));
     click(&mut runtime, "more.saved");
@@ -630,8 +628,7 @@ async fn saved_networks_forget_needs_an_inline_confirm_that_expires()
     assert_eq!(ids(&runtime), ["forget:c0", "forget:c9"]);
     let wake: crate::nacre_source::CallWake = Arc::new(|| {});
     let forget = |r: &Runtime, confirm: bool| {
-        r.status
-            .as_ref()
+        r.active_status()
             .unwrap()
             .network_forget("forget:c9", confirm, wake.clone())
     };
@@ -747,6 +744,8 @@ async fn esc_while_the_panel_closes_keeps_the_prompt_until_the_next_open()
     assert_eq!(text(&runtime, "network.secret"), "");
     runtime.stage(UiEvent::PanelVisibility(true)).unwrap();
     runtime.commit();
+    // A reopened dock shows the overview; the Wi-Fi page then shows the list.
+    show(&mut runtime, "network");
     assert_eq!(text(&runtime, "network.view"), "list");
     finish(runtime, script, client, lab).await
 }
@@ -780,8 +779,7 @@ async fn scan_networks_is_progress_until_the_daemon_replies()
     assert!(can(&runtime, "network.scan_enabled"));
     assert_eq!(text(&runtime, "network.scan_label"), "Scan networks");
     runtime
-        .status
-        .as_ref()
+        .active_status()
         .unwrap()
         .network_scan(Arc::new(|| {}));
     let (method, params) = calls_rx.recv().await.unwrap();
@@ -795,8 +793,7 @@ async fn scan_networks_is_progress_until_the_daemon_replies()
     .await;
     // Asking again while it runs sends nothing.
     runtime
-        .status
-        .as_ref()
+        .active_status()
         .unwrap()
         .network_scan(Arc::new(|| {}));
     tokio::task::yield_now().await;

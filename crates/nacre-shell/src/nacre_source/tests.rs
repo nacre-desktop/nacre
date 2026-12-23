@@ -1924,8 +1924,8 @@ async fn core_lease_exists_only_for_open_runtime(
         .await;
 }
 
-/// The Network, Bluetooth or Battery status popout as the shell builds it, on `client`.
-fn status_popout(
+/// A status icon's hover peek as the bar builds it, on `client`.
+fn status_peek(
     kind: crate::status_views::Kind,
     client: Client,
     palette: PathBuf,
@@ -1934,7 +1934,7 @@ fn status_popout(
     let scale_json = include_str!("../../../../shell/size-scale.json");
     let scale: Value = serde_json::from_str(scale_json).unwrap();
     let radius = scale["radii"]["medium"].as_f64().unwrap() as f32;
-    crate::popouts::status(
+    crate::popouts::status_peek(
         kind,
         Arc::new(palette),
         colors,
@@ -1960,7 +1960,7 @@ async fn network_core_lease_exists_only_for_open_runtime() {
             "primary_connection":"wifi"
         }),
         |client, palette, colors| {
-            status_popout(crate::status_views::Kind::Network, client, palette, colors)
+            status_peek(crate::status_views::Kind::Network, client, palette, colors)
         },
         |data| {
             serde_json::from_value::<NetworkState>(data.clone())
@@ -1983,7 +1983,7 @@ async fn bluetooth_core_lease_exists_only_for_open_runtime() {
             "devices":{"items":{"headphones":{"adapter":"adapter-a","name":"Headphones Studio","connected":true,"paired":true,"trusted":true,"pairing":false}},"order":["headphones"]}
         }),
         |client, palette, colors| {
-            status_popout(crate::status_views::Kind::Bluetooth, client, palette, colors)
+            status_peek(crate::status_views::Kind::Bluetooth, client, palette, colors)
         },
         |data| {
             serde_json::from_value::<BluetoothState>(data.clone())
@@ -3524,7 +3524,7 @@ async fn battery_core_lease_exists_only_for_open_runtime() {
             "charging":true
         }),
         |client, palette, colors| {
-            status_popout(crate::status_views::Kind::Battery, client, palette, colors)
+            status_peek(crate::status_views::Kind::Battery, client, palette, colors)
         },
         |data| {
             serde_json::from_value::<BatteryState>(data.clone())
@@ -3547,7 +3547,7 @@ async fn audio_core_lease_exists_only_for_open_runtime() {
             "nodes":{"items":{"out":{"name":"Speakers","kind":"output","volume":0.125,"muted":false,"ready":true,"readback":{"linear_volume":0.125,"perceptual_volume":0.5,"muted":false}}},"order":["out"]}
         }),
         |client, palette, colors| {
-            crate::popouts::core_sound(Some(client), palette, (*colors).clone(), false).unwrap()
+            status_peek(crate::status_views::Kind::Audio, client, palette, colors)
         },
         |data| {
             serde_json::from_value::<AudioState>(data.clone())

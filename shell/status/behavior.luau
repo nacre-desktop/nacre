@@ -19,8 +19,7 @@ return {stores={
     ["updates.refresh"]=function(_) end,
     ["updates.open"]=function(_) end,
     close=function(s) s["panel.open"]=false;s["network.secret"]="";s["bluetooth.secret"]="" end,
-    -- The controlled Runtime authorizes and handles this host action.
-    ["network.toggle_wifi"]=function(_) end,
+    -- The controlled Runtime authorizes and handles these host actions.
     ["network.scan"]=function(_) end,
     ["network.connect"]=function(_) end,
     ["network.disconnect"]=function(_) end,
@@ -33,7 +32,6 @@ return {stores={
     ["network.set_security"]=function(s,id)
         if id=="open" or id=="wpa_psk" or id=="sae" then s["network.hidden_security"]=id end
     end,
-    ["bluetooth.toggle_power"]=function(_) end,
     ["bluetooth.pair"]=function(_) end,
     ["bluetooth.scan"]=function(_) end,
     ["bluetooth.link"]=function(_) end,

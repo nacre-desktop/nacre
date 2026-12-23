@@ -382,21 +382,15 @@ mod tests {
             PixelFormat, Renderer, ShmTarget,
             tree::{OpaqueComposition, TreeCpuRenderer},
         };
-        for entry in ["bar/main.luau", "sound/main.luau"] {
+        for entry in ["bar/main.luau", "status/peek.luau"] {
             let mut fixture = initial_models()?;
             fixture.insert("panel.open".into(), Value::Bool(true));
             fixture.insert("bead.workspaces".into(),Value::list((1..=6).map(|i|serde_json::json!({"id":i.to_string(),"name":i.to_string(),"index":i,"active":i==1,"urgent":false,"mru":false})).collect()));
-            fixture.insert(
-                "bead.desktop.audio.device".into(),
-                Value::Text("Private sound output".into()),
-            );
-            fixture.insert("bead.desktop.audio.label".into(), Value::Text("75%".into()));
-            fixture.insert("bead.desktop.audio.percent".into(), Value::Number(75.));
             // Contents-sized surfaces on a 2880×1800 output at scale1.5.
             let (logical_w, logical_h) = if entry.starts_with("bar/") {
                 (1920, 50)
             } else {
-                (464, 350)
+                (374, 174)
             };
             let (width, height) = (logical_w * 3 / 2, logical_h * 3 / 2);
             let harness = bead_test::Harness::load(

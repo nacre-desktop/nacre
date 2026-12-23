@@ -112,44 +112,36 @@ fn all_popout_and_launcher_placement_masks_match_qml() -> Result<()> {
         for case in cases.as_array().ok_or("Invalid Qt reference")? {
             let name = case["name"].as_str().ok_or("Missing case name")?;
             let edge = case["edge"].as_str().ok_or("Missing edge")?;
-            let entry = match name {
-                "calendar" => "popouts/main.luau",
-                "network" | "bluetooth" | "battery" => "status/main.luau",
-                "sound" | "sound-left" => "sound/main.luau",
-                _ => "ui/main.luau",
-            };
-            let fixture = if entry == "sound/main.luau" {
-                crate::desktop::values(&bead::services::Snapshot::default(), "")
-            } else {
-                BTreeMap::new()
-            };
-            let mut h = Harness::load(
-                &root,
-                Path::new(entry),
-                &root.join("tests/fixtures/palette-qml.json"),
-                fixture,
-                Config {
-                    width: 1920,
-                    height: 1200,
-                    scale,
-                },
-            )?;
-            h.render()?;
-            let actual = body(h.scene());
-            // Boundary probes reuse the status body, not a launcher-sized mask.
-            let size = if name.starts_with("corner-") || name == "left-clamp" {
-                (310., 222.)
-            } else {
-                (actual.w, actual.h)
-            };
-            assert_eq!(
-                size,
-                (
-                    case["width"].as_f64().ok_or("width")? as f32,
-                    case["height"].as_f64().ok_or("height")? as f32
-                ),
-                "Actual Luau root size changed: {name}"
+            let expected = (
+                case["width"].as_f64().ok_or("width")? as f32,
+                case["height"].as_f64().ok_or("height")? as f32,
             );
+            let entry = match name {
+                "calendar" => Some("popouts/main.luau"),
+                "launcher" | "launcher-bottom-reference" => Some("ui/main.luau"),
+                // Boundary probes, and the bar's retired status and sound panels, keep their QML box.
+                _ => None,
+            };
+            let size = match entry {
+                Some(entry) => {
+                    let mut h = Harness::load(
+                        &root,
+                        Path::new(entry),
+                        &root.join("tests/fixtures/palette-qml.json"),
+                        BTreeMap::new(),
+                        Config {
+                            width: 1920,
+                            height: 1200,
+                            scale,
+                        },
+                    )?;
+                    h.render()?;
+                    let actual = body(h.scene());
+                    (actual.w, actual.h)
+                }
+                None => expected,
+            };
+            assert_eq!(size, expected, "Actual Luau root size changed: {name}");
             let attachment = if edge == "popout" {
                 Attachment::Popout
             } else {
@@ -794,10 +786,10 @@ fn a_grown_panel_covers_the_frame_rim_only_where_it_reaches() -> Result<()> {
             r.h + 2. * beyond,
         ),
     };
-    // A status popout under its pill, and the control centre at the right edge (it also meets the top frame): each slides
+    // A status peek under its pill, and the control centre at the right edge (it also meets the top frame): each slides
     // out of its edge at full span (U1).
     for (id, edge, attachment) in [
-        ("status-popout", Edge::Top, Attachment::Popout),
+        ("status-peek", Edge::Top, Attachment::Popout),
         ("control-center", Edge::Right, Attachment::ControlCenter),
     ] {
         let mut chrome = Chrome::new(attachment, &palette)?;

@@ -16,7 +16,7 @@ use std::{
 /// U1 (owner: "all panels should follow the same rules"): each of them also grows out of the frame the same way,
 /// morphing out of its trigger with its content riding the body (`placement::grow`). Not here, each class with its own
 /// one timing: the OSD, notification toasts and Strand (the full-screen wallpaper storyboard, id `strand`).
-pub const PANEL_MOTION_IDS: [&str; 15] = [
+pub const PANEL_MOTION_IDS: [&str; 13] = [
     "dashboard",
     "control-center",
     "chat",
@@ -27,8 +27,6 @@ pub const PANEL_MOTION_IDS: [&str; 15] = [
     "collection-switcher",
     "sound",
     "session-popout",
-    "status-popout",
-    "updates-popout",
     "status-peek",
     "notification-peek",
     "tray-panel",
@@ -357,113 +355,6 @@ pub fn collection_switcher(
     })
 }
 
-/// Closed views retain only a small factory and fallback geometry. Fonts, Luau,
-/// service subscriptions and data snapshots are created by the panel worker.
-/// The bar's old status dropdowns: their views left the catalog (lead 2026-12-23); tests still build them.
-#[cfg(test)]
-pub fn status(
-    kind: crate::status_views::Kind,
-    palette: Arc<PathBuf>,
-    colors: Arc<Palette>,
-    owner: Arc<OnceLock<Arc<bead::services::Desktop>>>,
-    client: Option<crate::nacre_source::Client>,
-    radius: f32,
-    trace: bool,
-) -> Result<PanelSpec, Box<dyn std::error::Error>> {
-    status_at_root_mode(
-        kind,
-        palette,
-        colors,
-        owner,
-        client,
-        (radius, trace, StatusPanelMode::Popout),
-        (PathBuf::from("shell"), None),
-    )
-}
-
-/// Dedicated Sound popout in core mode. Its audio topic lease is acquired only
-/// while the top-edge popout is open and is owned by that Runtime. Tests only, as [`status`].
-#[cfg(test)]
-pub fn core_sound(
-    client: Option<crate::nacre_source::Client>,
-    palette: PathBuf,
-    colors: Palette,
-    trace: bool,
-) -> Result<PanelSpec, Box<dyn std::error::Error>> {
-    core_sound_with_root(PathBuf::from("shell"), client, palette, colors, trace)
-}
-
-#[cfg(test)]
-pub(crate) fn core_sound_with_root(
-    root: PathBuf,
-    client: Option<crate::nacre_source::Client>,
-    palette: PathBuf,
-    colors: Palette,
-    trace: bool,
-) -> Result<PanelSpec, Box<dyn std::error::Error>> {
-    let fill = colors.get("surface")?;
-    let mut fallback = crate::sound::fallback(fill);
-    fallback.width = 382.;
-    fallback.bounds = Rect::new(-32., -32., 446., 350.);
-    fallback.primitives = vec![Primitive::Rounded {
-        radial: None,
-        rect: Rect::new(0., 0., 382., 286.),
-        radius: 16.,
-        fill,
-        border: None,
-    }];
-    if let Some(motion) = &mut fallback.motion {
-        motion.id = "sound".into();
-        motion.edge = bead::core::Edge::Top;
-        panel_motion(motion);
-        motion.fade = false;
-        motion.reveal = true;
-    }
-    let cold = fallback.clone();
-    Ok(PanelSpec {
-        app: None,
-        window: None,
-        position: Some(
-            crate::placement::Frame::default().positioner(crate::placement::Attachment::Popout),
-        ),
-        engages_decorations: true,
-        overlay: false,
-        retain_when_closed: false,
-        passive: false,
-        keyboard_focus: true,
-        text_focus_only: false,
-        initial_open: false,
-        fallback,
-        fallback_factory: None,
-        renderer: RendererKind::Cpu,
-        factory: Arc::new(move |open| {
-            let source: Arc<dyn bead::core::source::Source> = match client.as_ref() {
-                Some(client) => Arc::new(client.lease_topic("audio").map_err(|e| e.to_string())?),
-                None => crate::dashboard::unavailable_source().map_err(|e| e.to_string())?,
-            };
-            let session = bead::ui::Session::new(
-                root.clone(),
-                "sound/core.luau".into(),
-                palette.clone(),
-                colors.clone(),
-                cold.clone(),
-            );
-            crate::reload::Runtime::panel_session(session, open)
-                .with_trace(trace)
-                .with_view_edge("top")?
-                .with_panel_geometry(382., 286.)
-                .map_err(|error| error.to_string())?
-                .with_frame(crate::placement::Attachment::Popout, &colors)
-                .and_then(|runtime| runtime.with_core_audio_status(source.clone(), client.clone()))
-                .and_then(|runtime| {
-                    runtime.with_status_controls(client.clone(), vec![("audio", source)])
-                })
-                .map(|runtime| Box::new(runtime) as Box<dyn bead::wayland::SceneSource>)
-                .map_err(|e| e.to_string())
-        }),
-    })
-}
-
 /// Lazy power dropdown. Widget clicks and the session route share the existing guarded session controller.
 pub fn session(
     client: crate::nacre_source::Client,
@@ -528,17 +419,8 @@ pub fn session(
     })
 }
 
-pub(crate) type StatusInit = Arc<dyn Fn(&mut crate::reload::Runtime) + Send + Sync>;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum StatusPanelMode {
-    #[cfg(test)]
-    Legacy,
-    Peek,
-    #[cfg(test)]
-    Popout,
-}
-
+/// A status icon's hover peek. Closed, it retains only a small factory and fallback geometry; fonts, Luau, service
+/// subscriptions and data snapshots are created by the panel worker.
 pub(crate) fn status_peek(
     kind: crate::status_views::Kind,
     palette: Arc<PathBuf>,
@@ -548,69 +430,9 @@ pub(crate) fn status_peek(
     radius: f32,
     trace: bool,
 ) -> Result<PanelSpec, Box<dyn std::error::Error>> {
-    status_at_root_mode(
-        kind,
-        palette,
-        colors,
-        owner,
-        client,
-        (radius, trace, StatusPanelMode::Peek),
-        (PathBuf::from("shell"), None),
-    )
-}
-
-/// Private fixtures supply a root and scoped initialization without changing
-/// the process environment or the factory used in production.
-#[cfg(test)]
-pub(crate) fn status_at_root(
-    kind: crate::status_views::Kind,
-    palette: Arc<PathBuf>,
-    colors: Arc<Palette>,
-    owner: Arc<OnceLock<Arc<bead::services::Desktop>>>,
-    client: Option<crate::nacre_source::Client>,
-    style: (f32, bool),
-    fixture: (PathBuf, Option<StatusInit>),
-) -> Result<PanelSpec, Box<dyn std::error::Error>> {
-    status_at_root_mode(
-        kind,
-        palette,
-        colors,
-        owner,
-        client,
-        (style.0, style.1, StatusPanelMode::Legacy),
-        fixture,
-    )
-}
-
-fn status_at_root_mode(
-    kind: crate::status_views::Kind,
-    palette: Arc<PathBuf>,
-    colors: Arc<Palette>,
-    owner: Arc<OnceLock<Arc<bead::services::Desktop>>>,
-    client: Option<crate::nacre_source::Client>,
-    style: (f32, bool, StatusPanelMode),
-    fixture: (PathBuf, Option<StatusInit>),
-) -> Result<PanelSpec, Box<dyn std::error::Error>> {
-    let (radius, trace, mode) = style;
-    let peek = mode == StatusPanelMode::Peek;
-    let (root, initialize) = fixture;
     let fill = colors.get("surface")?;
-    let (panel_width, panel_height) = if peek {
-        // QML's 280 px content sits in a 15 px inset on every side.
-        (310., 110.)
-    } else if matches!(kind, crate::status_views::Kind::Network) && client.is_some() {
-        // QML's 352 px body sits in a 15 px inset inside the framed popup.
-        (382., crate::status_views::NETWORK_BASE_HEIGHT as f32)
-    } else if matches!(kind, crate::status_views::Kind::Bluetooth) && client.is_some() {
-        // QML's 352 px body sits in a 15 px inset inside the framed popup.
-        (382., 100.)
-    } else if matches!(kind, crate::status_views::Kind::Audio) {
-        (382., 286.)
-    } else if matches!(kind, crate::status_views::Kind::Battery) {
-        (230., 224.)
-    } else {
-        (382., 222.)
-    };
+    // QML's 280 px content sits in a 15 px inset on every side.
+    let (panel_width, panel_height) = (310., 110.);
     let mut fallback = crate::sound::fallback(fill);
     fallback.width = panel_width;
     fallback.bounds = Rect::new(-32., -32., panel_width + 64., panel_height + 64.);
@@ -622,14 +444,7 @@ fn status_at_root_mode(
         border: None,
     }];
     if let Some(motion) = &mut fallback.motion {
-        motion.id = if peek {
-            "status-peek"
-        } else if matches!(kind, crate::status_views::Kind::Updates) {
-            "updates-popout"
-        } else {
-            "status-popout"
-        }
-        .into();
+        motion.id = "status-peek".into();
         motion.edge = bead::core::Edge::Top;
         panel_motion(motion);
         motion.fade = false;
@@ -642,11 +457,11 @@ fn status_at_root_mode(
         position: Some(
             crate::placement::Frame::default().positioner(crate::placement::Attachment::Popout),
         ),
-        engages_decorations: !peek,
+        engages_decorations: false,
         overlay: false,
         retain_when_closed: false,
         passive: false,
-        keyboard_focus: !peek,
+        keyboard_focus: false,
         text_focus_only: false,
         initial_open: false,
         fallback,
@@ -658,21 +473,8 @@ fn status_at_root_mode(
             let controlled_bluetooth =
                 matches!(kind, crate::status_views::Kind::Bluetooth) && client.is_some();
             let session = bead::ui::Session::new(
-                root.clone(),
-                if peek {
-                    "status/peek.luau"
-                } else if controlled_network {
-                    "status/network.luau"
-                } else if controlled_bluetooth {
-                    "status/bluetooth.luau"
-                } else if matches!(kind, crate::status_views::Kind::Updates) && !peek {
-                    "status/updates.luau"
-                } else if matches!(kind, crate::status_views::Kind::Battery) {
-                    "status/battery.luau"
-                } else {
-                    "status/main.luau"
-                }
-                .into(),
+                PathBuf::from("shell"),
+                "status/peek.luau".into(),
                 (*palette).clone(),
                 (*colors).clone(),
                 cold.clone(),
@@ -740,12 +542,7 @@ fn status_at_root_mode(
                     ),
                     _ => runtime.with_status(kind, source),
                 })
-                .map(|mut runtime| {
-                    if let Some(initialize) = &initialize {
-                        initialize(&mut runtime);
-                    }
-                    Box::new(runtime) as Box<dyn bead::wayland::SceneSource>
-                })
+                .map(|runtime| Box::new(runtime) as Box<dyn bead::wayland::SceneSource>)
                 .map_err(|e| e.to_string())
         }),
     })
@@ -1300,9 +1097,8 @@ mod tests {
             Vec::new(),
         ))
         .expect("test client starts without connecting synchronously");
-        let mut specs = vec![
+        let specs = vec![
             calendar(path.clone(), (*colors).clone(), owner.clone(), false).expect("calendar spec"),
-            core_sound(None, path.clone(), (*colors).clone(), false).expect("sound spec"),
             session(client.clone(), path.clone(), (*colors).clone(), false).expect("power spec"),
             chat(
                 client.clone(),
@@ -1315,27 +1111,6 @@ mod tests {
             notification_history(client.clone(), path.clone(), (*colors).clone(), false)
                 .expect("notification spec"),
         ];
-        for kind in [
-            crate::status_views::Kind::Network,
-            crate::status_views::Kind::Bluetooth,
-            crate::status_views::Kind::Battery,
-            crate::status_views::Kind::Audio,
-            crate::status_views::Kind::Updates,
-        ] {
-            specs.push(
-                status(
-                    kind,
-                    Arc::new(path.clone()),
-                    colors.clone(),
-                    owner.clone(),
-                    None,
-                    12.,
-                    false,
-                )
-                .expect("status spec"),
-            );
-        }
-
         for spec in specs {
             assert!(
                 spec.keyboard_focus,

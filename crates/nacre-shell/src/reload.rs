@@ -3418,12 +3418,6 @@ impl Runtime {
                 bead::core::Value::Text(String::new()),
             ),
             ("network.rows".into(), bead::core::Value::list(Vec::new())),
-            // B0095: the scroll position of the nearby-network list (the popout caps it at 210 px as QML does).
-            ("network.scroll".into(), bead::core::Value::Number(0.)),
-            (
-                "network.height".into(),
-                bead::core::Value::Number(crate::status_views::NETWORK_BASE_HEIGHT),
-            ),
             (
                 "network.link_visible".into(),
                 bead::core::Value::Bool(false),
@@ -3468,9 +3462,6 @@ impl Runtime {
         ] {
             runtime.actions.register(action, "network.control")?;
         }
-        runtime
-            .actions
-            .register("network.toggle_wifi", "network.control")?;
         runtime
             .actions
             .register("network.connect", "network.control")?;
@@ -3567,7 +3558,6 @@ impl Runtime {
             ),
         ]))?;
         for action in [
-            "bluetooth.toggle_power",
             "bluetooth.pair",
             "bluetooth.scan",
             "bluetooth.link",
@@ -3827,32 +3817,35 @@ impl Runtime {
             std::sync::Arc::new(client.lease_topic("network")?),
             client.clone(),
         )?;
-        self.dock_status.insert(
-            "network".into(),
-            self.status.take().ok_or("network adapter missing")?,
-        );
+        self.docked("network")?;
         self = self.with_core_bluetooth_control(
             std::sync::Arc::new(client.lease_topic("bluetooth")?),
             client.clone(),
         )?;
-        self.dock_status.insert(
-            "bluetooth".into(),
-            self.status.take().ok_or("Bluetooth adapter missing")?,
-        );
+        self.docked("bluetooth")?;
         self =
             self.with_core_battery_status(std::sync::Arc::new(client.lease_topic("battery")?))?;
-        self.dock_status.insert(
-            "battery".into(),
-            self.status.take().ok_or("battery adapter missing")?,
-        );
+        self.docked("battery")?;
         self = self.with_core_audio_status(
             std::sync::Arc::new(client.lease_topic("audio")?),
             Some(client.clone()),
         )?;
-        self.dock_status.insert(
-            "audio".into(),
-            self.status.take().ok_or("audio adapter missing")?,
-        );
+        self.docked("audio")?;
+        self.dock(client)?;
+        Ok(self)
+    }
+    /// The adapter composed last becomes the dock's `page` (tests dock one adapter this way). In place:
+    /// a runtime is large, and each by-value step is another copy on the stack.
+    pub(crate) fn docked(&mut self, page: &str) -> Result<(), Box<dyn Error>> {
+        let status = self.status.take().ok_or("status adapter missing")?;
+        self.dock_status.insert(page.into(), status);
+        Ok(())
+    }
+    /// The dock over its docked pages: the Session page and the one projector of the open page.
+    pub(crate) fn dock(
+        &mut self,
+        client: crate::nacre_source::Client,
+    ) -> Result<(), Box<dyn Error>> {
         let control = self.control.clone().ok_or("control adapter required")?;
         let pages = self.dock_status.clone();
         // The very first open lands on the overview too, as every later one does.
@@ -3869,7 +3862,7 @@ impl Runtime {
             if stores.get("cc.detail") == Some(&bead::core::Value::Text("session".into())) {
                 values.extend(menu.project());
             }
-            // As a popout's: a closing dock page keeps its flow page until the next open.
+            // A closing dock page keeps its flow page until the next open.
             if stores.get("panel.open") != Some(&bead::core::Value::Bool(false))
                 && let Some(status) =
                     dock_status_page(stores.get("cc.page"), stores.get("cc.detail"))
@@ -3919,7 +3912,7 @@ impl Runtime {
             }
             Ok(values)
         }));
-        Ok(self)
+        Ok(())
     }
     fn leave_docked_flow(&self) {
         for status in self.dock_status.values() {
@@ -8410,7 +8403,7 @@ impl SceneSource for Runtime {
             return self.finish_scene(scene);
         }
         if let Some((_, name, _)) = &host_action
-            && matches!(name.as_str(), "network.toggle_wifi" | "network.scan")
+            && name == "network.scan"
             && (matches!(&event, UiEvent::Click { .. } | UiEvent::Release)
                 || matches!(&event, UiEvent::Command { command, .. } if command == "enter"))
         {
@@ -8423,11 +8416,7 @@ impl SceneSource for Runtime {
                 wakeup(UiEvent::Model(BTreeMap::new()));
             });
             if let Some(status) = self.active_status() {
-                if name == "network.scan" {
-                    status.network_scan(callback);
-                } else {
-                    status.wifi_action(callback);
-                }
+                status.network_scan(callback);
             }
             let scene = self.session.update(BTreeMap::new())?;
             return self.finish_scene(scene);
@@ -8824,25 +8813,6 @@ impl SceneSource for Runtime {
                 )])
             });
             let scene = self.session.update(focus)?;
-            return self.finish_scene(scene);
-        }
-        if let Some((_, name, _)) = &host_action
-            && name == "bluetooth.toggle_power"
-            && (matches!(&event, UiEvent::Click { .. } | UiEvent::Release)
-                || matches!(&event, UiEvent::Command { command, .. } if command == "enter"))
-        {
-            self.actions.authorize(name)?;
-            let wakeup = self
-                .wakeup
-                .clone()
-                .ok_or("Bluetooth completion event channel unavailable")?;
-            let callback: crate::nacre_source::CallWake = std::sync::Arc::new(move || {
-                wakeup(UiEvent::Model(BTreeMap::new()));
-            });
-            if let Some(status) = self.active_status() {
-                status.bluetooth_action(callback);
-            }
-            let scene = self.session.update(BTreeMap::new())?;
             return self.finish_scene(scene);
         }
         if let Some((node, name, arg)) = &host_action
@@ -11829,8 +11799,6 @@ fn focused_title(
 mod audio_runtime_tests;
 #[cfg(test)]
 mod bar_routes_runtime_tests;
-#[cfg(test)]
-mod bluetooth_power_tests;
 #[cfg(test)]
 mod chat_runtime_tests;
 #[cfg(test)]

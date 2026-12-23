@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! B0086: the sound popout's microphone meter leases `audio.peak` (N0061) only while the default
-//! input is live and the view is shown, and shows application streams, through the real template.
-use super::wifi_runtime_tests::{Lab, isolate_runtime, next, project, until};
+//! B0086: the control centre's Sound page leases `audio.peak` (N0061) for its microphone meter only
+//! while the default input is live and the page is shown, and shows application streams.
+use super::wifi_runtime_tests::{Lab, docked_runtime, next, project, show, until};
 use super::*;
 use crate::nacre_source::{Client, Config};
 use bead::core::{Value, source::Source};
 use nacre_protocol::{Message, framing};
-use std::{path::PathBuf, sync::Arc};
+use std::sync::Arc;
 use tokio::io::BufReader;
 
 fn audio(muted: bool) -> serde_json::Value {
@@ -51,18 +51,9 @@ async fn expect_topics(
     }
 }
 
-/// The sound popout as its factory builds it, opened over an `audio` topic that already has data.
-async fn sound(client: &Client, lab: &Lab) -> Result<Runtime, Box<dyn std::error::Error>> {
-    let palette = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../shell/palette.json");
-    let colors = bead::render::Palette::read(&palette)?;
-    let cold = crate::sound::fallback(colors.get("surface")?);
-    let session = bead::ui::Session::new(
-        palette.parent().unwrap().into(),
-        "sound/core.luau".into(),
-        palette,
-        colors,
-        cold,
-    );
+/// The control centre's Sound page as its factory docks it, opened over an `audio` topic that already
+/// has data.
+async fn sound(client: &Client, lab: &Lab) -> Result<Box<Runtime>, Box<dyn std::error::Error>> {
     let source: Arc<dyn Source> = Arc::new(client.lease_topic("audio")?);
     // The view is opened over a topic that already has data, as the popout is in practice.
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
@@ -71,18 +62,19 @@ async fn sound(client: &Client, lab: &Lab) -> Result<Runtime, Box<dyn std::error
         }
     })
     .await?;
-    let mut runtime = Runtime::panel_session(session, true)
-        .with_view_edge("top")?
-        .with_panel_geometry(382., 286.)?
-        .with_core_audio_status(source.clone(), Some(client.clone()))?
-        .with_status_controls(Some(client.clone()), vec![("audio", source)])?;
-    isolate_runtime(&mut runtime, &lab.0.join("recovery"));
-    runtime.services(Box::new(|_| {}));
-    runtime
-        .stage(UiEvent::Reload)?
-        .expect("sound template loads");
-    runtime.commit();
-    Ok(runtime)
+    // The page's devices and streams are the control centre's (`cc.audio_devices`, `cc.streams`).
+    let control = crate::control_center::ControlCenter::new(
+        Some(client.clone()),
+        vec![("audio", source.clone())],
+        None,
+        Vec::new(),
+    );
+    docked_runtime(
+        client,
+        &lab.0.join("recovery"),
+        ("audio", control),
+        move |runtime| runtime.with_core_audio_status(source, Some(client.clone())),
+    )
 }
 fn peak(level: f64) -> serde_json::Value {
     serde_json::json!({"health":{"available":true,"stale":false},"level":level})
@@ -154,8 +146,8 @@ async fn the_meter_holds_the_peak_lease_only_while_the_input_is_live()
     Ok(())
 }
 
-/// Row 73: a closed sound popout captures nothing (the daemon records the microphone while
-/// `audio.peak` is leased); its meter keeps the level it drew, and the reopened view draws that
+/// Row 73: a closed Sound page captures nothing (the daemon records the microphone while
+/// `audio.peak` is leased); its meter keeps the level it drew, and the reopened page draws that
 /// level until the fresh lease has a sample.
 #[tokio::test(flavor = "current_thread")]
 async fn a_closed_meter_holds_no_peak_lease_and_reopens_on_the_level_it_showed()
@@ -223,6 +215,8 @@ async fn a_closed_meter_holds_no_peak_lease_and_reopens_on_the_level_it_showed()
         0.5,
         "the first frame after reopening draws the level it closed on"
     );
+    // A reopened dock shows the overview; the Sound page leases the meter again.
+    show(&mut runtime, "audio");
     until(&mut runtime, |r| number(r, "audio.peak") == 0.25).await;
     done_tx.send(()).unwrap();
     drop(runtime);

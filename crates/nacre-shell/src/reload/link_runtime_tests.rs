@@ -80,8 +80,7 @@ async fn until(runtime: &mut Runtime, predicate: impl Fn(&Runtime) -> bool) {
 }
 fn act(runtime: &Runtime, method: &str, key: &str) {
     runtime
-        .status
-        .as_ref()
+        .active_status()
         .unwrap()
         .network_link_action(method, key, Arc::new(|| {}));
 }
@@ -94,7 +93,7 @@ async fn setup(
         framing::Reader<BufReader<tokio::net::unix::OwnedReadHalf>>,
         tokio::net::unix::OwnedWriteHalf,
     ) -> tokio::task::JoinHandle<()>,
-) -> Result<(Lab, Client, Runtime, tokio::task::JoinHandle<()>), Box<dyn std::error::Error>> {
+) -> Result<(Lab, Client, Box<Runtime>, tokio::task::JoinHandle<()>), Box<dyn std::error::Error>> {
     let lab = Lab::new();
     let listener = lab.bind();
     let (tx, rx) = tokio::sync::oneshot::channel();
@@ -242,8 +241,6 @@ async fn link_connect_waits_for_readback_then_errors_never_retry()
     )
     .await?;
     assert!(rows(&runtime).iter().all(|row| row["enabled"] == true));
-    let height = |r: &Runtime| r.session.stores.get("network.height").cloned();
-    assert_eq!(height(&runtime), Some(bead::core::Value::Number(322.)));
     // Stale IDs send nothing.
     act(&runtime, "network.connect", "ap:vanished");
     project(&mut runtime);
@@ -251,7 +248,6 @@ async fn link_connect_waits_for_readback_then_errors_never_retry()
         text(&runtime, "network.link_message"),
         "Network list changed"
     );
-    assert_eq!(height(&runtime), Some(bead::core::Value::Number(350.)));
     // Wrong action for the row (connect on an active device) is also stale.
     act(&runtime, "network.connect", "dev:wifi0");
     act(&runtime, "network.connect", "ap:ap1");

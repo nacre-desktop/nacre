@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! B0055: Bluetooth device list and pairing flow for the Bluetooth popout.
-//! The view is Luau (`shell/status/bluetooth.luau` over kit components); this module is the Nacre
+//! B0055: Bluetooth device list and pairing flow for the Bluetooth page.
+//! The view is Luau (`shell/status/bluetooth-body.luau`, docked in the control centre); this module is the Nacre
 //! edge: it knows the daemon contract (N0045: topic `bluetooth.pairing`, `bluetooth.pair`,
 //! `.pair.respond`, `.pair.cancel`), runs the flow and publishes it as stores.
 //! A typed PIN or passkey lives only in the `bluetooth.secret` input store until the respond call

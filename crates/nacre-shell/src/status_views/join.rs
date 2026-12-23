@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! B0050: password prompt, hidden-network join and saved-network forget for the network popout.
-//! The view is Luau (`shell/status/network.luau` over kit components); this module is the Nacre
+//! B0050: password prompt, hidden-network join and saved-network forget for the Wi-Fi page.
+//! The view is Luau (`shell/status/network-body.luau`, docked in the control centre); this module is the Nacre
 //! edge: it knows the daemon contract (N0042), keeps the join flow, and publishes it as stores.
 //! The secret lives only in the `network.secret` input store until the call is built; it is
 //! cleared by the host right after, is never put in a message, store projection or log, and the

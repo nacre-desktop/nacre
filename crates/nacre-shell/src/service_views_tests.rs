@@ -5173,7 +5173,7 @@ fn canvas_resize_handles_follow_the_widgets_app_open_state() -> Result<()> {
 #[test]
 fn panel_hover_lifecycle_does_not_add_undeclared_popout_state() -> Result<()> {
     use bead::wayland::{SceneSource, UiEvent};
-    for entry in ["sound/main.luau", "status/main.luau"] {
+    for entry in ["status/peek.luau", "popouts/main.luau"] {
         let h = Harness::load(
             &root(),
             Path::new(entry),
