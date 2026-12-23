@@ -128,6 +128,8 @@ pub(crate) struct Lab {
     pub(crate) client: Client,
     calls: mpsc::UnboundedReceiver<(String, Json)>,
     activation_release: Option<oneshot::Sender<()>>,
+    /// A receiver installed here holds the next `wallpaper.catalogue` reply until its sender fires.
+    catalogue_wait: Arc<std::sync::Mutex<Option<oneshot::Receiver<()>>>>,
     /// The topics of each `Sub` and `Unsub` the daemon receives (N0231b).
     pub(crate) subs: mpsc::UnboundedReceiver<Vec<String>>,
     pub(crate) unsubs: mpsc::UnboundedReceiver<Vec<String>>,
@@ -249,6 +251,8 @@ fn unconnected_lab_with(
     let fail_activation_for_server = fail_activation.clone();
     let stale_menu_for_server =
         Arc::new(std::sync::atomic::AtomicUsize::new(stale_menu_activations));
+    let catalogue_wait = Arc::new(std::sync::Mutex::new(None::<oneshot::Receiver<()>>));
+    let catalogue_wait_for_server = catalogue_wait.clone();
     let activation_wait_for_server = activation_wait.clone();
     tokio::spawn(async move {
         let (stream, _) = listener.accept().await.unwrap();
@@ -372,6 +376,13 @@ fn unconnected_lab_with(
                     } else if m == "menu.activate" {
                         json!({"keep_open":true,"view":{"route":"actions.windows","query":"edited"}})
                     } else if m == "wallpaper.catalogue" {
+                        let wait = catalogue_wait_for_server
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner())
+                            .take();
+                        if let Some(wait) = wait {
+                            let _ = wait.await;
+                        }
                         let entries = catalogue.clone().unwrap_or_else(|| json!([
                             {"id":"/fixture/current.jpg","kind":"image","animated":false,"title":"Current","thumbnail":"","preview":"","active":true},
                             {"id":"/fixture/next.jpg","kind":"image","animated":false,"title":"Next","thumbnail":"","preview":"","active":false},
@@ -478,6 +489,7 @@ fn unconnected_lab_with(
         client,
         calls,
         activation_release: gate_first_activation.then_some(activation_release),
+        catalogue_wait,
         subs,
         unsubs,
         active,
@@ -1682,6 +1694,9 @@ async fn wallpaper_activation_error_is_reported_without_retry_and_boot_change_cl
 async fn wallpaper_runtime_search_and_next_button_dispatch_real_activation() {
     use bead::wayland::{SceneSource, UiEvent};
     let mut lab = lab_with_topics(vec!["wallpaper.active".into()]).await;
+    // Hold the daemon's catalogue reply so hydration cannot finish before the first frame is checked.
+    let (release_catalogue, catalogue_wait) = oneshot::channel();
+    *lab.catalogue_wait.lock().unwrap() = Some(catalogue_wait);
     let extras = Extras::new(Kind::Wallpaper, lab.client.clone()).unwrap();
     start_with_empty_wallpaper_catalogue(&extras);
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell");
@@ -1715,6 +1730,7 @@ async fn wallpaper_runtime_search_and_next_button_dispatch_real_activation() {
         )),
         "the first cold frame must show the loading message"
     );
+    release_catalogue.send(()).unwrap();
     assert!(runtime.commit());
     let mut first_content = None;
     for _ in 0..200 {
