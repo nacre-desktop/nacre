@@ -4556,7 +4556,7 @@ async fn the_settings_tab_and_the_detach_tool_hand_over_to_settings() -> bead_te
 }
 
 /// The docked control centre (with `control`) or a status dropdown over the lab, built as its spec builds it
-/// (`popouts`, `status_quick::power`). Boxed and built here: two runtimes overflow an async test's stack.
+/// (`popouts`). Boxed and built here: two runtimes overflow an async test's stack.
 fn lab_view(
     lab: &Lab,
     entry: &str,
@@ -4609,138 +4609,7 @@ fn lab_view(
     }))
 }
 
-/// D.1: a click on a quick dropdown's "Open control centre" row, with the control centre closed, opens it on the
-/// kind's page with the page's data, and again never closes it. A panel's model never reaches another panel's group,
-/// so the dropdown hands its bar the kind and the bar sends the select and the model to the centre's group.
-#[tokio::test]
-async fn open_control_centre_rows_open_the_closed_centre_on_their_page() -> bead_test::Result<()> {
-    use bead::wayland::{SceneSource, UiEvent};
-    let mut methods = ALL.to_vec();
-    methods.push("power.set_profile");
-    let lab = lab(&methods).await;
-    let mut centre = lab_view(&lab, "control/main.luau", Some(control_for(&lab).await))?;
-    centre.isolate_state(&lab.dir.join("open-control"));
-    centre.services(Box::new(|_| {}));
-    centre.stage(UiEvent::Reload)?;
-    centre.commit();
-    for (entry, kind, tab) in [
-        ("status/network.luau", "network", "network"),
-        ("status/bluetooth.luau", "bluetooth", "bluetooth"),
-        ("status/battery.luau", "battery", "battery"),
-        ("sound/core.luau", "audio", "audio"),
-    ] {
-        let mut dropdown = lab_view(&lab, entry, None)?;
-        dropdown.isolate_state(&lab.dir.join(format!("open-control-{kind}")));
-        let sent = Arc::new(Mutex::new(Vec::new()));
-        let events = sent.clone();
-        dropdown.services(Box::new(move |event| events.lock().unwrap().push(event)));
-        dropdown.stage(UiEvent::Reload)?;
-        dropdown.commit();
-        for _ in 0..500 {
-            let nodes = dropdown.session.view_nodes();
-            if nodes.iter().any(|n| n.id.ends_with("open-control.row")) {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-            dropdown.stage(UiEvent::Model(BTreeMap::new()))?;
-            dropdown.commit();
-        }
-        // One click (press and release) hands the bar the kind once and closes the dropdown: only the bar
-        // addresses the control centre's group, with one select and one model (`open_control`).
-        let mut click = || -> bead_test::Result<BTreeMap<String, Value>> {
-            sent.lock().unwrap().clear();
-            click_node(&mut dropdown, "open-control.row")?;
-            let mut routed = sent.lock().unwrap().drain(..).collect::<Vec<_>>();
-            routed.retain(|event| {
-                matches!(
-                    event,
-                    UiEvent::HostModel(_)
-                        | UiEvent::CompanionVisibility(_)
-                        | UiEvent::CompanionSelect { .. }
-                        | UiEvent::CompanionView { .. }
-                        | UiEvent::CompanionModel(_)
-                )
-            });
-            let [
-                UiEvent::HostModel(handed),
-                UiEvent::CompanionVisibility(false),
-            ] = routed.as_slice()
-            else {
-                return Err(format!("{kind}: routed {} events", routed.len()).into());
-            };
-            let Some(Value::Text(handed)) = handed.get("bar.control_open") else {
-                return Err(format!("{kind}: no kind handed to the bar").into());
-            };
-            let Some(
-                [
-                    UiEvent::CompanionSelect {
-                        view,
-                        toggle: false,
-                        ..
-                    },
-                    UiEvent::CompanionView { view: group, event },
-                ],
-            ) = crate::widgets::status_quick::open_control(handed, None, true)
-            else {
-                return Err(format!("{kind}: no route for {handed}").into());
-            };
-            let UiEvent::CompanionModel(model) = *event else {
-                return Err(format!("{kind}: no model").into());
-            };
-            assert_eq!(
-                (view.as_str(), group.as_str()),
-                ("control", "control"),
-                "{kind}"
-            );
-            Ok(model)
-        };
-        // The centre is closed: the select opens it (on the overview), then the model picks the
-        // page. The worker commits each event before the next.
-        let model = click()?;
-        centre.stage(UiEvent::PanelVisibility(false))?;
-        centre.commit();
-        centre.stage(UiEvent::PanelVisibility(true))?;
-        centre.commit();
-        centre.stage(UiEvent::Model(model))?;
-        centre.commit();
-        let shows_page = |centre: &crate::reload::Runtime| {
-            let stores = &centre.session.stores;
-            assert_eq!(stores.get("panel.open"), Some(&Value::Bool(true)), "{kind}");
-            assert_eq!(
-                (stores.get("cc.page"), stores.get("cc.detail")),
-                (
-                    Some(&Value::Text("detail".into())),
-                    Some(&Value::Text(tab.into()))
-                ),
-                "{kind}"
-            );
-            assert!(
-                centre.active_status().is_some(),
-                "{kind}: {tab} has its data"
-            );
-        };
-        shows_page(&centre);
-        // The same row again: the row always shows its page, it never closes the centre (a status icon's second
-        // click does, 0280).
-        centre.stage(UiEvent::Model(click()?))?;
-        centre.commit();
-        shows_page(&centre);
-        // The page was for that open only: the lip's next open is the overview again.
-        centre.stage(UiEvent::PanelVisibility(false))?;
-        centre.commit();
-        centre.stage(UiEvent::PanelVisibility(true))?;
-        centre.commit();
-        assert_eq!(
-            centre.session.stores.get("cc.page"),
-            Some(&Value::Text("home".into())),
-            "{kind}"
-        );
-    }
-    drop(lab);
-    Ok(())
-}
-
-/// The same row with no warm control centre (before its prewarm, or evicted): the centre is built for the open,
+/// A status icon's route with no warm control centre (before its prewarm, or evicted): the centre is built for the open,
 /// and the bar's model reaches it before any `PanelVisibility(true)`, which keeps the page instead of resetting to
 /// the overview.
 #[tokio::test]
@@ -4751,7 +4620,7 @@ async fn a_cold_control_centre_opens_on_the_routed_page() -> bead_test::Result<(
     let lab = lab(&methods).await;
     let control = control_for(&lab).await;
     let Some([_, UiEvent::CompanionView { event, .. }]) =
-        crate::widgets::status_quick::open_control("battery", None, true)
+        crate::widgets::status_quick::open_control("battery", None)
     else {
         return Err("battery routes no model to the control centre's group".into());
     };
@@ -5503,7 +5372,7 @@ async fn a_pointer_leave_never_closes_the_dock_by_itself() -> bead_test::Result<
         ("calendar", "calendar", false),
     ] {
         let Some([_, UiEvent::CompanionView { event, .. }]) =
-            crate::widgets::status_quick::open_control(kind, None, false)
+            crate::widgets::status_quick::open_control(kind, None)
         else {
             return Err(format!("{kind} routes no model").into());
         };

@@ -309,8 +309,6 @@ pub(crate) const WARM_CHAT_BYTES: usize = 16 * bead::core::cache::MIB;
 /// (docs/specs/0231-warm-panels.md), the sidebar's charge on top (`parked_panels_keep_less_than_their_charge...`).
 /// Zero is the cold reopen of before.
 pub(crate) const WARM_SOURCE_BUDGET: usize = 100 * bead::core::cache::MIB;
-/// The host model a status dropdown hands its bar for "Open control centre" (the status kind).
-const CONTROL_OPEN: &str = "bar.control_open";
 const WIDGET_HOVER_PREVIEW_RENEW: std::time::Duration = std::time::Duration::from_millis(1500);
 const WIDGET_HOVER_PREVIEW_DEDUPE: std::time::Duration = std::time::Duration::from_millis(1400);
 fn widget_floating_action(
@@ -2496,8 +2494,6 @@ impl Runtime {
                 self.status_pill.peek().map(|key| {
                     let kind = self.dropdown_kind(key);
                     match kind.as_str() {
-                        // The session menu has no no-focus form: Bead's catalog is full (32 views).
-                        "session" => kind,
                         "sound" => "peek-audio".to_owned(),
                         _ => format!("peek-{kind}"),
                     }
@@ -2607,58 +2603,6 @@ impl Runtime {
             .map(|node| bead::ui::rect(&node.draw))
             .reduce(|bounds, rect| bounds.union(rect))
             .map(|rect| rect.x + rect.w / 2.)
-    }
-
-    fn status_keep_open_zone(&self) -> Option<bead::ui::status_pill::KeepOpenZone> {
-        use bead::ui::status_pill::{KeepOpenZone, PointerRect};
-        let owner_id = self.status_pill.panel()?;
-        let view = self.dropdown_kind(owner_id);
-        let width = crate::popouts::status_panel_width(&view);
-        let center = self
-            .status_route_center
-            .or_else(|| self.status_icon_center(&view))?;
-        let bar_height = match self.session.stores.get("bar.height") {
-            Some(bead::core::Value::Number(height)) if height.is_finite() && *height > 0. => {
-                *height as f32
-            }
-            _ => 50.,
-        };
-        let owner_slot = self
-            .session
-            .view_nodes()
-            .iter()
-            .find(|node| node.id == owner_id)
-            .map(|node| {
-                let rect = bead::ui::rect(&node.draw);
-                PointerRect {
-                    x: rect.x,
-                    y: rect.y,
-                    width: rect.w,
-                    height: rect.h,
-                }
-            })
-            .unwrap_or(PointerRect {
-                x: center - 24.,
-                y: 0.,
-                width: 48.,
-                height: bar_height,
-            });
-        Some(KeepOpenZone {
-            dropdown: PointerRect {
-                x: center - width / 2.,
-                y: bar_height,
-                width,
-                height: 1.,
-            },
-            bar_band: PointerRect {
-                x: center - width / 2.,
-                y: 0.,
-                width,
-                height: bar_height,
-            },
-            owner_slot,
-            tolerance: 4.,
-        })
     }
 
     fn consume_dismissed_owner_click(&mut self, id: &str) -> bool {
@@ -4090,9 +4034,6 @@ impl Runtime {
             }
             Ok(projector.project())
         }));
-        // A status dropdown's "Open control centre" row; the docked pages build several projectors.
-        let _ = self.actions.register("control.open", "ui.popouts");
-        self.actions.grant("ui.popouts");
         self.status = Some(status);
         Ok(self)
     }
@@ -6557,24 +6498,13 @@ impl SceneSource for Runtime {
                     } else if self.bar
                         && node.action.as_deref() == Some("status.pill.open")
                         && !matches!(&node.action_arg, Some(bead::core::Value::Text(kind)) if crate::widgets::control_page(kind).is_some())
+                        && node.action_arg.as_ref().is_some_and(crate::widgets::dropdown_hover)
                     {
+                        // Hover mode prepares the icon's peek (a click opens the control centre).
                         node.action_arg
                             .as_ref()
                             .and_then(crate::widgets::dropdown_view)
-                            .map(|view| {
-                                if !crate::widgets::dropdown_hover(
-                                    node.action_arg.as_ref().unwrap(),
-                                ) || view == "session"
-                                {
-                                    if view == "audio" {
-                                        "sound".to_owned()
-                                    } else {
-                                        view.to_owned()
-                                    }
-                                } else {
-                                    format!("peek-{}", if view == "sound" { "audio" } else { view })
-                                }
-                            })
+                            .map(|view| format!("peek-{}", if view == "sound" { "audio" } else { view }))
                     } else {
                         None
                     },
@@ -6782,18 +6712,6 @@ impl SceneSource for Runtime {
         }
         if self.side_frame.is_some() {
             self.follow_frame(crate::placement::Frame::current());
-        }
-        // A dropdown's "Open control centre" row, handed to its bar (`CONTROL_OPEN`).
-        if self.bar
-            && let UiEvent::Model(values) = &event
-            && let Some(bead::core::Value::Text(kind)) = values.get(CONTROL_OPEN)
-        {
-            let events =
-                crate::widgets::status_quick::open_control(kind, self.output.clone(), true);
-            if let (Some(events), Some(wakeup)) = (events, &self.wakeup) {
-                events.into_iter().for_each(|event| wakeup(event));
-            }
-            return Ok(None);
         }
         if let UiEvent::PanelVisibility(open) = &event
             && let Some(duration) = self.session.motion_duration(*open)
@@ -8325,42 +8243,25 @@ impl SceneSource for Runtime {
         {
             return Ok(None);
         }
-        // The control centre on one section, from the bar's power button (its Session page, owner
-        // 2026-11-14) or a quick dropdown's "Open control centre" row (`control.open`, D.1).
-        // A click, or Enter on a focused icon (lead 2026-12-23).
-        let pressed = matches!(&event, UiEvent::Click { .. } | UiEvent::Release)
-            || matches!(&event, UiEvent::Command { command, .. } if command == "enter");
-        if let Some((_, name, bead::core::Value::Text(kind))) = &host_action
-            && let Some(grant) = match name.as_str() {
-                "control.open" if pressed => Some("control.open"),
-                "status.pill.open"
-                    if self.bar && pressed && crate::widgets::control_page(kind).is_some() =>
-                {
-                    Some("view.open")
-                }
-                // The clock keeps `view.open` (its hover preview is keyed on it) but opens Calendar here.
-                "view.open" if self.bar && pressed && kind == "calendar" => Some("view.open"),
-                _ => None,
-            }
+        // A status icon's click, or Enter on it (lead 2026-12-23), opens its section of the control centre: the
+        // power button its Session page (owner 2026-11-14), the clock its Calendar page (owner 2026-12-17), also
+        // when they kept `view.open`.
+        if self.bar
+            && (matches!(&event, UiEvent::Click { .. } | UiEvent::Release)
+                || matches!(&event, UiEvent::Command { command, .. } if command == "enter"))
+            && let Some((_, name, bead::core::Value::Text(kind))) = &host_action
+            && (name == "status.pill.open"
+                || (name == "view.open" && matches!(kind.as_str(), "calendar" | "session")))
             && let Some([select, model]) =
-                crate::widgets::status_quick::open_control(kind, self.output.clone(), false)
+                crate::widgets::status_quick::open_control(kind, self.output.clone())
         {
-            self.actions.authorize(grant)?;
+            self.actions.authorize("view.open")?;
             let wakeup = self
                 .wakeup
                 .as_ref()
                 .ok_or("control event channel unavailable")?;
-            if self.bar {
-                wakeup(select);
-                wakeup(model);
-            } else {
-                // Only the host addresses another panel's group: the bar sends the route, and this dropdown closes.
-                wakeup(UiEvent::HostModel(BTreeMap::from([(
-                    CONTROL_OPEN.into(),
-                    bead::core::Value::Text(kind.clone()),
-                )])));
-                wakeup(UiEvent::CompanionVisibility(false));
-            }
+            wakeup(select);
+            wakeup(model);
             // Enter has no press feedback, and the bar's script has no handler for the host action.
             if matches!(&event, UiEvent::Command { .. }) {
                 return self.finish_scene(None);
@@ -8374,26 +8275,6 @@ impl SceneSource for Runtime {
                 .is_some_and(|(_, name, _)| name == "services.tray")
         {
             return Ok(None);
-        }
-        if self.bar
-            && self.status_pill.panel().is_some()
-            && matches!(&event, UiEvent::Click { .. })
-            && !host_action.as_ref().is_some_and(|(_, name, _)| {
-                matches!(
-                    name.as_str(),
-                    "status.pill.open" | "view.open" | "updates.open"
-                )
-            })
-            && let Some(zone) = self.status_keep_open_zone()
-            && !zone.contains(self.pointer_at)
-        {
-            self.status_pill.outside_click(self.pointer_at, zone);
-            self.schedule_status_pill();
-            self.sync_status_peek_route()?;
-            let scene = self.publish_status_pill()?;
-            if host_action.is_none() {
-                return self.finish_scene(scene);
-            }
         }
         if !self.dock_status.is_empty()
             && (matches!(&event, UiEvent::Click { .. })
@@ -8480,22 +8361,6 @@ impl SceneSource for Runtime {
                 status.updates_action(name, callback);
             }
             let scene = self.session.update(BTreeMap::new())?;
-            return self.finish_scene(scene);
-        }
-        if let Some((id, name, bead::core::Value::Text(view))) = &host_action
-            && self.bar
-            && name == "view.open"
-            && matches!(view.as_str(), "calendar" | "session")
-            && (matches!(&event, UiEvent::Click { .. } | UiEvent::Release)
-                || matches!(&event, UiEvent::Command { command, .. } if command == "enter"))
-        {
-            if !self.consume_dismissed_owner_click(id) {
-                self.status_pill.click_icon(id.clone());
-            }
-            self.schedule_status_pill();
-            self.actions.authorize(name)?;
-            self.sync_status_peek_route()?;
-            let scene = self.publish_status_pill()?;
             return self.finish_scene(scene);
         }
         if let Some((id, name, bead::core::Value::Text(view))) = &host_action
@@ -9488,7 +9353,7 @@ impl SceneSource for Runtime {
                     !(id.starts_with("bead.edge.") || is_bar_widget_context(id))
                         || self.session.stores.get(id).is_some()
                 });
-                // A dropdown's "Open control centre" row always shows its page, even the one on screen.
+                // `nacre controls <page>` always shows its page, even the one on screen.
                 let row = values
                     .remove(crate::widgets::status_quick::ROW_OPEN)
                     .is_some();
@@ -10715,8 +10580,8 @@ impl SceneSource for Runtime {
                     .session
                     .with_local_feedback(|session| session.hover(x, y))?;
                 let pill = if self.bar || self.widget_canvas {
-                    // No peek over the docked control centre (as a clicked dropdown held them off). The groups are
-                    // shell-wide, so a centre on one output also holds off peeks on another (accepted).
+                    // No peek over the docked control centre. The groups are shell-wide, so a centre on one output
+                    // also holds off peeks on another (accepted).
                     let centre = self.bar && self.groups.open_in("control").is_some();
                     if let Some(item) = pill_item.filter(|_| !centre) {
                         self.status_pill.enter_icon(item, std::time::Instant::now());

@@ -22,8 +22,8 @@ for _,source in ipairs(sources) do
 end
 local padding=embedded and 0 or T.spacing.panel
 local inner=width-padding*2
--- D.1: the bar's quick dropdown adds its one-tap Stay awake switch and "Open control centre" (docked, the
--- control centre shows both itself; read-only, without the daemon, there is no control centre).
+-- D.1: the bar's quick dropdown adds its one-tap Stay awake switch (docked, the control centre shows it itself;
+-- read-only, without the daemon, there is no switch).
 local quick,quick_height={},0
 if not embedded and #sources>0 then
     if awake then
@@ -36,9 +36,6 @@ if not embedded and #sources>0 then
                 on_activate=awake.toggle and ui.action("cc.do","toggle:stay-awake.state") or nil}})
         quick_height+=36+T.spacing.sm
     end
-    local node,h=require("./open-control")(inner,"battery")
-    table.insert(quick,node)
-    quick_height+=h+T.spacing.sm
 end
 return panel(embedded,{id="status-popout",edge="top",open=ui.bind("panel.open"),
     width=width,height=embedded and (72+20+T.spacing.sm) or 2*padding+180+5*T.spacing.sm+quick_height,

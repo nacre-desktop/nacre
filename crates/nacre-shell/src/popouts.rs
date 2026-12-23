@@ -357,19 +357,10 @@ pub fn collection_switcher(
     })
 }
 
-/// Logical content width used by status dropdown placement and its pointer zone.
-pub(crate) fn status_panel_width(view: &str) -> f32 {
-    match view {
-        "battery" | "battery-status" => 230.,
-        "calendar" | "session" | "power" => 310.,
-        "control" => 424.,
-        "notifications" => 410.,
-        _ => 382.,
-    }
-}
-
 /// Closed views retain only a small factory and fallback geometry. Fonts, Luau,
 /// service subscriptions and data snapshots are created by the panel worker.
+/// The bar's old status dropdowns: their views left the catalog (lead 2026-12-23); tests still build them.
+#[cfg(test)]
 pub fn status(
     kind: crate::status_views::Kind,
     palette: Arc<PathBuf>,
@@ -391,7 +382,8 @@ pub fn status(
 }
 
 /// Dedicated Sound popout in core mode. Its audio topic lease is acquired only
-/// while the top-edge popout is open and is owned by that Runtime.
+/// while the top-edge popout is open and is owned by that Runtime. Tests only, as [`status`].
+#[cfg(test)]
 pub fn core_sound(
     client: Option<crate::nacre_source::Client>,
     palette: PathBuf,
@@ -401,6 +393,7 @@ pub fn core_sound(
     core_sound_with_root(PathBuf::from("shell"), client, palette, colors, trace)
 }
 
+#[cfg(test)]
 pub(crate) fn core_sound_with_root(
     root: PathBuf,
     client: Option<crate::nacre_source::Client>,
@@ -542,6 +535,7 @@ enum StatusPanelMode {
     #[cfg(test)]
     Legacy,
     Peek,
+    #[cfg(test)]
     Popout,
 }
 

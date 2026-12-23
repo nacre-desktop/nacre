@@ -632,27 +632,24 @@ fn real_bar_calendar_action_enqueues_a_view_and_audio_scroll_does_not_toggle_it(
     let events = Arc::new(Mutex::new(Vec::new()));
     runtime.services(routed(&events));
     let regions = runtime.input_regions();
-    let prepare = regions
+    // A click opens the control centre (lead 2026-12-23): in click mode no status icon prepares a dropdown.
+    let prepared: Vec<_> = regions
         .iter()
-        .find(|r| r.prepare_view.as_deref() == Some("calendar"))
-        .ok_or("calendar hover preparation missing")?;
-    assert!(prepare.prepare_panel);
-    assert_eq!(prepare.prepare_center, Some(calendar.0));
+        .filter_map(|r| r.prepare_view.as_deref())
+        .collect();
     assert!(
-        regions
-            .iter()
-            .any(|r| r.prepare_view.as_deref() == Some("sound")
-                && r.prepare_panel
-                && r.prepare_center == Some(audio.0))
-    );
-    let notification_anchor = regions
-        .iter()
-        .find(|r| r.prepare_view.as_deref() == Some("notifications"))
-        .and_then(|r| r.prepare_center)
-        .ok_or("notification hover anchor missing")?;
-    assert_eq!(
-        notification_anchor, notifications.0,
-        "anchor uses the combined icon/count hit area, as in QML"
+        !prepared.iter().any(|view| matches!(
+            *view,
+            "calendar"
+                | "session"
+                | "sound"
+                | "network"
+                | "bluetooth"
+                | "battery"
+                | "notifications"
+                | "updates"
+        )),
+        "{prepared:?}"
     );
     events.lock().unwrap().clear();
     runtime.stage(UiEvent::Click {
@@ -666,8 +663,7 @@ fn real_bar_calendar_action_enqueues_a_view_and_audio_scroll_does_not_toggle_it(
     );
     runtime.stage(UiEvent::Release)?;
     runtime.commit();
-    // Owner 2026-12-17: the clock click opens the control centre on its Calendar page, once (the hover
-    // preparation above still prepares the calendar preview).
+    // Owner 2026-12-17: the clock click opens the control centre on its Calendar page, once.
     assert!(
         matches!(events.lock().unwrap().as_slice(),[UiEvent::CompanionSelect{view,toggle:false,center:None,..},
             UiEvent::CompanionView{view:group,event}]
@@ -708,7 +704,7 @@ fn real_bar_calendar_action_enqueues_a_view_and_audio_scroll_does_not_toggle_it(
             [UiEvent::CompanionSelect { view, toggle:false, center:None, .. }, UiEvent::CompanionView { view: target, event }]
                 if view == "control" && target == "control" && matches!(&**event,
                     UiEvent::CompanionModel(model) if model.get("cc.detail") == Some(&Value::Text("notifications".into())))),
-        "{received:?} at {notification_anchor}"
+        "{received:?}"
     );
     drop(received);
     host.stop();
@@ -3820,24 +3816,6 @@ fn status_pill_click_routes_switch_escape_and_reopen() -> Result<()> {
     })?;
     runtime.commit();
     opens("network");
-    // A dropdown's "Open control centre" row hands the bar its kind (a panel cannot address another panel's
-    // group): the bar opens the control centre and patches its group with the kind's page.
-    events.lock().unwrap().clear();
-    runtime.stage(UiEvent::Model(BTreeMap::from([(
-        "bar.control_open".into(),
-        Value::Text("network".into()),
-    )])))?;
-    {
-        let events = events.lock().unwrap();
-        assert!(
-            matches!(events.as_slice(), [
-                UiEvent::CompanionSelect { view: opened, toggle: false, .. },
-                UiEvent::CompanionView { view, event },
-            ] if opened == "control" && view == "control" && matches!(&**event,
-                UiEvent::CompanionModel(model) if model.get("cc.detail") == Some(&Value::Text("network".into())))),
-            "relay: {events:?}"
-        );
-    }
     host.stop();
     Ok(())
 }
@@ -3946,7 +3924,7 @@ fn hover_mode_peeks_and_a_click_opens_the_control_centre_without_the_peek() -> R
         Panel(bool),
     }
     // The clock peeks through the calendar's no-focus form (a focused popout takes the keyboard and
-    // catches the next click outside it); the power button keeps the session menu. Routes are sorted.
+    // catches the next click outside it), and the power button through the session menu's. Routes are sorted.
     let route = |view: &str| (vec![format!("select {view}")], true);
     let hidden = || (vec!["visible false".to_owned()], false);
     let none = || (Vec::new(), false);
@@ -3976,7 +3954,7 @@ fn hover_mode_peeks_and_a_click_opens_the_control_centre_without_the_peek() -> R
         ("centre opened again", Act::Panel(true), hidden()),
         ("centre closed again", Act::Panel(false), none()),
         ("away again", Act::Hover(away), none()),
-        ("dwell power", Act::Hover(power), route("session")),
+        ("dwell power", Act::Hover(power), route("peek-session")),
     ];
     let (mut got, mut want) = (Vec::new(), Vec::new());
     for (name, act, expected) in script {

@@ -28,6 +28,7 @@ pub enum Kind {
     Updates,
 }
 impl Kind {
+    #[cfg(test)]
     pub const ALL: [Self; 3] = [Self::Network, Self::Bluetooth, Self::Battery];
     pub fn name(self) -> &'static str {
         match self {

@@ -740,16 +740,6 @@ fn start(
     } else {
         None
     };
-    let core_sound = if core_views {
-        Some(popouts::core_sound(
-            _ui_provider.clone(),
-            palette.clone(),
-            colors.clone(),
-            panel_trace,
-        )?)
-    } else {
-        None
-    };
     let tray_preview = _ui_provider.is_none();
     let connection_status = _ui_provider.as_ref().map(|client| {
         std::sync::Arc::new(client.connection()) as std::sync::Arc<dyn bead::core::source::Source>
@@ -805,24 +795,8 @@ fn start(
         let mut calendar_peek = calendar.clone();
         calendar_peek.keyboard_focus = false;
         calendar_peek.engages_decorations = false;
-        // A dropdown ends in its "Open control centre" row only with the daemon; without it there is no row to focus.
-        let daemon = _ui_provider.is_some();
-        let focused = |spec, row| {
-            if daemon {
-                widgets::status_quick::focused(spec, row)
-            } else {
-                spec
-            }
-        };
         let mut views = std::collections::BTreeMap::from([
             ("launcher".into(), launcher),
-            (
-                "sound".into(),
-                focused(
-                    core_sound.ok_or("sound view missing")?,
-                    widgets::status_quick::FOCUS_SOUND,
-                ),
-            ),
             ("calendar".into(), calendar),
             ("peek-calendar".into(), calendar_peek),
         ]);
@@ -865,10 +839,14 @@ fn start(
                     )?,
                 );
             }
-            views.insert(
-                "session".into(),
-                popouts::session(client.clone(), palette.clone(), colors.clone(), panel_trace)?,
-            );
+            let session =
+                popouts::session(client.clone(), palette.clone(), colors.clone(), panel_trace)?;
+            // The power button's hover peek: the session menu without the keyboard, as the clock's calendar.
+            let mut session_peek = session.clone();
+            session_peek.keyboard_focus = false;
+            session_peek.engages_decorations = false;
+            views.insert("peek-session".into(), session_peek);
+            views.insert("session".into(), session);
             views.insert(
                 "collections".into(),
                 popouts::collection_switcher(
@@ -886,33 +864,6 @@ fn start(
         let status_radius = status_scale["radii"]["medium"]
             .as_f64()
             .ok_or("status radius missing from shared scale")? as f32;
-        // D.1: the status buttons' quick dropdowns (`widgets::status_quick`).
-        for kind in status_views::Kind::ALL {
-            let spec = if matches!(kind, status_views::Kind::Battery) {
-                widgets::status_quick::power(
-                    status_palette.clone(),
-                    status_colors.clone(),
-                    desktop_owner.clone(),
-                    _ui_provider.clone(),
-                    status_radius,
-                    panel_trace,
-                )?
-            } else {
-                focused(
-                    popouts::status(
-                        kind,
-                        status_palette.clone(),
-                        status_colors.clone(),
-                        desktop_owner.clone(),
-                        _ui_provider.clone(),
-                        status_radius,
-                        panel_trace,
-                    )?,
-                    widgets::status_quick::FOCUS_STATUS,
-                )
-            };
-            views.insert(kind.name().into(), spec);
-        }
         for kind in [
             status_views::Kind::Network,
             status_views::Kind::Bluetooth,
@@ -933,34 +884,18 @@ fn start(
             );
         }
         if let Some(client) = &_ui_provider {
-            for (name, spec) in [
-                (
-                    "updates",
-                    popouts::status(
-                        status_views::Kind::Updates,
-                        status_palette.clone(),
-                        status_colors.clone(),
-                        desktop_owner.clone(),
-                        Some(client.clone()),
-                        status_radius,
-                        panel_trace,
-                    )?,
-                ),
-                (
-                    "peek-updates",
-                    popouts::status_peek(
-                        status_views::Kind::Updates,
-                        status_palette.clone(),
-                        status_colors.clone(),
-                        desktop_owner.clone(),
-                        Some(client.clone()),
-                        status_radius,
-                        panel_trace,
-                    )?,
-                ),
-            ] {
-                views.insert(name.into(), spec);
-            }
+            views.insert(
+                "peek-updates".into(),
+                popouts::status_peek(
+                    status_views::Kind::Updates,
+                    status_palette.clone(),
+                    status_colors.clone(),
+                    desktop_owner.clone(),
+                    Some(client.clone()),
+                    status_radius,
+                    panel_trace,
+                )?,
+            );
         }
         for page in dashboard::Page::ALL
             .into_iter()

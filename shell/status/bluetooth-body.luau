@@ -140,8 +140,6 @@ end
 if message then
     add(ui.Text{id="list-message",text=ui.bind("bluetooth.list_message"),font_size=CAPTION,height=20,color="onSurfaceVariant"},20)
 end
--- D.1: the bar's quick dropdown ends in "Open control centre" (docked, the control centre is around it).
-if not embedded then add(require("./open-control")(inner,"bluetooth")) end
 local total=2*padding+gap*(#heights-1)
 for _,h in heights do total=total+h end
 return panel(embedded,{id="status-popout",edge=get("view.edge"),

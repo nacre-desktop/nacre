@@ -183,8 +183,6 @@ if get("network.link_visible") then
 end
 if health_text~="" and health_text~=nil then put(health_note,health_note.props.height) end
 for _,node in ipairs(footer) do put(node,32) end
--- D.1: the bar's quick dropdown ends in "Open control centre" (docked, the control centre is around it).
-if not embedded then put(require("./open-control")(content,"network")) end
 local total=2*padding+gap*(#out_heights-1)
 for _,h in ipairs(out_heights) do total=total+h end
 return panel(embedded,{id="status-popout",edge=get("view.edge"),
