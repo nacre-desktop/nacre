@@ -5195,6 +5195,14 @@ fn a_closed_launcher_holds_no_quick_lease_and_reopens_on_its_tiles() -> bead_tes
         "night_light.set",
         "stay_awake.set",
     ]));
+    // The client gives the handshake 5 s and the fake daemon answers only while this runtime is driven: connect
+    // before the slow synchronous setup below, or a loaded host times the first connection out.
+    for _ in 0..500 {
+        if lab.client.snapshot().connected {
+            break;
+        }
+        rt.block_on(tokio::time::sleep(Duration::from_millis(10)));
+    }
     let h = Harness::load(
         &root(),
         Path::new("ui/main.luau"),
