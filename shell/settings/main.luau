@@ -33,9 +33,8 @@ local WINDOW_HEIGHT=ui.resolve_for_check(ui.bind("bead.viewport.height"))
 -- The page column: the window less the gutters and the rail.
 local PAGE=(ui.resolve_for_check(ui.bind("bead.viewport.width")) or ui.resolve_for_check(ui.bind("window.width")))-2*sp.lg-RAIL-sp.xxl
 local CAPTION=tx.caption*4/3
--- A help line (the grey text under a setting) `width` wide, outside a kit row (kit rows given a `width` wrap their own).
--- The renderer wraps a Text at its box and drops what falls below it, so a line that does not fit one row is measured
--- lines (text-lines) and its row grows.
+-- A help line (the grey text under a setting) `width` wide. The renderer wraps a Text at its box and drops what
+-- falls below it, so a line that does not fit one row is measured lines (text-lines) and its row grows.
 local function fits(text,width,size) return ui.text_width(text,"IBM Plex Sans",size or CAPTION)<=width*.98 end
 local function help(id,text,width,line,size)
     width=math.max(sp.huge,width) -- a glyph fits, so every measured line takes some text
@@ -43,6 +42,43 @@ local function help(id,text,width,line,size)
         return ui.Text{id=id,text=text,visible=text~="",height=line or 16,font_size=size or CAPTION,color="onSurfaceVariant"}
     end
     return Lines{id=id,text=text,width=width,line_height=line or 16,font_size=size or CAPTION,color="onSurfaceVariant"}
+end
+-- The width a control takes in its row: its own, or a Row's children, gaps and padding.
+local function extent(node)
+    local p=node.props
+    if type(p.width)=="number" then return p.width end
+    if node.kind~="row" then return 0 end
+    local w=(p.padding_left or p.padding or 0)+(p.padding_right or p.padding or 0)+(p.gap or 0)*math.max(0,#node.children-1)
+    for _,child in ipairs(node.children) do w=w+extent(child) end
+    return w
+end
+-- A form row (a `labels` column of label and description beside its controls) `width` wide: a description too long
+-- for the column wraps there and the row grows, or goes under the row when the column is too narrow.
+-- shortcut: this reaches into kit.FormRow's tree; drop it when the kit's rows wrap.
+local function wrap(row,width)
+    local p=row.props
+    local labels,w=nil,width-(p.padding_left or 0)-(p.padding_right or 0)
+    for _,child in ipairs(row.children) do
+        if child.props.id=="labels" then labels=child else w=w-extent(child)-(p.gap or 0) end
+    end
+    -- A row of another shape (a later kit) stays as it is.
+    if not labels or not labels.children[2] then return row end
+    local text=labels.children[2].props.text
+    if type(text)~="string" or text=="" or (w>=sp.huge*4 and fits(text,w)) then return row end
+    if w<sp.huge*4 then
+        -- The controls leave too narrow a column (a small window): the description goes under the row, as wide.
+        labels.children[2].props.visible=false
+        return ui.Column{id="stacked",width="fill",shrink=0,row,ui.Row{id="under",width="fill",shrink=0,
+            padding_left=p.padding_left,padding_bottom=sp.sm,help("description",text,width-(p.padding_left or 0)-(p.padding_right or 0))}}
+    end
+    labels.children[2]=help("description",text,w)
+    labels.children[2].props.width=w -- the column holds the lines' width
+    local h,n=2*sp.sm,0
+    for _,child in ipairs(labels.children) do
+        if child.props.visible~=false then h,n=h+child.props.height,n+1 end
+    end
+    p.height=math.max(p.height or 0,h+(labels.props.gap or 0)*(n-1))
+    return row
 end
 local function nav(item)
     if item.kind=="group" then
@@ -119,6 +155,10 @@ local function device(item,on,span)
         name[#name+1]=ui.Text{id="lock",text="lock",width=16,height=16,shrink=0,family="Material Symbols Rounded",font_size=16,color="onSurfaceVariant"}
     end
     for n,tag in ipairs(item.tags or {}) do name[#name+1]=kit.Tag{id="tag-"..n,text=tag} end
+    head[#head+1]=ui.Column{id="labels",grow=1,gap=sp.hairline,justify="center",
+        ui.Row(name),
+        ui.Text{id="description",text=item.detail or "",visible=(item.detail or "")~="",height=16,font_size=tx.caption*4/3,color="onSurfaceVariant"},
+        ui.Text{id="error",text=item.error or "",visible=(item.error or "")~="",height=16,font_size=tx.caption*4/3,color="error"}}
     local buttons={id="buttons",gap=sp.xs,align="center",shrink=0}
     if item.busy then
         -- shortcut: the ring does not turn (as kit.DeviceRow's); animate it when the kit's does.
@@ -132,26 +172,8 @@ local function device(item,on,span)
                 aria_label=item.title..": "..ui.tr("bead.settings.more"),on_activate=on and ui.action("settings.dropdown",id) or nil}
         end
     end
-    -- The detail wraps in what the mark or icon and the buttons leave, and the head grows by its extra lines; under
-    -- 128 px of room (a small window) it goes under the head, as wide as the row.
-    local detail,room=item.detail or "",span-2*sp.sm-(#head+1)*sp.md-(head[1] and head[1].props.width or 0)
-    for n,b in ipairs(buttons) do room-=b.props.width+(n>1 and sp.xs or 0) end
-    local under=detail~="" and room<sp.huge*4
-    local labels=ui.Column{id="labels",grow=1,gap=sp.hairline,justify="center",
-        ui.Row(name),
-        help("description",under and "" or detail,room),
-        ui.Text{id="error",text=item.error or "",visible=(item.error or "")~="",height=16,font_size=tx.caption*4/3,color="error"}}
-    local h,shown=2*sp.sm,0
-    for _,child in ipairs(labels.children) do
-        if child.props.visible~=false then h,shown=h+child.props.height,shown+1 end
-    end
-    head.height=math.max(head.height,h+sp.hairline*(shown-1))
-    head[#head+1]=labels
     head[#head+1]=ui.Row(buttons)
-    local lines={id="device",width="fill",shrink=0,gap=0,ui.Row(head)}
-    if under then
-        lines[2]=ui.Row{id="under",width="fill",shrink=0,padding_left=sp.sm,padding_bottom=sp.sm,help("description",detail,span-2*sp.sm)}
-    end
+    local lines={id="device",width="fill",shrink=0,gap=0,wrap(ui.Row(head),span)}
     if item.more and opened==id and not item.busy then
         local more={id="more",width="fill",height=40,shrink=0,gap=sp.xs,align="center",justify="end",padding_right=sp.sm}
         for n,b in ipairs(item.more) do more[n]=button(n,b,true) end
@@ -199,7 +221,7 @@ function control(item,inside,width)
     local node
     if k=="section" then return section(item)
     elseif k=="help" and item.note then return unavailable(item,width)
-    elseif k=="help" then return kit.HelpText{id="help",text=item.label,width=width}
+    elseif k=="help" then return help("help",item.label or "",width,20)
     elseif k=="link" then
         -- A row that opens a page or a tool (D12): title and description like every row, a chevron at the
         -- right. Inside a section card the row is flat; at the top of a page it is its own card.
@@ -216,7 +238,7 @@ function control(item,inside,width)
                     detail},
                 ui.Text{id="chevron",text=item.chevron or "chevron_right",family="Material Symbols Rounded",width=glyph,height=glyph,shrink=0,font_size=glyph,color="onSurfaceVariant"}}}
     elseif k=="info" then
-        return kit.InfoRow{id="info",width=width,label=item.label,description=item.description,value=item.value}
+        return wrap(kit.InfoRow{id="info",label=item.label,description=item.description,value=item.value},width)
     elseif k=="wallpaper-scene" then
         local viewport=ui.resolve_for_check(ui.bind("bead.viewport.width")) or ui.resolve_for_check(ui.bind("window.width"))
         local preview_w=math.max(1,viewport-2*sp.lg-RAIL-sp.xxl-2*sp.md)
@@ -257,9 +279,16 @@ function control(item,inside,width)
                         width=item.chips and 2*sp.md+8+(utf8.len(o.label) or 4)*10 or nil}
                 end
             end
-            return kit.ChipsRow{id="chips",width=width,label=item.label,description=item.description,enabled=on,items=chips,per_row=item.per_row,on_change="settings.do"}
+            local row=kit.ChipsRow{id="chips",label=item.label,description=item.description,enabled=on,items=chips,per_row=item.per_row,on_change="settings.do"}
+            local text,w=item.description or "",width-2*sp.sm
+            if not fits(text,w) then
+                -- shortcut: kit.ChipsRow's description is its second child, one 16 px line.
+                row.children[2]=help("description",text,w)
+                row.props.height+=row.children[2].props.height-16
+            end
+            return row
         end
-        node=kit.ChoiceRow{id="actions",width=width,label=item.label,description=item.description,enabled=on,options=item.options,on_change="settings.do"}
+        node=wrap(kit.ChoiceRow{id="actions",label=item.label,description=item.description,enabled=on,options=item.options,on_change="settings.do"},width)
     elseif k=="device" then
         return device(item,on,width)
     elseif k=="level" then
@@ -274,7 +303,7 @@ function control(item,inside,width)
         local picker=kit.PickerList{id="picker",label=item.label,placeholder=item.placeholder,enabled=on,items=item.items,empty=item.empty,more=item.more,
             field=ui.bind("settings.pick.text"),on_pick="settings.do"}
         if item.description and item.description~="" then
-            table.insert(picker.children,2,kit.HelpText{id="description",text=item.description,width=width-2*sp.sm})
+            table.insert(picker.children,2,help("description",item.description,width-2*sp.sm,20))
         end
         return picker
     elseif k=="secret" then
@@ -283,28 +312,29 @@ function control(item,inside,width)
             show_label=ui.tr("bead.panel.network-password-show"),hide_label=ui.tr("bead.panel.network-password-hide")}
     elseif k=="toggle" then
         -- `action` is a device or app switch (a `do:` op); `tag` says its state beside the switch.
-        local form={id="toggle",width=width,label=item.label,description=item.description,enabled=on}
+        local form={id="toggle",label=item.label,description=item.description,enabled=on}
         if item.tag then form[1]=kit.Tag{id="tag",text=item.tag} end
         form[#form+1]=kit.Switch{id="switch",checked=item.checked,aria_label=item.label,on_activate=on and act(item.action or "set:"..id) or nil}
-        node=kit.FormRow(form)
+        node=wrap(kit.FormRow(form),width)
     elseif k=="choice" then
-        node=segment.Row{id="choice",width=width,label=item.label,description=item.description,enabled=on,options=item.options,on_change="settings.do"}
+        node=wrap(segment.Row{id="choice",label=item.label,description=item.description,enabled=on,options=item.options,on_change="settings.do"},width)
     elseif k=="select" then
         -- A drop-down (QML NacreSelect): a field with the current choice; the list opens under it. `filter` rows
         -- (many options) carry the page's shared search field and only the matching options.
-        node=kit.SelectRow{id="select",row_width=width,label=item.label,description=item.description,enabled=on,text=item.text,options=item.options,
+        node=kit.SelectRow{id="select",label=item.label,description=item.description,enabled=on,text=item.text,options=item.options,
             width=sp.huge*(item.wide and 10 or 8),open=opened==id,on_toggle=ui.action("settings.dropdown",id),on_change="settings.do",
             scroll=ui.bind("settings.select.scroll"),field=item.filter and ui.bind("settings.pick.text") or nil,
             placeholder=item.filter,empty=item.empty,more=item.more}
+        node.children[1]=wrap(node.children[1],width)
     elseif k=="number" then
         local n=item.number
-        node=kit.NumberRow{id="number",width=width,label=item.label,description=item.description,enabled=on,text=item.text,unit=item.unit~="" and " "..item.unit or "",
+        node=wrap(kit.NumberRow{id="number",label=item.label,description=item.description,enabled=on,text=item.text,unit=item.unit~="" and " "..item.unit or "",
             at_min=item.at_min,at_max=item.at_max,
-            on_decrease=act("set:"..id.."|"..(n-item.step)),on_increase=act("set:"..id.."|"..(n+item.step))}
+            on_decrease=act("set:"..id.."|"..(n-item.step)),on_increase=act("set:"..id.."|"..(n+item.step))},width)
     elseif k=="text" then
-        node=kit.TextRow{id="text",width=width,label=item.label,description=item.description,enabled=on,text=item.text,swatch=item.swatch,
+        node=wrap(kit.TextRow{id="text",label=item.label,description=item.description,enabled=on,text=item.text,swatch=item.swatch,
             editing=item.editing,field=ui.bind("settings.edit.text"),on_edit=act("edit:"..id),on_save=act("set:"..id),on_cancel=act("cancel"),
-            save_label=ui.tr("bead.settings.save"),cancel_label=ui.tr("bead.common.cancel")}
+            save_label=ui.tr("bead.settings.save"),cancel_label=ui.tr("bead.common.cancel")},width)
     elseif k=="switches" then
         -- N3: every choice of a list is a row with its own switch, so the list shows what is on. Rows
         -- that can move carry up and down; "Add" opens the catalogue only when asked for.
@@ -324,7 +354,7 @@ function control(item,inside,width)
         end
         local list={id="switches",width="fill",shrink=0,gap=sp.xs,padding=sp.sm,
             ui.Text{id="label",text=item.label,visible=item.label~="",height=20,font_size=tx.body*4/3,color=on and "onSurface" or "onSurfaceVariant"}}
-        if (item.description or "")~="" then list[2]=kit.HelpText{id="description",text=item.description,width=width-2*sp.sm} end
+        if (item.description or "")~="" then list[2]=help("description",item.description,width-2*sp.sm,20) end
         list[#list+1]=ui.Column(rows)
         if item.add and item.editing then
             list[#list+1]=kit.PickerList{id="choices",label=item.add,enabled=on,placeholder=ui.tr("bead.settings.choice-filter"),
@@ -339,7 +369,7 @@ function control(item,inside,width)
         -- A4: two lists (symbols, names) as one table; a clicked cell is edited in place.
         return ui.Column{id="table",width="fill",shrink=0,gap=sp.xs,padding=sp.sm,
             ui.Text{id="label",text=item.label,height=20,font_size=tx.body*4/3,color=on and "onSurface" or "onSurfaceVariant"},
-            kit.HelpText{id="description",text=item.description,width=width-2*sp.sm},
+            help("description",item.description or "",width-2*sp.sm,20),
             -- shortcut: the kit's name cell is as wide as the whole row, so the row runs past the card by its other
             -- cells (22+10+64+10); the padding takes that back. Drop it when kit.TableEditor fits its row.
             ui.Column{id="fit",width="fill",shrink=0,padding_right=106,
@@ -352,9 +382,9 @@ function control(item,inside,width)
             add_label=ui.tr("bead.settings.add"),remove_label=ui.tr("bead.settings.remove"),
             save_label=ui.tr("bead.settings.save"),cancel_label=ui.tr("bead.common.cancel")}
         -- kit.ListEditor has no description; it goes under the label, as a picker's does.
-        if (item.description or "")~="" then table.insert(node.children,2,kit.HelpText{id="description",text=item.description,width=width-2*sp.sm}) end
+        if (item.description or "")~="" then table.insert(node.children,2,help("description",item.description,width-2*sp.sm,20)) end
     else
-        return kit.HelpText{id="help",text=item.label,width=width}
+        return help("help",item.label or "",width,20)
     end
     if item.staged then
         return ui.Column{id="staged",width="fill",shrink=0,gap=sp.xs,node,
