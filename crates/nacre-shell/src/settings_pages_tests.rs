@@ -3008,6 +3008,60 @@ return ui.Column{id="root",width="100%",gap=4,
     assert!(cut.is_empty(), "{}", cut.join("\n"));
 }
 
+/// A drop-down's field gives up width so its title keeps 128 px, and where the field would get less than that the
+/// title goes above it: on every page, each select's title is drawn whole or cut in at least 128 px, and every
+/// field ends inside the window.
+#[test]
+fn select_titles_keep_their_room_at_every_width() {
+    use super::settings_tests::harness;
+    let Value::List(nav) = &golden_model("", "power", "", false)["settings.nav"] else {
+        panic!()
+    };
+    let (mut short, mut seen) = (Vec::new(), 0);
+    for page in nav.iter().filter(|page| page["kind"] == "page") {
+        let page = page["id"].as_str().unwrap();
+        let model = golden_model("", page, "", false);
+        let titles: Vec<String> = items(&model)
+            .iter()
+            .filter(|row| row["kind"] == "select")
+            .filter_map(|row| row["label"].as_str().map(String::from))
+            .collect();
+        if titles.is_empty() {
+            continue;
+        }
+        for width in [544, 640, 960] {
+            let texts = drawn_texts(&mut harness(model.clone(), width, 3000, 1.));
+            for title in &titles {
+                seen += 1;
+                // The longest such text: another row's title may be cut to its first letter.
+                let drawn = texts
+                    .iter()
+                    .filter(|(text, ..)| {
+                        text.strip_suffix('…').map_or(text == title, |cut| {
+                            !cut.is_empty() && title.starts_with(cut)
+                        })
+                    })
+                    .max_by_key(|(text, ..)| text.len());
+                if !drawn.is_some_and(|(text, rect, ..)| text == title || rect.w >= 128.) {
+                    let drawn = drawn.map(|(text, rect, ..)| (text, rect.w));
+                    short.push(format!(
+                        "{page} at {width} px: {title:?} drawn as {drawn:?}"
+                    ));
+                }
+            }
+            for (_, rect, ..) in texts.iter().filter(|(text, ..)| text == "expand_more") {
+                if rect.x + rect.w > width as f32 {
+                    short.push(format!(
+                        "{page} at {width} px: a field ends at {}",
+                        rect.x + rect.w
+                    ));
+                }
+            }
+        }
+    }
+    assert!(seen >= 6 && short.is_empty(), "{seen} titles: {short:#?}");
+}
+
 /// Measured lines without `max_lines` (Settings help) take at least one glyph a line, so a box no glyph fits
 /// still ends: the text is drawn whole, a glyph a line, instead of looping until the markup budget stops it.
 #[test]

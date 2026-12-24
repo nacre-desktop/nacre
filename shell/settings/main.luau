@@ -300,11 +300,19 @@ function control(item,inside,width)
         node=segment.Row{id="choice",width=width,label=item.label,description=item.description,enabled=on,options=item.options,on_change="settings.do"}
     elseif k=="select" then
         -- A drop-down (QML NacreSelect): a field with the current choice; the list opens under it. `filter` rows
-        -- (many options) carry the page's shared search field and only the matching options.
-        node=kit.SelectRow{id="select",row_width=width,label=item.label,description=item.description,enabled=on,text=item.text,options=item.options,
-            width=sp.huge*(item.wide and 10 or 8),open=opened==id,on_toggle=ui.action("settings.dropdown",id),on_change="settings.do",
-            scroll=ui.bind("settings.select.scroll"),field=item.filter and ui.bind("settings.pick.text") or nil,
+        -- (many options) carry the page's shared search field and only the matching options. The field gives up width
+        -- to keep the title the 128 px below which the kit stacks a description (B0591b); where that would leave the
+        -- field less than the same 128 px, the title goes on a line above it and the field takes the row.
+        local inner=width-2*sp.sm
+        local field=math.min(sp.huge*(item.wide and 10 or 8),inner-sp.md-sp.huge*4)
+        local above=field<sp.huge*4
+        node=kit.SelectRow{id="select",row_width=width,label=above and "" or item.label,aria_label=item.label,description=item.description,enabled=on,
+            text=item.text,options=item.options,width=above and inner-sp.md or field,open=opened==id,on_toggle=ui.action("settings.dropdown",id),
+            on_change="settings.do",scroll=ui.bind("settings.select.scroll"),field=item.filter and ui.bind("settings.pick.text") or nil,
             placeholder=item.filter,empty=item.empty,more=item.more}
+        if above then
+            node=ui.Column{id="above",width="fill",shrink=0,kit.FormRow{id="title",width=width,label=item.label,enabled=on,height=20+2*sp.sm},node}
+        end
     elseif k=="number" then
         local n=item.number
         node=kit.NumberRow{id="number",width=width,label=item.label,description=item.description,enabled=on,text=item.text,unit=item.unit~="" and " "..item.unit or "",
