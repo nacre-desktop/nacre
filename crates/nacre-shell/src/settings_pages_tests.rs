@@ -197,7 +197,8 @@ async fn lab(topics: Vec<(&str, Json)>, methods: &[&str]) -> Lab {
                                 {"id": "gtk3", "label": "GTK 3", "status": "current"},
                                 {"id": "gtk4", "label": "GTK 4", "status": "tool-missing"},
                                 {"id": "kitty", "label": "Kitty", "status": "not-published"},
-                                {"id": "qt", "label": "Qt", "status": "paused"}]}),
+                                {"id": "qt", "label": "Qt", "status": "paused"},
+                                {"id": "chromium", "label": "Chromium", "status": "tool-missing"}]}),
                         },
                         None if m == "system.status" => Reply::Ok { ok: status() },
                         None if m == "daemon.status" => Reply::Ok {
@@ -802,6 +803,60 @@ async fn theme_targets_show_their_status_and_retheme_through_set_target() {
         .insert("colors.set_target".into(), ErrorCode::Busy);
     settings.act("do:app-theme|gtk3|off", "", wake());
     assert_eq!(l.call().await.0, "colors.set_target");
+}
+
+/// A target's tag sits beside its switch while it leaves the title the 128 px under which the kit stacks a
+/// description; in a narrower window it goes under the title, which takes the room up to the switch.
+#[tokio::test(flavor = "current_thread")]
+async fn a_theme_targets_tag_leaves_its_title_room() {
+    use super::settings_tests::harness;
+    let l = lab(
+        vec![(
+            "settings.store.colors",
+            store("colors", 3, json!({"appThemes": {"chromium": true}})),
+        )],
+        &["settings.set", "colors.targets", "colors.set_target"],
+    )
+    .await;
+    let settings = Settings::new(Some(l.client.clone()), &root()).unwrap();
+    let model = until(&settings, &stores("colors/app-theming"), |m| {
+        items(m).iter().any(|r| {
+            r["id"] == "colors/app-theming.targets.chromium" && r["tag"] == "Tool not installed"
+        })
+    })
+    .await;
+    let title = "Chrome, Brave & Chromium";
+    for width in [544, 640, 960] {
+        let texts = drawn_texts(&mut harness(model.clone(), width, 3000, 1.));
+        // The title whole or cut with "…" (the longest such text: other rows' titles may be cut to a letter).
+        let (text, rect, ..) = texts
+            .iter()
+            .filter(|(text, ..)| {
+                text.strip_suffix('…').map_or(text == title, |cut| {
+                    !cut.is_empty() && title.starts_with(cut)
+                })
+            })
+            .max_by_key(|(text, ..)| text.len())
+            .unwrap_or_else(|| panic!("{width} px: the title is not drawn"));
+        // Its row's tag (the nearest; the other one is GTK 4's, rows away), inside the window, beside the title
+        // and its switch at 960 px and under the title in the narrow windows.
+        let tag = texts
+            .iter()
+            .filter(|(text, ..)| text == "Tool not installed")
+            .min_by(|(_, a, ..), (_, b, ..)| (a.y - rect.y).abs().total_cmp(&(b.y - rect.y).abs()))
+            .unwrap_or_else(|| panic!("{width} px: no tag"))
+            .1;
+        let under = tag.y >= rect.y + rect.h && tag.x < rect.x + rect.w;
+        assert!(
+            rect.w >= 128. && tag.x + tag.w <= width as f32 && under == (width != 960),
+            "{width} px: {text:?} in {} px at ({}, {}), the tag at ({}, {})",
+            rect.w,
+            rect.x,
+            rect.y,
+            tag.x,
+            tag.y
+        );
+    }
 }
 
 /// F11: a refused save says the daemon's own reason under the row that changed.

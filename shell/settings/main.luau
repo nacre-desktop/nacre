@@ -282,11 +282,20 @@ function control(item,inside,width)
             on_toggle=act("do:reveal"),on_join=act(item.join),on_cancel=act(item.cancel),join_label=item.join_label,cancel_label=item.cancel_label,
             show_label=ui.tr("bead.panel.network-password-show"),hide_label=ui.tr("bead.panel.network-password-hide")}
     elseif k=="toggle" then
-        -- `action` is a device or app switch (a `do:` op); `tag` says its state beside the switch.
-        local form={id="toggle",width=width,label=item.label,description=item.description,enabled=on}
-        if item.tag then form[1]=kit.Tag{id="tag",text=item.tag} end
-        form[#form+1]=kit.Switch{id="switch",checked=item.checked,aria_label=item.label,on_activate=on and act(item.action or "set:"..id) or nil}
+        -- `action` is a device or app switch (a `do:` op); `tag` says its state beside the switch. Where the tag would
+        -- leave the title under the 128 px below which the kit stacks a description (B0591b), it goes on a line under
+        -- the title instead, the description under it, and the title takes the room up to the switch.
+        local tag=item.tag and kit.Tag{id="tag",text=item.tag}
+        local switch=kit.Switch{id="switch",checked=item.checked,aria_label=item.label,on_activate=on and act(item.action or "set:"..id) or nil}
+        local below=tag and width-2*sp.sm-tag.props.width-switch.props.width-2*sp.md<sp.huge*4
+        local form={id="toggle",width=width,label=item.label,description=not below and item.description or nil,enabled=on,height=below and 20+2*sp.sm or nil}
+        if tag and not below then form[1]=tag end
+        form[#form+1]=switch
         node=kit.FormRow(form)
+        if below then
+            node=ui.Column{id="tagged",width="fill",shrink=0,node,ui.Column{id="below",width="fill",shrink=0,gap=sp.xs,align="start",padding_left=sp.sm,
+                padding_right=sp.sm,padding_bottom=sp.sm,tag,(item.description or "")~="" and kit.HelpText{id="description",text=item.description,width=width-2*sp.sm} or nil}}
+        end
     elseif k=="choice" then
         node=segment.Row{id="choice",width=width,label=item.label,description=item.description,enabled=on,options=item.options,on_change="settings.do"}
     elseif k=="select" then
