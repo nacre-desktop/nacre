@@ -2288,11 +2288,13 @@ impl Settings {
                         _ => {}
                     }
                 }
+                // The new page opens at its top, not at the scroll the last one was left at.
                 return BTreeMap::from([
                     ("settings.page".into(), Value::Text(self.page_for(payload))),
                     ("settings.search".into(), Value::Text(String::new())),
                     ("settings.edit.text".into(), Value::Text(String::new())),
                     ("settings.pick.text".into(), Value::Text(String::new())),
+                    ("settings.scroll".into(), Value::Number(0.)),
                 ]);
             }
             "cancel" => {
@@ -2619,6 +2621,7 @@ pub fn window_spec(
                 BTreeMap::from([
                     ("settings.page".into(), Value::Text(page.into())),
                     ("settings.search".into(), Value::Text(String::new())),
+                    ("settings.scroll".into(), Value::Number(0.)),
                 ])
             })
             .unwrap_or_default()

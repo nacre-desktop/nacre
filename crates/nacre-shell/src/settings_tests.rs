@@ -364,6 +364,37 @@ fn back_goes_to_the_parent_or_to_the_page_that_opened_the_sub_page() {
     );
 }
 
+/// A page switch opens the new page at its top. The sidebar, a search result, Back and a `nacre settings
+/// <page>` deep link reset the content scroll. A re-projection (a topic refresh) leaves it.
+#[test]
+fn a_page_switch_opens_the_new_page_at_its_top() {
+    let (settings, _) = fixture(json!({}));
+    let zero = Value::Number(0.);
+    let top = Some(&zero);
+    assert!(
+        !settings
+            .project(&stores("panels", ""))
+            .contains_key("settings.scroll")
+    );
+    for arg in [
+        "page:panels/dashboard",
+        "page:appearance#appearance.frame.frameTopEnabled",
+    ] {
+        assert_eq!(
+            settings.act(arg, "", wake()).get("settings.scroll"),
+            top,
+            "{arg}"
+        );
+    }
+    settings.project(&stores("panels/dashboard", ""));
+    assert_eq!(settings.act("back", "", wake()).get("settings.scroll"), top);
+    let palette = root().join("palette.json");
+    let colors = bead::render::Palette::read(&palette).unwrap();
+    let spec = window_spec(root(), palette, colors, None, false).unwrap();
+    assert_eq!((spec.model)(&[json!("power")]).get("settings.scroll"), top);
+    assert!((spec.model)(&[]).is_empty());
+}
+
 /// A12: Tab goes search, page, sidebar, whatever the view order; Shift+Tab goes back.
 #[test]
 fn tab_goes_from_search_to_the_page_and_then_to_the_sidebar() {
