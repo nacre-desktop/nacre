@@ -897,11 +897,7 @@ fn start(
                 )?,
             );
         }
-        for page in dashboard::Page::ALL
-            .into_iter()
-            .chain(dashboard::Page::EXTRAS)
-            .chain([dashboard::Page::Clipboard])
-        {
+        for page in dashboard::Page::VIEWS {
             views.insert(
                 format!("dashboard-{}", page.name()),
                 dashboard::spec(

@@ -4070,6 +4070,113 @@ fn status_ipc_routes_open_the_control_centre_section() -> Result<()> {
     Ok(())
 }
 
+/// DASHPERF: `nacre tab N` changes an open dashboard's page in place, docked or a window, as its tab strip does. It
+/// opened another view before, and Bead builds a new runtime for each. A closed dashboard opens on the page.
+#[test]
+fn dashboard_tab_ipc_switches_an_open_dashboard_in_place() -> Result<()> {
+    use bead::wayland::{CommandContext, Remote, SceneSource, UiEvent};
+    use std::sync::{Arc, Mutex};
+    let mut values = super::initial_models()?;
+    values.insert("bar.popouts".into(), Value::Bool(true));
+    let h = Harness::load(
+        &root(),
+        Path::new("bar/main.luau"),
+        &root().join("palette.json"),
+        values,
+        Config {
+            width: 1920,
+            height: 70,
+            scale: 1.5,
+        },
+    )?;
+    let mut runtime = crate::reload::Runtime::new(h.session).with_popout_trigger()?;
+    let events = Arc::new(Mutex::new(Vec::new()));
+    runtime.services(routed(&events));
+    let tab = |runtime: &mut crate::reload::Runtime, index: &str| -> Result<Vec<UiEvent>> {
+        events.lock().unwrap().clear();
+        let call = crate::commands::from_strings("nacre".into(), "tab".into(), &[index.into()])?;
+        let call = crate::commands::map_views(call)
+            .ok()
+            .ok_or("route refused")?;
+        let (reply, received) = std::sync::mpsc::sync_channel(1);
+        runtime.stage(UiEvent::Remote(Arc::new(Remote {
+            call,
+            reply,
+            context: CommandContext {
+                panel_open: false,
+                panel_configured: true,
+                panel_view: None,
+                hidden: false,
+            },
+        })))?;
+        let response = received.recv_timeout(std::time::Duration::from_secs(1))?;
+        assert!(response.error.is_none(), "tab {index}: {response:?}");
+        Ok(std::mem::take(&mut *events.lock().unwrap()))
+    };
+    let opened = tab(&mut runtime, "2")?;
+    assert!(
+        matches!(opened.as_slice(),
+            [UiEvent::ShellHidden(Some(false)), UiEvent::CompanionSelect { view, toggle: false, .. }]
+                if view == "dashboard-media"),
+        "closed: {opened:?}"
+    );
+    runtime.stage(UiEvent::PanelOpened {
+        view: "dashboard-today".into(),
+    })?;
+    for (form, index, page) in [
+        ("docked", "2", "media"),
+        ("docked", "0", "today"),
+        ("window", "3", "system"),
+    ] {
+        if form == "window" {
+            runtime.stage(UiEvent::PanelForm {
+                view: "dashboard-today".into(),
+                window: true,
+                switched: false,
+            })?;
+        }
+        let switched = tab(&mut runtime, index)?;
+        assert!(
+            matches!(switched.as_slice(), [UiEvent::CompanionView { view, event }]
+                if view == "dashboard-today" && matches!(&**event,
+                    UiEvent::CompanionAction { name, argument }
+                        if name == "dashboard.select" && *argument == Value::Text(page.into()))),
+            "{form} tab {index}: {switched:?}"
+        );
+    }
+    // Focus, AI usage, Screenshots and Brain have no view of their own: Bead cannot follow the open dashboard onto
+    // them (PANEL_NAVIGATION_ERROR). Their `nacre tab` names their view, as before, and the dashboard hears nothing.
+    for (index, page) in [
+        ("4", "focus"),
+        ("9", "ai-usage"),
+        ("10", "screenshots"),
+        ("11", "brain"),
+    ] {
+        let call = crate::commands::from_strings("nacre".into(), "tab".into(), &[index.into()])?;
+        let call = crate::commands::map_views(call)
+            .ok()
+            .ok_or("route refused")?;
+        // Bead serves `bead.panel open` itself; only a kept `nacre tab` reaches this runtime.
+        let heard = if call.target == "nacre" {
+            tab(&mut runtime, index)?
+        } else {
+            Vec::new()
+        };
+        assert!(
+            !heard
+                .iter()
+                .any(|event| matches!(event, UiEvent::CompanionView { .. })),
+            "tab {index}: {heard:?}"
+        );
+        assert_eq!(
+            (call.target.as_str(), call.method.as_str()),
+            ("bead.panel", "open")
+        );
+        assert_eq!(call.args, [serde_json::json!(format!("dashboard-{page}"))]);
+    }
+    Ok(())
+}
+
 #[test]
 fn legacy_state_distinguishes_named_views_on_one_host() -> Result<()> {
     use bead::wayland::{CommandContext, Remote, SceneSource, UiEvent};

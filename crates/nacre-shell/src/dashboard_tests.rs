@@ -440,6 +440,115 @@ fn tab_navigation_keeps_runtime_open_and_releases_previous_page_sources() -> Res
     Ok(())
 }
 
+/// DASHPERF: the host action `nacre tab N` sends an open dashboard switches its page in this runtime, as a click on
+/// the strip does: one page projection per switch and no view open (Bead builds a new runtime for each). Stores outlive
+/// the page: System, its lease still without data, must not draw Today's gauge list (no readings), nor Today System's.
+/// A page the strip does not show switches in place too; its strip adds it.
+#[test]
+fn a_host_tab_action_switches_the_open_page_in_place() -> Result<()> {
+    use bead::wayland::{SceneSource, UiEvent};
+    use std::sync::Mutex;
+    let harness = Harness::load(
+        &root(),
+        Path::new("dashboard/today/main.luau"),
+        &root().join("palette.json"),
+        BTreeMap::new(),
+        Config {
+            width: 1048,
+            height: 714,
+            scale: 1.5,
+        },
+    )?;
+    let built = Arc::new(Mutex::new(Vec::<Page>::new()));
+    let system = Arc::new(Mutex::new(None::<Arc<FakeSource>>));
+    let lease = |data: Json| {
+        FakeSource::new(data)
+            .map(Arc::new)
+            .map_err(|e| e.to_string())
+    };
+    let factory: crate::dashboard::Factory = {
+        let (built, system) = (built.clone(), system.clone());
+        // A switch leases anew: System's topic, and the one Today's gauges read, have no data yet.
+        Arc::new(move |page| {
+            built.lock().unwrap().push(page);
+            Ok(match page {
+                Page::System => {
+                    let source = lease(json!({}))?;
+                    *system.lock().unwrap() = Some(source.clone());
+                    Dashboard::new(page, source, None, true)
+                }
+                Page::Today => Dashboard::new(page, lease(fixture("today"))?, None, true)
+                    .with_overview(Some(lease(json!({}))? as Arc<dyn Source>), None, None),
+                _ => Dashboard::new(page, lease(fixture(page.name()))?, None, true),
+            })
+        })
+    };
+    // Today's system reading makes its gauge list: ids and labels only.
+    let today = view(Page::Today, fixture("today"), None).with_overview(
+        Some(lease(fixture("system"))? as Arc<dyn Source>),
+        None,
+        None,
+    );
+    let mut runtime =
+        crate::reload::Runtime::new(harness.session).with_dashboard_factory(today, factory)?;
+    let emitted = Arc::new(Mutex::new(Vec::<UiEvent>::new()));
+    let events = emitted.clone();
+    runtime.services(Box::new(move |event| events.lock().unwrap().push(event)));
+    if let Some(scene) = runtime.stage(UiEvent::Model(BTreeMap::new()))? {
+        drop(scene);
+        runtime.commit();
+    }
+    let select = |page: Page| UiEvent::Action {
+        name: "dashboard.select".into(),
+        argument: Value::Text(page.name().into()),
+    };
+    for page in [Page::Media, Page::System, Page::Today] {
+        if page == Page::Today {
+            // System's reading lands before the way back: its full gauge list.
+            let source = system.lock().unwrap().clone().ok_or("System lease")?;
+            source.publish(fixture("system"))?;
+            if let Some(scene) = runtime.stage(UiEvent::Model(BTreeMap::new()))? {
+                drop(scene);
+                runtime.commit();
+            }
+        }
+        let scene = runtime.stage(select(page))?;
+        assert!(scene.is_some(), "{page:?} is drawn in place");
+        runtime.commit();
+        assert_eq!(
+            runtime.session.stores.get("dashboard.page"),
+            Some(&Value::Text(page.name().into()))
+        );
+    }
+    assert_eq!(
+        *built.lock().unwrap(),
+        [Page::Media, Page::System, Page::Today]
+    );
+    let heard = |emitted: &[UiEvent]| -> (usize, Vec<String>) {
+        let navigated = emitted
+            .iter()
+            .filter(|e| matches!(e, UiEvent::PanelNavigated(_)))
+            .count();
+        let opened = emitted.iter().filter_map(|e| match e {
+            UiEvent::CompanionSelect { view, .. } => Some(view.clone()),
+            _ => None,
+        });
+        (navigated, opened.collect())
+    };
+    assert_eq!(heard(emitted.lock().unwrap().as_slice()), (3, vec![]));
+    // Notifications is no tab of the fixed strip (`nacre tab 5` opened it as its own view before).
+    emitted.lock().unwrap().clear();
+    runtime.stage(select(Page::Notifications))?;
+    runtime.commit();
+    assert_eq!(
+        runtime.session.stores.get("dashboard.page"),
+        Some(&Value::Text("notifications".into()))
+    );
+    assert_eq!(heard(emitted.lock().unwrap().as_slice()), (1, vec![]));
+    assert_eq!(built.lock().unwrap().len(), 4);
+    Ok(())
+}
+
 #[test]
 fn closed_dashboard_holds_no_lease_and_reopens_on_the_values_it_showed() -> Result<()> {
     use bead::wayland::{SceneSource, UiEvent};
@@ -696,13 +805,11 @@ fn dashboard_navigation_routes_every_core_tab() -> Result<()> {
         let legacy =
             crate::commands::from_strings("nacre".into(), "tab".into(), &[index.to_string()])?;
         let mapped = crate::commands::map_views(legacy).expect("valid core dashboard tab route");
-        assert_eq!(mapped.target, "bead.panel");
-        assert_eq!(mapped.method, "open");
-        assert_eq!(mapped.args, vec![json!(route.clone())]);
         assert_eq!(
-            Page::from_view(mapped.args[0].as_str().unwrap()),
-            Some(page)
+            (mapped.target.as_str(), mapped.method.as_str()),
+            ("nacre", "tab")
         );
+        assert_eq!(crate::commands::tab_page(&mapped), Some(page));
 
         let model = Dashboard::new(page, Arc::new(ReadOnly::unavailable()?), None, false).project();
         let harness = Harness::load(
@@ -1594,10 +1701,7 @@ fn dashboard_extras_map_nacre_indices_and_refuse_unpublished_pages() -> Result<(
         let call =
             crate::commands::from_strings("nacre".into(), "tab".into(), &[index.to_string()])?;
         let mapped = crate::commands::map_views(call).expect("published extra routes");
-        assert_eq!(
-            mapped.args,
-            vec![json!(format!("dashboard-{}", page.name()))]
-        );
+        assert_eq!(crate::commands::tab_page(&mapped), Some(page));
     }
     // Only the twelve registry slots exist; the B0027 pages are covered separately.
     for index in [12, 13] {

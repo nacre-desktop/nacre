@@ -63,6 +63,17 @@ impl Page {
         Self::Screenshots,
         Self::Brain,
     ];
+    /// The pages with a view of their own (main.rs registers one each); the rest show only inside a dashboard.
+    pub const VIEWS: [Self; 8] = [
+        Self::Today,
+        Self::Weather,
+        Self::Media,
+        Self::System,
+        Self::Notifications,
+        Self::Devices,
+        Self::Network,
+        Self::Clipboard,
+    ];
     fn every() -> impl Iterator<Item = Self> {
         Self::ALL
             .into_iter()

@@ -436,18 +436,19 @@ fn views(mut call: Call) -> Result<Call, Reply> {
         call.args = vec![Value::String("control".into())];
         return Ok(call);
     }
+    // The bar runtime switches an open dashboard's page in place, as its tab strip does; opening another view would
+    // build a new runtime for every switch. A page without a view of its own names its view, as before: Bead could
+    // not follow the dashboard onto it.
     if call.target == "nacre" && call.method == "tab" {
         validate(&call)?;
-        let page = call.args[0]
-            .as_u64()
-            .and_then(|index| usize::try_from(index).ok())
-            .and_then(crate::dashboard::Page::from_tab)
-            .ok_or_else(|| {
-                Reply::error(call.id, "unavailable", "dashboard tab is not implemented")
-            })?;
-        call.target = "bead.panel".into();
-        call.method = "open".into();
-        call.args = vec![Value::String(format!("dashboard-{}", page.name()))];
+        let page = tab_page(&call).ok_or_else(|| {
+            Reply::error(call.id, "unavailable", "dashboard tab is not implemented")
+        })?;
+        if !crate::dashboard::Page::VIEWS.contains(&page) {
+            call.target = "bead.panel".into();
+            call.method = "open".into();
+            call.args = vec![Value::String(format!("dashboard-{}", page.name()))];
+        }
         return Ok(call);
     }
     // Old raw binds (`bead.panel open|toggle network`, ...) name the status dropdowns that left the catalog: they
@@ -647,6 +648,11 @@ fn detach(
             None => ("detach", None),
         },
     }
+}
+/// The page a validated `nacre tab N` names.
+pub(crate) fn tab_page(call: &Call) -> Option<crate::dashboard::Page> {
+    let index = usize::try_from(call.args.first()?.as_u64()?).ok()?;
+    crate::dashboard::Page::from_tab(index)
 }
 /// The view a launcher entry (`panel window <app>`) opens: the dashboard on the page its group showed last, never on
 /// Customize (reached from a page).
@@ -878,16 +884,12 @@ mod tests {
         for (index, page) in crate::dashboard::Page::ALL.into_iter().enumerate() {
             let call = from_strings("nacre".into(), "tab".into(), &[index.to_string()]).unwrap();
             let mapped = map_views(call).unwrap();
-            assert_eq!(mapped.target, "bead.panel");
-            assert_eq!(mapped.method, "open");
+            // Kept for the bar runtime, which switches an open dashboard in place.
             assert_eq!(
-                mapped.args,
-                vec![Value::String(format!("dashboard-{}", page.name()))]
+                (mapped.target.as_str(), mapped.method.as_str()),
+                ("nacre", "tab")
             );
-            assert_eq!(
-                crate::dashboard::Page::from_view(mapped.args[0].as_str().unwrap()),
-                Some(page)
-            );
+            assert_eq!(tab_page(&mapped), Some(page));
             assert_eq!(page.tab(), index);
         }
         for index in ["-1", "12", "9223372036854775807"] {

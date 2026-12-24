@@ -5594,6 +5594,11 @@ impl Runtime {
                 bead::core::Value::Bool(false),
             );
         }
+        // Stores outlive the page: Today's gauge list has no readings, which System's needs. Each page fills it.
+        changes.insert(
+            "dashboard.gauges".into(),
+            bead::core::Value::list(Vec::new()),
+        );
         let entry = format!("dashboard/{}/main.luau", page.name()).into();
         let scene = match self.session.navigate(entry, changes) {
             Ok(scene) => scene,
@@ -8305,7 +8310,8 @@ impl SceneSource for Runtime {
             && name == "dashboard.select"
             && let Some(page) = crate::dashboard::Page::from_view(&format!("dashboard-{view}"))
             && self.dashboard.is_some()
-            && (matches!(&event, UiEvent::Click { .. } | UiEvent::Release)
+            // A host action is the bar's `nacre tab N` (or an assistive activation).
+            && (matches!(&event, UiEvent::Click { .. } | UiEvent::Release | UiEvent::Action { .. })
                 || matches!(&event, UiEvent::Command { command, .. } if command == "enter"))
         {
             self.actions.authorize(name)?;
@@ -10081,6 +10087,48 @@ impl SceneSource for Runtime {
                                 wakeup(UiEvent::ShellHidden(Some(false)));
                                 wakeup(UiEvent::CompanionSelect {
                                     view: "dashboard-today".into(),
+                                    output: call.output.clone(),
+                                    toggle: false,
+                                    center: None,
+                                    origin: None,
+                                });
+                            }
+                            bead::services::ipc::Reply::ok(call.id, serde_json::Value::Null)
+                        }
+                        // An open dashboard (docked, or a window, which is focused) switches its page in place, as
+                        // its tab strip does: one runtime. A closed one opens on the page.
+                        ("nacre", "tab")
+                            if self.session.stores.get("bar.popouts")
+                                == Some(&bead::core::Value::Bool(true)) =>
+                        {
+                            self.actions.authorize("view.open")?;
+                            let page = crate::commands::tab_page(call)
+                                .ok_or("dashboard tab is not implemented")?;
+                            let wakeup = self
+                                .wakeup
+                                .as_ref()
+                                .ok_or("dashboard event channel unavailable")?;
+                            let window = self.groups.window("dashboard");
+                            if window {
+                                crate::app::focus_window(crate::popouts::window_app_id(
+                                    "dashboard",
+                                ));
+                            }
+                            let shown = self.groups.open_in("dashboard").or_else(|| {
+                                window.then(|| self.groups.last("dashboard")).flatten()
+                            });
+                            if let Some(view) = shown {
+                                wakeup(UiEvent::CompanionView {
+                                    view,
+                                    event: Box::new(UiEvent::CompanionAction {
+                                        name: "dashboard.select".into(),
+                                        argument: bead::core::Value::Text(page.name().into()),
+                                    }),
+                                });
+                            } else {
+                                wakeup(UiEvent::ShellHidden(Some(false)));
+                                wakeup(UiEvent::CompanionSelect {
+                                    view: format!("dashboard-{}", page.name()),
                                     output: call.output.clone(),
                                     toggle: false,
                                     center: None,
