@@ -32,7 +32,7 @@ return function(ui,kit)
     end
     -- Label and description on the left, the segment on the right (a `kit.ChoiceRow` shape).
     function M.Row(p)
-        return kit.FormRow{id=p.id,label=p.label,description=p.description,enabled=p.enabled,
+        return kit.FormRow{id=p.id,width=p.width,label=p.label,description=p.description,enabled=p.enabled,
             M.Segment{id="options",options=p.options,enabled=p.enabled,aria_label=p.label,on_change=p.on_change}}
     end
     return M
