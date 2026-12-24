@@ -633,6 +633,8 @@ struct State {
     page: String,
     origin: String,
     found: String,
+    /// The found row is still to be scrolled into view (B0568), once, by the projection that lays it out.
+    reveal_found: bool,
     editing: String,
     /// A value for a setting that needs an explicit apply.
     staged: Option<(String, Json)>,
@@ -2057,7 +2059,8 @@ impl Settings {
         // search result opened here does; the projected `settings.page` is the bare page again.
         // The one place a row is opened from outside: Bead's `bead.reveal` (B0568) can scroll to it from here.
         if let Some((_, row)) = text("settings.page").split_once('#') {
-            self.state.borrow_mut().found = row.into();
+            let mut state = self.state.borrow_mut();
+            (state.found, state.reveal_found) = (row.into(), true);
         }
         let page = self.page_for(&text("settings.page"));
         let mut wanted = if searching {
@@ -2155,7 +2158,8 @@ impl Settings {
                 )
             })
         };
-        BTreeMap::from([
+        let reveal = self.reveal(&items);
+        let mut out = BTreeMap::from([
             ("settings.page".into(), Value::Text(page)),
             ("settings.nav".into(), Value::list(nav)),
             ("settings.items".into(), Value::list(items.clone())),
@@ -2172,7 +2176,37 @@ impl Settings {
             ),
             ("settings.searching".into(), Value::Bool(searching)),
             ("settings.empty".into(), Value::Bool(items.is_empty())),
-        ])
+        ]);
+        out.extend(reveal.map(|id| ("bead.reveal".into(), Value::Text(id))));
+        out
+    }
+
+    /// The node of the opened search result's row, once (B0568 scrolls it into view and clears the store): the
+    /// items Repeat's child keyed by its card (B0561's `k` and the id's bytes in hex), then the row's slot in the card
+    /// (`settings/main.luau`: `rows`, `section`, `r<n>`).
+    fn reveal(&self, items: &[Json]) -> Option<String> {
+        let mut state = self.state.borrow_mut();
+        if !state.reveal_found {
+            return None;
+        }
+        let found = state.found.as_str();
+        let id = items.iter().find_map(|card| {
+            let n = card["rows"]
+                .as_array()?
+                .iter()
+                .position(|row| row["id"] == found)?;
+            let key: String = card["id"]
+                .as_str()?
+                .bytes()
+                .map(|b| format!("{b:02x}"))
+                .collect();
+            Some(format!(
+                "settings.body.content.items-scroll.items.rows.k{key}.section.r{}",
+                n + 1
+            ))
+        })?;
+        state.reveal_found = false;
+        Some(id)
     }
 
     /// Where Back goes from `page`: the page that opened it, else its parent. `None` on a top-level page.
@@ -2262,6 +2296,7 @@ impl Settings {
                         String::new()
                     };
                     state.found = payload.split_once('#').map_or("", |(_, row)| row).into();
+                    state.reveal_found = !state.found.is_empty();
                     state.editing.clear();
                     state.dropped.clear();
                     state.then = None;

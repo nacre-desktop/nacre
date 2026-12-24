@@ -3062,6 +3062,79 @@ fn select_titles_keep_their_room_at_every_width() {
     assert!(seen >= 6 && short.is_empty(), "{seen} titles: {short:#?}");
 }
 
+/// B0568 at 960 px: an opened search result far down its page is inside the content viewport once the reveal
+/// has eased (the node Settings names is the row's own).
+#[test]
+fn an_opened_search_result_far_down_its_page_scrolls_into_view() {
+    use super::settings_tests::harness;
+    let mut near = Vec::new();
+    for page in ["notifications", "power", "privacy", "appearance"] {
+        let plain = golden_model("", page, "", false);
+        let Some(row) = nested_items(&plain).iter().rev().find_map(|card| {
+            card["rows"].as_array()?.last()?["id"]
+                .as_str()
+                .map(String::from)
+        }) else {
+            continue;
+        };
+        let mut model = golden_model("", &format!("{page}#{row}"), "", false);
+        let Some(Value::Text(id)) = model.remove("bead.reveal") else {
+            panic!("{page}#{row} is not revealed")
+        };
+        let mut h = harness(model, 960, 640, 1.);
+        let place = |h: &bead_test::Harness| {
+            let nodes = h.session.view_nodes();
+            let port = nodes
+                .iter()
+                .find(|n| n.scroll_store.as_deref() == Some("settings.scroll"))
+                .map(|n| bead::ui::rect(&n.draw))
+                .expect("the content viewport");
+            // Bead reveals any laid-out node (a layer), not only an interactive one.
+            let row = h.scene().layers.iter().find(|l| l.id == id.as_str());
+            let near: Vec<_> = h
+                .scene()
+                .layers
+                .iter()
+                .map(|l| format!("{:?}", l.id))
+                .filter(|l| l.contains(".rows.k"))
+                .take(12)
+                .collect();
+            (
+                port,
+                row.unwrap_or_else(|| panic!("no layer {id}: {near:#?}"))
+                    .bounds,
+            )
+        };
+        let (port, before) = place(&h);
+        if before.y < port.y + port.h {
+            near.push(page);
+            continue;
+        }
+        h.update(BTreeMap::from([(
+            "bead.reveal".into(),
+            Value::Text(id.clone()),
+        )]))
+        .unwrap();
+        std::thread::sleep(Duration::from_millis(250));
+        h.update(BTreeMap::new()).unwrap();
+        let (port, after) = place(&h);
+        assert!(
+            after.y >= port.y - 1. && after.y + after.h <= port.y + port.h + 1.,
+            "{page}#{row}: {id} at y {} h {} in the viewport y {} h {}",
+            after.y,
+            after.h,
+            port.y,
+            port.h
+        );
+        assert_eq!(
+            h.session.stores.get("bead.reveal"),
+            Some(&Value::Text(String::new()))
+        );
+        return;
+    }
+    panic!("no page's last row is below the fold: {near:?}");
+}
+
 /// Measured lines without `max_lines` (Settings help) take at least one glyph a line, so a box no glyph fits
 /// still ends: the text is drawn whole, a glyph a line, instead of looping until the markup budget stops it.
 #[test]

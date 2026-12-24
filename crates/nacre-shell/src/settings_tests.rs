@@ -395,6 +395,34 @@ fn a_page_switch_opens_the_new_page_at_its_top() {
     assert!((spec.model)(&[]).is_empty());
 }
 
+/// B0568: an opened search result or `page#row` link scrolls its row into view once. The projection that lays
+/// out the page writes the row's node to `bead.reveal` and the next one does not; a plain page switch never does.
+#[test]
+fn an_opened_search_result_reveals_its_row_once() {
+    let (settings, _) = fixture(json!({}));
+    let reveal = |page: &str| {
+        settings
+            .project(&stores(page, ""))
+            .get("bead.reveal")
+            .cloned()
+    };
+    settings.act("page:notifications", "", wake());
+    assert_eq!(reveal("notifications"), None);
+    settings.act("page:notifications#notifications.delivery.dnd", "", wake());
+    let Some(Value::Text(id)) = reveal("notifications") else {
+        panic!("the opened result is not revealed")
+    };
+    assert!(
+        id.starts_with("settings.body.content.items-scroll.items.rows.k")
+            && id.contains(".section.r"),
+        "{id}"
+    );
+    assert_eq!(reveal("notifications"), None);
+    // A deep link names the row in the page; the bare page projected next reveals nothing again.
+    assert!(reveal("power#power.profiles.enabled").is_some());
+    assert_eq!(reveal("power"), None);
+}
+
 /// A12: Tab goes search, page, sidebar, whatever the view order; Shift+Tab goes back.
 #[test]
 fn tab_goes_from_search_to_the_page_and_then_to_the_sidebar() {
