@@ -2787,16 +2787,34 @@ fn drawn_texts(h: &mut bead_test::Harness) -> Vec<(String, bead::render::Rect, S
         .collect()
 }
 
-/// Help lines wrap to their full length at every window width (the minimum, the preferred minimum and the
-/// owner's 941 px): each is drawn whole, in boxes that each hold their line, so the renderer never wraps one
-/// into a row nobody reserved and drops the rest. Their rows grow to hold them: no line lies over other text.
+/// Why a drawn help piece loses lines: the painter wraps it at its box and drops what falls below, so the box must
+/// be tall enough for every line it takes (a single line fits any box). Layout rounds a box to whole pixels, which
+/// takes up to a pixel off `n` lines' `n * 1.4 * size`; the leading under the last line still holds its glyphs.
+fn short_box(
+    h: &bead_test::Harness,
+    (text, rect, family, size): &(String, bead::render::Rect, String, f32),
+) -> Option<String> {
+    let lines = bead::render::text_lines(h.scene(), text, family, *size, rect.w.ceil()).unwrap();
+    (lines > 1 && lines as f32 * size * 1.4 > rect.h + 1.).then(|| {
+        format!(
+            "{text:?} takes {lines} lines in a {} x {} px box",
+            rect.w, rect.h
+        )
+    })
+}
+
+/// Help lines wrap to their full length at every window width (the minimum, the preferred minimum, the owner's
+/// 941 px and the goldens' 960): each is drawn whole, in boxes tall enough for the lines the painter wraps it into,
+/// so none is dropped below its box. Their rows grow to hold them: no line lies over other text. Kit rows count
+/// their lines with the renderer's wrap (B0591d), so they also hold a text whose word ends exactly at the room, and
+/// a word wider than the room.
 #[test]
 fn help_lines_wrap_to_their_full_length_at_every_width() {
     use super::settings_tests::harness;
     let Value::List(nav) = &golden_model("", "power", "", false)["settings.nav"] else {
         panic!()
     };
-    let mut cut = Vec::new();
+    let (mut cut, mut all) = (Vec::new(), Vec::new());
     for page in nav.iter().filter(|page| page["kind"] == "page") {
         let page = page["id"].as_str().unwrap();
         let model = golden_model("", page, "", false);
@@ -2805,11 +2823,11 @@ fn help_lines_wrap_to_their_full_length_at_every_width() {
         if let Value::Text(text) = &model["settings.description"] {
             lines.extend((!text.is_empty()).then(|| text.clone()));
         }
-        for width in [544, 720, 941] {
+        for width in [544, 720, 941, 960] {
             let mut h = harness(model.clone(), width, 3000, 1.);
             let texts = drawn_texts(&mut h);
             for line in &lines {
-                // Lines break at a space (dropped) or, in a word longer than the line, between letters.
+                // One Text the painter wraps (a kit row), or measured lines broken at a space (dropped) or between letters.
                 let Some(drawn) = (0..texts.len()).find_map(|start| {
                     let mut rest = line.as_str();
                     for (end, (text, ..)) in texts.iter().enumerate().skip(start) {
@@ -2824,15 +2842,12 @@ fn help_lines_wrap_to_their_full_length_at_every_width() {
                     cut.push(format!("{page} at {width} px: {line:?} is not drawn whole"));
                     continue;
                 };
-                for (text, rect, family, size) in &texts[drawn.clone()] {
-                    let need = bead::render::text_width(h.scene(), text, family, *size).unwrap();
-                    if need > rect.w + 0.5 {
-                        cut.push(format!(
-                            "{page} at {width} px: {text:?} needs {need} px in a {} px box",
-                            rect.w
-                        ));
-                    }
+                for piece in &texts[drawn.clone()] {
+                    cut.extend(
+                        short_box(&h, piece).map(|why| format!("{page} at {width} px: {why}")),
+                    );
                     // A row that kept its height would let its lines run into the row under it.
+                    let rect = piece.1;
                     let over = |other: &bead::render::Rect| {
                         rect.x < other.x + other.w - 0.5
                             && other.x < rect.x + rect.w - 0.5
@@ -2842,14 +2857,99 @@ fn help_lines_wrap_to_their_full_length_at_every_width() {
                     for (index, (other, other_rect, ..)) in texts.iter().enumerate() {
                         if !drawn.contains(&index) && !other.is_empty() && over(other_rect) {
                             cut.push(format!(
-                                "{page} at {width} px: {text:?} lies over {other:?}"
+                                "{page} at {width} px: {:?} lies over {other:?}",
+                                piece.0
                             ));
                         }
                     }
                 }
             }
         }
+        all.extend(lines);
     }
+    // Kit rows at rooms that end exactly where a word does: the Chromium target's description (a 264 px word, wider
+    // than rooms under it) and the longest other help line.
+    let mut h = harness(golden_model("", "power", "", false), 960, 640, 1.);
+    // A row description's family and caption size.
+    let (_, _, family, size) = drawn_texts(&mut h)
+        .into_iter()
+        .find(|(text, _, _, size)| all.contains(text) && *size < 14.)
+        .unwrap();
+    let chromium = all
+        .iter()
+        .find(|line| line.contains("--load-extension="))
+        .unwrap()
+        .clone();
+    let longest = all
+        .iter()
+        .filter(|line| **line != chromium)
+        .max_by_key(|line| line.len())
+        .unwrap()
+        .clone();
+    let dir = std::env::temp_dir().join(format!("nacre-kit-wrap-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("behavior.luau"),
+        "return {stores={},actions={pick=function(_) end},computed={}}\n",
+    )
+    .unwrap();
+    let mut cases = 0;
+    for line in [&chromium, &longest] {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        for end in 1..words.len() {
+            let room = bead::render::text_width(h.scene(), &words[..end].join(" "), &family, size)
+                .unwrap()
+                .ceil();
+            if !(150. ..=480.).contains(&room) {
+                continue;
+            }
+            cases += 1;
+            std::fs::write(
+                dir.join("main.luau"),
+                r#"local ui=require("bead.ui")
+local kit=require("bead.kit")
+local text,room=[==[TEXT]==],ROOM
+return ui.Column{id="root",width="100%",gap=4,
+    kit.HelpText{id="help",text=text,width=room},
+    kit.ChipsRow{id="chips",label="Chips",description=text,width=room+16,items={{id="a",label="A"}},on_change="pick"},
+    -- The description beside a 46 px control, in a column exactly `room` wide.
+    kit.FormRow{id="row",label="Row",description=text,width=room+16+46+12,ui.Box{id="box",width=46,height=24}},
+    -- 116 px of room beside the box: the description goes under it, at the row's inner width.
+    kit.FormRow{id="under",label="Under",description=text,width=room+16,ui.Box{id="box",width=room-140,height=24}}}
+"#
+                .replace("ROOM", &room.to_string())
+                .replace("TEXT", line),
+            )
+            .unwrap();
+            let mut kit = bead_test::Harness::load(
+                &dir,
+                Path::new("main.luau"),
+                &root().join("palette.json"),
+                BTreeMap::new(),
+                bead_test::Config {
+                    width: 600,
+                    height: 3000,
+                    scale: 1.,
+                },
+            )
+            .unwrap();
+            let drawn: Vec<_> = drawn_texts(&mut kit)
+                .into_iter()
+                .filter(|(text, ..)| text == line)
+                .collect();
+            if drawn.len() != 4 {
+                cut.push(format!(
+                    "kit rows at {room} px: {} of 4 descriptions drawn",
+                    drawn.len()
+                ));
+            }
+            cut.extend(drawn.iter().filter_map(|piece| {
+                short_box(&kit, piece).map(|why| format!("kit row at {room} px: {why}"))
+            }));
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(cases >= 8, "{cases} rooms");
     assert!(cut.is_empty(), "{}", cut.join("\n"));
 }
 
