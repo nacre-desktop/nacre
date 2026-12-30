@@ -307,9 +307,9 @@ local function graph()
     local state=get("brain.graph_state")
     local scope=get("brain.graph_scope")
     local nodes,edges={},{}
-    -- Moved, not looped over: a large Brain has thousands of notes and links.
+    -- Moved, not looped over: a large Brain has thousands of notes. Its links come packed (`GraphView::build`).
     for _,c in ipairs(get("brain.graph_nodes")) do table.move(c.rows,1,#c.rows,#nodes+1,nodes) end
-    for _,c in ipairs(get("brain.graph_edges")) do table.move(c.rows,1,#c.rows,#edges+1,edges) end
+    for i,c in ipairs(get("brain.graph_edges")) do edges[i]=c.rows end
     -- "All worlds" is the way back from a drilled-in world or area; the name says where we are.
     local head={id="head",height=34,shrink=0,gap=sp.md,align="center",btn("all",ui.tr("bead.brain.all-worlds"),scope=="",120,act("scope:"))}
     local solid=get("brain.graph_3d")
