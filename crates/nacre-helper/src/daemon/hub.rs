@@ -109,7 +109,7 @@ pub struct Hub {
     pub network: Option<super::network::Requests>,
     pub bluetooth: Option<Rc<super::bluetooth::Service>>,
     pub notifications: Option<super::notifications::Requests>,
-    pub calendar: Option<Rc<Notify>>,
+    pub calendar: Option<(Rc<Notify>, crate::paths::Paths)>,
     pub updates_wake: Option<std::sync::Arc<Notify>>,
     pub player: Option<super::dashboard_player::Requests>,
     pub session: Option<super::session_policy::Requests>,

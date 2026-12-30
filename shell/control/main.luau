@@ -68,19 +68,9 @@ local function stack(id,items,spacing)
     kids.height=total
     return ui.Column(kids),total
 end
--- Width of `text` at `size` px from per-class advances (the layout cannot measure text): capitals and digits .7 em,
--- narrow letters .3, m and w .85, the rest .55, plus 2 px.
+-- Width of `text` at `size` px in whole pixels, one spare: a box cut to the exact advance can wrap its last glyph.
 local function textw(text,size)
-    local em=0
-    for _,cp in utf8.codes(text) do
-        local c=utf8.char(cp)
-        if c=="%" then em=em+.9
-        elseif string.find(c,"[A-Z0-9]") then em=em+.7
-        elseif string.find(c,"[iljtfr%s%.:,]") then em=em+.3
-        elseif c=="m" or c=="w" then em=em+.85
-        else em=em+.55 end
-    end
-    return math.ceil(em*size)+2
+    return math.ceil(ui.text_width(text,ui.default_font_family,size,500))+1
 end
 -- A QML `NacreControlButton`: a 32 px circle, glyph at 17 pt, no fill until hovered; `selected` fills it. It takes no
 -- focus ring (QML shows none for a page opened without the keyboard).
@@ -102,11 +92,12 @@ local function header(title,back,tools,arrow)
     if back and (arrow or not wide) then row[#row+1]=tool("back","arrow_back",ui.tr("bead.panel.control-back"),back)
     elseif back then
         -- The "‹ Control centre" pill: returns to the overview (or, on the catalog, to the editor). It is as tall as the
-        -- title line, so both centre on the row; the chevron's own side bearing is most of its left inset.
+        -- title line, so both centre on the row; the chevron's own side bearing is most of its left inset, and the
+        -- right inset matches the two together.
         local label=ui.tr("bead.panel.control-overview")
         local icon=T.icons.medium*4/3
-        local text_w=textw(label,CAPTION)+T.spacing.xs
-        local chip_w=T.spacing.xs+icon+2+text_w+T.spacing.sm
+        local text_w=textw(label,CAPTION)
+        local chip_w=T.spacing.xs+icon+2+text_w+T.spacing.md
         row.gap=T.spacing.md
         row[#row+1]=kit.Button{id="back",width=chip_w,height=HEAD,padding=0,radius=T.radii.full,shrink=0,fill=ui.alpha("onSurface",.07),hover_fill=ui.alpha("onSurface",.12),
             focus_ring=false,aria_label=ui.tr("bead.panel.control-back"),on_activate=back,
@@ -184,8 +175,7 @@ local function chip(id,label,icon,action,on,count,h)
     local armed=action~=nil
     local ink,icon_ink=on and "onPrimaryVivid" or "onSurface",on and "onPrimaryVivid" or "onSurfaceVariant"
     local icon_px=T.icons.medium*4/3
-    -- 500-weight labels run a little wider than the estimate ("Wallpaper")
-    local text_w=textw(label,CAPTION)+T.spacing.xs
+    local text_w=textw(label,CAPTION)
     local w=T.spacing.compact+icon_px+T.spacing.xs+text_w+T.spacing.lg
     local badge
     if count and count>0 then
@@ -575,31 +565,89 @@ local function session_page()
     if message~="" then table.insert(items,{ui.Text{id="message",text=message,width=INNER,height=CAPTION*3,font_size=CAPTION,color="error"},CAPTION*3}) end
     return stack("detail",items,T.spacing.sm)
 end
--- The bar clock's page: the month (the Today card's grid at this width, `calendar_month` buttons) over the agenda, the
--- rows the dashboard's Today page lists. The agenda list scrolls on its own when it outgrows the room.
+-- A typed time as "HH:MM": 9:30, 9.30, 930, 9 and 9:30 pm all count. Empty is the whole day; nil is no time.
+local function clock_time(text)
+    text=string.lower(string.gsub(text,"%s",""))
+    if text=="" then return "" end
+    local digits,half=string.match(text,"^([%d:%.]+)([ap]?m?)$")
+    if not digits or half=="a" or half=="p" or half=="m" then return nil end
+    local h,m=string.match(digits,"^(%d%d?)[:%.](%d%d)$")
+    if not h then h,m=string.match(digits,"^(%d%d?)(%d%d)$") end
+    if not h then h,m=string.match(digits,"^(%d%d?)$"),"0" end
+    h,m=tonumber(h),tonumber(m)
+    if not h or m>59 then return nil end
+    if half~="" then
+        if h<1 or h>12 then return nil end
+        h=h%12+(half=="pm" and 12 or 0)
+    end
+    return h<=23 and string.format("%02d:%02d",h,m) or nil
+end
+-- The bar clock's page: the month (the Today card's grid at this width, its days buttons here) over the agenda, the
+-- rows the dashboard's Today page lists. A chosen day shows its own events and the fields to add one; an event added
+-- here opens in the same fields. The agenda list scrolls on its own when it outgrows the room.
 local function calendar_page()
     local month_h=92+6*40
-    local row_h,gap=ROW,T.spacing.xs
+    local row_h,gap,FIELD=ROW,T.spacing.xs,HEAD+T.spacing.sm
+    local day,id,writable=get("cc.event_day"),get("cc.event_id"),get("cc.agenda_writable")
+    local today=get("calendar.today")
     local items={header(ui.tr("bead.panel.control-calendar"),ui.action("page","home")),
-        {require("../dashboard/today/summary-calendar")(INNER,month_h),month_h},
-        {ui.Text{id="agenda-heading",text=ui.tr("bead.dashboard.calendar-heading"),width=INNER,height=24,font_size=BODY,font_weight=500,color="onSurface"},24}}
+        {require("../dashboard/today/summary-calendar")(INNER,month_h,"calendar_pick"),month_h}}
+    local heading=ui.Text{id="agenda-heading",text=day~="" and ui.bind("cc.event_day_name") or ui.tr("bead.dashboard.calendar-heading"),
+        height=24,grow=1,shrink=1,font_size=BODY,font_weight=500,color="onSurface"}
+    if day=="" and writable and today~="" then
+        local label=ui.tr("bead.panel.calendar-add")
+        local add,add_w=chip("event-new",label,"add",ui.action("calendar_pick",today),false,nil,HEAD)
+        table.insert(items,{ui.Row{id="agenda-head",width=INNER,height=HEAD,align="center",gap=T.spacing.sm,heading,add},HEAD})
+    else
+        table.insert(items,{ui.Row{id="agenda-head",width=INNER,height=24,align="center",heading},24})
+    end
+    if day~="" and writable then
+        local title=string.match(get("cc.event_title"),"^%s*(.-)%s*$")
+        local time=clock_time(get("cc.event_time"))
+        local ready=title~="" and time~=nil
+        local save=ready and ui.action("cc.do","save:calendar:"..day.."|"..time.."|"..id.."|"..title) or nil
+        local time_w=T.spacing.huge*3
+        table.insert(items,{ui.Row{id="event-fields",width=INNER,height=FIELD,gap=T.spacing.sm,align="center",
+            kit.TextInput{id="event-title",text=ui.bind("cc.event_title"),placeholder=ui.tr("bead.panel.calendar-event-title"),aria_label=ui.tr("bead.panel.calendar-event-title"),
+                width=INNER-time_w-T.spacing.sm,height=FIELD,fill="surfaceContainer",radius=T.radii.full,padding_left=T.spacing.lg,autofocus=true,on_activate=save},
+            kit.TextInput{id="event-time",text=ui.bind("cc.event_time"),placeholder=ui.tr("bead.panel.calendar-event-time"),aria_label=ui.tr("bead.panel.calendar-event-time"),
+                width=time_w,height=FIELD,fill="surfaceContainer",radius=T.radii.full,padding_left=T.spacing.lg,on_activate=save}},FIELD})
+        local hint=time==nil and ui.tr("bead.panel.calendar-event-time-invalid") or ui.tr("bead.panel.calendar-event-hint")
+        local actions={id="event-actions",width=INNER,height=HEAD,gap=T.spacing.sm,align="center",
+            ui.Text{id="event-hint",text=hint,height=18,grow=1,shrink=1,font_size=CAPTION,color=time==nil and "error" or "onSurfaceVariant"}}
+        if id~="" then actions[#actions+1]=chip("event-delete",ui.tr("bead.panel.calendar-event-delete"),"delete",ui.action("cc.do","delete:calendar:"..id),false,nil,HEAD) end
+        actions[#actions+1]=chip("event-save",ui.tr(id~="" and "bead.panel.calendar-event-save" or "bead.panel.calendar-event-add"),id~="" and "check" or "add",save,ready,nil,HEAD)
+        table.insert(items,{ui.Row(actions),HEAD})
+    end
+    if get("cc.message")~="" then table.insert(items,message()) end
+    local model=ui.bind("cc.agenda_shown")
+    local count=ui.model_count(model)
     local note=get("cc.agenda_note")
+    if note=="" and count==0 and day~="" then note=ui.tr("bead.panel.calendar-day-empty") end
     if note~="" then
         local line=kit.Paragraph{id="agenda-note",text=note,width=INNER,font_size=CAPTION,color="onSurfaceVariant"}
         table.insert(items,{line,line.props.height})
     end
-    local model=ui.bind("cc.agenda")
-    local count=ui.model_count(model)
     if count>0 then
         local used=TOP+PAD+HEAD_ROW+#items*GAP
         for _,item in ipairs(items) do used=used+item[2] end
         local list_h=math.min(count*(row_h+gap)-gap,math.max(row_h,DOCK_H-used))
         table.insert(items,{require("bead.widgets.kit.virtual-list"){id="agenda",model=model,key="id",scroll=ui.bind("cc.agenda_scroll"),
             width=INNER,height=list_h,row_height=row_h,gap=gap,render=function(item)
-                return ui.Column{id="event",width=INNER,height=row_h,padding_left=T.spacing.md,gap=0,justify="center",shrink=0,
-                    radius=T.radii.small,fill="surfaceContainer",
-                    ui.Text{id="title",text=item.label,width=INNER-T.spacing.md*2,height=22,font_size=BODY,color="onSurface"},
-                    ui.Text{id="when",text=item.detail.."  "..item.value,width=INNER-T.spacing.md*2,height=18,font_size=CAPTION,color="onSurfaceVariant"}}
+                local own=item.own~=nil and item.own~="" and writable
+                local picked=own and item.own==id
+                local text_w=INNER-T.spacing.md*2-(own and HEAD or 0)
+                local lines=ui.Column{id="lines",width=text_w,height=40,gap=0,shrink=0,
+                    ui.Text{id="title",text=item.label,width=text_w,height=22,font_size=BODY,color="onSurface"},
+                    ui.Text{id="when",text=item.detail.."  "..item.value,width=text_w,height=18,font_size=CAPTION,color="onSurfaceVariant"}}
+                local row={id="event",width=INNER,height=row_h,padding=0,padding_left=T.spacing.md,padding_right=T.spacing.md,align="center",shrink=0,
+                    radius=T.radii.small,fill=picked and "surfaceContainerHighest" or "surfaceContainer",lines}
+                if not own then return ui.Row(row) end
+                row[#row+1]=ui.Row{id="edit",width=HEAD,height=HEAD,align="center",justify="end",glyph("edit-icon","edit","onSurfaceVariant",T.icons.medium*4/3)}
+                row.direction,row.justify,row.hover_fill="row","start","surfaceContainerHigh"
+                row.aria_label=ui.tr("bead.panel.calendar-event-edit",{title=item.label})
+                row.on_activate=ui.action("calendar_edit",item.id)
+                return kit.Button(row)
             end},list_h})
     end
     return stack("detail",items)

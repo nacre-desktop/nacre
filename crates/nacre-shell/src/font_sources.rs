@@ -52,11 +52,12 @@ fn installed_dir(cache_home: Option<OsString>, home: Option<OsString>) -> Option
     Some(base.join("nacre/fonts"))
 }
 
-/// Writes `bytes` as `dir/file` unless a file of the same size is already there.
+/// Writes `bytes` as `dir/file` unless they are already there. The bytes are compared, not the size: a changed
+/// metric leaves a font's size as it was.
 fn provision(dir: &Path, file: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(dir)?;
     let path = dir.join(file);
-    if std::fs::metadata(&path).is_ok_and(|metadata| metadata.len() == bytes.len() as u64) {
+    if std::fs::read(&path).is_ok_and(|held| held == bytes) {
         return Ok(path);
     }
     let temporary = dir.join(format!(".{file}.{}", std::process::id()));
@@ -368,9 +369,12 @@ mod tests {
         for face in [&COMMISSIONER, &COMMISSIONER_DISPLAY] {
             let path = provision(&temp, face.file, face.bytes).unwrap();
             assert_eq!(std::fs::read(&path).unwrap(), face.bytes);
-            std::fs::write(&path, b"stale").unwrap();
-            provision(&temp, face.file, face.bytes).unwrap();
-            assert_eq!(std::fs::read(&path).unwrap(), face.bytes);
+            // A shorter leftover, and an earlier version of the same length.
+            for stale in [b"stale".to_vec(), vec![0; face.bytes.len()]] {
+                std::fs::write(&path, stale).unwrap();
+                provision(&temp, face.file, face.bytes).unwrap();
+                assert_eq!(std::fs::read(&path).unwrap(), face.bytes);
+            }
         }
         std::fs::remove_dir_all(&temp).unwrap();
     }

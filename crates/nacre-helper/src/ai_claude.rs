@@ -1098,6 +1098,32 @@ struct LaunchOptions<'a> {
     usage_binary: &'a Path,
 }
 
+/// Claude's hooks for a Nacre chat: its title, and what it is doing, for the window title (`claude_tmux_options`).
+/// Claude sends `Notification` only while the user is away from the chat, so only then does the desktop notify too.
+fn chat_hooks(title: &Path) -> Value {
+    let run = |command: String| json!({"type":"command","command":command});
+    let state = |state: &str| {
+        run(format!(
+            "[ -z \"$TMUX_PANE\" ] || tmux set-option -p -t \"$TMUX_PANE\" {} {state} 2>/dev/null || :",
+            ai_core::CHAT_STATE
+        ))
+    };
+    let notify = run(
+        "[ -z \"$TMUX_PANE\" ] || notify-send -a 'Nacre AI' 'Claude needs you' \
+         \"$(tmux display-message -p -t \"$TMUX_PANE\" '#{s/^[^0-9A-Za-z]+ +//:pane_title}')\" 2>/dev/null || :"
+            .into(),
+    );
+    json!({
+        "UserPromptSubmit":[{"hooks":[run(shell_quote(&title.to_string_lossy())), state("working")]}],
+        "PreToolUse":[{"matcher":"AskUserQuestion|ExitPlanMode","hooks":[state("waiting")]}],
+        "PermissionRequest":[{"hooks":[state("waiting")]}],
+        "PostToolUse":[{"hooks":[state("working")]}],
+        "PostToolUseFailure":[{"hooks":[state("working")]}],
+        "Notification":[{"matcher":"permission_prompt|elicitation_dialog","hooks":[state("waiting"), notify]}],
+        "Stop":[{"hooks":[state("done")]}],
+    })
+}
+
 fn launch_args(options: LaunchOptions<'_>) -> Vec<String> {
     let LaunchOptions {
         full_access,
@@ -1144,13 +1170,7 @@ fn launch_args(options: LaunchOptions<'_>) -> Vec<String> {
     let mut overlay = serde_json::Map::new();
     overlay.insert("statusLine".into(), Value::Object(status));
     if let Some(hook) = title_hook {
-        overlay.insert(
-            "hooks".into(),
-            json!({"UserPromptSubmit":[{"hooks":[{
-                "type":"command",
-                "command":shell_quote(&hook.to_string_lossy())
-            }]}]}),
-        );
+        overlay.insert("hooks".into(), chat_hooks(hook));
     }
     args.extend(["--settings".into(), Value::Object(overlay).to_string()]);
     if let Some(name) = session_name.filter(|name| !name.trim().is_empty()) {
@@ -1568,7 +1588,7 @@ fn help() -> &'static str {
     HELP
 }
 fn guidance() -> String {
-    "This session was opened with Nacre AI. Read ~/.codex/AGENTS.md for shared personal workflow, and ~/.config/nacre/ai/projects.json for project/build-host locations. Read the selected project and working directory AGENTS.md as well as CLAUDE.md before editing. Follow project instructions and use isolated worktrees. Keep this conversation when the user changes project. Search the private brain with nacre-brain search and automatically save durable findings using nacre-brain note; read ~/.agents/skills/nacre-brain/SKILL.md for details. Codex-specific title tools do not apply to Claude: use Claude native session titles and /rename. Never copy Codex or Claude credentials between accounts. A General chat folder is for conversation; resolve relevant projects later using nacre-ai-context QUERY. Save meaningful findings through nacre-ai-memory with --world and --topic, including personal and research topics. Read ~/.agents/skills/nacre-brain/SKILL.md. Do not store transcripts or turn suggestions into facts.".into()
+    "This session was opened with Nacre AI. If they exist, read ~/.codex/AGENTS.md for shared personal workflow and ~/.config/nacre/ai/projects.json for project/build-host locations. Read the selected project and working directory AGENTS.md as well as CLAUDE.md before editing. Follow project instructions and use isolated worktrees. Keep this conversation when the user changes project. Search the private brain with nacre-brain search and automatically save durable findings using nacre-brain note; the nacre-brain skill has the details. Codex-specific title tools do not apply to Claude: use Claude native session titles and /rename. Never copy Codex or Claude credentials between accounts. A General chat folder is for conversation; resolve relevant projects later using nacre-ai-context QUERY. Save meaningful findings through nacre-ai-memory with --world and --topic, including personal and research topics. Do not store transcripts or turn suggestions into facts.".into()
 }
 
 pub fn run(args: &[String]) -> Result<i32> {
@@ -2227,6 +2247,20 @@ mod tests {
             settings["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"],
             "'/private/bin/nacre-ai-claude-title-hook'"
         );
+        for (event, hook, state) in [
+            ("UserPromptSubmit", 1, "working"),
+            ("PreToolUse", 0, "waiting"),
+            ("PermissionRequest", 0, "waiting"),
+            ("PostToolUse", 0, "working"),
+            ("Notification", 0, "waiting"),
+            ("Stop", 0, "done"),
+        ] {
+            let command = settings["hooks"][event][0]["hooks"][hook]["command"].as_str();
+            assert!(
+                command.is_some_and(|c| c.contains(&format!("@nacre_state {state} "))),
+                "{event}"
+            );
+        }
         assert!(elevated
             .windows(2)
             .any(|pair| pair[0] == "--session-id" && pair[1] == resume_id));

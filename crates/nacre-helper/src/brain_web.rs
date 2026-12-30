@@ -623,6 +623,14 @@ fn graph_projection(graph: &Value, scope: &str) -> Value {
                 .filter(|node| text(&node["kind"]) != "note")
                 .map(|n| text(&n["id"]).to_owned()),
         );
+    } else if scope == "notes" {
+        // Every current note, for the 3D view.
+        included.extend(
+            nodes
+                .iter()
+                .filter(|node| !["archive", "digest"].contains(&text(&node["kind"])))
+                .map(|n| text(&n["id"]).to_owned()),
+        );
     } else if let Some((kind, value)) = scope.split_once(':') {
         let matches = nodes
             .iter()
@@ -724,7 +732,10 @@ fn graph_projection(graph: &Value, scope: &str) -> Value {
         .into_iter()
         .filter(|edge| {
             let (source, target) = edge_ends(edge);
-            selected_ids.contains(&source) && selected_ids.contains(&target)
+            // The whole vault leaves out guessed similarities: thousands of lines that say little.
+            (scope != "notes" || text(&edge["kind"]) != "related")
+                && selected_ids.contains(&source)
+                && selected_ids.contains(&target)
         })
         .collect::<Vec<_>>();
     let mut value =
@@ -1595,7 +1606,7 @@ fn route_checked(request: brain_http::Request) -> Result<brain_http::Response> {
             } else {
                 scope.as_str()
             };
-            if scope != "all"
+            if !["all", "notes"].contains(&scope)
                 && !["world:", "area:", "note:"]
                     .iter()
                     .any(|prefix| scope.starts_with(prefix) && scope.len() > prefix.len())
@@ -2232,9 +2243,17 @@ mod tests {
                 {"source":"world:work","target":"area:tools","kind":"membership"},
                 {"source":"area:tools","target":"note:a","kind":"membership"},
                 {"source":"note:a","target":"note:b","kind":"source"},
-                {"source":"note:b","target":"wiki:guide","kind":"source"}
+                {"source":"note:b","target":"wiki:guide","kind":"source"},
+                {"source":"note:a","target":"wiki:guide","kind":"related"}
             ]
         });
+        let notes = graph_projection(&graph, "notes");
+        assert_eq!(notes["nodes"].as_array().unwrap().len(), 5);
+        assert_eq!(
+            notes["links"].as_array().unwrap().len(),
+            4,
+            "guessed similarities stay out of the whole-vault view"
+        );
         let all = graph_projection(&graph, "all");
         assert_eq!(all["nodes"].as_array().unwrap().len(), 3);
         assert!(all["nodes"]

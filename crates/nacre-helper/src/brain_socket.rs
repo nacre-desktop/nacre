@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! N0217: the Brain app's private socket on the on-demand worker. One JSON line per request
 //! (`{"id","op","params"}`) answered by `{"id","status","body"}`; the worker pushes
-//! `{"event":"revision","revision"}` when the graph is rebuilt. Ops map 1:1 to the `/api/*` routes
+//! `{"event":"revision","revision"}` when the graph is rebuilt and `{"event":"used","paths"}` when
+//! the notes in use change (`brain_used`). Ops map 1:1 to the `/api/*` routes
 //! and reuse their handlers and validation. An open connection counts as worker activity.
 use crate::brain_http::{Activity, Request};
 use crate::{brain_launch::percent_encode, brain_web, Result};
@@ -114,6 +115,7 @@ fn serve_client(stream: UnixStream, activity: &Activity) -> Result<()> {
     };
     let mut reader = BufReader::new(stream).take(LINE_LIMIT as u64);
     let mut sent_revision = brain_web::graph_revision();
+    let mut sent_used = Vec::new();
     let mut line = String::new();
     loop {
         // A read timeout keeps the partial line (the event tick below runs between reads).
@@ -137,6 +139,11 @@ fn serve_client(stream: UnixStream, activity: &Activity) -> Result<()> {
                 &writer,
                 &json!({"event":"revision","revision":sent_revision}),
             )?;
+        }
+        let used = crate::brain_used::paths();
+        if used != sent_used {
+            send(&writer, &json!({"event":"used","paths":used}))?;
+            sent_used = used;
         }
     }
 }

@@ -244,7 +244,7 @@ async fn serve(
     let calendar_service = if !counter.safe {
         calendar::initial(&hub)?;
         let wake = Rc::new(tokio::sync::Notify::new());
-        hub.borrow_mut().calendar = Some(wake.clone());
+        hub.borrow_mut().calendar = Some((wake.clone(), paths.clone()));
         let calendar_hub = hub.clone();
         let calendar_paths = paths.clone();
         Some(tokio::task::spawn_local(supervisor::run(

@@ -3,9 +3,11 @@ use super::{
     dashboard_extras::watch::Watch,
     hub::{failure, Notice, Shared},
 };
-use crate::{dashboard_data, paths::Paths, Result};
+use crate::{calendar_own, dashboard_data, paths::Paths, Result};
 use nacre_protocol::{
-    core_services::{CalendarEvent, CalendarState, Entities, EntityId, Health},
+    core_services::{
+        CalendarDelete, CalendarEvent, CalendarSave, CalendarState, Entities, EntityId, Health,
+    },
     Capability, ErrorCode, Failure, Method,
 };
 use rustix::fs::inotify::WatchFlags;
@@ -23,19 +25,80 @@ pub fn methods() -> BTreeMap<String, Method> {
     CACHED.clone()
 }
 fn build_methods() -> BTreeMap<String, Method> {
-    BTreeMap::from([(
-        "dashboard.calendar.refresh".into(),
-        Method {
-            v: 1,
-            class: Capability::Desktop,
-            timeout: 5000,
-            params: json!({"type":"object","additionalProperties":false}),
-            result: serde_json::from_str(include_str!(
-                "../../../../protocol/schema/core-service-result.json"
-            ))
-            .expect("core result schema"),
-        },
-    )])
+    let method = |params| Method {
+        v: 1,
+        class: Capability::Desktop,
+        timeout: 5000,
+        params,
+        result: serde_json::from_str(include_str!(
+            "../../../../protocol/schema/core-service-result.json"
+        ))
+        .expect("core result schema"),
+    };
+    let text = |limit: u32| json!({"type":"string","minLength":1,"maxLength":limit});
+    BTreeMap::from([
+        (
+            "dashboard.calendar.refresh".into(),
+            method(json!({"type":"object","additionalProperties":false})),
+        ),
+        (
+            "dashboard.calendar.save".into(),
+            method(
+                json!({"type":"object","additionalProperties":false,"required":["title","day"],
+                "properties":{"id":text(256),"title":text(720),"day":text(10),"time":text(5)}}),
+            ),
+        ),
+        (
+            "dashboard.calendar.delete".into(),
+            method(
+                json!({"type":"object","additionalProperties":false,"required":["id"],
+                "properties":{"id":text(256)}}),
+            ),
+        ),
+    ])
+}
+/// Adds, changes or deletes an event in Nacre's own calendar file.
+pub async fn change(
+    hub: Shared,
+    method: &str,
+    params: Value,
+) -> std::result::Result<Value, Failure> {
+    let invalid = |message: String| failure(ErrorCode::Validation, &message, false);
+    let (wake, paths) = {
+        let hub = hub.borrow();
+        if hub.safe {
+            return Err(failure(
+                ErrorCode::PermissionDenied,
+                "Calendar is disabled in safe mode",
+                false,
+            ));
+        }
+        hub.calendar
+            .clone()
+            .ok_or_else(|| failure(ErrorCode::Unavailable, "Calendar is unavailable", true))?
+    };
+    let file = calendar_own::file(&paths);
+    let result = if method == "dashboard.calendar.delete" {
+        let event: CalendarDelete =
+            serde_json::from_value(params).map_err(|error| invalid(error.to_string()))?;
+        crate::process::offload(move || calendar_own::delete(&file, &event.id)).await
+    } else {
+        let event: CalendarSave =
+            serde_json::from_value(params).map_err(|error| invalid(error.to_string()))?;
+        let draft = calendar_own::Draft::parse(&event.title, &event.day, event.time.as_deref())
+            .map_err(|error| invalid(error.to_string()))?;
+        crate::process::offload(move || {
+            calendar_own::save(&file, event.id.as_deref(), &draft).map(drop)
+        })
+        .await
+    };
+    // The outer result is the worker's, the inner one the file's.
+    let refused = |error: String| failure(ErrorCode::Unavailable, &error, true);
+    result
+        .map_err(|error| refused(error.to_string()))?
+        .map_err(|error| refused(error.to_string()))?;
+    wake.notify_one();
+    Ok(json!({"changed":true}))
 }
 pub fn initial(hub: &Shared) -> Result<()> {
     publish(
@@ -53,7 +116,12 @@ fn project(data: &Value, loaded: bool) -> CalendarState {
         items: BTreeMap::new(),
         order: vec![],
     };
-    for row in data["events"].as_array().into_iter().flatten().take(8) {
+    for row in data["events"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(dashboard_data::AGENDA)
+    {
         let Some(start) = row["start"].as_f64().filter(|n| *n >= 0.0) else {
             continue;
         };
@@ -72,13 +140,23 @@ fn project(data: &Value, loaded: bool) -> CalendarState {
                 start: start as u64,
                 time: row["time"].as_str().unwrap_or("").into(),
                 date: row["date"].as_str().unwrap_or("").into(),
+                day: row["day"].as_str().map(str::to_owned),
+                all_day: row["all_day"].as_bool().unwrap_or(false),
+                own: row["own"]
+                    .as_str()
+                    .filter(|id| !id.is_empty())
+                    .map(str::to_owned),
             },
         );
     }
     let error = data["error"].as_str().unwrap_or("");
     CalendarState {
         health: Health {
-            available: loaded && (error.is_empty() || error.starts_with("Recurring events")),
+            // An event added in Nacre still shows when the chosen file cannot be read.
+            available: loaded
+                && (error.is_empty()
+                    || error.starts_with("Recurring events")
+                    || events.items.values().any(|event| event.own.is_some())),
             stale: false,
             error: (!error.is_empty()).then(|| failure(ErrorCode::Unavailable, error, true)),
         },
@@ -113,7 +191,7 @@ pub fn dispatch(hub: Shared, params: Value) -> std::result::Result<Value, Failur
             false,
         ));
     }
-    let wake = hub
+    let (wake, _) = hub
         .borrow()
         .calendar
         .clone()
@@ -127,9 +205,13 @@ fn load(paths: Paths, path: String) -> (Value, Option<Watch>, Vec<std::ffi::OsSt
     let mut names = vec![];
     // Parent watches catch atomic replacement. The target's parent also catches
     // updates to a calendar reached through a symlink.
-    for file in [source.clone(), source.and_then(|p| p.canonicalize().ok())]
-        .into_iter()
-        .flatten()
+    for file in [
+        source.clone(),
+        source.and_then(|p| p.canonicalize().ok()),
+        Some(calendar_own::file(&paths)),
+    ]
+    .into_iter()
+    .flatten()
     {
         if let Some(name) = file.file_name() {
             names.push(name.to_owned());
@@ -149,7 +231,7 @@ fn load(paths: Paths, path: String) -> (Value, Option<Watch>, Vec<std::ffi::OsSt
     }
     let watch = Watch::new(dirs).ok();
     (
-        dashboard_data::calendar_at(&path, chrono::Utc::now(), &paths),
+        dashboard_data::agenda(&path, chrono::Utc::now(), &paths),
         watch,
         names,
     )
@@ -314,7 +396,7 @@ mod tests {
                 .shared();
         initial(&hub).unwrap();
         let wake = Rc::new(Notify::new());
-        hub.borrow_mut().calendar = Some(wake.clone());
+        hub.borrow_mut().calendar = Some((wake.clone(), Paths::new(root.path())));
         assert!(dispatch(hub.clone(), json!({"unexpected":true})).is_err());
         dispatch(hub.clone(), json!({})).unwrap();
         tokio::time::timeout(Duration::from_millis(50), wake.notified())
@@ -362,5 +444,112 @@ mod tests {
             assert_eq!(hub.borrow().snapshot(TOPIC).unwrap()["events"]["order"], json!([]));
             task.abort(); let _ = task.await;
         }).await;
+    }
+    #[tokio::test(flavor = "current_thread")]
+    async fn an_event_added_in_nacre_needs_no_calendar_file() {
+        tokio::task::LocalSet::new()
+            .run_until(async {
+                let root = tempfile::tempdir().unwrap();
+                let paths = Paths::new(root.path());
+                let hub = super::super::hub::Hub::new(
+                    "calendar-own-fixture".into(),
+                    false,
+                    Duration::from_millis(16),
+                )
+                .shared();
+                initial(&hub).unwrap();
+                hub.borrow_mut()
+                    .publish(SETTINGS, json!({"error":null,"data":{"calendarFile":""}}))
+                    .unwrap();
+                let wake = Rc::new(Notify::new());
+                hub.borrow_mut().calendar = Some((wake.clone(), paths.clone()));
+                let task = tokio::task::spawn_local(run(hub.clone(), paths, wake));
+                let wait = |check: fn(&Value) -> bool| {
+                    let hub = hub.clone();
+                    async move {
+                        tokio::time::timeout(Duration::from_secs(2), async {
+                            loop {
+                                let events = hub.borrow().snapshot(TOPIC).unwrap()["events"]
+                                    ["items"]
+                                    .clone();
+                                if check(&events) {
+                                    return events;
+                                }
+                                tokio::task::yield_now().await;
+                            }
+                        })
+                        .await
+                        .unwrap()
+                    }
+                };
+                let day = (chrono::Local::now() + chrono::Duration::days(200))
+                    .format("%Y-%m-%d")
+                    .to_string();
+                let save = "dashboard.calendar.save";
+                change(
+                    hub.clone(),
+                    save,
+                    json!({"title":"Dentist","day":day,"time":"09:30"}),
+                )
+                .await
+                .unwrap();
+                let events = wait(|e| e.as_object().unwrap().len() == 1).await;
+                let event = events.as_object().unwrap().values().next().unwrap().clone();
+                assert_eq!(
+                    (
+                        event["title"].as_str(),
+                        event["day"].as_str(),
+                        event["time"].as_str()
+                    ),
+                    (Some("Dentist"), Some(&*day), Some("09:30"))
+                );
+                let id = event["own"].clone();
+                change(
+                    hub.clone(),
+                    save,
+                    json!({"id":id,"title":"Dentist moved","day":day}),
+                )
+                .await
+                .unwrap();
+                let events = wait(|e| {
+                    e.as_object()
+                        .unwrap()
+                        .values()
+                        .any(|e| e["title"] == "Dentist moved")
+                })
+                .await;
+                assert_eq!(
+                    events.as_object().unwrap().values().next().unwrap()["all_day"],
+                    true
+                );
+                for bad in [
+                    json!({"title":" ","day":day}),
+                    json!({"title":"A","day":"soon"}),
+                    json!({"title":"A","day":day,"extra":1}),
+                ] {
+                    assert_eq!(
+                        change(hub.clone(), save, bad).await.unwrap_err().code,
+                        ErrorCode::Validation
+                    );
+                }
+                change(hub.clone(), "dashboard.calendar.delete", json!({"id":id}))
+                    .await
+                    .unwrap();
+                wait(|e| e.as_object().unwrap().is_empty()).await;
+                // A change that did not reach the file is reported, not swallowed.
+                let gone = change(hub.clone(), "dashboard.calendar.delete", json!({"id":id}));
+                assert_eq!(gone.await.unwrap_err().code, ErrorCode::Unavailable);
+                hub.borrow_mut().safe = true;
+                assert_eq!(
+                    change(hub, save, json!({"title":"A","day":day}))
+                        .await
+                        .unwrap_err()
+                        .code,
+                    ErrorCode::PermissionDenied
+                );
+                task.abort();
+                let _ = task.await;
+            })
+            .await;
     }
 }

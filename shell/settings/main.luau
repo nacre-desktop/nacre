@@ -346,7 +346,7 @@ function control(item,inside,width)
         if item.add and item.editing then
             list[#list+1]=kit.PickerList{id="choices",label=item.add,enabled=on,placeholder=ui.tr("bead.settings.choice-filter"),
                 items=item.choices,empty=ui.tr("bead.settings.no-results"),field=ui.bind("settings.pick.text"),on_pick="settings.do"}
-            list[#list+1]=kit.Button{id="cancel",text=ui.tr("bead.common.cancel"),width=120,height=32,padding=sp.xs,on_activate=act("cancel")}
+            list[#list+1]=kit.Button{id="cancel",text=ui.tr("bead.common.cancel"),width=120,height=32,padding=sp.xs,text_align="center",on_activate=act("cancel")}
         elseif item.add then
             list[#list+1]=kit.PillButton{id="add",label=item.add,glyph="add",label_width=ui.text_width(item.add,"IBM Plex Sans",tx.body*4/3),
                 on_activate=on and act("edit:"..id) or nil}

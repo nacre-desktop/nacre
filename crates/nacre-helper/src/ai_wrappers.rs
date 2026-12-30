@@ -18,6 +18,8 @@ const MAX_ENTRY: u64 = 4 * 1024 * 1024;
 const MAX_EXPANDED: u64 = 32 * 1024 * 1024;
 const MAX_FILES: usize = 4096;
 
+/// Where the nacre-ai package puts its skills.
+const SHIPPED_SKILLS: &str = "/usr/share/nacre/ai/skills";
 fn home() -> Result<PathBuf> {
     env::var_os("HOME")
         .map(PathBuf::from)
@@ -422,6 +424,32 @@ fn expose(source: &Path, destination: &Path, owned_library: Option<&Path>) -> Re
     Ok(())
 }
 
+/// Link the skills Nacre ships into the shared library, for a packaged install (a source install links its checkout's).
+/// A skill of the same name that is already there, the user's own or a source checkout's, is left alone.
+fn link_shipped(shipped: &Path, library: &Path) -> Result<()> {
+    let Ok(entries) = fs::read_dir(shipped) else {
+        return Ok(());
+    };
+    for entry in entries {
+        let skill = entry?.path();
+        let Some(name) = skill.file_name() else {
+            continue;
+        };
+        let target = library.join(name);
+        // A link whose skill is gone (a removed checkout) is replaced.
+        if fs::symlink_metadata(&target).is_ok_and(|m| m.file_type().is_symlink())
+            && !target.exists()
+        {
+            fs::remove_file(&target)?;
+        }
+        if skill.join("SKILL.md").is_file() && fs::symlink_metadata(&target).is_err() {
+            fs::create_dir_all(library)?;
+            std::os::unix::fs::symlink(&skill, &target)?;
+        }
+    }
+    Ok(())
+}
+
 fn skill_usage(args: &[String]) -> Result<i32> {
     let mut install = false;
     let mut repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../");
@@ -490,6 +518,7 @@ fn skill_usage(args: &[String]) -> Result<i32> {
         );
     }
     let source = home.join(".agents/skills");
+    link_shipped(Path::new(SHIPPED_SKILLS), &source)?;
     if !source.exists() {
         return Ok(0);
     }
@@ -758,6 +787,30 @@ mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
 
+    #[test]
+    fn shipped_skills_fill_the_library_without_replacing_the_users_own() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let (shipped, library) = (root.path().join("shipped"), root.path().join("library"));
+        for name in ["nacre-brain", "mine", "moved"] {
+            fs::create_dir_all(shipped.join(name))?;
+            fs::write(shipped.join(name).join("SKILL.md"), "shipped")?;
+        }
+        fs::create_dir_all(library.join("mine"))?;
+        fs::write(library.join("mine/SKILL.md"), "my own")?;
+        std::os::unix::fs::symlink(root.path().join("gone"), library.join("moved"))?;
+        // Twice: a second chat finds the links in place.
+        for _ in 0..2 {
+            link_shipped(&shipped, &library)?;
+        }
+        let read = |name: &str| fs::read_to_string(library.join(name).join("SKILL.md"));
+        assert_eq!(read("nacre-brain")?, "shipped");
+        assert_eq!(read("moved")?, "shipped");
+        assert_eq!(read("mine")?, "my own");
+        // No package installed: nothing to do, and no library is made.
+        link_shipped(&root.path().join("absent"), &root.path().join("new"))?;
+        assert!(!root.path().join("new").exists());
+        Ok(())
+    }
     #[test]
     fn skill_exposure_retargets_only_owned_links_and_preserves_foreign_skills() -> Result<()> {
         let temp = tempfile::tempdir()?;

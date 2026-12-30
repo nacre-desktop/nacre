@@ -11,6 +11,22 @@ local function edit(s,order) s["cc.order"]=store(order) s["cc.edited"]=true end
 -- The Calendar page's month (the popout's, `popouts/behavior.luau`): the host gives today and the first month; only the browsed month is here.
 local months={"bead.common.month-january","bead.common.month-february","bead.common.month-march","bead.common.month-april","bead.common.month-may","bead.common.month-june","bead.common.month-july","bead.common.month-august","bead.common.month-september","bead.common.month-october","bead.common.month-november","bead.common.month-december"}
 local weekdays={"bead.common.weekday-short-sun","bead.common.weekday-short-mon","bead.common.weekday-short-tue","bead.common.weekday-short-wed","bead.common.weekday-short-thu","bead.common.weekday-short-fri","bead.common.weekday-short-sat"}
+local longWeekdays={"bead.common.weekday-long-sunday","bead.common.weekday-long-monday","bead.common.weekday-long-tuesday","bead.common.weekday-long-wednesday","bead.common.weekday-long-thursday","bead.common.weekday-long-friday","bead.common.weekday-long-saturday"}
+local function weekdayOf(y,m,d)
+    local adjusted=m<3 and y-1 or y
+    local offsets={0,3,2,5,0,3,5,1,4,6,2,4}
+    return (adjusted+math.floor(adjusted/4)-math.floor(adjusted/100)+math.floor(adjusted/400)+offsets[m]+d)%7
+end
+-- "Friday, 15 January" for a stored "2027-01-15".
+local function dayName(key)
+    local y,m,d=string.match(key,"^(%d%d%d%d)%-(%d%d)%-(%d%d)$")
+    if not y then return "" end
+    y,m,d=tonumber(y),tonumber(m),tonumber(d)
+    if not months[m] then return "" end
+    return tr("bead.dashboard.date-line",{weekday=tr(longWeekdays[weekdayOf(y,m,d)+1]),day=d,month=tr(months[m])})
+end
+-- The Calendar page's event fields: `cc.event_id` is empty for a new event.
+local function clearEvent(s) s["cc.event_title"]="" s["cc.event_time"]="" s["cc.event_id"]="" end
 local function daysInMonth(year,month)
     if month==2 then return year%4==0 and (year%100~=0 or year%400==0) and 29 or 28 end
     return ({31,28,31,30,31,30,31,31,30,31,30,31})[month]
@@ -36,7 +52,8 @@ local behavior={stores={
     ["cc.updates_packages"]={},["cc.updates_can_refresh"]=false,["cc.updates_can_open"]=false,["cc.updates_scroll"]=0,["cc.notice_count"]=0,["cc.notice_ready"]=false,["cc.notice_clear"]=false,
     ["cc.vpn"]={},["cc.vpn_message"]="",
     ["cc.edited"]=false,["cc.order"]={},["cc.drag"]="",
-    ["cc.agenda"]={},["cc.agenda_note"]="",["cc.agenda_scroll"]=0,
+    ["cc.agenda"]={},["cc.agenda_note"]="",["cc.agenda_scroll"]=0,["cc.agenda_writable"]=false,
+    ["cc.event_day"]="",["cc.event_title"]="",["cc.event_time"]="",["cc.event_id"]="",
     -- NCV2, the Settings tab: the host's rows (the index of pages, or what the query finds) and the view's query.
     ["cc.settings_rows"]={},["cc.settings_ready"]=false,["cc.settings_query"]="",["cc.settings_scroll"]=0,
     ["calendar.ready"]=false,["calendar.initialized"]=false,["calendar.follow_today"]=false,["calendar.year"]=1970,["calendar.month"]=1,
@@ -50,6 +67,22 @@ local behavior={stores={
             s["calendar.year"],s["calendar.month"]=y,m
         end
     end,
+    -- A day of the month: its events and the fields to add one. The same day again goes back to what comes next.
+    calendar_pick=function(s,day)
+        s["cc.event_day"]=s["cc.event_day"]~=day and day or ""
+        s["cc.agenda_scroll"]=0
+        clearEvent(s)
+    end,
+    -- An event added in Nacre goes into the fields; the host adds, changes and deletes (`cc.do`).
+    calendar_edit=function(s,id)
+        for _,row in ipairs(s["cc.agenda"]) do
+            if row.id==id and row.own~="" then
+                if s["cc.event_id"]==row.own then clearEvent(s) return end
+                s["cc.event_day"],s["cc.event_id"],s["cc.event_title"],s["cc.event_time"]=row.day,row.own,row.title,row.clock
+                return
+            end
+        end
+    end,
     close=function(s) s["panel.open"]=false s["network.secret"]="" s["bluetooth.secret"]="" end,
     -- The control-center runtime authorizes and handles this host action (verb:source[:argument]).
     ["cc.do"]=function(_) end,
@@ -59,7 +92,7 @@ local behavior={stores={
     -- Every page change alternates `cc.flip`, which the view turns into the 220 ms slide (also set by the host).
     page=function(s,name)
         s["network.secret"]="" s["bluetooth.secret"]="" s["cc.page"]=name s["cc.drag"]="" s["cc.scroll"]=0 s["cc.flip"]=1-s["cc.flip"]
-        s["cc.settings_query"]="" s["cc.settings_scroll"]=0
+        s["cc.settings_query"]="" s["cc.settings_scroll"]=0 s["cc.event_day"]="" clearEvent(s)
     end,
     detail=function(s,id) s["cc.page"]="detail" s["cc.detail"]=id s["cc.scroll"]=0 s["cc.flip"]=1-s["cc.flip"] end,
     ["session.select"]=function(_) end,["session.confirm"]=function(_) end,["session.cancel"]=function(_) end,
@@ -104,10 +137,9 @@ local behavior={stores={
     end,
     ["calendar.days"]=function(s)
         local y,m,first=s["calendar.year"],s["calendar.month"],s["calendar.first_weekday"]
-        local adjusted=m<3 and y-1 or y
-        local offsets={0,3,2,5,0,3,5,1,4,6,2,4}
-        local weekday=(adjusted+math.floor(adjusted/4)-math.floor(adjusted/100)+math.floor(adjusted/400)+offsets[m]+1)%7
-        local leading=(weekday-first)%7
+        local leading=(weekdayOf(y,m,1)-first)%7
+        local marked={}
+        for _,row in ipairs(s["cc.agenda"]) do if row.day then marked[row.day]=true end end
         local out={}
         for i=0,41 do
             local day=i-leading+1
@@ -122,10 +154,19 @@ local behavior={stores={
             local key=string.format("%04d-%02d-%02d",year,month,day)
             local inRange=year>=1 and year<=9999
             out[i+1]={id=key,label=inRange and tostring(day) or "",in_month=year==y and month==m,
-                today=inRange and key==s["calendar.today"]}
+                today=inRange and key==s["calendar.today"],selected=key==s["cc.event_day"],marked=marked[key]==true,name=dayName(key)}
         end
         return out
     end,
+    -- The chosen day's events, or the next few.
+    ["cc.agenda_shown"]=function(s)
+        local day,out=s["cc.event_day"],{}
+        for _,row in ipairs(s["cc.agenda"]) do
+            if day=="" and #out<8 or day~="" and row.day==day then out[#out+1]=row end
+        end
+        return out
+    end,
+    ["cc.event_day_name"]=function(s) return dayName(s["cc.event_day"]) end,
 }}
 
 -- Bindings used by the shared detail builders; service flows live in the adapters.

@@ -76,13 +76,14 @@ local inner=width
 local scan_w=T.spacing.huge*4
 local head={id="bluetooth-row",width=inner,height=36,align="center",gap=T.spacing.sm}
 if visible then
-    local inner_w=scan_w-T.spacing.sm*2
-    table.insert(head,kit.Button{id="scan",width=scan_w,height=34,padding=0,padding_top=5,radius=T.radii.full,justify="center",align="center",
+    local icon_w=T.icons.medium*4/3
+    local label_w=math.min(scan_w-T.spacing.sm*2-icon_w-T.spacing.xs,math.ceil(ui.text_width(ui.bind("bluetooth.scan_label"),ui.default_font_family,CAPTION))+1)
+    table.insert(head,kit.Button{id="scan",width=scan_w,height=34,padding=0,radius=T.radii.full,
         fill=ui.alpha("surfaceContainerHigh",scan_on and 1 or .4),aria_label=ui.bind("bluetooth.scan_label"),on_activate=scan_on and ui.action("bluetooth.scan") or nil,
-        ui.Row{id="scan-row",width=inner_w,height=24,gap=T.spacing.xs,align="center",justify="center",
+        ui.Row{id="scan-row",width=scan_w,height=34,gap=T.spacing.xs,align="center",justify="center",
             ui.Text{id="scan-icon",text=scanning and "bluetooth_searching" or "search",family="Material Symbols Rounded",
-                font_size=T.icons.medium*4/3,width=T.icons.medium*4/3,height=24,shrink=0,color=scanning and "primaryVivid" or (scan_on and "onSurface" or "onSurfaceVariant")},
-            ui.Text{id="scan-label",text=ui.bind("bluetooth.scan_label"),height=24,width=inner_w-T.icons.medium*4/3-T.spacing.xs,text_align="center",font_size=CAPTION,
+                font_size=icon_w,width=icon_w,height=icon_w*1.4,shrink=0,color=scanning and "primaryVivid" or (scan_on and "onSurface" or "onSurfaceVariant")},
+            ui.Text{id="scan-label",text=ui.bind("bluetooth.scan_label"),height=CAPTION*1.4,width=label_w,shrink=0,font_size=CAPTION,
                 color=scan_on and "onSurface" or "onSurfaceVariant"}}})
 end
 add(ui.Row(head),36)
@@ -98,7 +99,7 @@ if count>0 then add(ui.Column{id="device-list",width=inner,gap=device_gap,
  ui.Repeat{id="devices",model=ui.bind("bluetooth.devices"),key="id",render=function(item)
     local ink=item.active and "onPrimaryContainer" or "onSurface"
     local quiet=item.active and "onPrimaryContainer" or "onSurfaceVariant"
-    local action_width=(utf8.len(item.action) or #item.action)*CAPTION*.5+T.spacing.xl
+    local action_width=math.ceil(ui.text_width(item.action,ui.default_font_family,CAPTION))+T.spacing.xxl
     local act=item.enabled and ui.action(item.kind=="pair" and "bluetooth.pair" or "bluetooth.link",item.id) or nil
     local state={id="device-state",height=20,gap=T.spacing.xs,align="center"}
     if item.battery~="" then
@@ -112,10 +113,9 @@ if count>0 then add(ui.Column{id="device-list",width=inner,gap=device_gap,
         ui.Column{id="device-text",height=44,grow=1,
             ui.Text{id="device-name",text=fit(item.label),height=24,font_size=BODY,color=ink},
             ui.Row(state)},
-        kit.Button{id="act",width=action_width,height=34,padding=0,padding_top=5,radius=T.radii.full,
-            justify="center",align="center",fill="surfaceContainerHigh",aria_label=item.action..", "..item.label,on_activate=act,
-            ui.Text{id="act-label",text=item.action,height=24,grow=1,font_size=CAPTION,text_align="center",
-                color=item.enabled and "onSurface" or "onSurfaceVariant"}}}
+        kit.Button{id="act",width=action_width,height=34,padding=0,radius=T.radii.full,shrink=0,
+            fill="surfaceContainerHigh",aria_label=item.action..", "..item.label,on_activate=act,
+            text=item.action,font_size=CAPTION,text_align="center",color=item.enabled and "onSurface" or "onSurfaceVariant"}}
 end}},count*ROW+(count-1)*device_gap) end
 if get("bluetooth.empty_text")~="" then
     add(ui.Text{id="empty",text=ui.bind("bluetooth.empty_text"),font_size=BODY,height=24,color="onSurfaceVariant"},24)

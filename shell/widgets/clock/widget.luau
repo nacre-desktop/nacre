@@ -124,7 +124,7 @@ local function clock_content(style,instance_id,available_width)
         end
         -- Keeps the shared key in step with the width, so a switch to the date style animates from here; the marker is unused.
         ui.animated("clock-date-width:"..tostring(instance_id or "clock"),natural,0,"out-cubic")
-        return status_text{id="time",text=shown,width=natural,max_width=time_capacity,shrink=0,font_size=t.clock_font,font_weight=500,color=t.clock_tone}
+        return status_text{id="time",text=shown,width=natural,max_width=time_capacity,shrink=0,font_size=t.clock_font,font_weight=500,text_align="center",color=t.clock_tone}
     elseif style=="seconds" then
         local capacity=math.min(seconds_max,available_width or seconds_max)
         local value=seconds_text()
@@ -133,7 +133,7 @@ local function clock_content(style,instance_id,available_width)
         local target=math.min(capacity,natural)
         local width=follow(not preview and ui.animated("clock-seconds-width:"..tostring(instance_id or "clock"),natural,.18,"out-cubic") or nil,natural,function(w) return math.min(capacity,w) end)
         local shown=fit(value,target)
-        return status_text{id="time-seconds",text=shown,width=width,max_width=capacity,shrink=0,font_size=t.clock_font,font_weight=500,color=t.clock_tone}
+        return status_text{id="time-seconds",text=shown,width=width,max_width=capacity,shrink=0,font_size=t.clock_font,font_weight=500,text_align="center",color=t.clock_tone}
     end
     local date=ui.resolve_for_check(ui.bind("bead.desktop.clock.date")) or ""
     local capacity=math.min(date_content_max,available_width or date_content_max)
@@ -151,7 +151,7 @@ local function clock_content(style,instance_id,available_width)
     local date_width=follow(drive,target,date_at)
     local gap=follow(drive,target,function(w) return date_at(w)>0 and time_at(w)>0 and t.item_gap or 0 end)
     local date_node=status_text{id="date",text=measure.ellipsize(date,date_at(target),clock_font,t.detail_font),width=date_width,max_width=date_width,shrink=0,font_size=t.detail_font,color="ink2"}
-    local time_node=status_text{id="time",text=fit(time,time_at(target)),width=time_width,max_width=time_width,shrink=0,font_size=t.clock_font,font_weight=500,color=t.clock_tone}
+    local time_node=status_text{id="time",text=fit(time,time_at(target)),width=time_width,max_width=time_width,shrink=0,font_size=t.clock_font,font_weight=500,text_align="center",color=t.clock_tone}
     return ui.Row{id="time-date",width=width,height=t.status_height,radius=t.status_radius,gap=gap,align="center",time_node,date_node}
 end
 local function bar(props,settings,_data)

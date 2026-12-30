@@ -92,6 +92,9 @@ async fn dispatch(
         }
         "dashboard.weather.refresh" => super::weather::dispatch(hub, params),
         "dashboard.calendar.refresh" => super::calendar::dispatch(hub, params),
+        "dashboard.calendar.save" | "dashboard.calendar.delete" => {
+            super::calendar::change(hub, &method, params).await
+        }
         "dashboard.updates.refresh" => super::updates::dispatch(hub, params),
         method if super::system_status::handles(method) => {
             super::system_status::dispatch(hub, params).await
