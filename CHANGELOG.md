@@ -12,6 +12,10 @@ moved Nacre's number, so it could say 100% while the speakers stayed quiet. Clau
 chats open ready to type, without asking to trust Nacre's own chat folder. With the
 screen frame, notifications slide down out of the bar in the frame's color.
 
+A package built under `~/.cache`, where AUR helpers build, updates again. It recorded no
+first-login defaults, so `nacre update` stopped with "Local edit preserved" on the files
+Nacre's own colors rewrite.
+
 Use the pinned standalone Rust Orient binary for all palette calculations and
 template rendering. Provision an immutable native runtime; retain Pillow for
 desktop image previews. The gallery and current wallpaper colors are unchanged.

@@ -8,6 +8,13 @@ import shutil
 from pathlib import Path
 
 
+def default_seeds(defaults):
+    """Files a first login gets once, relative to the home folder; later changes are the user's."""
+    # Judge the path inside the defaults only: AUR helpers build under ~/.cache.
+    files = [p.relative_to(defaults) for p in defaults.rglob("*") if p.is_file()]
+    return [p for p in files if ".cache" not in p.parts or "lock-ready" in p.parts]
+
+
 def stage(root, destination, component, build):
     sessions = json.loads((root / "packaging/sessions.json").read_text())
     if component not in {
@@ -199,13 +206,10 @@ def stage(root, destination, component, build):
             ".config/systemd/user/hypridle.service.d/nacre.conf",
             "[Service]\nExecStartPre=/usr/bin/python3 %h/.local/share/nacre/shell/tools/idle-policy.py\n",
         )
-        for source in (build / "defaults").rglob("*"):
-            if not source.is_file() or (
-                ".cache" in source.relative_to(build / "defaults").parts
-                and "lock-ready" not in source.parts
-            ):
-                continue
-            target = deploy / source.relative_to(build / "defaults")
+        seeds = default_seeds(build / "defaults")
+        for relative in seeds:
+            source = build / "defaults" / relative
+            target = deploy / relative
             copy(source, target)
             if source.suffix not in (".png", ".jpg", ".webp"):
                 try:
@@ -264,12 +268,7 @@ def stage(root, destination, component, build):
         )
         (shared / "seed-paths.json").write_text(
             json.dumps(
-                [
-                    str(p.relative_to(build / "defaults"))
-                    for p in (build / "defaults").rglob("*")
-                    if p.is_file()
-                    and (".cache" not in p.parts or "lock-ready" in p.parts)
-                ]
+                [str(relative) for relative in seeds]
                 + [
                     ".local/state/nacre/wallpaper/last.txt",
                     ".config/nacre/launcher.json",
