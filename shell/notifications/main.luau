@@ -82,6 +82,10 @@ local function chip(item,primary)
             ui.Text{id="label",text=label,width=item.width,height=18,text_align="center",family=SANS,font_size=CAPTION,font_weight=500,
                 color=primary and "onPrimaryContainer" or "onSurface"}}}
 end
+-- With the screen frame the stack is one drawer in the frame's own surface: it joins the bar and the right edge and
+-- slides down out of the bar (`placement::grow`). Hosts that never set the store (the headless checks) are not framed.
+local ok,bordered=pcall(function() return ui.resolve_for_check(ui.bind("notifications.frame")) end)
+local framed=ok and bordered==true
 local function notice(n)
     local key=n.key or n.id
     local controls={id="controls",width=buttons(n)*BUTTON,height=BUTTON,gap=0,shrink=0}
@@ -96,9 +100,11 @@ local function notice(n)
         for j,item in items do row[j]=chip(item,i==1 and j==1) end
         footer[i]=ui.Row(row)
     end
+    -- In the frame the drawer is the surface, so only an urgent notice keeps an outline of its own.
+    local outlined=not framed or n.urgency==2
     return kit.Card{id="notice",height=noticeHeight(n),radius=T.radii.medium+T.spacing.hairline,padding=0,padding_left=PAD_L,padding_right=PAD_R,
-        padding_top=PAD_Y,padding_bottom=PAD_Y,gap=GAP,fill="surfaceContainer",on_activate=ui.action("notifications.card",key),aria_label=n.app..": "..n.summary,
-        border_width=1,border_color=n.urgency==2 and "error" or ui.alpha("outlineVariant",.45),
+        padding_top=PAD_Y,padding_bottom=PAD_Y,gap=GAP,fill=framed and "transparent" or "surfaceContainer",on_activate=ui.action("notifications.card",key),aria_label=n.app..": "..n.summary,
+        border_width=outlined and 1 or 0,border_color=n.urgency==2 and "error" or ui.alpha("outlineVariant",.45),
         ui.Row{id="header",width=INNER,height=math.max(TILE,titleHeight(n)),gap=T.spacing.compact,align="center",
             appIcon(n),
             ui.Text{id="summary",family=SANS,text=title(n),width=titleWidth(n,buttons(n)),height=titleHeight(n),font_size=TITLE,font_weight=600,shrink=0},
@@ -114,13 +120,9 @@ for _,n in rows do height+=noticeHeight(n) end
 -- Motion (design review "Timings for 120 Hz", toast): 220 ms in, sliding 24 px from the right with the fade; 200 ms
 -- out. D16: the kit opens with its EaseOut (the review asks out-quint) and closes with its accelerate curve, at most
 -- .75 x the open duration (165 ms), until the B0263 easing tokens land.
--- With the screen frame the stack sits flush on its inner edge and grows out of it, like the control centre drawer.
--- Hosts that never set the store (the headless checks) are not framed.
-local ok,framed=pcall(function() return ui.resolve_for_check(ui.bind("notifications.frame")) end)
-local frame=ok and framed==true
-return ui.Column{edge="right",id="notifications",width=W,height=math.max(1,math.min(720,height)),fill="transparent",radius=0,
-    open=ui.bind("notifications.open"),duration=.22,return_duration=.2,slide_distance=frame and W or 24,
-    reveal=frame,fade=not frame,
+return ui.Column{edge=framed and "top" or "right",id="notifications",width=W,height=math.max(1,math.min(720,height)),fill=framed and "surface" or "transparent",radius=0,
+    open=ui.bind("notifications.open"),duration=.22,return_duration=.2,slide_distance=24,
+    reveal=framed,fade=not framed,
     require("bead.widgets.kit.virtual-list"){id="stream",width=W,height=math.max(1,math.min(720,height)),
         scroll=ui.bind("notifications.scroll.y"),model=ui.bind("notifications.rows"),key="id",
         row_height=noticeHeight,gap=GAP,render=notice},

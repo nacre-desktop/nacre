@@ -1776,8 +1776,10 @@ class PackageSetupTests(unittest.TestCase):
             command, arguments, environment = execute.call_args.args
             self.assertEqual(command, "uwsm")
             self.assertEqual(
-                arguments[5:], ["--", "niri", "--session", "--config", config]
+                arguments[7:], ["--", "niri", "--session", "--config", config]
             )
+            self.assertEqual(arguments[1:4], ["start", "-g", "-1"])
+            self.assertTrue(environment["PATH"].endswith(str(home / ".local/bin")))
             self.assertEqual(environment["NACRE_COMPOSITOR"], "niri")
             for name, value in package_niri.TOOLKIT_ENVIRONMENT.items():
                 self.assertEqual(environment[name], value)
@@ -1914,6 +1916,8 @@ path.write_text(json.dumps(events))
             command, arguments, environment = execute.call_args.args
             self.assertEqual(command, "uwsm")
             self.assertEqual(arguments[-1], "hyprland.desktop")
+            self.assertEqual(arguments[1:4], ["start", "-g", "-1"])
+            self.assertTrue(environment["PATH"].endswith(str(home / ".local/bin")))
             self.assertEqual(environment["NACRE_COMPOSITOR"], "hyprland")
             self.assertNotIn("NIRI_CONFIG", environment)
             self.assertNotIn("NIRI_SOCKET", environment)

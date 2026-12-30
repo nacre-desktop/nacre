@@ -706,6 +706,44 @@ mod tests {
     }
 
     #[test]
+    fn framed_notifications_are_one_drawer_joined_to_the_bar_and_the_right_edge()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let state = serde_json::json!({"rows":[{"id":"1","app":"Example","summary":"Joined","body":"Private fixture","time_str":"now","expanded":false,"urgency":1,"actions":[]}],"popup_count":1,"history_count":1,"history_ready":true,"dnd":false,"inhibited":false,"error":"","timers":[]});
+        let mut fixture = initial_models()?;
+        fixture.extend(crate::notifications::values(&state));
+        fixture.insert("panel.open".into(), Value::Bool(true));
+        fixture.insert("notifications.frame".into(), Value::Bool(true));
+        let mut harness = bead_test::Harness::load_with_icons(
+            &root(),
+            Path::new("notifications/main.luau"),
+            &root().join("palette.json"),
+            fixture,
+            bead_test::Config {
+                width: 444,
+                height: 400,
+                scale: 1.,
+            },
+            std::collections::BTreeMap::from([(
+                "dialog-information".into(),
+                root().join("tests/icon.svg"),
+            )]),
+        )?;
+        harness.render()?;
+        let mut scene = harness.scene().clone();
+        let colors = bead::render::Palette::read(&root().join("palette.json"))?;
+        let before = scene.primitives.len();
+        crate::placement::Chrome::new(crate::placement::Attachment::ControlCenter, &colors)?
+            .decorate_with(crate::placement::Frame::default(), &mut scene)?;
+        let motion = scene.motion.as_ref().ok_or("motion")?;
+        assert_eq!(motion.edge, bead::core::Edge::Top);
+        assert!(motion.reveal && motion.body.is_some());
+        // The body, two curves at the bar and two at the right edge.
+        assert_eq!(scene.primitives.len(), before + 4);
+        assert_eq!(motion.parts.len(), 5);
+        Ok(())
+    }
+
+    #[test]
     fn notification_stream_windows_variable_height_cards_and_reaches_both_edges()
     -> Result<(), Box<dyn std::error::Error>> {
         let rows: Vec<_> = (0..120)

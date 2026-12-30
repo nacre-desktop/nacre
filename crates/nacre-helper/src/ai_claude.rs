@@ -1148,7 +1148,7 @@ fn launch_args(options: LaunchOptions<'_>) -> Vec<String> {
             "hooks".into(),
             json!({"UserPromptSubmit":[{"hooks":[{
                 "type":"command",
-                "command":format!("python3 {}", shell_quote(&hook.to_string_lossy()))
+                "command":shell_quote(&hook.to_string_lossy())
             }]}]}),
         );
     }
@@ -1163,6 +1163,47 @@ fn launch_args(options: LaunchOptions<'_>) -> Vec<String> {
         args.extend(["--resume".into(), id.into()]);
     }
     args
+}
+/// Record `folders` as trusted in this account's Claude state, as answering yes in Claude does.
+/// Trust covers the folders below, so every new chat under Nacre's chat folder is included.
+fn trust_folders(config: &Path, folders: &[&Path]) -> Result<()> {
+    use std::io::Write;
+    let file = config.join(".claude.json");
+    // Follow a linked state file instead of replacing the link.
+    let file = fs::canonicalize(&file).unwrap_or(file);
+    let mut state: Value = match fs::read(&file) {
+        Ok(bytes) => serde_json::from_slice(&bytes)?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => json!({}),
+        Err(error) => return Err(error.into()),
+    };
+    let projects = state
+        .as_object_mut()
+        .ok_or_else(|| err("Claude state is not an object"))?
+        .entry("projects")
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .ok_or_else(|| err("Claude projects are not an object"))?;
+    let mut changed = false;
+    for folder in folders {
+        let project = projects
+            .entry(folder.to_string_lossy())
+            .or_insert_with(|| json!({}))
+            .as_object_mut()
+            .ok_or_else(|| err("Claude project is not an object"))?;
+        changed |=
+            project.insert("hasTrustDialogAccepted".into(), json!(true)) != Some(json!(true));
+    }
+    if changed {
+        let parent = file
+            .parent()
+            .ok_or_else(|| err("Claude state has no folder"))?;
+        // A new temporary file is private (0600), as Claude's own state is.
+        let mut next = tempfile::NamedTempFile::new_in(parent)?;
+        serde_json::to_writer_pretty(&mut next, &state)?;
+        next.flush()?;
+        next.persist(&file)?;
+    }
+    Ok(())
 }
 fn tmux_child(
     exe: &str,
@@ -1411,6 +1452,14 @@ fn run_inner(args: &[String]) -> Result<i32> {
         .map(PathBuf::from)
         .unwrap_or(home()?.join("Documents/Nacre-Brain"));
     fs::create_dir_all(&vault)?;
+    // Nacre's own chat folders and the Brain open without Claude's folder question; projects still ask.
+    let mut trusted = vec![vault.as_path()];
+    if chat_directory && command == "new" {
+        trusted.push(&path);
+    }
+    if let Err(error) = trust_folders(&config, &trusted) {
+        eprintln!("Claude may ask about this folder: {error}");
+    }
     let settings = [
         config.join("settings.json"),
         directory.join(".claude/settings.json"),
@@ -1566,6 +1615,31 @@ mod tests {
         let transcript = transcript.replace("/fixture", &cwd.to_string_lossy());
         fs::write(project.join(format!("{id}.jsonl")), transcript).unwrap();
         project
+    }
+
+    #[test]
+    fn trusting_folders_keeps_the_rest_of_the_claude_state() {
+        let home = tempfile::tempdir().unwrap();
+        let file = home.path().join(".claude.json");
+        let folders = [Path::new("/chats"), Path::new("/brain")];
+        trust_folders(home.path(), &folders).unwrap();
+        fs::write(
+            &file,
+            r#"{"theme":"dark","projects":{"/work":{"hasTrustDialogAccepted":false},"/chats":{"cost":1}}}"#,
+        )
+        .unwrap();
+        trust_folders(home.path(), &folders).unwrap();
+        let state: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        assert_eq!(
+            state,
+            json!({"theme":"dark","projects":{
+                "/work":{"hasTrustDialogAccepted":false},
+                "/chats":{"cost":1,"hasTrustDialogAccepted":true},
+                "/brain":{"hasTrustDialogAccepted":true}}})
+        );
+        fs::write(&file, "not json").unwrap();
+        assert!(trust_folders(home.path(), &folders).is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "not json");
     }
 
     #[test]
@@ -2148,11 +2222,10 @@ mod tests {
             settings["hooks"]["UserPromptSubmit"][0]["hooks"][0]["type"],
             "command"
         );
-        assert!(
-            settings["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"]
-                .as_str()
-                .unwrap()
-                .contains("nacre-ai-claude-title-hook")
+        // Run directly: a packaged hook is a shell wrapper, not a Python file.
+        assert_eq!(
+            settings["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"],
+            "'/private/bin/nacre-ai-claude-title-hook'"
         );
         assert!(elevated
             .windows(2)

@@ -287,6 +287,8 @@ struct St {
     question: String,
     launcher: Option<Json>,
     launcher_asked: Option<Instant>,
+    /// The provider the user picked in the panel; until then the daemon's default applies.
+    launcher_provider: Option<String>,
 }
 struct Ticker {
     _stop: std::sync::mpsc::Sender<()>,
@@ -1002,9 +1004,10 @@ impl Chat {
                 })
                 .collect();
             out.insert("launcher.chats".into(), Value::list(rows));
-            let selected_provider = match stores.get("launcher.provider") {
-                Some(Value::Text(v)) if matches!(v.as_str(), "claude" | "codex") => v.clone(),
-                _ => data["defaultProvider"]
+            // The store holds this projection's own last value, so it can't tell a pick from a default.
+            let selected_provider = match &st.launcher_provider {
+                Some(picked) => picked.clone(),
+                None => data["defaultProvider"]
                     .as_str()
                     .filter(|v| matches!(*v, "codex" | "claude"))
                     .unwrap_or("codex")
@@ -1537,7 +1540,8 @@ impl Chat {
                         );
                     }
                 }
-                _ if rest.starts_with("provider:") => {
+                "provider:codex" | "provider:claude" => {
+                    self.st.borrow_mut().launcher_provider = Some(rest[9..].into());
                     out.stores
                         .insert("launcher.provider".into(), text(&rest[9..]));
                 }

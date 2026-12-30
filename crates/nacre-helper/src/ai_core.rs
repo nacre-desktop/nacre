@@ -168,10 +168,20 @@ pub fn default_assistant() -> Result<String> {
     Ok(
         match data.get("default_assistant").and_then(Value::as_str) {
             Some("claude") => "claude",
-            _ => "codex",
+            Some("codex") => "codex",
+            _ => installed_assistant(|name| crate::ai_claude::executable(name).is_some()),
         }
         .into(),
     )
+}
+
+/// Without a saved choice: Codex, unless only Claude Code is installed.
+fn installed_assistant(installed: impl Fn(&str) -> bool) -> &'static str {
+    if !installed("codex") && installed("claude") {
+        "claude"
+    } else {
+        "codex"
+    }
 }
 
 pub fn effective_account(agent: &str, override_account: Option<&str>) -> Result<String> {
@@ -1050,6 +1060,14 @@ pub fn run(args: &[String]) -> Result<i32> {
 mod tests {
     use super::*;
     use std::process::{Command, Output};
+
+    #[test]
+    fn the_unset_assistant_is_one_that_is_installed() {
+        assert_eq!(installed_assistant(|name| name == "claude"), "claude");
+        assert_eq!(installed_assistant(|name| name == "codex"), "codex");
+        assert_eq!(installed_assistant(|_| true), "codex");
+        assert_eq!(installed_assistant(|_| false), "codex");
+    }
 
     #[test]
     fn claude_title_drops_the_status_glyph_and_falls_back_until_claude_sets_one() {

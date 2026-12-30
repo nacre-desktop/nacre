@@ -67,9 +67,13 @@ async fn blocking<T: Send + 'static>(
 }
 
 pub fn providers_state() -> Providers {
-    Providers {
-        providers: ai_providers::registry().iter().map(|p| p.info()).collect(),
-    }
+    providers_from(&crate::ai_core::default_assistant().unwrap_or_default())
+}
+/// The default assistant first: the app starts chats with the first one until the user picks.
+fn providers_from(default: &str) -> Providers {
+    let mut providers: Vec<_> = ai_providers::registry().iter().map(|p| p.info()).collect();
+    providers.sort_by_key(|p| p.id != default);
+    Providers { providers }
 }
 pub fn projects_state(registry: &[Value]) -> Projects {
     let text = |value: &Value, max: usize| -> String {
@@ -524,7 +528,10 @@ mod tests {
         assert_eq!(state.projects[1].host.as_deref(), Some("dev-1"));
         assert!(state.projects[0].host.is_none());
         state.validate().unwrap();
-        let registry = providers_state();
+        let claude = providers_from("claude");
+        assert_eq!(claude.providers[0].id, "claude");
+        assert_eq!(claude.providers.len(), 2);
+        let registry = providers_from("codex");
         assert_eq!(registry.providers.len(), 2);
         assert!(registry.providers[1].capabilities.caller_session_id);
         assert!(!registry.providers[0].capabilities.caller_session_id);

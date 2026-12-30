@@ -1159,6 +1159,7 @@ pub(crate) fn collect_history<F: Fn() -> bool>(
                 let account = ai_core::effective_account(agent, account_override)?;
                 match provider_list(&source, agent, &account) {
                     Ok(rows) => records.extend(rows),
+                    Err(_) if source["host"].is_null() && !agent_installed(agent) => {}
                     Err(error) => errors.push(error.to_string()),
                 }
             }
@@ -1175,8 +1176,16 @@ pub(crate) fn collect_launcher_history<F: Fn() -> bool>(
 ) -> Result<(Vec<serde_json::Value>, Vec<String>)> {
     collect_local_launcher_history(cancelled, |project, agent| {
         let account = ai_core::effective_account(agent, None)?;
-        provider_list(project, agent, &account)
+        match provider_list(project, agent, &account) {
+            Err(_) if !agent_installed(agent) => Ok(Vec::new()),
+            rows => rows,
+        }
     })
+}
+
+/// A local assistant that isn't installed has no history to miss, so its error is no warning.
+fn agent_installed(agent: &str) -> bool {
+    crate::ai_claude::executable(agent).is_some()
 }
 
 fn collect_local_launcher_history<F, L>(

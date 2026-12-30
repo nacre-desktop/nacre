@@ -85,7 +85,7 @@ class NiriSessionGateTests(unittest.TestCase):
             config.read(ROOT / "config/uwsm/sessions" / ("nacre-" + name + ".desktop"))
             session = config["Desktop Entry"]
             self.assertEqual(
-                session["Exec"], "uwsm start -e -D " + desktop + " " + entry
+                session["Exec"], "uwsm start -g -1 -e -D " + desktop + " " + entry
             )
             self.assertEqual(session["Name"], "Nacre (" + desktop + ")")
             self.assertEqual(session["DesktopNames"], desktop)

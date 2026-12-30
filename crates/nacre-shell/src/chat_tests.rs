@@ -885,6 +885,18 @@ async fn launcher_lists_searches_opens_focuses_and_starts_quick_chat_on_demand()
     );
     assert!(!rows[0]["lastActivityLabel"].as_str().unwrap().is_empty());
 
+    // A projected default is not a pick: a later default still applies until the user picks.
+    let shown = launcher_stores(&[("launcher.provider", Value::Text("codex".into()))]);
+    let default = |provider: &str| {
+        chat.st.borrow_mut().launcher.as_mut().unwrap()["defaultProvider"] = json!(provider);
+        string(&chat.project(&shown), "launcher.provider").to_owned()
+    };
+    assert_eq!(default("codex"), "codex");
+    assert_eq!(default("claude"), "claude");
+    chat.act("launcher:provider:codex", &shown);
+    assert_eq!(default("claude"), "codex");
+    chat.st.borrow_mut().launcher_provider = None;
+
     let search = launcher_stores(&[("launcher.search", Value::Text("brain".into()))]);
     let filtered = chat.project(&search);
     let Value::List(rows) = &filtered["launcher.chats"] else {

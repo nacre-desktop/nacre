@@ -10,8 +10,13 @@ integrations are optional extras.
 The installer adds a separate signed pacman repository and installs Nacre and
 its Orient engine. It does not replace the Arch or CachyOS repositories: on
 CachyOS, dependencies such as niri and Hyprland come from CachyOS's own
-repositories. Save it and read it first, then run it as your ordinary desktop
-user:
+repositories. Run it as your ordinary desktop user:
+
+```sh
+bash -c "$(curl -fsSL https://nacre-desktop.github.io/nacre/install-arch.sh)"
+```
+
+Or save it and read it first:
 
 ```sh
 sudo pacman -Syu --needed curl gnupg
@@ -49,7 +54,8 @@ If you already have your own configuration where Nacre's goes (for example
 `~/.config/hypr`, `~/.config/uwsm`, or kitty and fish with those modules), setup
 moves those files to a dated backup and lists them at the end; `nacre rollback`
 (logged out of the Nacre session) or `nacre uninstall --purge` puts them back.
-Your images in `~/Pictures` are never moved. Log out and choose the Nacre session at the login screen. Without a login
+Your images in `~/Pictures` are never moved. Log out and choose the Nacre session at the login screen: SDDM lists
+sessions in a menu, and GDM shows a gear button after you pick your user. Without a login
 manager, start it from a TTY with `nacre session nacre-niri`, `nacre session niri`
 or `nacre session hyprland`. With SDDM, the login screen keeps its own theme
 until you install Nacre's: Settings (Super+I) → Lock & login → Install login

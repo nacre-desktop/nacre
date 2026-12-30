@@ -12,6 +12,23 @@ stage_module = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(stage_module)
 
 
+class DefaultSeedTests(unittest.TestCase):
+    def test_a_build_folder_under_the_cache_keeps_the_palette_seeds(self):
+        with tempfile.TemporaryDirectory() as temp:
+            defaults = Path(temp) / ".cache/paru/clone/nacre/defaults"
+            for name in (
+                ".config/kdeglobals",
+                ".cache/nacre/lock-ready/media.txt",
+                ".cache/nacre/thumbnail.png",
+            ):
+                (defaults / name).parent.mkdir(parents=True, exist_ok=True)
+                (defaults / name).write_text("seed")
+            self.assertEqual(
+                {str(p) for p in stage_module.default_seeds(defaults)},
+                {".config/kdeglobals", ".cache/nacre/lock-ready/media.txt"},
+            )
+
+
 class UiShellBundleTests(unittest.TestCase):
     def test_private_bundle_and_notices_keep_the_installer_layout(self):
         with tempfile.TemporaryDirectory(prefix="nacre-package-bundle-") as temp:

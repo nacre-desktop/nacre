@@ -78,12 +78,18 @@ fn spec(owner: Owner, style: Style, geometry: Geometry, interactive: bool) -> Pa
                 cold.clone(),
             );
             let owner = owner.get().cloned().ok_or("notification owner not ready")?;
+            let framed = crate::placement::Frame::current().bordered;
             crate::reload::Runtime::panel_session(session, open)
                 .with_trace(style.trace)
                 .with_notification_owner(owner, open)
+                .and_then(|r| r.with_notification_frame(framed).map_err(Into::into))
                 .and_then(|r| {
-                    r.with_notification_frame(crate::placement::Frame::current().bordered)
-                        .map_err(Into::into)
+                    // The stack joins the bar and the right edge; the OSD floats, and so do cards without a frame.
+                    if framed && entry == "notifications/main.luau" {
+                        let drawer = crate::placement::Attachment::ControlCenter;
+                        return r.with_frame(drawer, &style.colors);
+                    }
+                    Ok(r)
                 })
                 .map(|r| Box::new(r) as Box<dyn bead::wayland::SceneSource>)
                 .map_err(|e| e.to_string())
