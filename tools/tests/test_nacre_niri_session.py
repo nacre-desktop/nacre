@@ -194,9 +194,10 @@ class NacreNiriSessionTests(unittest.TestCase):
         )
         command = package_niri.command(config, "nacre-niri")
         self.assertEqual(command[command.index("-D") + 1], "niri")
-        self.assertEqual(command[6], "/usr/bin/nacre-niri")
+        self.assertEqual(command[command.index("--") + 1], "/usr/bin/nacre-niri")
         self.assertEqual(command[-3:], ["--session", "--config", str(config)])
-        self.assertEqual(package_niri.command(config)[6], "niri")
+        stock = package_niri.command(config)
+        self.assertEqual(stock[stock.index("--") + 1], "niri")
 
     def test_fork_validator_uses_packaged_binary(self):
         with patch.object(package_niri.subprocess, "run") as run:
@@ -565,7 +566,7 @@ class NacreNiriSessionTests(unittest.TestCase):
                 package_niri.session(home, compositor="nacre-niri")
             validate.assert_called_once_with(overlay, "nacre-niri")
             args, environment = execute.call_args.args[1:]
-            self.assertEqual(args[6], "/usr/bin/nacre-niri")
+            self.assertEqual(args[args.index("--") + 1], "/usr/bin/nacre-niri")
             self.assertEqual(args[-3:], ["--session", "--config", str(overlay)])
             self.assertEqual(environment["NACRE_COMPOSITOR"], "niri")
             self.assertEqual(environment["XDG_CURRENT_DESKTOP"], "niri")
@@ -713,10 +714,8 @@ class NacreNiriSessionTests(unittest.TestCase):
             self.assertEqual(fork["NIRI_CONFIG"], shared)
             self.assertTrue(fork["PATH"].startswith(wrapped))
             self.assertEqual(fork["LOGINCTL"], str(loginctl))
-            self.assertEqual(
-                package_niri.command(Path(shared), "nacre-niri")[6],
-                "/usr/bin/nacre-niri",
-            )
+            command = package_niri.command(Path(shared), "nacre-niri")
+            self.assertEqual(command[command.index("--") + 1], "/usr/bin/nacre-niri")
 
 
 if __name__ == "__main__":
