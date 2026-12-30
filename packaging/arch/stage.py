@@ -381,6 +381,9 @@ def stage(root, destination, component, build):
             root / "nacre/desktop/nacre-brain.desktop",
             shared / "nacre/desktop/nacre-brain.desktop",
         )
+    for command in (deploy / ".local/bin").glob("*"):
+        if not command.stat().st_mode & 0o111:
+            raise PermissionError(f"Command is not executable: {command.name}")
     copy(
         root / "LICENSE",
         destination

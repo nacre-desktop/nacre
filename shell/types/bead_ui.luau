@@ -130,6 +130,8 @@ export type Props = {
     style:any?,
     highlight:any?,
     fit:any?,
+    depth:any?,
+    look:any?,
     on_hover:any?,
     on_select:any?,
 }

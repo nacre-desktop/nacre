@@ -26,6 +26,9 @@ an AI chat used. A note that names a new company or project only in its text is 
 under it. A chat's window title shows whether it is working or waiting for you, and the
 Brain skill is linked for Claude Code.
 
+Super+B opens the Brain on a packaged install. Its command, and `nacre-menu`, were
+installed without permission to run; `nacre update` repairs an existing install.
+
 A package built under `~/.cache`, where AUR helpers build, updates again. It recorded no
 first-login defaults, so `nacre update` stopped with "Local edit preserved" on the files
 Nacre's own colors rewrite.
