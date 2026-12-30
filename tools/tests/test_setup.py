@@ -139,6 +139,24 @@ class PackageSetupTests(unittest.TestCase):
                 configure.apply(home, root, only=[str(relative)])
                 self.assertEqual(json.loads(target.read_text())["favorites"], [])
 
+    def test_a_command_installed_without_its_permission_to_run_is_repaired(self):
+        import configure
+
+        with tempfile.TemporaryDirectory() as folder:
+            root, home, profile = self.fixture(folder)
+            relative = Path(".local/bin/nacre-brain-ui")
+            source = root / "deployment/core" / relative
+            source.parent.mkdir(parents=True, exist_ok=True)
+            source.write_text("#!/bin/sh\n")
+            source.chmod(0o755)
+            target = home / relative
+            target.parent.mkdir(parents=True)
+            target.write_text("#!/bin/sh\n")
+            target.chmod(0o644)
+            with patch.object(configure, "selected_profile", return_value=profile):
+                configure.apply(home, root, only=[str(relative)])
+            self.assertTrue(os.access(target, os.X_OK))
+
     def fixture(self, folder):
         root = Path(folder) / "usr/share/nacre"
         home = Path(folder) / "home"

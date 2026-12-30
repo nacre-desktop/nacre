@@ -345,7 +345,17 @@ def plan(
             continue
         dest = home / relative
         current, wanted = digest(dest), wanted_digest(source, home)
-        if current == wanted and not any(dest.is_relative_to(p) for p in links):
+        # Same bytes, but an older package may have shipped a command without its permission to run.
+        unrunnable = (
+            current == wanted
+            and os.access(source, os.X_OK)
+            and not os.access(dest, os.X_OK)
+        )
+        if (
+            current == wanted
+            and not unrunnable
+            and not any(dest.is_relative_to(p) for p in links)
+        ):
             continue
         owned_link = any(dest.is_relative_to(p) for p in links)
         if dest.is_symlink():
@@ -356,6 +366,7 @@ def plan(
             )
         if (
             current is not None
+            and not unrunnable
             and not owned_link
             and current != known.get(str(relative))
             and not (
