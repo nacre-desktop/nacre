@@ -159,7 +159,7 @@ print(json.dumps(sys.argv[1:]))
             json!("-t"),
             json!(name),
             json!("set-titles-string"),
-            json!("#{?#{==:#{pane_title},#{host}},New chat,#{s/^[^0-9A-Za-z]+ +//:pane_title}}"),
+            json!("#{?#{==:#{@nacre_state},waiting},◆ Needs you · ,#{?#{==:#{@nacre_state},done},✓ ,}}#{?#{==:#{pane_title},#{host}},New chat,#{s/^[^0-9A-Za-z]+ +//:pane_title}}"),
         ]
     );
     let whole_id = name.strip_prefix("ai-fixture-claude-default-").unwrap();
@@ -360,7 +360,7 @@ fn claude_resume_attaches_exact_and_unique_legacy_tmux_sessions_and_rejects_ambi
             "-t",
             exact_name,
             "set-titles-string",
-            "#{?#{==:#{pane_title},#{host}},Load chat,#{s/^[^0-9A-Za-z]+ +//:pane_title}}"
+            "#{?#{==:#{@nacre_state},waiting},◆ Needs you · ,#{?#{==:#{@nacre_state},done},✓ ,}}#{?#{==:#{pane_title},#{host}},Load chat,#{s/^[^0-9A-Za-z]+ +//:pane_title}}"
         ])
     );
 
@@ -408,7 +408,7 @@ fn claude_resume_attaches_exact_and_unique_legacy_tmux_sessions_and_rejects_ambi
             "-t",
             legacy,
             "set-titles-string",
-            "#{?#{==:#{pane_title},#{host}},Load chat,#{s/^[^0-9A-Za-z]+ +//:pane_title}}"
+            "#{?#{==:#{@nacre_state},waiting},◆ Needs you · ,#{?#{==:#{@nacre_state},done},✓ ,}}#{?#{==:#{pane_title},#{host}},Load chat,#{s/^[^0-9A-Za-z]+ +//:pane_title}}"
         ])
     );
 
