@@ -32,6 +32,7 @@ pub const TOPICS: [&str; 11] = [
 ];
 /// The VPN tile's source; its profile list and `switch` verb feed the dock page (N0062).
 const VPN: &str = "vpn.state";
+const CALENDAR: &str = "calendar";
 /// The settings store and key behind `control-center.tiles`.
 pub const STORE: &str = "control-center";
 pub const STORE_TOPIC: &str = "settings.store.control-center";
@@ -115,6 +116,8 @@ struct St {
     window: bool,
     /// The last VPN change was refused: the page says so until the next attempt (QML `NacreVpn.error`).
     vpn_failed: bool,
+    /// An event was saved or deleted: the Calendar page's fields are emptied once.
+    event_saved: std::cell::Cell<bool>,
     /// The viewport's size; `cc.max_height` is the dock's height on it (`Frame::side_height`).
     output: (f32, f32),
     /// NCV2: the shell root, and the settings registry behind the Settings tab: read when the tab is first shown
@@ -139,6 +142,7 @@ impl Default for St {
             close: false,
             window: false,
             vpn_failed: false,
+            event_saved: Default::default(),
             output: (1920., 800.),
             root: None,
             registry: None,
@@ -1273,7 +1277,6 @@ impl ControlCenter {
                 .ok()
             });
         let note = match &state {
-            Some(state) if !state.configured => "bead.panel.control-calendar-unconfigured",
             Some(state) if state.events.order.is_empty() => "bead.dashboard.calendar-none",
             _ => "",
         };
@@ -1281,9 +1284,21 @@ impl ControlCenter {
             .iter()
             .flat_map(|state| crate::dashboard::calendar_rows(&state.events))
             .collect();
+        // A saved or deleted event empties the fields; a refused one stays there to try again.
+        let saved = self.st.borrow().event_saved.replace(false);
         crate::calendar::project_date(crate::calendar::local_date(), stores)
             .into_iter()
+            .chain(
+                ["cc.event_title", "cc.event_time", "cc.event_id"]
+                    .into_iter()
+                    .filter(|_| saved)
+                    .map(|key| (key.into(), text(String::new()))),
+            )
             .chain([
+                (
+                    "cc.agenda_writable".into(),
+                    Value::Bool(self.can("dashboard.calendar.save")),
+                ),
                 ("cc.agenda".into(), Value::list(rows)),
                 (
                     "cc.agenda_note".into(),
@@ -1377,6 +1392,22 @@ impl ControlCenter {
             "press" => self.press(source),
             "choose" => self.choose(source, rest),
             "switch" if source == VPN => self.vpn_switch(rest),
+            // `save:calendar:<day>|<HH:MM or empty>|<id or empty>|<title>`; the title may hold a bar.
+            "save" if source == CALENDAR => {
+                let parts: Vec<_> = rest.splitn(4, '|').collect();
+                if let [day, time, id, title] = parts[..] {
+                    let mut event = json!({"title": title, "day": day});
+                    for (key, value) in [("time", time), ("id", id)] {
+                        if !value.is_empty() {
+                            event[key] = json!(value);
+                        }
+                    }
+                    self.begin(source, "dashboard.calendar.save", event);
+                }
+            }
+            "delete" if source == CALENDAR && !rest.is_empty() => {
+                self.begin(source, "dashboard.calendar.delete", json!({"id": rest}));
+            }
             "clear" if source == "notifications" => {
                 self.begin(source, "notifications.clear", json!({"scope": "history"}));
             }
@@ -1526,6 +1557,8 @@ impl ControlCenter {
                         st.vpn_failed = true;
                     } else if reply.is_err() {
                         st.message = tr("bead.common.request-failed", &[]);
+                    } else if call.source == CALENDAR {
+                        st.event_saved.set(true);
                     }
                 }
             }

@@ -522,6 +522,38 @@
       "properties": {
         "m": {
           "type": "string",
+          "const": "dashboard.calendar.save"
+        },
+        "p": {
+          "$ref": "#/$defs/CalendarSave"
+        }
+      },
+      "required": [
+        "m",
+        "p"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "m": {
+          "type": "string",
+          "const": "dashboard.calendar.delete"
+        },
+        "p": {
+          "$ref": "#/$defs/CalendarDelete"
+        }
+      },
+      "required": [
+        "m",
+        "p"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "m": {
+          "type": "string",
           "const": "player.play_pause"
         },
         "p": {
@@ -1037,6 +1069,47 @@
     },
     "Refresh": {
       "type": "object"
+    },
+    "CalendarSave": {
+      "description": "Adds an event to Nacre's own calendar, or changes the one with `id`. No `time` means the whole day.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "day": {
+          "type": "string"
+        },
+        "time": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "title",
+        "day"
+      ]
+    },
+    "CalendarDelete": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ]
     },
     "PlayerTarget": {
       "type": "object",

@@ -13,7 +13,7 @@ return {
     badge_size=15, badge_font=10, badge_pad=4, badge_lift=5, badge_overhang=7,
     -- No pills (owner pick 2026-12-12): no divider before the clock either; its 1 px slot keeps the spacing.
     separator_height=0,
-    status_text_offset=0, clock_text_offset=2/3,
+    status_text_offset=0, clock_text_offset=0,
     pill_height=34, pill_radius=17, pill_gap=0, power_size=34,
     workspace_height=30, workspace_radius=15, workspace_number_font=11,
     active_height=28, active_radius=14, app_font=14, hint_icon=16,

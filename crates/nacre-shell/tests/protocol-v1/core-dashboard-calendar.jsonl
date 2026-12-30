@@ -1,4 +1,8 @@
 {"t":"snap","topic":"dashboard.calendar","seq":0,"data":{"health":{"available":true,"stale":false},"configured":true,"events":{"items":{"event-1":{"title":"Fixture event","start":1800000000,"time":"08:00","date":"2027-01-15"}},"order":["event-1"]}}}
 {"t":"call","id":0,"m":"dashboard.calendar.refresh","p":{},"timeout":10000}
 {"t":"ret","id":0,"ok":{"changed":false}}
+{"t":"call","id":1,"m":"dashboard.calendar.save","p":{"title":"Fixture event","day":"2027-01-15","time":"08:00"},"timeout":10000}
+{"t":"ret","id":1,"ok":{"changed":true}}
+{"t":"call","id":2,"m":"dashboard.calendar.delete","p":{"id":"fixture-event"},"timeout":10000}
+{"t":"ret","id":2,"ok":{"changed":true}}
 {"t":"patch","topic":"dashboard.calendar","base":0,"seq":1,"data":{"health":{"available":false,"stale":true,"error":{"code":"unavailable","message":"Service unavailable","retry":true}}}}

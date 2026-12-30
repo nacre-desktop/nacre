@@ -838,6 +838,30 @@ pub struct CalendarEvent {
     pub start: u64,
     pub time: String,
     pub date: String,
+    /// The local day, "YYYY-MM-DD".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub day: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub all_day: bool,
+    /// The id to change or delete it by; only events added in Nacre have one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own: Option<String>,
+}
+/// Adds an event to Nacre's own calendar, or changes the one with `id`. No `time` means the whole day.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CalendarSave {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    pub title: String,
+    pub day: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time: Option<String>,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CalendarDelete {
+    pub id: String,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct CalendarState {
@@ -1641,6 +1665,10 @@ pub enum CoreCall {
     UpdatesRefresh(Refresh),
     #[serde(rename = "dashboard.calendar.refresh")]
     CalendarRefresh(Refresh),
+    #[serde(rename = "dashboard.calendar.save")]
+    CalendarSave(CalendarSave),
+    #[serde(rename = "dashboard.calendar.delete")]
+    CalendarDelete(CalendarDelete),
     #[serde(rename = "player.play_pause")]
     PlayerPlayPause(PlayerTarget),
     #[serde(rename = "player.next")]
@@ -1663,6 +1691,13 @@ impl CoreCall {
             | Self::WeatherRefresh(_)
             | Self::UpdatesRefresh(_)
             | Self::CalendarRefresh(_) => true,
+            Self::CalendarSave(p) => {
+                (1..=720).contains(&p.title.len())
+                    && p.day.len() == 10
+                    && p.time.as_ref().is_none_or(|time| time.len() == 5)
+                    && p.id.as_ref().is_none_or(|id| (1..=256).contains(&id.len()))
+            }
+            Self::CalendarDelete(p) => (1..=256).contains(&p.id.len()),
             Self::NetworkConnect(p) => {
                 let secret_ok = p.secret.as_ref().is_none_or(|secret| {
                     (1..=128).contains(&secret.len())

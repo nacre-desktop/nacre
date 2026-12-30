@@ -248,7 +248,14 @@ pub(crate) fn transcripts() -> BTreeMap<String, String> {
             "dashboard.calendar",
             json!({"health":health,"configured":true,"events":entities(json!({"event-1":{
             "title":"Fixture event","start":1800000000,"time":"08:00","date":"2027-01-15"}}))}),
-            vec![("dashboard.calendar.refresh", json!({}))],
+            vec![
+                ("dashboard.calendar.refresh", json!({})),
+                (
+                    "dashboard.calendar.save",
+                    json!({"title":"Fixture event","day":"2027-01-15","time":"08:00"}),
+                ),
+                ("dashboard.calendar.delete", json!({"id":"fixture-event"})),
+            ],
         ),
         (
             "dashboard.media",

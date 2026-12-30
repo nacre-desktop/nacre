@@ -256,6 +256,104 @@ fn the_graph_screen_projects_packed_nodes_and_edges_and_picks_open_notes() {
 }
 
 #[test]
+fn the_3d_graph_shows_every_note_and_moves_to_what_is_found_or_was_read() {
+    let graph = graph_all();
+    let brain = Brain::new(None, PathBuf::from("/bin/false")).with_replies(BTreeMap::from([
+        ("brain:", brain_summary()),
+        ("graph:notes", graph),
+        ("search:bread\u{1}graph", search("bread")),
+    ]));
+    let on = |extra: &[(&str, Value)]| {
+        let mut v = vec![
+            ("brain.screen", t("graph")),
+            ("brain.graph_3d", Value::Bool(true)),
+        ];
+        v.extend_from_slice(extra);
+        stores(&v)
+    };
+    let model = brain.project(&on(&[]));
+    let rows = |m: &BTreeMap<String, Value>| list(m, "brain.graph_nodes")[0]["rows"].clone();
+    assert_eq!(rows(&model).as_array().unwrap().len(), 5);
+    assert_eq!(text(&model, "brain.graph_look"), "");
+    assert!(list(&model, "brain.graph_lit").is_empty());
+    // Coming from the reader, the note just read is in front (position 0 is the world).
+    let read = brain.project(&on(&[("brain.note", t(&note_id(1)))]));
+    assert_eq!(text(&read, "brain.graph_look"), "2");
+    // Notes an assistant used light up; paths outside the view are skipped.
+    brain.state.lock().unwrap().used = vec![text_of(&note_node(2), "path"), "gone.md".into()];
+    let used = brain.project(&on(&[]));
+    assert_eq!(list(&used, "brain.graph_lit"), [json!({"id":"3"})]);
+    // A search lights up its hits, best first, and goes to the best one.
+    let found = brain.project(&on(&[("brain.graph_query", t(" bread "))]));
+    let lit = list(&found, "brain.graph_lit");
+    assert_eq!(
+        lit,
+        [json!({"id":"1"}), json!({"id":"4"}), json!({"id":"2"})]
+    );
+    assert_eq!(text(&found, "brain.graph_look"), "1");
+    assert!(!found.contains_key("brain.screen"), "the graph stays open");
+    let toggled = brain.act("graph.3d", &on(&[]));
+    assert_eq!(toggled["brain.graph_3d"], Value::Bool(false));
+}
+fn text_of(node: &Json, key: &str) -> String {
+    node[key].as_str().unwrap().to_owned()
+}
+
+/// A vault of 2,000 notes and 12,000 links has to fit the view's memory limits.
+#[test]
+fn the_3d_graph_renders_a_large_vault() {
+    crate::i18n::init();
+    let mut nodes: Vec<Json> = WORLDS
+        .iter()
+        .map(|(w, _)| json!({"id":w,"label":w,"kind":"world","world":w}))
+        .collect();
+    nodes.extend((0..2000).map(|i| {
+        json!({"id":format!("note:{i:016x}"),"label":format!("A synthetic note with a title of ordinary length {i}"),
+            "kind":"note","path":format!("notes/{i}.md"),"worlds":[WORLDS[i % 3].0]})
+    }));
+    let links: Vec<Json> = (0..12_000usize)
+        .map(|i| {
+            let (from, to) = (i % 2000, (i * 7919 + i / 2000) % 2000);
+            if i < 2000 {
+                json!({"source":WORLDS[i % 3].0,"target":format!("note:{i:016x}"),"kind":"membership"})
+            } else {
+                json!({"source":format!("note:{from:016x}"),"target":format!("note:{to:016x}"),"kind":"mention"})
+            }
+        })
+        .collect();
+    let graph = json!({"state":"ready","nodes":nodes,"links":links});
+    let summary = brain_summary();
+    let brain = Brain::new(None, PathBuf::from("/bin/false")).with_replies(BTreeMap::from([
+        ("brain:", summary),
+        ("graph:notes", graph),
+    ]));
+    let mut model = brain.project(&stores(&[
+        ("brain.screen", t("graph")),
+        ("brain.graph_3d", Value::Bool(true)),
+    ]));
+    model.insert("brain.screen".into(), t("graph"));
+    let mut h = harness(model, 1280, 800, 1.);
+    let frame = h.pose((0., 0.), 1.).unwrap();
+    // To look at it: the settled view, a note found, then the same from the side.
+    if let Some(dir) = std::env::var_os("NACRE_BRAIN_SHOT") {
+        let dir = PathBuf::from(dir);
+        frame.save(&dir.join("start.png")).unwrap();
+        for (name, look) in [("settled", ""), ("look", "700")] {
+            h.update(BTreeMap::from([("brain.graph_look".into(), t(look))]))
+                .unwrap();
+            for _ in 0..60 {
+                std::thread::sleep(Duration::from_millis(60));
+                h.wake().unwrap();
+            }
+            h.pose((0., 0.), 1.)
+                .unwrap()
+                .save(&dir.join(format!("{name}.png")))
+                .unwrap();
+        }
+    }
+}
+
+#[test]
 fn a_world_node_drills_in_all_worlds_returns_and_back_keeps_the_scope() {
     let brain = brain();
     let on = |scope: &str, extra: &[(&str, Value)]| {
@@ -812,12 +910,19 @@ fn brain_window_goldens() {
             vec![("brain.screen", t("note")), ("brain.note", t(&note_id(0)))],
         ),
         ("brain-loops-1", vec![("brain.screen", t("loops"))]),
-        ("brain-graph-1", vec![("brain.screen", t("graph"))]),
+        (
+            "brain-graph-1",
+            vec![
+                ("brain.screen", t("graph")),
+                ("brain.graph_3d", Value::Bool(false)),
+            ],
+        ),
         (
             "brain-graph-2",
             vec![
                 ("brain.screen", t("graph")),
                 ("brain.graph_scope", t("world:Cooking")),
+                ("brain.graph_3d", Value::Bool(false)),
             ],
         ),
     ] {

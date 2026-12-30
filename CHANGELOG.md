@@ -12,6 +12,20 @@ moved Nacre's number, so it could say 100% while the speakers stayed quiet. Clau
 chats open ready to type, without asking to trust Nacre's own chat folder. With the
 screen frame, notifications slide down out of the bar in the frame's color.
 
+Events can be added, changed and deleted on the control center's Calendar page: pick a
+day, type a title and, if it has one, a time. They are kept in
+`~/.local/share/nacre/calendar.ics`; a calendar file you chose yourself is still only
+read. Events written in local time no longer move an hour across a summer-time change.
+
+Text sits in the middle of its button: the clock, the way back to the control center,
+Wi-Fi, Bluetooth, Settings and dialogs. Nacre's own font placed its letters too high, and
+button labels were drawn from the top of the button.
+
+The Brain's graph is a turning 3D ball with one cluster per world, and shows which notes
+an AI chat used. A note that names a new company or project only in its text is filed
+under it. A chat's window title shows whether it is working or waiting for you, and the
+Brain skill is linked for Claude Code.
+
 A package built under `~/.cache`, where AUR helpers build, updates again. It recorded no
 first-login defaults, so `nacre update` stopped with "Local edit preserved" on the files
 Nacre's own colors rewrite.

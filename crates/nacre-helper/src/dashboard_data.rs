@@ -170,6 +170,38 @@ pub fn calendar(path: &str, current: DateTime<Utc>) -> Value {
     calendar_at(path, current, &paths)
 }
 pub fn calendar_at(path: &str, current: DateTime<Utc>, paths: &Paths) -> Value {
+    events_at(path, current, paths, 31, 8)
+}
+/// How far ahead the control centre's calendar looks, and how many events it is sent.
+const AHEAD: i64 = 400;
+pub const AGENDA: usize = 100;
+/// The chosen calendar file's events and the ones added in Nacre, in one order.
+pub fn agenda(path: &str, current: DateTime<Utc>, paths: &Paths) -> Value {
+    let mut chosen = events_at(path, current, paths, AHEAD, AGENDA);
+    let own = crate::calendar_own::file(paths);
+    if !own.exists() {
+        return chosen;
+    }
+    let mut own = events_at(&own.to_string_lossy(), current, paths, AHEAD, AGENDA);
+    let mut events: Vec<Value> = chosen["events"].as_array().cloned().unwrap_or_default();
+    for mut event in own["events"]
+        .as_array_mut()
+        .map(std::mem::take)
+        .unwrap_or_default()
+    {
+        event["own"] = event["uid"].take();
+        events.push(event);
+    }
+    events.sort_by_key(|v| v["start"].as_f64().unwrap_or(0.0) as i64);
+    events.truncate(AGENDA);
+    chosen["configured"] = json!(true);
+    chosen["events"] = json!(events);
+    if chosen["error"] == "" {
+        chosen["error"] = own["error"].take();
+    }
+    chosen
+}
+fn events_at(path: &str, current: DateTime<Utc>, paths: &Paths, ahead: i64, limit: usize) -> Value {
     if path.is_empty() {
         return json!({"events":[],"error":"","configured":false});
     }
@@ -223,7 +255,6 @@ pub fn calendar_at(path: &str, current: DateTime<Utc>, paths: &Paths) -> Value {
             let Some(parsed) = parsed else {
                 continue;
             };
-            let current_local = Local::now().fixed_offset();
             let (event, today) = if let Some((_, name)) = stamp.split_once("TZID=") {
                 let Ok(zone) = zone(name.split(';').next().unwrap_or("")) else {
                     continue;
@@ -241,18 +272,18 @@ pub fn calendar_at(path: &str, current: DateTime<Utc>, paths: &Paths) -> Value {
                     current.date_naive(),
                 )
             } else {
+                // The offset on the day of the event: summer time may start or end before it.
+                let Some(event) = Local.from_local_datetime(&parsed).earliest() else {
+                    continue;
+                };
                 (
-                    current_local
-                        .offset()
-                        .from_local_datetime(&parsed)
-                        .earliest()
-                        .unwrap(),
-                    current.with_timezone(current_local.offset()).date_naive(),
+                    event.fixed_offset(),
+                    current.with_timezone(&Local).date_naive(),
                 )
             };
             recurring |= fields.contains_key("RRULE");
             if event.date_naive() >= today
-                && (event.timestamp() as f64) <= current.timestamp() as f64 + 31.0 * 86400.0
+                && (event.timestamp() as f64) <= (current.timestamp() + ahead * 86400) as f64
             {
                 let title = fields
                     .get("SUMMARY")
@@ -260,15 +291,20 @@ pub fn calendar_at(path: &str, current: DateTime<Utc>, paths: &Paths) -> Value {
                     .unwrap_or("Untitled event")
                     .replace("\\n", " ")
                     .replace("\\,", ",")
+                    .replace("\\;", ";")
+                    .replace("\\\\", "\\")
                     .chars()
                     .take(180)
                     .collect::<String>();
                 let local = event.with_timezone(&Local);
-                events.push(json!({"title":title,"start":event.timestamp() as f64,"time":if all_day{"All day".into()}else{local.format("%H:%M").to_string()},"date":local.format("%a %d %b").to_string()}));
+                events.push(json!({"title":title,"start":event.timestamp() as f64,"time":if all_day{"All day".into()}else{local.format("%H:%M").to_string()},"date":local.format("%a %d %b").to_string(),
+                    // An all-day event keeps its own date; its midnight may be another day here.
+                    "day":if all_day{event.date_naive()}else{local.date_naive()}.format("%Y-%m-%d").to_string(),
+                    "all_day":all_day,"uid":fields.get("UID").cloned().unwrap_or_default()}));
             }
         }
         events.sort_by_key(|v| v["start"].as_f64().unwrap() as i64);
-        events.truncate(8);
+        events.truncate(limit);
         Ok(
             json!({"events":events,"configured":true,"error":if recurring{"Recurring events require an expanded calendar export."}else{""}}),
         )

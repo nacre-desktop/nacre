@@ -592,6 +592,12 @@ fn brain_search(args: &[String]) -> Result<i32> {
     }
     let found = crate::brain_search::search(&root, &query, &options)?;
     let results = found["results"].as_array().cloned().unwrap_or_default();
+    let used: Vec<String> = results
+        .iter()
+        .take(crate::brain_used::HITS)
+        .filter_map(|r| r["path"].as_str().map(str::to_owned))
+        .collect();
+    crate::brain_used::record(&used);
     if json {
         println!("{}", serde_json::to_string(&found)?);
     } else {
@@ -726,6 +732,9 @@ fn brain_note(args: &[String]) -> Result<i32> {
         &categories,
     )?;
     category_feedback(&categories);
+    if let Ok(used) = path.strip_prefix(&root) {
+        crate::brain_used::record(&[used.to_string_lossy().into_owned()]);
+    }
     println!("{}", path.display());
     Ok(0)
 }

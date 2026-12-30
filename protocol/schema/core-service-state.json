@@ -2363,6 +2363,23 @@
         },
         "date": {
           "type": "string"
+        },
+        "day": {
+          "description": "The local day, \"YYYY-MM-DD\".",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "all_day": {
+          "type": "boolean"
+        },
+        "own": {
+          "description": "The id to change or delete it by; only events added in Nacre have one.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [

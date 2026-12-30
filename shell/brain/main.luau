@@ -43,7 +43,7 @@ local function chip(id,s,color,fill,action)
 end
 local function btn(id,s,primary,w,action)
     w=w or (utf8.len(s) or 4)*8+28
-    return kit.Button{id=id,text=s,width=w,height=34,shrink=0,padding=0,padding_top=(34-px(tx.body)*1.3)/2,radius=rd.full,
+    return kit.Button{id=id,text=s,width=w,height=34,shrink=0,padding=0,radius=rd.full,
         fill=primary and "primaryVivid" or "surfaceContainerHigh",color=primary and "onPrimaryVivid" or "onSurface",font_size=px(tx.body),text_align="center",aria_label=s,on_activate=action}
 end
 local function card(id,w,h,kids,fill)
@@ -92,7 +92,7 @@ local function rail()
     table.insert(nav,{"loops",ui.tr("bead.brain.loops")})
     for _,n in ipairs(nav) do
         local active=SCREEN==n[1]
-        table.insert(kids,kit.Button{id="nav-"..n[1],height=34,width=RAIL-2*sp.lg,shrink=0,radius=rd.small,padding=0,padding_left=sp.md,padding_top=(34-px(tx.body)*1.3)/2,
+        table.insert(kids,kit.Button{id="nav-"..n[1],height=34,width=RAIL-2*sp.lg,shrink=0,radius=rd.small,padding=0,padding_left=sp.md,
             fill=active and "primaryContainer" or "transparent",hover_fill=active and "primaryContainer" or "surfaceContainerHigh",
             text=n[2],color=active and "onPrimaryContainer" or "onSurface",font_size=px(tx.body),aria_label=n[2],on_activate=act("screen:"..n[1])})
     end
@@ -307,18 +307,26 @@ local function graph()
     local state=get("brain.graph_state")
     local scope=get("brain.graph_scope")
     local nodes,edges={},{}
-    for _,c in ipairs(get("brain.graph_nodes")) do for _,n in ipairs(c.rows) do nodes[#nodes+1]=n end end
-    for _,c in ipairs(get("brain.graph_edges")) do for _,e in ipairs(c.rows) do edges[#edges+1]=e end end
+    -- Moved, not looped over: a large Brain has thousands of notes and links.
+    for _,c in ipairs(get("brain.graph_nodes")) do table.move(c.rows,1,#c.rows,#nodes+1,nodes) end
+    for _,c in ipairs(get("brain.graph_edges")) do table.move(c.rows,1,#c.rows,#edges+1,edges) end
     -- "All worlds" is the way back from a drilled-in world or area; the name says where we are.
-    local head={id="head",height=34,shrink=0,gap=sp.md,align="center",btn("all",ui.tr("bead.brain.all-worlds"),scope=="",nil,act("scope:"))}
-    if scope~="" then table.insert(head,text("scope",scope:match("^%a+:(.*)$") or scope,tx.title,"onSurface",CW-2*sp.xxl-140,30,{font_weight=600})) end
+    local head={id="head",height=34,shrink=0,gap=sp.md,align="center",btn("all",ui.tr("bead.brain.all-worlds"),scope=="",120,act("scope:"))}
+    local solid=get("brain.graph_3d")
+    table.insert(head,text("scope",scope:match("^%a+:(.*)$") or scope,tx.title,"onSurface",CW-2*sp.xl-120-240-56-3*sp.md,30,{font_weight=600}))
+    table.insert(head,kit.TextInput{id="find",text=ui.bind("brain.graph_query"),placeholder=ui.tr("bead.brain.graph-find"),aria_label=ui.tr("bead.brain.graph-find"),
+        width=240,height=34,shrink=0,radius=rd.full,fill="surfaceContainerHigh",padding_left=sp.lg,padding_right=sp.lg,font_size=px(tx.body)})
+    table.insert(head,btn("solid",ui.tr("bead.brain.graph-3d"),solid,56,act("graph.3d")))
     local body
     if #nodes==0 then
         local msg=(state=="" or state=="building") and ui.tr("bead.brain.graph-building") or state=="error" and ui.tr("bead.brain.graph-error") or ui.tr("bead.brain.no-notes")
         body=empty("none",msg,CW-2*sp.xxl)
     else
         body=kit.GraphCanvas{id="canvas",width="fill",grow=1,graph=ui.graph(nodes,edges),on_select=ui.action("pick"),
-            fit=get("brain.graph_fit"),style={node_radius=1.5,groups=WORLD_ROLES,label_size=px(tx.caption),far_edge_alpha=170,edge="outline"}}
+            fit=get("brain.graph_fit"),depth=solid,look=get("brain.graph_look"),highlight=ui.bind("brain.graph_lit"),
+            -- In 3D the worlds and largest areas keep their names at any zoom.
+            style={node_radius=solid and 2.5 or 1.5,groups=WORLD_ROLES,label_size=px(tx.caption),label_zoom=solid and 0 or nil,max_labels=solid and 14 or nil,
+                far_edge_alpha=solid and 26 or 170,edge="outline"}}
     end
     return ui.Column{id="graph",width=CW,grow=1,padding=sp.xl,gap=sp.md,ui.Row(head),body}
 end

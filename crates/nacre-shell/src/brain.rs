@@ -18,6 +18,8 @@ use std::{
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
 pub const SCREENS: [&str; 5] = ["overview", "graph", "search", "note", "loops"];
 const SEARCH_LIMIT: u32 = 100;
+/// Notes lit up by the Graph screen's own search.
+const FIND_LIMIT: usize = 30;
 const RECENT: usize = 8;
 
 #[derive(Default)]
@@ -40,6 +42,8 @@ struct State {
     /// A search typed while one is in flight: sent when the reply arrives.
     search_wanted: Option<(String, Json)>,
     search_inflight: bool,
+    /// Vault paths of the notes just used through `nacre-brain`, pushed by the worker.
+    used: Vec<String>,
 }
 
 /// The whole-vault graph for the Graph screen, packed to fit the store limits (a list holds at
@@ -76,7 +80,9 @@ impl GraphView {
                 _ => n["worlds"]
                     .as_array()
                     .and_then(|w| w.first())
-                    .map_or_else(|| key.strip_prefix("world:").unwrap_or_default(), text),
+                    .map(text)
+                    .or_else(|| key.strip_prefix("world:"))
+                    .unwrap_or_else(|| text(&n["world"])),
             };
             position.insert(id.to_owned(), position.len());
             nodes.push(json!({"id":position.len()-1,"label":text(&n["label"]),"world":world}));
@@ -138,9 +144,14 @@ fn text(value: &Json) -> &str {
     value.as_str().unwrap_or_default()
 }
 
-/// The reply key of a graph scope (`""` is the all-worlds map).
-fn graph_key(scope: &str) -> &str {
-    if scope.is_empty() { "all" } else { scope }
+/// The reply key of a graph scope. `""` is all worlds: a map of their areas and wiki pages, or in
+/// 3D every note.
+fn graph_key(scope: &str, solid: bool) -> &str {
+    match (scope, solid) {
+        ("", true) => "notes",
+        ("", false) => "all",
+        _ => scope,
+    }
 }
 
 fn recency(note: &Json) -> &str {
@@ -364,6 +375,9 @@ impl Brain {
                         let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
                         if message["event"] == "revision" {
                             st.fetched.clear();
+                        } else if message["event"] == "used" {
+                            let paths = message["paths"].as_array().into_iter().flatten();
+                            st.used = paths.map(|p| text(p).to_owned()).collect();
                         } else if let Some(id) = message["id"].as_u64()
                             && let Some(key) = st.pending.remove(&id)
                         {
@@ -470,7 +484,7 @@ impl Brain {
             "wiki.page" => st.page = Some((key.into(), body)),
             "note" => st.note = Some((key.into(), body)),
             "graph"
-                if ["all", "world:", "area:"]
+                if ["all", "notes", "world:", "area:"]
                     .iter()
                     .any(|k| key.starts_with(k)) =>
             {
@@ -558,13 +572,14 @@ impl Brain {
         );
         let pick = get("brain.pick");
         let mut scope = get("brain.graph_scope");
+        let solid = stores.get("brain.graph_3d") == Some(&Value::Bool(true));
         if !pick.is_empty() {
             // A graph node was selected: open its note; a world or area drills into its scope.
             changes.insert("brain.pick".into(), Value::Text(String::new()));
             let target = pick.parse::<usize>().ok().and_then(|i| {
                 let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
                 st.graphs
-                    .get(graph_key(&scope))
+                    .get(graph_key(&scope, solid))
                     .and_then(|g| g.meta.get(i))
                     .cloned()
             });
@@ -595,11 +610,14 @@ impl Brain {
             screen = "overview".into();
             changes.insert("brain.screen".into(), Value::Text(screen.clone()));
         }
-        if scope != *self.seen_scope.borrow() {
-            self.seen_scope.replace(scope.clone());
+        let key = graph_key(&scope, solid).to_owned();
+        if key != graph_key(&self.seen_scope.borrow(), false) {
+            self.seen_scope.replace(key.clone());
             self.fit.set(self.fit.get() + 1);
         }
         let (query, world) = (get("brain.query"), get("brain.world"));
+        let find = get("brain.graph_query");
+        let find = find.trim();
         if query != *self.seen_query.borrow() {
             // Typing in the toolbar from any screen opens the results (`/`, Ctrl K parity).
             self.seen_query.replace(query.clone());
@@ -614,8 +632,11 @@ impl Brain {
             self.fetch(&mut st, "loops", json!({}), "");
             self.fetch(&mut st, "ask", json!({}), "");
             if screen == "graph" {
-                let key = graph_key(&scope);
-                self.fetch(&mut st, "graph", json!({"scope":key}), key);
+                self.fetch(&mut st, "graph", json!({"scope":key}), &key);
+                if !find.is_empty() {
+                    let params = json!({"q":find,"limit":FIND_LIMIT});
+                    self.fetch(&mut st, "search", params, &format!("{find}\u{1}graph"));
+                }
             }
             if screen == "note" {
                 if !note.is_empty() {
@@ -808,10 +829,27 @@ impl Brain {
             "backlinks": backlinks, "links_out": links_out,
             "near_state": text(&near["state"]),
         });
-        let graph = st
-            .graphs
-            .get(graph_key(&scope))
-            .filter(|_| screen == "graph");
+        let graph = st.graphs.get(&key).filter(|_| screen == "graph");
+        // What to light up: the notes found, else the notes in use. The view goes to the best
+        // match, or to the note just read.
+        let position = |id: &str, path: &str| {
+            let at = |m: &(String, String, bool, String)| {
+                (!id.is_empty() && m.0 == id) || (!path.is_empty() && m.1 == path)
+            };
+            graph.and_then(|g| g.meta.iter().position(at))
+        };
+        let (lit, look): (Vec<usize>, _) = if find.is_empty() {
+            let used = st.used.iter().filter_map(|p| position("", p));
+            (used.collect(), position(&note, &path))
+        } else {
+            let found = (st.search.iter())
+                .filter(|(k, _)| *k == format!("{find}\u{1}graph"))
+                .flat_map(|(_, body)| body["results"].as_array().into_iter().flatten())
+                .filter_map(|r| position(text(&r["id"]), text(&r["path"])))
+                .collect::<Vec<_>>();
+            let best = found.first().copied();
+            (found, best)
+        };
         changes.extend(BTreeMap::from([
             ("brain.status".into(), Value::Text(st.status.clone())),
             ("brain.error".into(), Value::Text(st.error.clone())),
@@ -856,6 +894,14 @@ impl Brain {
             ),
             // Only the Graph screen carries the (large) graph.
             ("brain.graph_scope".into(), Value::Text(scope.clone())),
+            (
+                "brain.graph_lit".into(),
+                Value::list(lit.iter().map(|i| json!({"id":i.to_string()})).collect()),
+            ),
+            (
+                "brain.graph_look".into(),
+                Value::Text(look.map(|i| i.to_string()).unwrap_or_default()),
+            ),
             (
                 "brain.graph_fit".into(),
                 Value::Number(f64::from(self.fit.get())),
@@ -914,6 +960,10 @@ impl Brain {
         match op {
             "screen" if SCREENS.contains(&payload) => {
                 changes.insert("brain.screen".into(), Value::Text(payload.into()));
+            }
+            "graph.3d" => {
+                let solid = stores.get("brain.graph_3d") == Some(&Value::Bool(true));
+                changes.insert("brain.graph_3d".into(), Value::Bool(!solid));
             }
             "scope" => {
                 changes.insert("brain.graph_scope".into(), Value::Text(payload.into()));

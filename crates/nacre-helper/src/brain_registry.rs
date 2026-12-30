@@ -383,6 +383,16 @@ fn evidence(entry: &Entry, title: &str, body: &str) -> (i32, bool) {
     }
     (n, title_hit)
 }
+/// Whether `text` writes the name of a category added later exactly as it is spelled.
+fn named_in(entry: &Entry, text: &str) -> bool {
+    if entry.status != "auto" || !entry.patterns.is_empty() || entry.title_only {
+        return false;
+    }
+    let word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+    text.match_indices(entry.name.as_str()).any(|(at, name)| {
+        !word(text[..at].chars().next_back()) && !word(text[at + name.len()..].chars().next())
+    })
+}
 fn safe_registry_path(root: &Path) -> Result<PathBuf> {
     let path = root.join("registry.json");
     if fs::symlink_metadata(&path)
@@ -703,17 +713,35 @@ fn resolve_inner(
     // Each registry entry was previously scored separately in world ranking,
     // per-world area ranking, and best-world fallback. Keep the same inputs and
     // title-only rules, but calculate every entry once per note.
-    let world_own: BTreeMap<String, i32> = r
+    let mut world_own: BTreeMap<String, i32> = r
         .worlds
         .iter()
         .map(|world| (world.name.clone(), evidence(world, title, body).0))
         .collect();
-    let area_score: BTreeMap<String, (i32, bool)> = r
+    let mut area_score: BTreeMap<String, (i32, bool)> = r
         .areas
         .iter()
         .filter(|area| area.status != "merged-into")
         .map(|area| (area.name.clone(), evidence(area, title, body)))
         .collect();
+    // A category added later has no patterns, only its name, so naming it in the body has to be
+    // enough to file a note the caller gave no category. An area's name is often an everyday word
+    // and counts only next to its world's.
+    if explicit_worlds.is_empty() {
+        for world in r.worlds.iter().filter(|world| named_in(world, body)) {
+            let own = world_own.entry(world.name.clone()).or_default();
+            *own = (*own).max(2);
+            for area in r
+                .areas
+                .iter()
+                .filter(|area| area.parent.as_deref() == Some(&world.name) && named_in(area, body))
+            {
+                if let Some((score, _)) = area_score.get_mut(&area.name) {
+                    *score = (*score).max(3);
+                }
+            }
+        }
+    }
     let mut wscore = BTreeMap::<String, i32>::new();
     for world in &r.worlds {
         let mut best = 0;
@@ -1373,6 +1401,45 @@ mod tests {
         assert_eq!(area.updated, "2026-11-06");
     }
 
+    #[test]
+    fn a_new_worlds_name_in_the_body_files_later_notes_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let _lock = brain_git::acquire_vault_lock(root).unwrap();
+        let file = |title: &str, body: &str, worlds: &[String], areas: &[String]| {
+            resolve_locked_at(root, title, body, worlds, areas, &[], "2026-12-30").unwrap()
+        };
+        file(
+            "First board",
+            "Details",
+            &["Acme Robotics".into()],
+            &["Firmware".into()],
+        );
+        let both = file(
+            "Boot takes nine seconds",
+            "The Acme Robotics board: the Firmware waits for a sensor.",
+            &[],
+            &[],
+        );
+        assert_eq!(both.worlds, ["Acme Robotics"]);
+        assert_eq!(both.areas, ["Firmware"]);
+        assert!(both.review.is_empty());
+        let world = file("Meeting on Friday", "With Acme Robotics.", &[], &[]);
+        assert_eq!(world.worlds, ["Acme Robotics"]);
+        assert_eq!(world.review, ["low-confidence"]);
+        // An area's name alone, part of a longer word, or a note filed elsewhere on purpose.
+        for body in ["Firmware is a word.", "Acme Roboticsville."] {
+            let other = file("Something else", body, &[], &[]);
+            assert_eq!(other.review, ["unsorted"], "{body}");
+        }
+        let named = file(
+            "Notes",
+            "Like Acme Robotics Firmware.",
+            &["Nacre".into()],
+            &[],
+        );
+        assert_eq!(named.worlds, ["Nacre"]);
+    }
     #[test]
     fn explicit_area_mapping_promotes_a_proposal_immediately() {
         let dir = tempfile::tempdir().unwrap();

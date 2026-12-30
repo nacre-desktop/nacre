@@ -131,7 +131,7 @@ fn published_dashboard_frames_match_and_merge_to_valid_typed_states() -> Result<
             count += 1;
         }
     }
-    assert_eq!(count, 18);
+    assert_eq!(count, 22);
     Ok(())
 }
 
@@ -1520,7 +1520,7 @@ fn today_uses_published_calendar_identity_and_keeps_unknown_and_empty_distinct()
     let projection = view(Page::Today, data.clone(), None).project();
     assert_eq!(
         projection["dashboard.detail"],
-        Value::Text("Calendar is not configured".into())
+        Value::Text("No upcoming events".into())
     );
     data["configured"] = json!(true);
     let projection = view(Page::Today, data.clone(), None).project();

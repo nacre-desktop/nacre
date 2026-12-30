@@ -1453,13 +1453,119 @@ fn the_calendar_page_projects_the_month_and_the_agenda_with_its_empty_states() {
         Value::Text(tr("bead.dashboard.calendar-none", &[]))
     );
 
+    // Without a calendar file the page is just as usable: events can be added to Nacre's own.
     let unset =
         json!({"health": health(), "configured": false, "events": {"order": [], "items": {}}});
     let out = with_calendar(unset).project(&Stores::default());
-    let Value::Text(note) = &out["cc.agenda_note"] else {
-        panic!("cc.agenda_note");
+    assert_eq!(
+        out["cc.agenda_note"],
+        Value::Text(tr("bead.dashboard.calendar-none", &[]))
+    );
+}
+
+/// Choosing a day shows its events and the fields; the fields make one `cc.do` argument, and an own event opens in them.
+#[test]
+fn the_calendar_page_adds_and_changes_events() -> bead_test::Result<()> {
+    let row = |id: &str, label: &str, day: &str, clock: &str, own: &str| {
+        json!({"id": id, "label": label, "title": label, "value": clock, "detail": day, "day": day,
+            "clock": clock, "own": own})
     };
-    assert!(note.contains("Settings > Dashboard"), "{note}");
+    let page = |stores: &[(&str, &str)]| -> bead_test::Result<Harness> {
+        let mut out = base();
+        out.insert("cc.detail".into(), Value::Text("calendar".into()));
+        out.insert("cc.agenda_writable".into(), Value::Bool(true));
+        out.insert(
+            "cc.agenda".into(),
+            Value::list(vec![
+                row("a", "Dentist", "2026-12-18", "09:30", "own-1"),
+                row("b", "Lunch", "2026-12-19", "12:00", ""),
+            ]),
+        );
+        for (key, value) in stores {
+            out.insert((*key).into(), Value::Text((*value).into()));
+        }
+        harness(out, "detail", 1.)
+    };
+    let texts = |h: &Harness| -> Vec<String> {
+        h.scene()
+            .primitives
+            .iter()
+            .filter_map(|primitive| match primitive {
+                bead::render::Primitive::Text { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    let has = |h: &Harness, text: &str| texts(h).iter().any(|t| t == text);
+    let click = |h: &mut Harness, id: &str| -> bead_test::Result<()> {
+        let (x, y) = centre(h, id);
+        h.script([Input::Click { x, y }, Input::Release])
+    };
+    // A repeated row's node carries its key in hexadecimal.
+    let day = |key: &str| {
+        let hex: String = key.bytes().map(|byte| format!("{byte:02x}")).collect();
+        format!("dates.k{hex}.cell")
+    };
+    let mut h = page(&[])?;
+    assert!(has(&h, "Dentist") && has(&h, "Lunch") && has(&h, "Add event"));
+    assert!(!node_ids(&h).iter().any(|id| id.contains("event-title")));
+    click(&mut h, &day("2026-12-18"))?;
+    assert!(has(&h, "Friday, 18 December") && has(&h, "Dentist") && !has(&h, "Lunch"));
+    // The event added in Nacre opens in the fields.
+    click(&mut h, "rows.k61.event")?;
+    assert_eq!(
+        h.session.stores.get("cc.event_title"),
+        Some(&Value::Text("Dentist".into()))
+    );
+    assert_eq!(
+        h.session.stores.get("cc.event_time"),
+        Some(&Value::Text("09:30".into()))
+    );
+    assert!(has(&h, "Save") && has(&h, "Delete"));
+    golden("calendar-event", &mut h, 1.)?;
+    // The same day again goes back to what comes next.
+    click(&mut h, &day("2026-12-18"))?;
+    assert!(has(&h, "Upcoming events") && has(&h, "Lunch"));
+
+    let empty = page(&[("cc.event_day", "2026-12-20")])?;
+    assert!(has(&empty, "Nothing planned") && has(&empty, "No time means all day"));
+    let save = |time: &str| -> bead_test::Result<Option<Value>> {
+        let h = page(&[
+            ("cc.event_day", "2026-12-20"),
+            ("cc.event_title", " Board | meeting "),
+            ("cc.event_time", time),
+        ])?;
+        // A button that cannot act is no target.
+        if !node_ids(&h).iter().any(|id| id.ends_with("event-save")) {
+            return Ok(None);
+        }
+        let (x, y) = centre(&h, "event-save");
+        let action = h.session.action_at(x, y);
+        let action = action
+            .filter(|(_, name, _)| name == "cc.do")
+            .map(|(_, _, value)| value);
+        Ok(action)
+    };
+    for (typed, time) in [
+        ("", ""),
+        ("9", "09:00"),
+        ("9.30", "09:30"),
+        ("1845", "18:45"),
+        ("12:15 am", "00:15"),
+        ("7pm", "19:00"),
+    ] {
+        assert_eq!(
+            save(typed)?,
+            Some(Value::Text(format!(
+                "save:calendar:2026-12-20|{time}||Board | meeting"
+            ))),
+            "{typed}"
+        );
+    }
+    for typed in ["25:00", "9:75", "soon", "13pm"] {
+        assert_eq!(save(typed)?, None, "{typed}");
+    }
+    Ok(())
 }
 
 /// The Calendar page lays out the month and the agenda at the dock's width, with the states the host gives it.
@@ -1501,7 +1607,7 @@ fn the_calendar_page_renders_the_month_the_agenda_and_the_notes() -> bead_test::
     ] {
         assert!(texts.iter().any(|t| t == text), "{text}: {texts:?}");
     }
-    for note in ["No upcoming events", "Set it in Settings"] {
+    for note in ["No upcoming events", "Request failed"] {
         let (ids, texts) = page(Vec::new(), note)?;
         assert!(texts.iter().any(|t| t.contains(note)), "{note}: {texts:?}");
         assert!(!texts.iter().any(|t| t == "Dentist"));

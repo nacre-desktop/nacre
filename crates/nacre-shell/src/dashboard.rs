@@ -1214,21 +1214,17 @@ impl Dashboard {
                 text(
                     &mut out,
                     "detail",
-                    &if s.configured {
-                        if s.events.order.is_empty() {
-                            tr("bead.dashboard.calendar-none", &[])
-                        } else {
-                            String::new()
-                        }
+                    &if s.events.order.is_empty() {
+                        tr("bead.dashboard.calendar-none", &[])
                     } else {
-                        tr("bead.dashboard.calendar-unconfigured", &[])
+                        String::new()
                     },
                     80,
                 );
-                out.insert(
-                    "dashboard.rows".into(),
-                    Value::list(calendar_rows(&s.events)),
-                );
+                // The next few; the control centre's Calendar page has the rest.
+                let mut rows = calendar_rows(&s.events);
+                rows.truncate(8);
+                out.insert("dashboard.rows".into(), Value::list(rows));
             }
             CoreSnapshot::Weather(s) => {
                 let Some(current) = s.current else {
@@ -1870,7 +1866,10 @@ pub(crate) fn calendar_rows(
         .iter()
         .filter_map(|id| {
             events.items.get(id).map(|e| json!({
-        "id":id,"label":line(&e.title,64),"value":line(&e.time,24),"detail":line(&e.date,24)
+        "id":id,"label":line(&e.title,64),"value":line(&e.time,24),"detail":line(&e.date,24),
+        // For the Calendar page's day and its fields.
+        "title":line(&e.title,180),"day":e.day.as_deref().unwrap_or_default(),
+        "clock":if e.all_day {""} else {&e.time},"own":e.own.as_deref().unwrap_or_default()
     }))
         })
         .collect()

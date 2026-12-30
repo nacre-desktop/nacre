@@ -109,22 +109,22 @@ local content=width
 local titles={connected=ui.tr("bead.common.connected"),known=ui.tr("bead.panel.network-known"),available=ui.tr("bead.panel.network-available")}
 local hints={connected=ui.tr("bead.common.not-connected"),known=ui.tr("bead.panel.network-none-known"),available=ui.tr("bead.panel.network-no-nearby")}
 -- QML ActionButton (compact): a pill of the content plus 18 px, 34 px high; dimmed when it cannot act.
--- Bead lays text out in the box it is given, so the pill is as wide as its label is estimated to be.
-local function text_width(text,px) text=tostring(text);return math.ceil((utf8.len(text) or #text)*px*.49) end
+-- Bead lays text out in the box it is given, so the pill is as wide as its label measures.
+local function text_width(text,px) return math.ceil(ui.text_width(tostring(text),ui.default_font_family,px))+1 end
 local function pill_width(label,glyph) return text_width(label,CAPTION)+(glyph and T.icons.small*4/3+T.spacing.xs or 0)+18 end
 local function pill(id,label,glyph,action,armed)
     local ink=armed and "onSurface" or "onSurfaceVariant"
     local inner=pill_width(label,glyph)-18
     if not glyph then
-        return kit.Button{id=id,width=inner+18,height=34,padding=0,padding_top=(34-CAPTION*LINE)/2,radius=T.radii.full,shrink=0,
+        return kit.Button{id=id,width=inner+18,height=34,padding=0,radius=T.radii.full,shrink=0,
             fill=ui.alpha("surfaceContainerHigh",armed and 1 or .4),aria_label=label,on_activate=armed and action or nil,
             text=label,font_size=CAPTION,text_align="center",color=ink}
     end
     return kit.Button{id=id,width=inner+18,height=34,padding=0,radius=T.radii.full,shrink=0,
         fill=ui.alpha("surfaceContainerHigh",armed and 1 or .4),aria_label=label,on_activate=armed and action or nil,
         ui.Row{id=id.."-row",width=inner+18,height=34,padding_left=9,gap=T.spacing.xs,align="center",
-            ui.Text{id="glyph",text=glyph,family="Material Symbols Rounded",width=T.icons.small*4/3,height=T.icons.small*4/3*LINE,font_size=T.icons.small*4/3,color=ink,shrink=0},
-            ui.Text{id="label",text=label,width=math.ceil(text_width(label,CAPTION)*1.4),height=CAPTION*LINE,font_size=CAPTION,color=ink,shrink=0}}}
+            ui.Text{id="glyph",text=glyph,family="Material Symbols Rounded",width=T.icons.small*4/3,height=T.icons.small*4/3*1.4,font_size=T.icons.small*4/3,color=ink,shrink=0},
+            ui.Text{id="label",text=label,width=text_width(label,CAPTION),height=CAPTION*1.4,font_size=CAPTION,color=ink,shrink=0}}}
 end
 local link_count=0
 local function link_card(item)

@@ -118,7 +118,7 @@ fn reserved_transcripts_replay_typed_calls_and_complete_snapshots() {
         }
     }
     assert_eq!(topics, 16);
-    assert_eq!(calls.len(), 29);
+    assert_eq!(calls.len(), 31);
     for method in calls {
         assert!(
             !nacre_protocol::core_methods().contains_key(&method),
