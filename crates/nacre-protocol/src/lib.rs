@@ -210,24 +210,6 @@ fn parameters() -> Value {
     serde_json::json!({})
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn core_ui_method_advertises_three_second_deadline() {
-        assert_eq!(core_methods()["ui.dispatch"].timeout, UI_CALL_TIMEOUT_MS);
-        assert_eq!(UI_CALL_TIMEOUT_MS, 3_000);
-    }
-
-    #[test]
-    fn cached_schema_matches_schema_for() {
-        for _ in 0..2 {
-            assert_eq!(schema::<Capability>(), schemars::schema_for!(Capability));
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "t", rename_all = "lowercase")]
 pub enum Message {
@@ -482,6 +464,24 @@ impl Mirror {
                 Update::Changed(topic.clone())
             }
             _ => Update::Unchanged,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn core_ui_method_advertises_three_second_deadline() {
+        assert_eq!(core_methods()["ui.dispatch"].timeout, UI_CALL_TIMEOUT_MS);
+        assert_eq!(UI_CALL_TIMEOUT_MS, 3_000);
+    }
+
+    #[test]
+    fn cached_schema_matches_schema_for() {
+        for _ in 0..2 {
+            assert_eq!(schema::<Capability>(), schemars::schema_for!(Capability));
         }
     }
 }
