@@ -1,7 +1,7 @@
 [Desktop Entry]
 Name=Nacre (Hyprland)
 Comment=Nacre with the existing UWSM-managed Hyprland session
-Exec=uwsm start -e -D Hyprland hyprland.desktop
+Exec=uwsm start -g -1 -e -D Hyprland hyprland.desktop
 TryExec=uwsm
 Type=Application
 DesktopNames=Hyprland

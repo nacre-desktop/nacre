@@ -299,7 +299,9 @@ fn contacts(frame: Frame, (w, h): (f32, f32), r: Rect) -> Vec<Edge> {
 }
 /// A panel that draws its own join with the frame (`grow`); the frame tiles leave it out.
 fn grows(motion: &bead::render::Motion) -> bool {
-    motion.reveal && crate::popouts::PANEL_MOTION_IDS.contains(&motion.id.as_str())
+    motion.reveal
+        && (motion.id == "notifications"
+            || crate::popouts::PANEL_MOTION_IDS.contains(&motion.id.as_str()))
 }
 /// S3 (Bead B0499): the panel grows out of the frame as one shape with it, with no frame art or tile join. Its body
 /// box reaches `radius` behind its edge, clipped there, so its corners at the frame are square, and two concave

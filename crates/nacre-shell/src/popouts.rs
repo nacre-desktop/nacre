@@ -15,7 +15,8 @@ use std::{
 /// Cold fallbacks carry the same ids.
 /// U1 (owner: "all panels should follow the same rules"): each of them also grows out of the frame the same way,
 /// morphing out of its trigger with its content riding the body (`placement::grow`). Not here, each class with its own
-/// one timing: the OSD, notification toasts and Strand (the full-screen wallpaper storyboard, id `strand`).
+/// one timing: the OSD, notification toasts (in the frame they still join it, `placement::grows`) and Strand (the
+/// full-screen wallpaper storyboard, id `strand`).
 pub const PANEL_MOTION_IDS: [&str; 13] = [
     "dashboard",
     "control-center",

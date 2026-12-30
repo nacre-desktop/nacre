@@ -462,6 +462,8 @@ def command(config, compositor="niri"):
     return [
         "uwsm",
         "start",
+        "-g",  # Don't wait for graphical.target: one slow boot unit held a black screen for 60 s.
+        "-1",
         "-e",
         "-D",
         "niri",
@@ -523,8 +525,13 @@ def session(home=None, compositor="niri"):
     environment = {**os.environ, **TOOLKIT_ENVIRONMENT}
     # UWSM always exports PATH, so binds, hypridle and the daemon lock through session-bin/loginctl.
     session_bin = Path(__file__).resolve().parents[1] / "config/uwsm/session-bin"
-    environment["PATH"] = (
-        str(session_bin) + os.pathsep + environment.get("PATH", os.defpath)
+    # ~/.local/bin comes last: user-installed tools such as Claude Code live there.
+    environment["PATH"] = os.pathsep.join(
+        [
+            str(session_bin),
+            environment.get("PATH", os.defpath),
+            str(home / ".local/bin"),
+        ]
     )
     environment["NACRE_COMPOSITOR"] = "niri"
     environment["XDG_CURRENT_DESKTOP"] = "niri"

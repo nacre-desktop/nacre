@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+A slow boot service no longer holds the first Nacre login on a black screen. New AI
+chats start with the assistant that is installed when none is chosen, Claude Code is
+found in `~/.local/bin`, and an assistant you don't have no longer shows "Request
+failed" above the chat list. The installer runs from one command.
+
 Use the pinned standalone Rust Orient binary for all palette calculations and
 template rendering. Provision an immutable native runtime; retain Pillow for
 desktop image previews. The gallery and current wallpaper colors are unchanged.

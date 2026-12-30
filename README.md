@@ -24,15 +24,13 @@ Hyprland work too, with fewer features (see the [compatibility table](docs/compa
 ## Install
 
 Arch Linux or CachyOS, x86_64. The installer adds a signed pacman repository and
-runs setup as your user. Read it first.
+runs setup as your user.
 
 ```sh
-sudo pacman -Syu --needed curl gnupg
-curl --fail --location https://nacre-desktop.github.io/nacre/install-arch.sh -o /tmp/nacre-install-arch.sh
-less /tmp/nacre-install-arch.sh
-bash /tmp/nacre-install-arch.sh --plan
-bash /tmp/nacre-install-arch.sh
+bash -c "$(curl -fsSL https://nacre-desktop.github.io/nacre/install-arch.sh)"
 ```
+
+To read the script before it runs, follow the [step-by-step install](docs/installation.md#install).
 
 Setup asks which compositor to prepare: **nacre-niri** (everything), **niri** or
 **Hyprland** (core shell). Log out and choose the Nacre session at your login
