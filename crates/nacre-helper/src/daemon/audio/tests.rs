@@ -518,7 +518,7 @@ async fn live_step_reaches_the_sound_card() {
     };
     let (handle, mut events, _client) = spawn().unwrap();
     let settle = Instant::now() + Duration::from_secs(2);
-    while let Ok(Some(_)) = tokio::time::timeout_at(settle.into(), events.recv()).await {}
+    while let Ok(Some(_)) = tokio::time::timeout_at(settle, events.recv()).await {}
     let before = real();
     assert!(before >= 0.1, "turn the volume up first");
     handle.step(-0.05, None).await.unwrap();

@@ -7,6 +7,11 @@ chats start with the assistant that is installed when none is chosen, Claude Cod
 found in `~/.local/bin`, and an assistant you don't have no longer shows "Request
 failed" above the chat list. The installer runs from one command.
 
+Volume keys and the volume slider change the sound card's own volume again. They only
+moved Nacre's number, so it could say 100% while the speakers stayed quiet. Claude
+chats open ready to type, without asking to trust Nacre's own chat folder. With the
+screen frame, notifications slide down out of the bar in the frame's color.
+
 Use the pinned standalone Rust Orient binary for all palette calculations and
 template rendering. Provision an immutable native runtime; retain Pillow for
 desktop image previews. The gallery and current wallpaper colors are unchanged.
