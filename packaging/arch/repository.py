@@ -282,8 +282,11 @@ def render_bootstrap(root, revision=None):
         if revision is None:
             return (root / path).read_text()
         # stdout only: run() merges stderr, which must never reach the signed script.
+        # The publishing container runs as root in a checkout another user owns.
+        trusted = "safe.directory=" + str(Path(root).resolve())
         return subprocess.check_output(
-            ["git", "-C", str(root), "show", revision + ":" + path], text=True
+            ["git", "-c", trusted, "-C", str(root), "show", revision + ":" + path],
+            text=True,
         )
 
     bootstrap = read("packaging/arch/bootstrap.sh")

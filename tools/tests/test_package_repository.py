@@ -314,6 +314,9 @@ class RepositoryTests(unittest.TestCase):
             repository.render_bootstrap(self.root, tested),
             "frontend='old = 1\n\nmain()\n'\n",
         )
+        # A checkout owned by another user, as in the publishing container.
+        with patch.dict(os.environ, {"GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"}):
+            self.assertIn("old = 1", repository.render_bootstrap(self.root, tested))
         self.assertEqual(repository.render_bootstrap(self.root), "changed\n")
 
     def test_fork_recipe_must_keep_the_reviewed_pin(self):
