@@ -400,225 +400,6 @@ fn startup_choice(state: &State, token: &str) -> Option<Json> {
         .flatten()
 }
 
-#[cfg(test)]
-mod startup_choice_tests {
-    use super::{State, startup_choice, startup_choices};
-    use serde_json::json;
-
-    #[test]
-    fn installed_app_choices_keep_only_bounded_startup_records() {
-        let result = startup_choices(json!({
-            "order":["valid","bad-command","bad-class"],
-            "items":{
-                "valid":{"kind":"app","presentation":{"startup":{"label":"Browser","argv":["browser","--profile=work"],"classes":["Browser"]}}},
-                "bad-command":{"kind":"app","presentation":{"startup":{"label":"Broken","argv":[],"classes":[]}}},
-                "bad-class":{"kind":"app","presentation":{"startup":{"label":"Unsafe","argv":["app"],"classes":[""]}}}
-            }
-        }));
-        assert_eq!(
-            result,
-            Some(vec![(
-                "Browser".into(),
-                json!({
-                    "label":"Browser","workspace":1,"argv":["browser","--profile=work"],"classes":["Browser"]
-                })
-            )])
-        );
-    }
-
-    #[test]
-    fn stale_picker_generation_cannot_select_a_new_result_at_the_same_index() {
-        let reply = |name| {
-            json!({"order":["app"],"items":{"app":{"kind":"app",
-            "presentation":{"startup":{"label":name,"argv":[name],"classes":[name]}}}}})
-        };
-        let mut state = State::default();
-        state.accept_startup_catalogue(Some(reply("Old result")));
-        let old_token = format!("g{}i0", state.startup_choices_generation);
-        state.accept_startup_catalogue(Some(reply("New result")));
-        assert_eq!(startup_choice(&state, &old_token), None);
-        let current_token = format!("g{}i0", state.startup_choices_generation);
-        assert_eq!(
-            startup_choice(&state, &current_token).unwrap()["label"],
-            "New result"
-        );
-    }
-
-    #[test]
-    fn failed_startup_catalogue_can_be_retried_for_the_same_query() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell");
-        let settings = super::Settings::new(None, &root).unwrap();
-        settings.state.borrow_mut().startup_choices_query = "browser".into();
-        settings.state.borrow_mut().startup_choices_attempted = Some("boot".into());
-        settings.state.borrow_mut().accept_startup_catalogue(None);
-        let setting = settings
-            .registry
-            .setting("apps.startup.startup")
-            .unwrap()
-            .clone();
-        assert!(
-            settings
-                .after_row(&setting, true, &settings.state.borrow())
-                .iter()
-                .any(|row| row["id"] == "startup.retry")
-        );
-        settings.do_op("retry-startup", std::sync::Arc::new(|| {}));
-        let state = settings.state.borrow();
-        assert!(!state.startup_choices_failed);
-        assert_eq!(state.startup_choices_attempted, None);
-        assert_eq!(state.startup_choices_query, "browser");
-        assert!(settings.after_row(&setting, true, &state).is_empty());
-    }
-
-    #[test]
-    fn a_switch_list_writes_the_whole_list_and_keeps_the_last_one_on() {
-        use bead::core::source::Source;
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell");
-        let store = |id: &str, data: serde_json::Value| {
-            let doc = json!({"store": id, "rev": 1, "data": data});
-            (
-                format!("settings.store.{id}"),
-                std::sync::Arc::new(bead_test::source::FakeSource::new(doc).unwrap())
-                    as std::sync::Arc<dyn Source>,
-            )
-        };
-        let settings = super::Settings::new(None, &root).unwrap().with_sources(
-            std::collections::BTreeMap::from([
-                store("desktop", json!({"modules": ["clock"]})),
-                store("launcher-layout", json!({"hidden": ["style"]})),
-            ]),
-        );
-        settings.retain(&[
-            "settings.store.desktop".into(),
-            "settings.store.launcher-layout".into(),
-        ]);
-        // The only module left cannot go (an empty list means all of them); another joins it. The
-        // rows stay in the bar's order: the shown list never orders.
-        let modules = settings
-            .registry
-            .setting("panels/top-bar.panel.order")
-            .unwrap();
-        assert!(settings.switch_op(modules, "flip:9").is_none());
-        let (target, value) = settings.switch_op(modules, "flip:0").unwrap();
-        assert_eq!(
-            (&target["id"], value),
-            (
-                &json!("panels/top-bar.panel.modules"),
-                json!(["clock", "launcher"])
-            )
-        );
-        // Showing a hidden category writes the hidden list; a move writes the order; Home stays.
-        let order = settings.registry.setting("launcher.sidebar.order").unwrap();
-        let (target, value) = settings.switch_op(order, "flip:3").unwrap();
-        assert_eq!(
-            (&target["id"], value),
-            (&json!("launcher.sidebar.hidden"), json!([]))
-        );
-        assert_eq!(
-            settings.switch_op(order, "down:1").unwrap().1,
-            json!([
-                "home", "actions", "apps", "style", "setup", "software", "health", "learn", "power"
-            ])
-        );
-        assert!(settings.switch_op(order, "up:1").is_none());
-        assert!(settings.switch_op(order, "flip:0").is_none());
-    }
-
-    /// D.1: the top bar's module list orders the bar too; the first move writes every module, here
-    /// Wi-Fi before sound.
-    #[test]
-    fn top_bar_modules_move_and_write_the_whole_order() {
-        use bead::core::source::Source;
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell");
-        let doc = json!({"store": "desktop", "rev": 1, "data": {}});
-        let settings = super::Settings::new(None, &root).unwrap().with_sources(
-            std::collections::BTreeMap::from([(
-                "settings.store.desktop".to_owned(),
-                std::sync::Arc::new(bead_test::source::FakeSource::new(doc).unwrap())
-                    as std::sync::Arc<dyn Source>,
-            )]),
-        );
-        settings.retain(&["settings.store.desktop".into()]);
-        let modules = settings
-            .registry
-            .setting("panels/top-bar.panel.order")
-            .unwrap();
-        // A switch never writes an order: off, the shown list loses Wi-Fi and nothing else moves.
-        let (target, value) = settings.switch_op(modules, "flip:5").unwrap();
-        assert_eq!(target["id"], "panels/top-bar.panel.modules");
-        assert_eq!(value.as_array().unwrap().len(), 10);
-        let (target, value) = settings.switch_op(modules, "up:5").unwrap();
-        assert_eq!(target["id"], "panels/top-bar.panel.order");
-        assert_eq!(
-            value,
-            json!([
-                "launcher",
-                "workspaces",
-                "title",
-                "updates",
-                "wifi",
-                "sound",
-                "bluetooth",
-                "battery",
-                "notifications",
-                "clock",
-                "power"
-            ])
-        );
-    }
-
-    /// The module switches are the bar's own default widgets: one added there needs a choice here.
-    #[test]
-    fn module_choices_are_the_default_bar_widgets() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell");
-        let text = std::fs::read_to_string(root.join("widgets/default.luau")).unwrap();
-        let mut bar: Vec<&str> = text
-            .split("instance(\"")
-            .skip(1)
-            .filter_map(|rest| rest.split('"').next())
-            // The stop button has no switch: it shows while recording.
-            .filter(|id| *id != "recorder")
-            .collect();
-        bar.sort_unstable();
-        let settings = super::Settings::new(None, &root).unwrap();
-        let modules = settings
-            .registry
-            .setting("panels/top-bar.panel.modules")
-            .unwrap();
-        let mut choices: Vec<&str> = settings
-            .registry
-            .array(modules, "choices")
-            .filter_map(|c| c["value"].as_str())
-            .collect();
-        choices.sort_unstable();
-        assert_eq!(bar, choices);
-    }
-
-    #[test]
-    fn failed_wallpaper_catalogue_can_be_retried_for_the_same_boot() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell");
-        let settings = super::Settings::new(None, &root).unwrap();
-        settings.state.borrow_mut().lock_catalogue_attempted = Some("boot".into());
-        settings.state.borrow_mut().accept_wallpaper_catalogue(None);
-        let setting = settings
-            .registry
-            .setting("wallpaper.motion.lockWallpaper")
-            .unwrap()
-            .clone();
-        assert!(
-            settings
-                .after_row(&setting, true, &settings.state.borrow())
-                .iter()
-                .any(|row| row["id"] == "lock-wallpaper.retry")
-        );
-        settings.do_op("retry-wallpapers", std::sync::Arc::new(|| {}));
-        let state = settings.state.borrow();
-        assert!(!state.lock_catalogue_failed);
-        assert_eq!(state.lock_catalogue_attempted, None);
-        assert!(settings.after_row(&setting, true, &state).is_empty());
-    }
-}
-
 #[derive(Default)]
 struct State {
     pending: Option<CallTicket>,
@@ -2662,4 +2443,223 @@ pub fn window_spec(
             .unwrap_or_default()
     });
     Ok(spec)
+}
+
+#[cfg(test)]
+mod startup_choice_tests {
+    use super::{State, startup_choice, startup_choices};
+    use serde_json::json;
+
+    #[test]
+    fn installed_app_choices_keep_only_bounded_startup_records() {
+        let result = startup_choices(json!({
+            "order":["valid","bad-command","bad-class"],
+            "items":{
+                "valid":{"kind":"app","presentation":{"startup":{"label":"Browser","argv":["browser","--profile=work"],"classes":["Browser"]}}},
+                "bad-command":{"kind":"app","presentation":{"startup":{"label":"Broken","argv":[],"classes":[]}}},
+                "bad-class":{"kind":"app","presentation":{"startup":{"label":"Unsafe","argv":["app"],"classes":[""]}}}
+            }
+        }));
+        assert_eq!(
+            result,
+            Some(vec![(
+                "Browser".into(),
+                json!({
+                    "label":"Browser","workspace":1,"argv":["browser","--profile=work"],"classes":["Browser"]
+                })
+            )])
+        );
+    }
+
+    #[test]
+    fn stale_picker_generation_cannot_select_a_new_result_at_the_same_index() {
+        let reply = |name| {
+            json!({"order":["app"],"items":{"app":{"kind":"app",
+            "presentation":{"startup":{"label":name,"argv":[name],"classes":[name]}}}}})
+        };
+        let mut state = State::default();
+        state.accept_startup_catalogue(Some(reply("Old result")));
+        let old_token = format!("g{}i0", state.startup_choices_generation);
+        state.accept_startup_catalogue(Some(reply("New result")));
+        assert_eq!(startup_choice(&state, &old_token), None);
+        let current_token = format!("g{}i0", state.startup_choices_generation);
+        assert_eq!(
+            startup_choice(&state, &current_token).unwrap()["label"],
+            "New result"
+        );
+    }
+
+    #[test]
+    fn failed_startup_catalogue_can_be_retried_for_the_same_query() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell");
+        let settings = super::Settings::new(None, &root).unwrap();
+        settings.state.borrow_mut().startup_choices_query = "browser".into();
+        settings.state.borrow_mut().startup_choices_attempted = Some("boot".into());
+        settings.state.borrow_mut().accept_startup_catalogue(None);
+        let setting = settings
+            .registry
+            .setting("apps.startup.startup")
+            .unwrap()
+            .clone();
+        assert!(
+            settings
+                .after_row(&setting, true, &settings.state.borrow())
+                .iter()
+                .any(|row| row["id"] == "startup.retry")
+        );
+        settings.do_op("retry-startup", std::sync::Arc::new(|| {}));
+        let state = settings.state.borrow();
+        assert!(!state.startup_choices_failed);
+        assert_eq!(state.startup_choices_attempted, None);
+        assert_eq!(state.startup_choices_query, "browser");
+        assert!(settings.after_row(&setting, true, &state).is_empty());
+    }
+
+    #[test]
+    fn a_switch_list_writes_the_whole_list_and_keeps_the_last_one_on() {
+        use bead::core::source::Source;
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell");
+        let store = |id: &str, data: serde_json::Value| {
+            let doc = json!({"store": id, "rev": 1, "data": data});
+            (
+                format!("settings.store.{id}"),
+                std::sync::Arc::new(bead_test::source::FakeSource::new(doc).unwrap())
+                    as std::sync::Arc<dyn Source>,
+            )
+        };
+        let settings = super::Settings::new(None, &root).unwrap().with_sources(
+            std::collections::BTreeMap::from([
+                store("desktop", json!({"modules": ["clock"]})),
+                store("launcher-layout", json!({"hidden": ["style"]})),
+            ]),
+        );
+        settings.retain(&[
+            "settings.store.desktop".into(),
+            "settings.store.launcher-layout".into(),
+        ]);
+        // The only module left cannot go (an empty list means all of them); another joins it. The
+        // rows stay in the bar's order: the shown list never orders.
+        let modules = settings
+            .registry
+            .setting("panels/top-bar.panel.order")
+            .unwrap();
+        assert!(settings.switch_op(modules, "flip:9").is_none());
+        let (target, value) = settings.switch_op(modules, "flip:0").unwrap();
+        assert_eq!(
+            (&target["id"], value),
+            (
+                &json!("panels/top-bar.panel.modules"),
+                json!(["clock", "launcher"])
+            )
+        );
+        // Showing a hidden category writes the hidden list; a move writes the order; Home stays.
+        let order = settings.registry.setting("launcher.sidebar.order").unwrap();
+        let (target, value) = settings.switch_op(order, "flip:3").unwrap();
+        assert_eq!(
+            (&target["id"], value),
+            (&json!("launcher.sidebar.hidden"), json!([]))
+        );
+        assert_eq!(
+            settings.switch_op(order, "down:1").unwrap().1,
+            json!([
+                "home", "actions", "apps", "style", "setup", "software", "health", "learn", "power"
+            ])
+        );
+        assert!(settings.switch_op(order, "up:1").is_none());
+        assert!(settings.switch_op(order, "flip:0").is_none());
+    }
+
+    /// D.1: the top bar's module list orders the bar too; the first move writes every module, here
+    /// Wi-Fi before sound.
+    #[test]
+    fn top_bar_modules_move_and_write_the_whole_order() {
+        use bead::core::source::Source;
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell");
+        let doc = json!({"store": "desktop", "rev": 1, "data": {}});
+        let settings = super::Settings::new(None, &root).unwrap().with_sources(
+            std::collections::BTreeMap::from([(
+                "settings.store.desktop".to_owned(),
+                std::sync::Arc::new(bead_test::source::FakeSource::new(doc).unwrap())
+                    as std::sync::Arc<dyn Source>,
+            )]),
+        );
+        settings.retain(&["settings.store.desktop".into()]);
+        let modules = settings
+            .registry
+            .setting("panels/top-bar.panel.order")
+            .unwrap();
+        // A switch never writes an order: off, the shown list loses Wi-Fi and nothing else moves.
+        let (target, value) = settings.switch_op(modules, "flip:5").unwrap();
+        assert_eq!(target["id"], "panels/top-bar.panel.modules");
+        assert_eq!(value.as_array().unwrap().len(), 10);
+        let (target, value) = settings.switch_op(modules, "up:5").unwrap();
+        assert_eq!(target["id"], "panels/top-bar.panel.order");
+        assert_eq!(
+            value,
+            json!([
+                "launcher",
+                "workspaces",
+                "title",
+                "updates",
+                "wifi",
+                "sound",
+                "bluetooth",
+                "battery",
+                "notifications",
+                "clock",
+                "power"
+            ])
+        );
+    }
+
+    /// The module switches are the bar's own default widgets: one added there needs a choice here.
+    #[test]
+    fn module_choices_are_the_default_bar_widgets() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell");
+        let text = std::fs::read_to_string(root.join("widgets/default.luau")).unwrap();
+        let mut bar: Vec<&str> = text
+            .split("instance(\"")
+            .skip(1)
+            .filter_map(|rest| rest.split('"').next())
+            // The stop button has no switch: it shows while recording.
+            .filter(|id| *id != "recorder")
+            .collect();
+        bar.sort_unstable();
+        let settings = super::Settings::new(None, &root).unwrap();
+        let modules = settings
+            .registry
+            .setting("panels/top-bar.panel.modules")
+            .unwrap();
+        let mut choices: Vec<&str> = settings
+            .registry
+            .array(modules, "choices")
+            .filter_map(|c| c["value"].as_str())
+            .collect();
+        choices.sort_unstable();
+        assert_eq!(bar, choices);
+    }
+
+    #[test]
+    fn failed_wallpaper_catalogue_can_be_retried_for_the_same_boot() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell");
+        let settings = super::Settings::new(None, &root).unwrap();
+        settings.state.borrow_mut().lock_catalogue_attempted = Some("boot".into());
+        settings.state.borrow_mut().accept_wallpaper_catalogue(None);
+        let setting = settings
+            .registry
+            .setting("wallpaper.motion.lockWallpaper")
+            .unwrap()
+            .clone();
+        assert!(
+            settings
+                .after_row(&setting, true, &settings.state.borrow())
+                .iter()
+                .any(|row| row["id"] == "lock-wallpaper.retry")
+        );
+        settings.do_op("retry-wallpapers", std::sync::Arc::new(|| {}));
+        let state = settings.state.borrow();
+        assert!(!state.lock_catalogue_failed);
+        assert_eq!(state.lock_catalogue_attempted, None);
+        assert!(settings.after_row(&setting, true, &state).is_empty());
+    }
 }

@@ -580,7 +580,7 @@ mod tests {
                 daemon: true,
             };
             focus.save(&state).unwrap();
-            let mut run = Box::pin(focus.clone().run(hub.clone()));
+            let mut run = std::pin::pin!(focus.clone().run(hub.clone()));
             assert!(tokio::time::timeout(Duration::from_secs(1), run.as_mut())
                 .await
                 .is_err());

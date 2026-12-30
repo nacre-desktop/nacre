@@ -8,8 +8,8 @@ license = "GPL-3.0-only"
 publish = false
 
 [dependencies]
-bead-test = { git = "https://github.com/nacre-desktop/bead", rev = "69166943945667b9d320ba43de595d7f8d825129" }
-bead = { git = "https://github.com/nacre-desktop/bead", rev = "69166943945667b9d320ba43de595d7f8d825129", default-features = false }
+bead-test = { git = "https://github.com/nacre-desktop/bead", rev = "37797e9654a869ed672897b2fb8fd0b5cebd8492" }
+bead = { git = "https://github.com/nacre-desktop/bead", rev = "37797e9654a869ed672897b2fb8fd0b5cebd8492", default-features = false }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 zstd = "0.14.3"
 gdk-pixbuf = "0.22"
@@ -23,8 +23,8 @@ serde_json = "1"
 serde = { version = "1", features = ["derive"] }
 accesskit = "=0.25.1"
 base64 = "=0.23.1"
-bead-wallpaper = { git = "https://github.com/nacre-desktop/bead", rev = "69166943945667b9d320ba43de595d7f8d825129" }
-bead-widgets = { git = "https://github.com/nacre-desktop/bead", rev = "69166943945667b9d320ba43de595d7f8d825129" }
+bead-wallpaper = { git = "https://github.com/nacre-desktop/bead", rev = "37797e9654a869ed672897b2fb8fd0b5cebd8492" }
+bead-widgets = { git = "https://github.com/nacre-desktop/bead", rev = "37797e9654a869ed672897b2fb8fd0b5cebd8492" }
 smithay-client-toolkit = { version = "=0.21.1", default-features = false, features = ["calloop", "system"] }
 wayland-client = { version = "=0.31.15", features = ["system"] }
 wayland-protocols = { version = "=0.32.13", features = ["client"] }
@@ -37,7 +37,7 @@ fontdb = "=0.23.0"
 skrifa = "=0.44.0"
 nacre-protocol = { path = "../nacre-protocol" }
 tokio = { version = "1", features = ["rt", "sync", "net", "io-util", "time", "macros"] }
-zbus = { version = "=5.19.0", default-features = false, features = ["tokio"] }
+zbus = { version = "=5.19.2", default-features = false, features = ["tokio"] }
 
 [features]
 default = ["native-gl"]
