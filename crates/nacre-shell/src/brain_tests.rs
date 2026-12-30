@@ -231,13 +231,9 @@ fn the_graph_screen_projects_packed_nodes_and_edges_and_picks_open_notes() {
     assert_eq!(nodes[0]["rows"][1]["weight"], 4, "a note weighs its degree");
     assert_eq!(nodes[0]["rows"][2]["weight"], 1);
     // Membership stays an edge; the unknown end and nothing else is dropped.
-    assert_eq!(
-        list(&model, "brain.graph_edges")[0]["rows"]
-            .as_array()
-            .unwrap()
-            .len(),
-        4
-    );
+    let edges = list(&model, "brain.graph_edges");
+    let ends = edges[0]["rows"].as_str().unwrap().split(' ').count();
+    assert_eq!(ends, 4 * 2, "each link is a pair of node positions");
     assert!(list(&brain.project(&stores(&[])), "brain.graph_nodes").is_empty());
     // Selecting a note node opens it, with the graph as the way back; a world node does not.
     let opened = brain.project(&on_graph(&[("brain.pick", t("1"))]));

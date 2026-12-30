@@ -115,7 +115,14 @@ impl GraphView {
             node["weight"] = json!(degree[i].max(floor));
         }
         view.nodes = nodes.chunks(512).map(|c| json!({"rows":c})).collect();
-        view.edges = edges.chunks(1024).map(|c| json!({"rows":c})).collect();
+        // Links as text, a pair of node positions each: thousands of small tables would use up the page's time limit.
+        view.edges = edges
+            .chunks(1024)
+            .map(|c| {
+                let ends = c.iter().flat_map(|e| [&e["from"], &e["to"]]);
+                json!({"rows":ends.map(Json::to_string).collect::<Vec<_>>().join(" ")})
+            })
+            .collect();
         view
     }
 }
