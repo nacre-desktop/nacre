@@ -503,6 +503,36 @@ async fn captures_are_leased_to_the_client_only_while_subscribed() {
         .await;
 }
 
+/// On a machine with a sound card: a step must move the card's own volume, as `wpctl` reads it, and not only
+/// the node's number. Leaves the volume where it was when that is a whole percent from 10 to 100.
+#[tokio::test(flavor = "current_thread")]
+#[ignore = "needs a session with a sound card; steps the volume down and back up"]
+async fn live_step_reaches_the_sound_card() {
+    let real = || -> f64 {
+        let output = std::process::Command::new("wpctl")
+            .args(["get-volume", "@DEFAULT_AUDIO_SINK@"])
+            .output()
+            .unwrap();
+        let text = String::from_utf8(output.stdout).unwrap();
+        text.split_whitespace().nth(1).unwrap().parse().unwrap()
+    };
+    let (handle, mut events, _client) = spawn().unwrap();
+    let settle = Instant::now() + Duration::from_secs(2);
+    while let Ok(Some(_)) = tokio::time::timeout_at(settle.into(), events.recv()).await {}
+    let before = real();
+    assert!(before >= 0.1, "turn the volume up first");
+    handle.step(-0.05, None).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let lowered = real();
+    handle.step(0.05, None).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(
+        (lowered - (before - 0.05)).abs() < 0.011,
+        "{before} -> {lowered}"
+    );
+    assert!((real() - before).abs() < 0.011);
+}
+
 /// Against a real server (`PIPEWIRE_RUNTIME_DIR`/`XDG_RUNTIME_DIR` with WirePlumber and at
 /// least one `Audio/Sink`): the graph arrives, writes echo back, a step reports, captures run.
 #[tokio::test(flavor = "current_thread")]

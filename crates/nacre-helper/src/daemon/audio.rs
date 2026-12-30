@@ -901,6 +901,11 @@ fn parse<T: std::str::FromStr>(props: &spa::utils::dict::DictRef, key: &str) -> 
     props.get(key)?.parse().ok()
 }
 
+/// The device and profile device whose route owns this node's hardware volume.
+fn device_route(props: &spa::utils::dict::DictRef) -> Option<(u32, i32)> {
+    parse(props, "device.id").zip(parse(props, "card.profile.device"))
+}
+
 /// One connection: runs the loop until the server goes away or `Stop` arrives.
 fn connect(
     commands: pw::channel::Receiver<Command>,
@@ -970,13 +975,26 @@ fn connect(
                         app: text("application.name"),
                         media: text("media.name"),
                         icon: text("application.icon_name"),
-                        device: parse(props, "device.id").zip(parse(props, "card.profile.device")),
+                        device: device_route(props),
                         channels: Vec::new(),
                         muted: None,
                     };
                     let (weak, events) = (Rc::downgrade(live), added_events.clone());
+                    let weak_info = weak.clone();
                     let listener = node
                         .add_listener_local()
+                        // The registry announces only some properties; `card.profile.device` arrives here.
+                        // Without it a volume was written to the node and the sound card never changed.
+                        .info(move |info| {
+                            let (Some(live), Some(props)) = (weak_info.upgrade(), info.props())
+                            else {
+                                return;
+                            };
+                            let mut guard = live.borrow_mut();
+                            if let Some(entry) = guard.graph.nodes.get_mut(&id) {
+                                entry.device = device_route(props).or(entry.device);
+                            }
+                        })
                         .param(move |_, kind, _, _, pod| {
                             let (Some(live), Some(pod)) = (weak.upgrade(), pod) else {
                                 return;
