@@ -23,8 +23,8 @@ button labels were drawn from the top of the button.
 
 The Brain's graph is a turning 3D ball with one cluster per world, and shows which notes
 an AI chat used. A note that names a new company or project only in its text is filed
-under it. A chat's window title shows whether it is working or waiting for you, and the
-Brain skill is linked for Claude Code.
+under it. A chat's window title says so when it is waiting for you, and the Brain skill is
+linked for Claude Code.
 
 The Bluetooth, Wi-Fi and Sound pages have their own switch next to the title. When the
 Bluetooth service is not running, as on a new Arch install, the page says that Bluetooth
