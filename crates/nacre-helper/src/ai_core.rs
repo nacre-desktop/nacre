@@ -313,12 +313,12 @@ pub(crate) const CHAT_STATE: &str = "@nacre_state";
 
 /// A Claude chat's tmux options: no status line, mouse on, and the terminal's title follows the pane title Claude sets
 /// ("✳ <session title>", a spinner glyph while it works) without that glyph, so it changes only with the session title.
-/// While the chat asks something, or once its reply is ready, the title starts with that (`CHAT_STATE`), so the overview
-/// shows which chat needs the user.
+/// While the chat asks something, the title starts with that (`CHAT_STATE`), so the overview shows which chat needs the
+/// user. A finished reply is not marked (the owner, 31 Dec).
 /// `fallback` stands in for the pane's default title (the host name) until Claude sets one.
 pub(crate) fn claude_tmux_options(session: &str, fallback: &str) -> Vec<String> {
     let title = format!(
-        "#{{?#{{==:#{{{CHAT_STATE}}},waiting}},◆ Needs you · ,#{{?#{{==:#{{{CHAT_STATE}}},done}},✓ ,}}}}\
+        "#{{?#{{==:#{{{CHAT_STATE}}},waiting}},◆ Needs you · ,}}\
          #{{?#{{==:#{{pane_title}},#{{host}}}},{fallback},#{{s/^[^0-9A-Za-z]+ +//:pane_title}}}}"
     );
     [
@@ -1131,7 +1131,7 @@ mod tests {
         }
         for (state, shown) in [
             ("waiting", "◆ Needs you · Bead lead"),
-            ("done", "✓ Bead lead"),
+            ("done", "Bead lead"),
             ("working", "Bead lead"),
         ] {
             assert!(tmux(&["set-option", "-p", "-t", "t", CHAT_STATE, state])
