@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+On nacre-niri, Super+Tab shows the current desk only; the others are in the view of all
+desks, Super+Shift+Tab. After a login, a named desk no longer takes the place of a main
+desk that has no name.
+
 A slow boot service no longer holds the first Nacre login on a black screen. New AI
 chats start with the assistant that is installed when none is chosen, Claude Code is
 found in `~/.local/bin`, and an assistant you don't have no longer shows "Request
