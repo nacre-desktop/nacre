@@ -107,6 +107,7 @@ pub(crate) const COLLECTION_ACTIONS: &str = concat!(
     "binds {\n",
     "    Super+Ctrl+Tab repeat=false hotkey-overlay-title=\"Nacre:collection-next\" { focus-collection-next; }\n",
     "    Super+Ctrl+Shift+Tab repeat=false hotkey-overlay-title=\"Nacre:collection-previous\" { focus-collection-previous; }\n",
+    "    Super+Shift+Tab repeat=false hotkey-overlay-title=\"Nacre:collection-view\" { toggle-collections-view; }\n",
     "    Super+Ctrl+N repeat=false hotkey-overlay-title=\"Nacre:collection-create\" { create-collection; }\n",
     "    Super+Ctrl+Shift+Page_Down repeat=false hotkey-overlay-title=\"Nacre:collection-move-next\" { move-window-to-collection-next; }\n",
     "    Super+Ctrl+Shift+Page_Up repeat=false hotkey-overlay-title=\"Nacre:collection-move-previous\" { move-window-to-collection-previous; }\n",

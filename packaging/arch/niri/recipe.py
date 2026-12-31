@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-SOURCE = "573c300e8f5472eb578abf9a617a00ae3710e0dc"  # nacre r3139 (libdisplay-info 0.4, no boot wait, panel GPU)
+SOURCE = "903c78248163b35c0af60f229dffe44c033a3edc"  # nacre r3141 (view of all desks, delete a desk)
 URL = "https://github.com/nacre-desktop/nacre-niri.git"
 FILES = ("PKGBUILD", "nacre-niri-session", "nacre-niri-fork.desktop")
 

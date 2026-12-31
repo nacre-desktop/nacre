@@ -605,6 +605,7 @@ mod tests {
         for action in [
             "focus-collection-next",
             "focus-collection-previous",
+            "toggle-collections-view",
             "create-collection",
             "move-window-to-collection-next",
             "move-window-to-collection-previous",
@@ -615,6 +616,7 @@ mod tests {
         let expected = [
             ("Super+Ctrl+Tab", "focus-collection-next"),
             ("Super+Ctrl+Shift+Tab", "focus-collection-previous"),
+            ("Super+Shift+Tab", "toggle-collections-view"),
             ("Super+Ctrl+N", "create-collection"),
             (
                 "Super+Ctrl+Shift+Page_Down",
@@ -728,6 +730,7 @@ mod tests {
         for action in [
             "focus-collection-next",
             "focus-collection-previous",
+            "toggle-collections-view",
             "create-collection",
             "move-window-to-collection-next",
             "move-window-to-collection-previous",

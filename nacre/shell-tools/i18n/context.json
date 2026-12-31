@@ -1475,6 +1475,7 @@
   "shortcuts.description.move-window-to-previous-collection": "Keyboard shortcut help description for moving the focused window to the previous native Niri collection.",
   "shortcuts.description.next-collection": "Keyboard shortcut help description for focusing the next native Niri collection.",
   "shortcuts.description.previous-collection": "Keyboard shortcut help description for focusing the previous native Niri collection.",
+  "shortcuts.description.view-collections": "Keyboard shortcut help description for showing all native Niri collections at once.",
   "software.actions.admin-prefix": "Confirmed system action crates/nacre-helper/src/software_actions.rs",
   "software.actions.confirm": "Confirmed system action crates/nacre-helper/src/software_actions.rs",
   "software.actions.finished": "Confirmed system action crates/nacre-helper/src/software_actions.rs",

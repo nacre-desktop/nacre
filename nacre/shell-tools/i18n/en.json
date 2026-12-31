@@ -1448,6 +1448,7 @@
   "shortcuts.description.move-window-to-previous-collection": "Move the window to the previous collection",
   "shortcuts.description.next-collection": "Focus the next collection",
   "shortcuts.description.previous-collection": "Focus the previous collection",
+  "shortcuts.description.view-collections": "Show all desks",
   "software.actions.admin-prefix": "Administrator permission: ",
   "software.actions.confirm": "Type yes to run these commands:",
   "software.actions.finished": "Finished. Press Enter to close.",
