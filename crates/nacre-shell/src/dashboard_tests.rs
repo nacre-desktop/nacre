@@ -193,7 +193,7 @@ fn unknown_weather_updates_and_hardware_values_never_become_zero() -> Result<()>
     );
     assert_eq!(
         projection["dashboard.updates_detail"],
-        Value::Text("Stale data".into())
+        Value::Text("May be out of date".into())
     );
     assert_eq!(projection["dashboard.metric"], Value::Text("—".into()));
     Ok(())
@@ -1206,7 +1206,7 @@ fn dashboard_pages_have_deterministic_pixels_and_only_navigation_actions() -> Re
                         == if page == Page::Today {
                             "sources=16"
                         } else if page == Page::Weather {
-                            "sources=31"
+                            "sources=32"
                         } else if page == Page::Media {
                             "sources=12"
                         } else {

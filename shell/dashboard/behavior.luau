@@ -3,7 +3,7 @@ return {stores={
     ["view.detached"]=false,["panel.open"]=true,["view.edge"]="top",
     -- Form, given size (0: docked at the spec size) and scroll stage (ui/components/panel.luau).
     ["view.form"]="docked",["view.width"]=0,["view.height"]=0,["view.stage.x"]=0,["view.stage.y"]=0,["view.detachable"]=false,
-    ["dashboard.weather.metrics"]={},["dashboard.weather.sun_times"]="—",["dashboard.weather.photos_enabled"]=true,["dashboard.weather.photo"]=false,["dashboard.weather.photo_w"]=0,["dashboard.weather.photo_h"]=0,["dashboard.weather.photo_author"]="",["dashboard.weather.photo_license"]="",["dashboard.weather.photo_link"]=false,["dashboard.weather.city"]="",["dashboard.weather.code"]=-1,["dashboard.weather.day"]=true,["dashboard.weather.scroll"]=0,
+    ["dashboard.weather.metrics"]={},["dashboard.weather.sun_times"]="—",["dashboard.weather.photos_enabled"]=true,["dashboard.weather.no_city"]=false,["dashboard.weather.photo"]=false,["dashboard.weather.photo_w"]=0,["dashboard.weather.photo_h"]=0,["dashboard.weather.photo_author"]="",["dashboard.weather.photo_license"]="",["dashboard.weather.photo_link"]=false,["dashboard.weather.city"]="",["dashboard.weather.code"]=-1,["dashboard.weather.day"]=true,["dashboard.weather.scroll"]=0,
     ["dashboard.notifications.scroll"]=0,
     ["dashboard.clipboard.scroll"]=0,
     ["dashboard.page"]="system",["dashboard.title"]=tr("bead.dashboard.page-system"),
@@ -20,7 +20,7 @@ return {stores={
     ["dashboard.gauges"]={{id="cpu",label=tr("bead.dashboard.gauge-cpu"),icon="developer_board",value="—",detail=tr("bead.dashboard.gauge-unavailable")},{id="memory",label=tr("bead.dashboard.gauge-memory"),icon="memory",value="—",detail=tr("bead.dashboard.gauge-unavailable")},{id="gpu",label=tr("bead.dashboard.gauge-gpu"),icon="view_in_ar",value="—",detail=tr("bead.dashboard.gauge-unavailable")}},
     ["dashboard.can_seek"]=false,["dashboard.art"]=false,
     ["dashboard.net_down"]={},["dashboard.net_up"]={},["dashboard.net_rate"]="—",["dashboard.net_up_rate"]="—",["dashboard.net_peak"]="",
-    ["dashboard.customize"]=false,["dashboard.state"]="unavailable",["dashboard.progress"]=0,["dashboard.progress.sweep"]=0,["dashboard.minutes"]=25,
+    ["dashboard.state"]="unavailable",["dashboard.progress"]=0,["dashboard.progress.sweep"]=0,["dashboard.minutes"]=25,
 },actions={close=function(s) s["panel.open"]=false end,
     ["dashboard.do"]=function(_) end,
     -- The window header's Dock button and the docked Detach button (ui/components/window-header.luau); the host moves the app.

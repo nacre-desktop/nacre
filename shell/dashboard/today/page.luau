@@ -4,11 +4,9 @@ local kit=require("bead.kit")
 local calendar=require("./summary-calendar")
 local style=require("./style")
 
-local function media(layout)
-    local state=ui.resolve_for_check(ui.bind("dashboard.state"))
+local function media(layout,state)
     local control=ui.resolve_for_check(ui.bind("dashboard.control"))
     local art=ui.resolve_for_check(ui.bind("dashboard.art"))
-    local live=state=="playing" or state=="paused" or state=="stopped"
     local artSize=layout.artSize
     local buttonSize=layout.transportSize
     local controlsWidth=3*buttonSize+2*layout.transportGap
@@ -46,18 +44,20 @@ local function media(layout)
                 sweep_angle=ui.bind("dashboard.progress.sweep"),
                 stroke_width=5,color="primaryVivid",round_caps=true}},
         ui.Text{id="track",position="absolute",left=14,top=layout.artContainer+16,width=layout.media-28,height=layout.mediaMetadataTitleHeight,
-            text=live and ui.bind("dashboard.track") or ui.tr("bead.dashboard.playback-unavailable"),
+            text=ui.bind("dashboard.track"),
             font_size=layout.mediaTitleSize,font_weight=600,text_align="center",color="ink"},
         ui.Text{id="artist",position="absolute",left=14,top=layout.artContainer+16+layout.mediaMetadataTitleHeight+layout.mediaMetadataGap,width=layout.media-28,height=layout.mediaMetadataArtistHeight,
-            text=live and ui.bind("dashboard.track_detail") or ui.tr("bead.dashboard.playback-unavailable-detail"),
+            text=ui.bind("dashboard.track_detail"),
             font_size=layout.mediaArtistSize,text_align="center",color="ink2"},
         controls,
     }
 end
 
 return function()
+    local state=ui.resolve_for_check(ui.bind("dashboard.state"))
+    local live=state=="playing" or state=="paused" or state=="stopped"
     local l=style.layout(ui.resolve_for_check(ui.bind("dashboard.hero.width")),
-        ui.resolve_for_check(ui.bind("dashboard.hero.height"))+288+18,kit.tokens)
+        ui.resolve_for_check(ui.bind("dashboard.hero.height"))+288+18,kit.tokens,live)
     local calendarReady=ui.resolve_for_check(ui.bind("calendar.ready"))
     local host=ui.resolve_for_check(ui.bind("dashboard.host"))
     local gauges=ui.resolve_for_check(ui.bind("dashboard.gauges"))
@@ -166,7 +166,7 @@ return function()
                 text=ui.tr("bead.panel.calendar-unavailable"),width=l.calendar-24,height=40,font_size=14,color="onSurfaceVariant"}},
         ui.Column{id="host-and-gauges",position="absolute",left=l.calendar+l.summaryGap,top=0,width=l.host,height=l.summary,gap=l.hostGap,radius=l.cardRadius,fill="raised",
             hostCard,ui.Row{id="gauges",width=l.host,height=l.metrics,gap=0,fill="transparent",table.unpack(gaugeRow)}},
-        media(l),
+        live and media(l,state) or nil,
     }
     return ui.Box{id="today",width=l.width,height=l.height,hero,summary}
 end

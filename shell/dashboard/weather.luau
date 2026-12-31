@@ -3,7 +3,14 @@ local ui=require("bead.ui")
 local style=require("./weather-style")
 local sky=require("./weather-sky")
 local condition=require("../../ui/components/weather-glyph")
+local empty=require("../../ui/components/empty-state")
 return function()
+    if ui.resolve_for_check(ui.bind("dashboard.weather.no_city")) then
+        return ui.Box{id="weather",width=940,height=562,radius=16,fill="raised",
+            empty{width=940,height=562,glyph="partly_cloudy_day",title=ui.tr("bead.dashboard.weather-no-city"),
+                detail=ui.tr("bead.dashboard.weather-no-city-detail"),chip=ui.tr("bead.dashboard.weather-choose-city"),
+                chip_glyph="location_on",on_chip=ui.action("dashboard.do","weather.city")}}
+    end
     local metrics={}
     for i,item in ipairs(ui.resolve_for_check(ui.bind("dashboard.weather.metrics"))) do
         table.insert(metrics,ui.Column{id=item.id,position="absolute",left=20+((i-1)%3)*(style.width-40)/3,

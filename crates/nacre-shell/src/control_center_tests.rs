@@ -1425,7 +1425,7 @@ fn routes_select_their_page_and_the_overview_lists_its_sections() -> bead_test::
         "tile-volume",
         "tile-battery",
         "tile-clipboard",
-        "notices",
+        "bell.notifications",
     ] {
         assert!(ids.iter().any(|i| i.contains(section)), "{section}");
     }
@@ -2134,15 +2134,13 @@ fn tiles_dispatch_host_actions_and_the_detail_page_opens_in_place() -> bead_test
         );
     }
     h.assert_accessible("Open Wi-Fi details", accesskit::Role::Button)?;
-    for part in ["tile-dnd.row.main", "tile-dnd.row.switch"] {
-        assert_eq!(action(&h, part), toggle("notifications.dnd"));
-    }
+    assert_eq!(action(&h, "tile-dnd"), toggle("notifications.dnd"));
     assert_eq!(
         action(&h, "tile-battery.row.main"),
         (Some("detail".into()), Some(Value::Text("battery".into())))
     );
     assert_eq!(
-        action(&h, "tile-clipboard.row.main"),
+        action(&h, "tile-clipboard"),
         (
             Some("cc.do".into()),
             Some(Value::Text("open:clipboard".into()))
@@ -2157,8 +2155,8 @@ fn tiles_dispatch_host_actions_and_the_detail_page_opens_in_place() -> bead_test
         assert!(node.focusable, "{part}");
         bead::ui::rect(&node.draw)
     };
-    let full = rect("tile-clipboard.row.main");
-    for tile in ["network", "bluetooth", "dnd"] {
+    let full = rect("tile-battery.row.main");
+    for tile in ["network", "bluetooth"] {
         let main = rect(&format!("tile-{tile}.row.main"));
         let switch = rect(&format!("tile-{tile}.row.switch"));
         for (got, want) in [
@@ -2177,13 +2175,19 @@ fn tiles_dispatch_host_actions_and_the_detail_page_opens_in_place() -> bead_test
             Some(Value::Text("set:audio.output:50".into()))
         )
     );
-    // The Notifications heading opens the in-panel list (NCV2: the tabs push it below this 704 px fold).
-    h.script([Input::Scroll {
-        x: 100.,
-        y: 180.,
-        delta: 2000.,
-    }])?;
-    let (x, y) = centre(&h, "notices-title");
+    // The volume row leads to the Sound page.
+    assert_eq!(
+        action(&h, "tile-volume.device"),
+        (Some("detail".into()), Some(Value::Text("audio".into())))
+    );
+    // The bell in the status row opens the in-panel list; the overview itself holds no notifications.
+    assert!(
+        !h.session
+            .view_nodes()
+            .iter()
+            .any(|n| n.id.contains("notices"))
+    );
+    let (x, y) = centre(&h, "bell.notifications");
     h.script([Input::Click { x, y }, Input::Release])?;
     assert_eq!(
         h.session.stores.get("cc.page"),
@@ -2405,7 +2409,7 @@ fn the_profile_picker_and_one_shot_tiles_dispatch_their_verbs() -> bead_test::Re
         (node.action.clone(), node.action_arg.clone())
     };
     assert_eq!(
-        action(&h, "tile-screenshot.row.main"),
+        action(&h, "tile-screenshot"),
         (
             Some("cc.do".into()),
             Some(Value::Text("press:screenshot.capture".into()))
@@ -4430,7 +4434,12 @@ fn hover_opened_dock_shows_the_full_overview() {
         bottom >= 400.,
         "the overview is sized to its content, not a stub: {bottom}"
     );
-    for section in ["home.status", "tile-network", "tile-battery", "notices"] {
+    for section in [
+        "home.status",
+        "tile-network",
+        "tile-battery",
+        "bell.notifications",
+    ] {
         assert!(
             nodes.iter().any(|node| node.id.contains(section)),
             "overview section {section} missing among {:?}",

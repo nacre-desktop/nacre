@@ -44,7 +44,7 @@ return function()
     local content
     if player=="" then
         content={empty{top=0,width=cardW,height=H,glyph="music_note",title=ui.tr("bead.dashboard.media-empty"),
-            detail=ui.tr("bead.dashboard.playback-unavailable-detail")}}
+            detail=ui.tr("bead.dashboard.media-empty-detail")}}
     else
         -- The art leads (up to 320 px); the text block and the transport share its height, the seek bar
         -- and clock run under both, and the whole block is centred in the card.

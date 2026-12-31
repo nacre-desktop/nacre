@@ -1113,6 +1113,10 @@ impl Dashboard {
         if matches!(self.page, Page::Media | Page::Today) {
             self.project_player(&mut out);
         }
+        let no_city = self.prefs().is_some_and(|p| p.no_weather_city);
+        if self.page == Page::Weather {
+            out.insert("dashboard.weather.no_city".into(), Value::Bool(no_city));
+        }
         if self.page == Page::Today {
             out.insert("dashboard.wallpaper".into(), Value::Bool(false));
             let system = self.system.as_ref().map(|source| source.snapshot());
@@ -1174,6 +1178,10 @@ impl Dashboard {
                     96,
                 );
             }
+        }
+        // Without a city the weather line has nothing to say; the Weather page asks for one.
+        if self.page == Page::Today && no_city {
+            text(&mut out, "summary", "", 96);
         }
         if Page::MORE.contains(&self.page) || self.page == Page::Customize {
             self.project_more(&mut out, &snapshot);
