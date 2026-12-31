@@ -32,6 +32,8 @@ def commit_all(root):
     "Arch repository tools unavailable",
 )
 class RepositoryTests(unittest.TestCase):
+    build_info = ""  # Extra lines, to make a rebuilt archive differ.
+
     def test_bootstrap_and_public_key_have_the_same_pinned_signing_identity(self):
         with tempfile.TemporaryDirectory() as folder:
             listing = subprocess.check_output(
@@ -153,6 +155,7 @@ class RepositoryTests(unittest.TestCase):
                     else self.recipe_digest
                 )
                 + "\n"
+                + self.build_info
             )
             path = (
                 self.artifacts
@@ -422,6 +425,55 @@ class RepositoryTests(unittest.TestCase):
                     ),
                 ):
                     self.assertTrue(repository.fetch_previous(self.base / "fetched"))
+                # The same recipe built again under its version: the published bytes stay.
+                fork = record["packages"]["nacre-niri"]
+                rebuilt = self.artifacts / "niri" / fork["filename"]
+                original = rebuilt.read_bytes()
+
+                def rebuild(dependency, build_info=""):
+                    self.build_info = build_info
+                    path = self.archive("nacre-niri", fork["version"], (dependency,))
+                    self.assertNotEqual(repository.digest(path), fork["sha256"])
+
+                def publish(folder):
+                    return repository.build(
+                        self.root,
+                        self.artifacts,
+                        self.base / folder,
+                        fingerprint,
+                        self.revision,
+                        "127",
+                        previous,
+                    )
+
+                self.make_packages(4)
+                rebuild("niri>=26.04", "builddate = 2\n")
+                kept = publish("kept")
+                self.assertEqual(kept["packages"]["nacre-niri"], fork)
+                self.assertEqual(kept["retained"]["nacre-niri"], [fork])
+                self.assertEqual(
+                    (
+                        self.base / "kept/arch/dev/x86_64" / fork["filename"]
+                    ).read_bytes(),
+                    original,
+                )
+                rebuild("niri>=27")
+                with self.assertRaisesRegex(ValueError, "was rebuilt: nacre-niri"):
+                    publish("other-dependencies")
+                recipe = self.artifacts / "niri/PKGBUILD"
+                tested = recipe.read_text()
+                recipe.write_text(tested + "# changed\n")
+                rebuild("niri>=26.04")
+                with self.assertRaisesRegex(ValueError, "was rebuilt: nacre-niri"):
+                    publish("other-recipe")
+                recipe.write_text(tested)
+                rebuilt.write_bytes(original)
+                # Nacre's own version names its commit; it is never built twice.
+                self.build_info = "builddate = 2\n"
+                self.make_packages(1)
+                with self.assertRaisesRegex(ValueError, "was rebuilt: nacre$"):
+                    publish("own-package")
+                self.build_info = ""
                 self.make_packages(3, "0.1.0")
                 repository.build(
                     self.root,

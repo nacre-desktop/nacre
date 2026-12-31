@@ -160,6 +160,11 @@ and succeed on repeat setup. This checks package-manager behavior as well as
 archive contents. Hardware login/unlock/display/screen-sharing acceptance is
 still separate from this headless proof.
 
+nacre-niri and Clasp keep their version while their pins stay, but every build
+produces different bytes. When the recipe and dependencies are unchanged, the
+snapshot carries the archive that is already public; any other rebuild under a
+published version is refused.
+
 Passing snapshots publish immutable GitHub preview assets and an atomic Pages
 repository. The database selects the current versions; previous package files
 are retained to allow downloads already in progress to finish. The immutable
