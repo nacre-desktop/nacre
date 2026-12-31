@@ -182,6 +182,9 @@ pub struct ControlsState {
     pub keyboard: Option<KeyboardLight>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub airplane: Option<Toggle>,
+    /// The Bluetooth service, while this computer has a Bluetooth radio and the service is installed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bluetooth_service: Option<Toggle>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub night_light: Option<NightLight>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -314,6 +317,13 @@ fn table() -> Vec<(&'static str, serde_json::Value, Capability, u32)> {
             schema(crate::schema::<EnabledSet>()),
             Capability::System,
             15_000,
+        ),
+        // Asks for the administrator password, so it waits longer than the others.
+        (
+            "bluetooth.start",
+            schema(crate::schema::<PillEmpty>()),
+            Capability::System,
+            120_000,
         ),
         (
             "night_light.set",
@@ -508,6 +518,7 @@ pub(crate) fn exports() -> BTreeMap<String, String> {
             json!({"enabled":true}),
             json!({"changed":true}),
         ),
+        ("bluetooth.start", json!({}), json!({"changed":true})),
         (
             "night_light.set",
             json!({"enabled":true}),
@@ -539,7 +550,7 @@ pub(crate) fn exports() -> BTreeMap<String, String> {
         ),
     ];
     let mut frames = vec![
-        json!({"t":"snap","topic":TOPIC,"seq":0,"data":{"health":{"available":true,"stale":false},"brightness":{"eDP-1":60},"keyboard":{"level":1,"max":3},"airplane":{"enabled":false},"night_light":{"enabled":false,"external":false},"stay_awake":{"enabled":false},"recorder":{"recording":false},"appearance":{"mode":"dark"}}}),
+        json!({"t":"snap","topic":TOPIC,"seq":0,"data":{"health":{"available":true,"stale":false},"brightness":{"eDP-1":60},"keyboard":{"level":1,"max":3},"airplane":{"enabled":false},"bluetooth_service":{"enabled":true},"night_light":{"enabled":false,"external":false},"stay_awake":{"enabled":false},"recorder":{"recording":false},"appearance":{"mode":"dark"}}}),
         json!({"t":"patch","topic":TOPIC,"base":0,"seq":1,"data":{"brightness":{"eDP-1":65},"recorder":{"recording":true},"night_light":{"enabled":true}}}),
     ];
     for (index, (method, params, ok)) in calls.into_iter().enumerate() {
@@ -633,7 +644,7 @@ mod tests {
         assert!(serde_json::from_value::<ScreenshotCapture>(json!({"mode":"area"})).is_err());
         assert!(serde_json::from_value::<AppearanceSet>(json!({"mode":"auto"})).is_ok());
         let methods = methods();
-        assert_eq!(methods.len(), 15);
+        assert_eq!(methods.len(), 16);
         assert_eq!(
             methods.keys().map(String::as_str).collect::<Vec<_>>(),
             [
@@ -642,6 +653,7 @@ mod tests {
                 "audio.set_default",
                 "audio.set_mute",
                 "audio.set_volume",
+                "bluetooth.start",
                 "color_picker.pick",
                 "keyboard_light.set",
                 "night_light.set",
@@ -680,6 +692,7 @@ mod tests {
             brightness: BTreeMap::from([("eDP-1".into(), 100)]),
             keyboard: Some(KeyboardLight { level: 3, max: 3 }),
             airplane: None,
+            bluetooth_service: None,
             night_light: None,
             stay_awake: None,
             recorder: None,

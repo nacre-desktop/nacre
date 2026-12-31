@@ -966,7 +966,7 @@ return {
         ["bar.recording"]=false,["bar.recording.elapsed"]="",["bar.recording.shape"]="",
         ["bar.collections"]={},["bar.collection.current"]="",["bar.collection.output"]="",["bar.stack.fan"]=0,
         ["bar.workspace.enabled"]=true,["bar.tray.enabled"]=true,["bar.window.focus.enabled"]=true,
-        ["bar.workspace.origins"]={},["bar.dashboard.enabled"]=true,["bar.tray.visible"]=false,
+        ["bar.workspace.origins"]={},["bar.workspace.chats"]={},["bar.dashboard.enabled"]=true,["bar.tray.visible"]=false,
         ["bar.workspace.count"]=6,["bar.workspace.icons"]={},["bar.workspace.hints"]=true,["bar.workspace.style"]="pearls",["bar.workspace.overflow"]=true,["bar.title.handle"]=false,
         ["bar.clock.twelve"]=false,["bar.updates.count"]=3,["bar.updates.enabled"]=true,
         ["bar.notifications.count"]=2,

@@ -29,6 +29,7 @@ off the event loop with bounded time and output.
 | `keyboard_light.set` | `{level}` raw steps 0..max | `{changed, level, max}` | `brightnessctl` and a `kbd_backlight` LED | `NacreKeyboardLight.setBrightness` |
 | `power.set_profile` | `{profile: power-saver\|balanced\|performance}` | `{changed}` | `powerprofilesctl` and the system bus socket | `PowerProfiles.profile` |
 | `airplane.set` | `{enabled}` | `{changed}` | `rfkill` and a `wlan`/`bluetooth` radio in `/sys/class/rfkill` | `NacreControlActions.setAirplane` |
+| `bluetooth.start` | `{}` | `{changed}` | a Bluetooth radio, `bluetooth.service` and `pkexec` (one password prompt); `controls.bluetooth_service` says whether it runs | none |
 | `night_light.set` | `{enabled}` | `{changed}` | `controls.night_light` present (helper reports it supported) | `NacreControlTools.toggleNightLight` |
 | `stay_awake.set` | `{enabled}` | `{changed}` | `systemctl`, `systemd-inhibit` | `NacreMenu.work("tool","stay-awake")` |
 | `recorder.start` | `{mode: region\|screen}` | `{changed}` | `wf-recorder`, `slurp` | `record-start` / `record-screen` |

@@ -962,6 +962,35 @@ async fn every_n0046_tile_calls_its_method_with_absolute_values() {
     assert!(lab.calls.try_recv().is_err());
 }
 
+/// Arch installs the Bluetooth service switched off: the page says so and its switch starts it.
+#[tokio::test(flavor = "current_thread")]
+async fn a_stopped_bluetooth_service_is_named_and_the_switch_starts_it() {
+    let mut lab = lab(&["bluetooth.start"]).await;
+    let mut data = controls();
+    data["bluetooth_service"] = json!({"enabled": false});
+    let stopped = json!({"health": {"available": false, "stale": false}, "adapters": {"order": [], "items": {}},
+        "devices": {"order": [], "items": {}}});
+    let topics = [("controls", data), ("bluetooth", stopped)]
+        .map(|(name, data)| {
+            (
+                name,
+                Arc::new(FakeSource::new(data).unwrap()) as Arc<dyn Source>,
+            )
+        })
+        .into_iter()
+        .collect();
+    let control = ControlCenter::new(Some(lab.client.clone()), topics, None, views());
+    settle(&control, &Stores::default()).await;
+    let out = control.project(&Stores::default());
+    let bluetooth = source(&out, "bluetooth.power");
+    assert_eq!(bluetooth["on"], false);
+    assert_eq!(bluetooth["status"], "Turned off");
+    assert_eq!(bluetooth["toggle"], true);
+    assert!(bluetooth["note"].as_str().unwrap().contains("turned off"));
+    control.act("toggle:bluetooth.power");
+    assert_eq!(call(&mut lab).await, ("bluetooth.start".into(), json!({})));
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn interactive_tools_close_the_panel_first_and_call_after() {
     let mut lab = lab(&CONTROLS).await;
@@ -2038,6 +2067,35 @@ fn dragging_a_tile_over_another_reorders_the_draft_and_a_new_press_starts_a_new_
         panic!()
     };
     assert!(after.iter().all(|item| item["id"] != "mic-volume"));
+    Ok(())
+}
+
+#[test]
+fn wifi_bluetooth_and_sound_pages_carry_their_own_switch() -> bead_test::Result<()> {
+    crate::i18n::init();
+    for (page, source) in [
+        ("network", "network.wifi"),
+        ("bluetooth", "bluetooth.power"),
+        ("audio", "audio.output"),
+        ("battery", ""),
+    ] {
+        let mut stores = base();
+        stores.insert("cc.detail".into(), Value::Text(page.into()));
+        let h = harness(stores, "detail", 1.)?;
+        let switch = h
+            .session
+            .view_nodes()
+            .iter()
+            .find(|n| n.id.ends_with("header.page-switch"));
+        assert_eq!(
+            switch.map(|n| (n.action.clone(), n.action_arg.clone())),
+            (!source.is_empty()).then(|| (
+                Some("cc.do".into()),
+                Some(Value::Text(format!("toggle:{source}")))
+            )),
+            "{page}"
+        );
+    }
     Ok(())
 }
 

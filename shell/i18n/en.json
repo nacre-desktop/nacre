@@ -424,6 +424,8 @@
   "bead.panel.bluetooth-scan": "Find devices",
   "bead.panel.bluetooth-scan-failed": "Could not search for devices.",
   "bead.panel.bluetooth-scanning": "Scanning…",
+  "bead.panel.bluetooth-service-note": "Bluetooth is turned off on this computer. Use the switch above to turn it on; it stays on after a restart.",
+  "bead.panel.bluetooth-service-off": "Turned off",
   "bead.panel.bluetooth-unavailable": "Bluetooth unavailable",
   "bead.panel.calendar-add": "Add event",
   "bead.panel.calendar-day-empty": "Nothing planned",

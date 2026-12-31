@@ -9,5 +9,5 @@ export type EnabledSet = { ["enabled"]: boolean }
 export type RecorderStart = { ["mode"]: RecorderMode, ["audio"]: ((RecorderAudio) | (nil))? }
 export type ScreenshotCapture = { ["mode"]: ScreenshotMode }
 export type AppearanceSet = { ["mode"]: AppearanceMode }
-export type ControlsState = { ["health"]: Health, ["brightness"]: { [string]: number }, ["keyboard"]: ((KeyboardLight) | (nil))?, ["airplane"]: ((Toggle) | (nil))?, ["night_light"]: ((NightLight) | (nil))?, ["stay_awake"]: ((Toggle) | (nil))?, ["recorder"]: ((Recorder) | (nil))?, ["appearance"]: ((Appearance) | (nil))? }
+export type ControlsState = { ["health"]: Health, ["brightness"]: { [string]: number }, ["keyboard"]: ((KeyboardLight) | (nil))?, ["airplane"]: ((Toggle) | (nil))?, ["bluetooth_service"]: ((Toggle) | (nil))?, ["night_light"]: ((NightLight) | (nil))?, ["stay_awake"]: ((Toggle) | (nil))?, ["recorder"]: ((Recorder) | (nil))?, ["appearance"]: ((Appearance) | (nil))? }
 return {}

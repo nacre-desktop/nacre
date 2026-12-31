@@ -36,6 +36,17 @@
         }
       ]
     },
+    "bluetooth_service": {
+      "description": "The Bluetooth service, while this computer has a Bluetooth radio and the service is installed.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Toggle"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "night_light": {
       "anyOf": [
         {

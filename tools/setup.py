@@ -314,6 +314,36 @@ def daemon_stopped():
             raise RuntimeError("Could not restart " + ", ".join(failed))
 
 
+BLUETOOTH = (Path("/sys/class/bluetooth"), Path("/usr/lib/systemd/system"))
+
+
+def offer_bluetooth(interactive, radios=BLUETOOTH[0], units=BLUETOOTH[1]):
+    """Arch installs the Bluetooth service switched off; setup never turns it on unasked."""
+    unit = "bluetooth.service"
+    if not (radios.is_dir() and any(radios.iterdir()) and (units / unit).is_file()):
+        return
+    query = ["systemctl", "is-active", "--quiet", unit]
+    if subprocess.run(query, check=False).returncode == 0:
+        return
+    if interactive and ask(
+        tr(
+            "setup.prompt.bluetooth",
+            "Bluetooth is turned off on this computer. Turn it on? ({yes}/{no})",
+            {"yes": "yes", "no": "no"},
+        ),
+        "yes",
+    ).lower() in ("yes", "y"):
+        command = ["sudo", "systemctl", "enable", "--now", unit]
+        if subprocess.run(command, check=False).returncode == 0:
+            return
+    print(
+        tr(
+            "setup.bluetooth-off",
+            "Bluetooth is turned off. To use it, turn it on in the control center's Bluetooth page.",
+        )
+    )
+
+
 def main(argv=None, quiesced=False):
     parser = argparse.ArgumentParser(
         description=tr(
@@ -555,6 +585,7 @@ def main(argv=None, quiesced=False):
                     {"release": result["release"]},
                 )
             )
+            offer_bluetooth(interactive)
             print(
                 tr(
                     "setup.next-session",

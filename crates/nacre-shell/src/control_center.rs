@@ -167,6 +167,8 @@ struct Reading {
     choices: Vec<(String, String, bool)>,
     /// A note the backend attaches to the state (the profile daemon's degradation reason).
     note: String,
+    /// The service behind this source is installed but not running.
+    stopped: bool,
 }
 /// What the daemon lets a tile do right now.
 #[derive(Default)]
@@ -551,6 +553,19 @@ impl ControlCenter {
                 })
             }
             "bluetooth.power" => {
+                // Arch installs the Bluetooth service switched off: the switch then starts it.
+                if self
+                    .controls()
+                    .is_some_and(|data| data["bluetooth_service"]["enabled"] == false)
+                {
+                    return Some(Reading {
+                        status: tr("bead.panel.bluetooth-service-off", &[]),
+                        note: tr("bead.panel.bluetooth-service-note", &[]),
+                        icon: "bluetooth_disabled",
+                        stopped: true,
+                        ..Default::default()
+                    });
+                }
                 let data = self.data("bluetooth")?;
                 let adapters = data["adapters"]["items"].as_object()?;
                 if !healthy(&data) || adapters.is_empty() {
@@ -800,6 +815,7 @@ impl ControlCenter {
                 false,
             ),
             "network.wifi" => (self.can("network.set_wifi"), false, false),
+            "bluetooth.power" if reading.stopped => (self.can("bluetooth.start"), false, false),
             "bluetooth.power" => (
                 reading.node.is_some() && self.can("bluetooth.set_power"),
                 false,
@@ -968,6 +984,7 @@ impl ControlCenter {
             "audio.output" => Some(("audio.set_mute", json!({"target": "sink", "muted": !on}))),
             "audio.input" => Some(("audio.set_mute", json!({"target": "source", "muted": !on}))),
             "network.wifi" => Some(("network.set_wifi", json!({"enabled": !on}))),
+            "bluetooth.power" if reading.stopped => Some(("bluetooth.start", json!({}))),
             "bluetooth.power" => reading.node.map(|adapter| {
                 (
                     "bluetooth.set_power",

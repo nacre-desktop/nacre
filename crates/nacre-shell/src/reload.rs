@@ -1306,6 +1306,7 @@ impl Runtime {
             "bar.workspace.icons",
             "bar.workspace.hints",
             "bar.workspace.origins",
+            "bar.workspace.chats",
         ];
         let public_context_keys = ["bead.edge.dwell", "bead.edge.fade"];
         let public_desktop_keys = [
@@ -3235,10 +3236,16 @@ impl Runtime {
             .collection_output
             .lock()
             .unwrap_or_else(|error| error.into_inner()) = self.output.clone();
-        let stores = BTreeMap::from([(
-            "bar.workspace.origins".into(),
-            bead::core::Value::list(crate::workspace_rows::origin_rows(&topic.snapshot().data)),
-        )])
+        let stores = BTreeMap::from([
+            (
+                "bar.workspace.origins".into(),
+                bead::core::Value::list(crate::workspace_rows::origin_rows(&topic.snapshot().data)),
+            ),
+            (
+                "bar.workspace.chats".into(),
+                bead::core::Value::list(crate::workspace_rows::chat_rows(&topic.snapshot().data)),
+            ),
+        ])
         .into_iter()
         .chain(overview_title_values(
             &topic.snapshot().data,
@@ -6241,6 +6248,7 @@ impl SceneSource for Runtime {
             let title_rows = std::sync::Mutex::new(crate::workspace_rows::Rows::default());
             match topic.subscribe(std::sync::Arc::new(move |snapshot| {
                 let rows = crate::workspace_rows::origin_rows(&snapshot.data);
+                let chats = crate::workspace_rows::chat_rows(&snapshot.data);
                 let selected_output = output.lock().unwrap_or_else(|error| error.into_inner()).clone();
                 let collections = crate::workspace_rows::collection_stores(&snapshot.data, selected_output.as_deref());
                 let title_values = overview_title_values(
@@ -6256,6 +6264,7 @@ impl SceneSource for Runtime {
                 };
                 let signature = serde_json::json!({
                     "origins": rows,
+                    "chats": chats,
                     "collections": crate::workspace_rows::collection_rows(&snapshot.data),
                     "current": match collections.get("bar.collection.current") { Some(bead::core::Value::Text(value)) => value.as_str(), _ => "" },
                     "connection": match collections.get("bar.collection.connection") { Some(bead::core::Value::Text(value)) => value.as_str(), _ => "" },
@@ -6274,6 +6283,9 @@ impl SceneSource for Runtime {
                     let mut values = BTreeMap::from([(
                         "bar.workspace.origins".into(),
                         bead::core::Value::list(rows),
+                    ), (
+                        "bar.workspace.chats".into(),
+                        bead::core::Value::list(chats),
                     )]);
                     values.extend(collections);
                     values.extend(title_values);

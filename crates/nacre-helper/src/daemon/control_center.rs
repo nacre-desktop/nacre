@@ -45,6 +45,7 @@ pub struct Env {
     pub rfkill: String,
     pub powerprofilesctl: String,
     pub systemctl: String,
+    pub pkexec: String,
     pub brightnessctl: String,
     pub ddcutil: String,
     pub notify_send: String,
@@ -53,6 +54,8 @@ pub struct Env {
     /// `$XDG_RUNTIME_DIR` (the PipeWire socket).
     pub runtime: Option<PathBuf>,
     pub system_bus: PathBuf,
+    /// The Bluetooth service's unit file.
+    pub bluetooth_unit: PathBuf,
     /// `/dev/rfkill`
     pub rfkill_dev: PathBuf,
     pub paths: Paths,
@@ -67,12 +70,14 @@ impl Env {
             rfkill: "rfkill".into(),
             powerprofilesctl: "powerprofilesctl".into(),
             systemctl: "systemctl".into(),
+            pkexec: "pkexec".into(),
             brightnessctl: "brightnessctl".into(),
             ddcutil: "ddcutil".into(),
             notify_send: "notify-send".into(),
             sys: light_devices::sys_root(),
             runtime: std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from),
             system_bus: "/run/dbus/system_bus_socket".into(),
+            bluetooth_unit: "/usr/lib/systemd/system/bluetooth.service".into(),
             rfkill_dev: "/dev/rfkill".into(),
             paths: Paths::environment()?,
             which: Arc::new(executable),
@@ -193,6 +198,7 @@ fn backend_present(hub: &Hub, env: &Env, method: &str) -> bool {
         "keyboard_light.set" => keyboard_present(env),
         "power.set_profile" => env.has(&env.powerprofilesctl) && socket_present(&env.system_bus),
         "airplane.set" => rfkill_present(env),
+        "bluetooth.start" => env.has(&env.pkexec) && bluetooth_service(env).is_some(),
         "night_light.set" => controls("night_light"),
         "stay_awake.set" => systemd_present(env),
         "recorder.start" | "recorder.stop" => {
@@ -227,6 +233,7 @@ pub fn handles(method: &str) -> bool {
             | "keyboard_light.set"
             | "power.set_profile"
             | "airplane.set"
+            | "bluetooth.start"
             | "night_light.set"
             | "stay_awake.set"
             | "recorder.start"
@@ -383,6 +390,12 @@ async fn control(hub: Shared, method: &str, params: Value) -> std::result::Resul
             let request: EnabledSet = serde_json::from_value(params).map_err(|_| invalid())?;
             blocking(move || set_airplane(&env, request.enabled)).await?;
             json!({"changed":true})
+        }
+        "bluetooth.start" => {
+            serde_json::from_value::<PillEmpty>(params).map_err(|_| invalid())?;
+            let started = blocking(move || start_bluetooth(&env)).await?;
+            changed();
+            json!({"changed":started})
         }
         "night_light.set" => {
             let request: EnabledSet = serde_json::from_value(params).map_err(|_| invalid())?;
@@ -610,6 +623,59 @@ fn kinds(radios: &[Radio]) -> Vec<&'static str> {
     kinds.sort_unstable();
     kinds.dedup();
     kinds
+}
+/// Whether the Bluetooth service runs; `None` without a Bluetooth radio or without the service installed.
+fn bluetooth_service(env: &Env) -> Option<bool> {
+    let radio = radios(&env.sys).iter().any(|r| r.kind == "bluetooth");
+    (radio && env.bluetooth_unit.exists()).then(|| {
+        // The service's control group exists exactly while it runs, so no child process is needed to ask.
+        env.sys
+            .join("fs/cgroup/system.slice/bluetooth.service")
+            .exists()
+    })
+}
+/// Clears a software block on the Bluetooth radio: BlueZ refuses to power a blocked adapter.
+fn unblock_bluetooth(env: &Env) {
+    let blocked = radios(&env.sys)
+        .iter()
+        .any(|r| r.kind == "bluetooth" && r.soft);
+    if blocked
+        && tool(
+            &env.rfkill,
+            &["unblock", "bluetooth"],
+            Duration::from_secs(5),
+        )
+        .is_none()
+    {
+        tracing::warn!("The Bluetooth radio could not be unblocked");
+    }
+}
+/// Before BlueZ powers an adapter on.
+pub(super) async fn unblock_bluetooth_radio() {
+    if let Ok(env) = env() {
+        let _ = crate::process::offload(move || unblock_bluetooth(&env)).await;
+    }
+}
+/// Arch installs the service switched off. Turns it on now and at every boot; one password prompt.
+fn start_bluetooth(env: &Env) -> std::result::Result<bool, Failure> {
+    unblock_bluetooth(env);
+    if bluetooth_service(env) == Some(true) {
+        return Ok(false);
+    }
+    let args = strings(&[&env.systemctl, "enable", "--now", "bluetooth.service"]);
+    let output = process::capture(command(&env.pkexec, &args), None, Duration::from_secs(110))
+        .map_err(|_| action_error())?;
+    match output.status.code() {
+        Some(0) => Ok(true),
+        // Dismissed, or not authorized.
+        Some(126 | 127) => Err(failure(
+            ErrorCode::PermissionDenied,
+            "Administrator authentication was not given",
+            true,
+        )
+        .dispatch_state(false)),
+        _ => Err(action_error()),
+    }
 }
 fn set_airplane(env: &Env, enabled: bool) -> std::result::Result<(), Failure> {
     let before = radios(&env.sys);
@@ -1329,6 +1395,7 @@ fn collect(
             None
         },
         airplane: None,
+        bluetooth_service: None,
         night_light: prior.night_light.clone(),
         stay_awake: None,
         recorder: None,
@@ -1378,6 +1445,7 @@ fn collect(
             enabled: present.iter().all(|radio| radio.soft),
         });
     }
+    state.bluetooth_service = bluetooth_service(env).map(|enabled| Toggle { enabled });
     // This daemon's toggles request a full refresh; unit changes made elsewhere
     // (a launcher recording) show within one slow tick, one systemctl child.
     let systemd = systemd_present(env);
@@ -1433,6 +1501,7 @@ fn empty_state() -> ControlsState {
         brightness: BTreeMap::new(),
         keyboard: None,
         airplane: None,
+        bluetooth_service: None,
         night_light: None,
         stay_awake: None,
         recorder: None,

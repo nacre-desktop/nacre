@@ -117,7 +117,15 @@ if count>0 then add(ui.Column{id="device-list",width=inner,gap=device_gap,
             fill="surfaceContainerHigh",aria_label=item.action..", "..item.label,on_activate=act,
             text=item.action,font_size=CAPTION,text_align="center",color=item.enabled and "onSurface" or "onSurfaceVariant"}}
 end}},count*ROW+(count-1)*device_gap) end
-if get("bluetooth.empty_text")~="" then
+-- The service is not running: say so and point at the switch, instead of "unavailable".
+local stopped=""
+for _,item in ipairs(ui.resolve_for_check(ui.bind("cc.src")) or {}) do
+    if item.id=="bluetooth.power" then stopped=item.note or "" end
+end
+if stopped~="" then
+    local note=kit.Paragraph{id="empty",text=stopped,width=width,font_size=BODY,color="onSurfaceVariant"}
+    add(note,note.props.height)
+elseif get("bluetooth.empty_text")~="" then
     add(ui.Text{id="empty",text=ui.bind("bluetooth.empty_text"),font_size=BODY,height=24,color="onSurfaceVariant"},24)
 end
 if message then

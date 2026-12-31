@@ -26,6 +26,14 @@ an AI chat used. A note that names a new company or project only in its text is 
 under it. A chat's window title shows whether it is working or waiting for you, and the
 Brain skill is linked for Claude Code.
 
+The Bluetooth, Wi-Fi and Sound pages have their own switch next to the title. When the
+Bluetooth service is not running, as on a new Arch install, the page says that Bluetooth
+is turned off and its switch starts the service; setup offers it too. Switching Bluetooth
+on also clears a software block on its radio.
+
+A terminal that runs Claude or Codex has the AI chat icon in the bar, however the chat was
+started.
+
 Super+B opens the Brain on a packaged install. Its command, and `nacre-menu`, were
 installed without permission to run; `nacre update` repairs an existing install.
 

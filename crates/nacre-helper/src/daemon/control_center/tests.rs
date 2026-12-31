@@ -125,12 +125,14 @@ esac
             rfkill: p("rfkill"),
             powerprofilesctl: p("powerprofilesctl"),
             systemctl: p("systemctl"),
+            pkexec: p("pkexec"),
             brightnessctl: p("brightnessctl"),
             ddcutil: p("ddcutil"),
             notify_send: p("notify-send"),
             sys: self.path("sys"),
             runtime: Some(self.path("run")),
             system_bus: self.path("system_bus"),
+            bluetooth_unit: self.path("bluetooth.service"),
             rfkill_dev: self.path("rfkill_dev"),
             paths: Paths::new(self.path("home")),
             which: Arc::new(move |name| !missing.iter().any(|m| m == name) && name != "none"),
@@ -415,6 +417,50 @@ fn airplane_blocks_every_radio_and_restores_only_what_was_on() {
             .await
             .unwrap_err();
         assert_eq!(error.code, ErrorCode::Io);
+    });
+}
+
+#[test]
+fn a_stopped_bluetooth_service_is_reported_and_started_with_one_prompt() {
+    run(async {
+        let f = Fixture::new();
+        let service = |f: &Fixture| {
+            let probe = Probe {
+                outputs: Vec::new(),
+                ddc: false,
+                slow: false,
+            };
+            let state = collect_now(f, &probe, &empty_state());
+            state.bluetooth_service.map(|toggle| toggle.enabled)
+        };
+        let start = || f.call("bluetooth.start", json!({}));
+        // Not installed: nothing to report or start.
+        assert_eq!(service(&f), None);
+        assert_eq!(start().await.unwrap_err().code, ErrorCode::Unavailable);
+        write(&f.path("bluetooth.service"), "");
+        assert_eq!(service(&f), Some(false));
+        // A dismissed password prompt.
+        script(&f.path("pkexec"), "exit 126\n");
+        assert_eq!(start().await.unwrap_err().code, ErrorCode::PermissionDenied);
+        let d = f.path("");
+        script(
+            &f.path("pkexec"),
+            &format!(
+                "cd '{}'; echo \"$@\" >> pkexec.log; mkdir -p sys/fs/cgroup/system.slice/bluetooth.service\n",
+                d.display()
+            ),
+        );
+        assert_eq!(start().await.unwrap(), json!({"changed":true}));
+        assert_eq!(service(&f), Some(true));
+        let asked = f.text("pkexec.log");
+        assert!(asked
+            .trim()
+            .ends_with("systemctl enable --now bluetooth.service"));
+        assert_eq!(f.text("rfkill.log").trim(), "unblock bluetooth");
+        assert_eq!(f.text("sys/class/rfkill/rfkill1/soft").trim(), "0");
+        // Running already: no second prompt.
+        assert_eq!(start().await.unwrap(), json!({"changed":false}));
+        assert_eq!(f.text("pkexec.log"), asked);
     });
 }
 
