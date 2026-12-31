@@ -412,6 +412,8 @@
   "bead.panel.bluetooth-scan": "Status panel (network, Bluetooth, battery and sound popouts from the bar): button in the Bluetooth popout header: search nearby Bluetooth devices.",
   "bead.panel.bluetooth-scan-failed": "Status panel (network, Bluetooth, battery and sound popouts from the bar): message under the Bluetooth device list: the search could not start.",
   "bead.panel.bluetooth-scanning": "Status panel (network, Bluetooth, battery and sound popouts from the bar): the same button while the search runs (it stops by itself after about a minute).",
+  "bead.panel.bluetooth-service-note": "Control center Bluetooth page: the Bluetooth system service is not running; the switch in the page header starts it.",
+  "bead.panel.bluetooth-service-off": "Control center overview: detail under the Bluetooth row while the Bluetooth system service is not running.",
   "bead.panel.bluetooth-unavailable": "Status panel (network, Bluetooth, battery and sound popouts from the bar): primary line of the Bluetooth view without data.",
   "bead.panel.calendar-add": "Control centre Calendar page: button beside 'Upcoming events' that opens the fields for a new event today.",
   "bead.panel.calendar-day-empty": "Control centre Calendar page: shown under a chosen day that has no events.",

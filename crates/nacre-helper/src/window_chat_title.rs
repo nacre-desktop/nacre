@@ -3,7 +3,7 @@ use crate::{json, paths::Paths, unicode, Result};
 use serde::Serialize;
 use serde_json::Value;
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs,
     io::{self, Read},
     os::unix::fs::MetadataExt,
@@ -155,10 +155,32 @@ pub fn cached_info(paths: &Paths, thread: &str, cwd: &str) -> Info {
     }
 }
 
+/// Children by parent, from every `stat`: kernels built without checkpoint support have no `children` file.
+fn children_by_parent(proc: &Path) -> HashMap<i64, Vec<i64>> {
+    let mut map: HashMap<i64, Vec<i64>> = HashMap::new();
+    for entry in fs::read_dir(proc).into_iter().flatten().flatten() {
+        let Some(pid) = entry.file_name().to_str().and_then(|n| n.parse().ok()) else {
+            continue;
+        };
+        // "pid (name) state parent ...", and the name may hold spaces and brackets itself.
+        let parent = fs::read_to_string(entry.path().join("stat"))
+            .ok()
+            .and_then(|stat| {
+                let fields = stat.rsplit_once(')')?.1;
+                fields.split_whitespace().nth(1)?.parse().ok()
+            });
+        if let Some(parent) = parent {
+            map.entry(parent).or_default().push(pid);
+        }
+    }
+    map
+}
+
 fn process_tree_args(pid: i64, proc: &Path, uid: u32) -> Vec<Vec<String>> {
     let mut todo = vec![pid];
     let mut seen = HashSet::new();
     let mut rows = Vec::new();
+    let mut table = None;
     while !todo.is_empty() && seen.len() < 64 {
         let current = todo.pop().expect("Checked nonempty process queue");
         if !seen.insert(current) {
@@ -169,16 +191,25 @@ fn process_tree_args(pid: i64, proc: &Path, uid: u32) -> Vec<Vec<String>> {
             if fs::metadata(&process)?.uid() != uid {
                 return Ok(Vec::new());
             }
-            for child in fs::read_to_string(
-                process
-                    .join("task")
-                    .join(current.to_string())
-                    .join("children"),
-            )?
-            .split_whitespace()
-            {
+            let listed = process
+                .join("task")
+                .join(current.to_string())
+                .join("children");
+            let children = match fs::read_to_string(listed) {
+                Ok(text) => text
+                    .split_whitespace()
+                    .map(str::parse)
+                    .collect::<std::result::Result<Vec<i64>, _>>()?,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => table
+                    .get_or_insert_with(|| children_by_parent(proc))
+                    .get(&current)
+                    .cloned()
+                    .unwrap_or_default(),
+                Err(error) => return Err(error.into()),
+            };
+            for child in children {
                 if seen.len() + todo.len() < 64 {
-                    todo.push(child.parse()?);
+                    todo.push(child);
                 }
             }
             // Preserve the second ownership check before reading arguments.
@@ -235,6 +266,20 @@ pub fn resolve_info(pid: i64, proc: &Path, paths: &Paths, uid: u32) -> Info {
         }
     }
     Info::default()
+}
+
+/// Whether Claude or Codex runs in a terminal, however it was started there.
+pub fn runs_agent(pid: i64, proc: &Path, uid: u32) -> bool {
+    process_tree_args(pid, proc, uid).iter().any(|args| {
+        // The program itself, or the script an interpreter runs.
+        args.iter().take(2).enumerate().any(|(at, arg)| {
+            let path = Path::new(arg);
+            let named = path
+                .file_name()
+                .is_some_and(|name| name == "claude" || name == "codex");
+            named && (at == 0 || path.is_absolute())
+        })
+    })
 }
 
 /// Check a terminal's bounded, same-user process tree for its tmux attach client.
@@ -340,6 +385,33 @@ mod tests {
             "Fix Niri Titles"
         );
         assert_eq!(fs::read_dir(&cache)?.count(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn an_agent_is_found_in_the_terminal_with_and_without_children_files() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let proc = temp.path();
+        let uid = fs::metadata(proc)?.uid();
+        for (pid, parent, children, args) in [
+            (10, 1, "11", ["kitty", "--config"]),
+            (11, 10, "12", ["fish", "-l"]),
+            (12, 11, "", ["/home/user/.local/bin/claude", "--resume"]),
+            (20, 1, "21", ["kitty", "claude"]),
+            (21, 20, "", ["vim", "codex"]),
+            (30, 1, "31", ["foot", ""]),
+            (31, 30, "", ["node", "/usr/bin/codex"]),
+        ] {
+            proc_fixture(proc, pid, children, &args)?;
+            let stat = format!("{pid} (a ) b) S {parent} 1 1");
+            fs::write(proc.join(pid.to_string()).join("stat"), stat)?;
+        }
+        let check = || [10, 20, 30].map(|pid| runs_agent(pid, proc, uid));
+        assert_eq!(check(), [true, false, true]);
+        for pid in [10, 11, 12, 20, 21, 30, 31] {
+            fs::remove_file(proc.join(format!("{pid}/task/{pid}/children")))?;
+        }
+        assert_eq!(check(), [true, false, true]);
         Ok(())
     }
 

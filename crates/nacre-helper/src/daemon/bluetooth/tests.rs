@@ -797,7 +797,8 @@ fn methods_are_advertised_only_while_bluez_is_present() -> Result<()> {
                 .borrow()
                 .methods()
                 .into_keys()
-                .filter(|name| name.starts_with("bluetooth."))
+                // `bluetooth.start` is a system action that needs no BlueZ: it starts it.
+                .filter(|name| name.starts_with("bluetooth.") && name != "bluetooth.start")
                 .collect()
         };
         assert!(names(&f).is_empty());

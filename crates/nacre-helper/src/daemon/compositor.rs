@@ -163,8 +163,9 @@ fn publish(
     keyboard: &Value,
     ready: &Ready,
 ) -> Result<()> {
-    hub.borrow_mut()
-        .publish("compositor", project(snapshot, backend, keyboard)?)?;
+    let mut topic = project(snapshot, backend, keyboard)?;
+    super::terminal_chats::mark(&mut topic);
+    hub.borrow_mut().publish("compositor", topic)?;
     let failures = hub
         .borrow()
         .services

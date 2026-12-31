@@ -61,6 +61,39 @@ class PackageSetupTests(unittest.TestCase):
             # Other errors keep their own text.
             self.assertEqual(setup.refusal(OSError("no"), home), "no")
 
+    def test_a_stopped_bluetooth_service_is_offered_and_never_started_unasked(self):
+        with tempfile.TemporaryDirectory() as folder:
+            radios, units = Path(folder, "radios"), Path(folder, "units")
+            units.mkdir()
+            (units / "bluetooth.service").touch()
+
+            def offer(interactive, answer="", active=False, started=True):
+                calls = []
+
+                def run(command, check):
+                    calls.append(command)
+                    good = started if command[0] == "sudo" else active
+                    return subprocess.CompletedProcess(command, 0 if good else 1)
+
+                output = io.StringIO()
+                with (
+                    patch.object(setup.subprocess, "run", run),
+                    patch("builtins.input", lambda _: answer),
+                    contextlib.redirect_stdout(output),
+                ):
+                    setup.offer_bluetooth(interactive, radios, units)
+                sudo = [call for call in calls if call[0] == "sudo"]
+                return sudo, "turned off" in output.getvalue()
+
+            self.assertEqual(offer(True), ([], False), "no Bluetooth radio")
+            (radios / "hci0").mkdir(parents=True)
+            start = ["sudo", "systemctl", "enable", "--now", "bluetooth.service"]
+            self.assertEqual(offer(True), ([start], False))
+            self.assertEqual(offer(True, started=False), ([start], True))
+            self.assertEqual(offer(True, answer="no"), ([], True))
+            self.assertEqual(offer(False), ([], True))
+            self.assertEqual(offer(True, active=True), ([], False))
+
     def test_busy_writer_lease_refuses_before_package_plan_or_capture(self):
         with tempfile.TemporaryDirectory() as folder:
             root, home, profile = self.fixture(folder)

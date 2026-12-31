@@ -52,6 +52,7 @@ pub mod socket;
 pub mod supervisor;
 pub mod system_power;
 pub mod system_status;
+pub mod terminal_chats;
 #[cfg(test)]
 pub(crate) mod test_logs;
 pub mod time_settings;

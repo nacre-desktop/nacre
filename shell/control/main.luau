@@ -660,6 +660,17 @@ local function embedded_body(path,w)
     print("CONTROL_BODY_ERROR "..path.." "..tostring(node))
     return ui.Box{id="pending",width=w,height=1},1
 end
+-- A page's own switch in its header, as on its overview row. Sound is on while the output is not muted.
+local PAGE_SWITCH={network={"network.wifi","bead.panel.control-network"},bluetooth={"bluetooth.power","bead.panel.control-bluetooth"},
+    audio={"audio.output","bead.panel.control-sound",muted=true}}
+local function page_switch(id)
+    local spec=PAGE_SWITCH[id]
+    local s=spec and src[spec[1]]
+    if not (s and s.toggle) then return nil end
+    local on=s.on==true
+    if spec.muted then on=not on end
+    return kit.Switch{id="page-switch",checked=on,aria_label=ui.tr(spec[2]),on_activate=ui.action("cc.do","toggle:"..spec[1])}
+end
 local STATUS_PAGES={network=true,bluetooth=true,battery=true,audio=true,vpn=true}
 local function detail()
     local id=detail_id
@@ -671,7 +682,7 @@ local function detail()
         vpn={"./vpn-body","bead.panel.control-vpn"}}
     if dock[id] then
         local node,height=embedded_body(dock[id][1],INNER)
-        local items={header(ui.tr(dock[id][2]),ui.action("page","home")),{node,height}}
+        local items={header(ui.tr(dock[id][2]),ui.action("page","home"),{page_switch(id)}),{node,height}}
         if id=="battery" then
             for _,tile in ipairs({reg.by_id.brightness,reg.by_id.keyboard}) do
                 if supported(tile) then

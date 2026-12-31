@@ -615,6 +615,9 @@ impl Service {
         if flag(&properties, "Powered") == powered {
             return Ok(json!({"changed":false}));
         }
+        if powered {
+            super::control_center::unblock_bluetooth_radio().await;
+        }
         self.call(
             &path,
             "org.freedesktop.DBus.Properties",

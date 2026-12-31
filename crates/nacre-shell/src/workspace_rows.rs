@@ -22,6 +22,8 @@ pub struct View {
     pub show_all: bool,
     /// The daemon `compositor` topic's niri origin fields (N0040); empty on Hyprland.
     pub origins: Vec<Origin>,
+    /// Terminal windows that run an AI chat, by the daemon's window id.
+    pub chats: Vec<String>,
 }
 /// A workspace's home output and index; `visiting` when it is shown on another output.
 #[derive(Clone, Debug, PartialEq)]
@@ -43,6 +45,7 @@ impl Default for View {
             app_icons: false,
             show_all: false,
             origins: Vec::new(),
+            chats: Vec::new(),
         }
     }
 }
@@ -61,6 +64,18 @@ pub fn origin_rows(topic: &Json) -> Vec<Json> {
                 "visiting": row["visiting"] == true,
             }))
         })
+        .take(MAX_ORIGINS)
+        .collect()
+}
+
+/// The topic's terminal windows that run Claude or Codex, as the `bar.workspace.chats` store.
+pub fn chat_rows(topic: &Json) -> Vec<Json> {
+    topic["windows"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(_, window)| window["aiChat"] == true)
+        .map(|(id, _)| json!({ "id": id }))
         .take(MAX_ORIGINS)
         .collect()
 }
@@ -185,6 +200,12 @@ impl View {
                     })
                 })
                 .take(MAX_ORIGINS)
+                .collect();
+        }
+        if let Some(Value::List(chats)) = values.get("bar.workspace.chats") {
+            next.chats = chats
+                .iter()
+                .filter_map(|c| c["id"].as_str().map(str::to_owned))
                 .collect();
         }
         let changed = next != *self;
@@ -356,6 +377,12 @@ impl Rows {
         cache.insert(app_id.to_owned(), glyph);
         glyph
     }
+    /// A terminal with an AI chat in it shows as Nacre's own chat windows do.
+    fn window_glyph(&self, window: &Window, dirs: &dyn Fn() -> Vec<PathBuf>) -> &'static str {
+        let chat = !self.view.chats.is_empty()
+            && daemon_window_id(&window.id.0).is_some_and(|id| self.view.chats.contains(&id));
+        self.glyph(if chat { "nacre-ai" } else { &window.app_id }, dirs)
+    }
     /// Shared window category glyph lookup; cache belongs to the open view.
     pub(crate) fn app_glyph(&self, app_id: &str) -> &'static str {
         self.glyph(app_id, &data_dirs)
@@ -519,7 +546,7 @@ impl Rows {
                 for slot in 0..fit.max(MAX_HINTS) {
                     let shown_window = windows.get(slot).filter(|_| slot < fit);
                     row[format!("app{}", slot + 1)] =
-                        json!(shown_window.map_or("", |win| self.glyph(&win.app_id, dirs)));
+                        json!(shown_window.map_or("", |win| self.window_glyph(win, dirs)));
                     // The real themed icon (the title's lookup) when the style asks for app icons.
                     row[format!("icon{}", slot + 1)] = json!(
                         shown_window
@@ -997,6 +1024,33 @@ mod tests {
         assert_eq!(rows.rows_with(&snap, Some("out"), &no_dirs)[0]["shown"], 1);
         snap.outputs[0].width = 600;
         assert_eq!(rows.rows_with(&snap, Some("out"), &no_dirs)[0]["shown"], 0);
+    }
+
+    #[test]
+    fn a_terminal_with_an_ai_chat_shows_the_chat_glyph() {
+        let topic = json!({"windows":{
+            "niri-window:4":{"appId":"kitty","aiChat":true},
+            "niri-window:5":{"appId":"kitty"}}});
+        assert_eq!(chat_rows(&topic), [json!({"id":"niri-window:4"})]);
+        let mut rows = Rows::default();
+        let store = Value::list(chat_rows(&topic));
+        rows.view
+            .follow(&BTreeMap::from([("bar.workspace.chats".to_owned(), store)]));
+        let glyph = |native: u32| {
+            let window = Window {
+                id: Id(format!("niri:3:window:{native}")),
+                title: String::new(),
+                app_id: "kitty".into(),
+                workspace: None,
+                output: None,
+                focused: false,
+                floating: false,
+                fullscreen: None,
+                urgent: false,
+            };
+            rows.window_glyph(&window, &Vec::new)
+        };
+        assert_eq!((glyph(4), glyph(5)), ("neurology", "apps"));
     }
 
     #[test]
