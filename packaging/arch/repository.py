@@ -296,6 +296,32 @@ def render_bootstrap(root, revision=None):
     return bootstrap
 
 
+def published_archive(name, record, current, rebuilt, previous):
+    """The archive already public under this version, for a rebuild of the same recipe.
+
+    The fork and Clasp are pinned apart from Nacre, so most Nacre cuts rebuild them unchanged, and a rebuild is never
+    byte for byte the same. Published bytes never change: the cut carries the published archive or is refused.
+    """
+
+    def recipe(path):
+        lines = run("bsdtar", "-xOf", str(path), ".BUILDINFO").splitlines()
+        return [line for line in lines if line.startswith("pkgbuild_sha256sum = ")]
+
+    archive = previous / retained_archive(name, record)
+    if digest(archive) != record["sha256"]:
+        raise ValueError("Retained package checksum changed")
+    run("gpg", "--batch", "--verify", str(archive) + ".sig", str(archive))
+    if (
+        name not in ("nacre-niri", "clasp")
+        or record["filename"] != current["filename"]
+        or record["dependencies"] != current["dependencies"]
+        or len(recipe(archive)) != 1
+        or recipe(archive) != recipe(rebuilt)
+    ):
+        raise ValueError("An immutable package version was rebuilt: " + name)
+    return archive
+
+
 def build(root, artifacts, output, fingerprint, revision, run_id, previous=None):
     if (
         not re.fullmatch(r"[0-9A-F]{40}", fingerprint)
@@ -331,9 +357,11 @@ def build(root, artifacts, output, fingerprint, revision, run_id, previous=None)
             for record in older:
                 if record["version"] == current["version"]:
                     if record["sha256"] != current["sha256"]:
-                        raise ValueError(
-                            "An immutable package version was rebuilt: " + name
+                        paths[name] = published_archive(
+                            name, record, current, paths[name], previous
                         )
+                        records[name] = record
+                        retained[name][0] = record.copy()
                     continue
                 if len(retained[name]) >= 3:
                     break
