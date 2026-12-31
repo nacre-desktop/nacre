@@ -227,7 +227,8 @@ local function build_tile(t,w,h,embedded)
     if t.kind=="slider" then
         local tail
         if t.id=="volume" and not embedded then
-            tail=end_button("device","speaker",ui.tr("bead.panel.control-output-device"),opener)
+            -- the way to the Sound page: outputs, inputs and each app's volume
+            tail=end_button("device","tune",ui.tr("bead.panel.control-sound-settings"),opener)
         elseif t.id=="brightness" and not embedded then
             local mic=src["audio.input"]
             if mic and mic.available then
@@ -308,11 +309,25 @@ local function chip_lines(nodes)
     for i,l in ipairs(lines) do rows[i]={ui.Row(table.move(l,1,#l,1,{id="line-"..i,width=INNER,height=CHIP_H,gap=TILE_GAP})),CHIP_H} end
     return rows
 end
+-- The bell: how many notifications wait, and the way to their list.
+local function bell()
+    local count=#get("cc.notices")
+    local label=ui.tr("bead.panel.control-notifications")
+    local badge
+    if count>0 then
+        local text=count>99 and "99+" or tostring(count)
+        local bw=math.max(15,textw(text,T.text.caption)+4)
+        badge=ui.Box{id="badge",position="absolute",left=HEAD-bw,top=0,width=bw,height=15,radius=T.radii.full,fill="primaryVivid",
+            ui.Text{id="count",text=text,width=bw,height=15,text_align="center",font_size=T.text.caption,font_weight=600,color="onPrimaryVivid"}}
+    end
+    return ui.Box{id="bell",width=HEAD,height=HEAD,shrink=0,
+        tool("notifications","notifications",count>0 and ui.tr("bead.notifications.count",{count=count}) or label,ui.action("detail","notifications")),badge}
+end
 local function status_row()
     local title=window and ui.tr("bead.panel.control-window-title")
     -- In a window: the title, a gap, the battery, the three tools and the Dock button. Docked: the Detach button ends it.
     local detach=Header.Detach()
-    local status_w=window and INNER-4*HEAD-6*STATUS_GAP-T.spacing.sm-Header.title_width(title) or INNER-3*HEAD-3*STATUS_GAP-(detach and HEAD+STATUS_GAP or 0)
+    local status_w=window and INNER-5*HEAD-7*STATUS_GAP-T.spacing.sm-Header.title_width(title) or INNER-4*HEAD-4*STATUS_GAP-(detach and HEAD+STATUS_GAP or 0)
     local estimate=get("cc.battery_estimate")
     -- QML: glyph 15 pt, percentage 10 pt medium, estimate 9 pt muted, 5 px apart
     local percent=get("cc.battery")
@@ -326,6 +341,7 @@ local function status_row()
                 glyph("battery-glyph",get("cc.battery_icon"),"primaryVivid",T.icons.medium*4/3),
                 ui.Text{id="battery-text",text=percent,width=estimate=="" and status_w-27 or pct_w,height=24,font_size=pct,font_weight=500,color="onSurface"},
                 estimate~="" and ui.Text{id="battery-estimate",text=estimate,width=status_w-27-pct_w-5,height=24,font_size=note,color="onSurfaceVariant"} or nil}},
+        bell(),
         tool("edit","edit",ui.tr("bead.panel.control-edit"),ui.action("begin",table.concat(order,",")),page=="edit"),
         tool("settings","settings",ui.tr("bead.panel.control-settings"),ui.action("cc.do","open:settings")),
         tool("power","power_settings_new",ui.tr("bead.panel.control-power"),views.session and ui.action("view.open","session") or nil,false),
@@ -411,19 +427,23 @@ local function home()
         return ui.Box{id="dim-"..t.id,width=w,height=h,node,
             ui.Box{id="veil",position="absolute",left=0,top=0,width=w,height=h,radius=radius or T.radii.medium,fill=ui.alpha("surface",0.6)}}
     end
-    -- Four sections (spacing and hairlines, no boxes): each tile belongs to the group the registry names, in the
-    -- user's order. Wallpaper's two actions share one row of buttons that links to Strand.
-    local sections={conn={},sound={},wall={},system={}}
-    local wall_chips
+    -- Rows (spacing and hairlines, no boxes) are for what has a level, a choice or its own page, under the section the
+    -- registry names. Plain switches and actions (`quick`) share one block of buttons, so the overview fits without
+    -- scrolling. Both keep the user's order. Notifications are the status row's bell.
+    local sections={conn={},sound={},system={}}
+    local quick={}
     for _,id in ipairs(order) do
         local t=reg.by_id[id]
-        if t and supported(t) then
+        if t and supported(t) and t.id~="notifications" then
             local list=sections[t.group or "system"]
-            if t.group=="wall" then
-                wall_chips=wall_chips or {}
-                local node,w=chip("tile-"..t.id,ui.tr(t.label),t.icon,t.open and ui.action("cc.do","open:"..t.open) or src[t.source] and src[t.source].press and act(t,"press") or nil,false,nil,CHIP_H)
-                table.insert(wall_chips,usable(t) and node or ui.Box{id="dim-"..t.id,width=w,height=CHIP_H,node,
-                    ui.Box{id="veil",position="absolute",left=0,top=0,width=w,height=CHIP_H,radius=T.radii.full,fill=ui.alpha("surface",0.6)}})
+            if t.quick then
+                local s=t.source and src[t.source] or {}
+                local action=t.open and ui.action("cc.do","open:"..t.open) or s.press and act(t,"press") or s.toggle and act(t,"toggle")
+                    or t.view and views[t.view] and ui.action("view.open",t.view) or nil
+                local node,w=chip("tile-"..t.id,ui.tr(t.label),t.icon,action,t.kind=="toggle" and s.on==true,
+                    t.id=="updates" and get("cc.updates") or nil,CHIP_H)
+                table.insert(quick,{usable(t) and node or ui.Box{id="dim-"..t.id,width=w,height=CHIP_H,shrink=0,node,
+                    ui.Box{id="veil",position="absolute",left=0,top=0,width=w,height=CHIP_H,radius=T.radii.full,fill=ui.alpha("surface",0.6)}},w})
             elseif t.kind=="slider" then
                 table.insert(list,{ui.Column{id="row-"..t.id,width=INNER,height=ROW+1,gap=0,shrink=0,veiled(t,INNER,ROW,build_tile(t,INNER,ROW)),
                     ui.Box{id="rule",width=INNER,height=1,shrink=0,fill=RULE}},ROW+1})
@@ -437,11 +457,10 @@ local function home()
     local head=#items
     local any=false
     for _,g in ipairs({{"conn","bead.panel.control-group-connectivity"},{"sound","bead.panel.control-group-sound"},
-        {"wall","bead.panel.control-group-wallpaper"},{"system","bead.panel.control-group-system"}}) do
+        {"system","bead.panel.control-group-system"},{"quick","bead.panel.control-group-quick"}}) do
         local list=sections[g[1]]
-        if g[1]=="wall" and wall_chips then
-            local row_h=CHIP_H+T.spacing.sm
-            list={{ui.Row(table.move(wall_chips,1,#wall_chips,1,{id="wall-actions",width=INNER,height=row_h,gap=T.spacing.sm,align="center"})),row_h}}
+        if g[1]=="quick" then
+            list=#quick>0 and {{stack("quick",chip_lines(quick),TILE_GAP)}} or {}
         end
         if #list>0 then
             any=true
@@ -454,8 +473,6 @@ local function home()
     if not any then
         table.insert(items,{ui.Text{id="empty",text=ui.tr("bead.panel.control-empty"),width=INNER,height=CAPTION*3,font_size=CAPTION,color="onSurfaceVariant"},CAPTION*3})
     end
-    table.insert(items,{ui.Box{id="notices-gap",width=INNER,height=T.spacing.lg,shrink=0},T.spacing.lg})
-    table.insert(items,{stack("notices",notices(2,false),TILE_GAP)})
     return stack("home",items,0)
 end
 local function row_button(id,icon,label,detail,action,sub)

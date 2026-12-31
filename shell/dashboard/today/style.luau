@@ -1,14 +1,15 @@
 -- SPDX-License-Identifier: GPL-3.0-only
 -- Today overview geometry follows the dashboard canvas rather than shell settings.
 local M={}
-function M.layout(width,height,tokens)
+-- Without a player the calendar and the host card share the media card's place.
+function M.layout(width,height,tokens,playing)
     local summary=math.max(288,math.min(420,height*.38))
     local gap=18
     local hero=height-summary-gap
-    local calendar=width*.31
+    local calendar=width*(playing and .31 or .42)
     local spacing=16
-    local host=width*.38-spacing
-    local media=width-calendar-host-spacing*2
+    local host=playing and width*.38-spacing or width-calendar-spacing
+    local media=width*.31-spacing
     local art=math.max(40,math.min(media-48,math.min(200,math.max(132,media*.36)),summary-180))
     return {width=width,height=height,hero=hero,summary=summary,gap=gap,calendar=calendar,host=host,
         media=media,hostBody=184,metrics=92,hostGap=12,summaryGap=spacing,

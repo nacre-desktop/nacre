@@ -10,7 +10,6 @@ local T=kit.tokens
 local nav={}
 local tabs=ui.resolve_for_check(ui.bind("dashboard.tabs"))
 local message=ui.resolve_for_check(ui.bind("dashboard.message"))
-local customize=ui.resolve_for_check(ui.bind("dashboard.customize"))
 local window=ui.resolve_for_check(ui.bind("view.form"))=="window"
 local Header=require("../../ui/components/window-header")
 -- A window's header gives its title and its Dock button 160 px each (the behaviours' `dashboard.select` agrees).
@@ -66,10 +65,6 @@ return require("../../ui/components/panel").Panel{id="dashboard",edge="top",open
         or ui.Row{id="navigation",position="absolute",left=24,top=12,width=936,height=44,table.unpack(nav)},
     ui.Box{id="stage",position="absolute",left=22,top=68,width=940,height=562,content()},
     ui.Text{id="state",position="absolute",left=24,top=632,width=936,height=16,font_size=12,text_align="right",
-        text=preview and (stale and ui.tr("bead.dashboard.state-preview-stale") or ui.tr("bead.dashboard.state-preview")) or stale and ui.tr("bead.dashboard.state-stale") or "",color=stale and not preview and "error" or "ink3"},
-    -- The message, else the customize button.
-    message~="" and ui.Text{id="message",position="absolute",left=24,top=632,width=600,height=16,font_size=12,text=ui.bind("dashboard.message"),color="error"}
-    or customize and kit.Button{id="customize",position="absolute",left=24,top=626,width=170,height=24,padding=0,radius=8,fill="transparent",
-        aria_label=ui.tr("bead.dashboard.customize-pages"),on_activate=ui.action("view.open","dashboard-customize"),
-        ui.Text{id="customize-label",text=ui.tr("bead.dashboard.customize-pages"),width=170,height=16,font_size=12,color="ink2"}} or nil,
+        text=preview and (stale and ui.tr("bead.dashboard.state-preview-stale") or ui.tr("bead.dashboard.state-preview")) or stale and ui.tr("bead.dashboard.state-stale") or "",color="ink3"},
+    message~="" and ui.Text{id="message",position="absolute",left=24,top=632,width=600,height=16,font_size=12,text=ui.bind("dashboard.message"),color="error"} or nil,
 }

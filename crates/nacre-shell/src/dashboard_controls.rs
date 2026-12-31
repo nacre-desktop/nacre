@@ -135,6 +135,15 @@ impl Dashboard {
             }
             return;
         }
+        if (page, op) == (Page::Weather, "weather.city") {
+            if !self.preview {
+                std::thread::spawn(|| {
+                    let page = [Json::String("date-time-language".into())];
+                    let _ = crate::app::route(0, "settings", "open", &page);
+                });
+            }
+            return;
+        }
         if page == Page::Today && op == "wallpapers.open" {
             if let Some(c) = &self.controls {
                 c.submit(
@@ -463,10 +472,6 @@ impl Dashboard {
             _ => "",
         };
         let can = |m: &str| self.controls.as_ref().is_some_and(|c| c.ready(m).is_some());
-        let customize = self.page != Page::Customize
-            && can("settings.set")
-            && self.store().is_some()
-            && self.offered(Page::Customize);
         out.insert("dashboard.tabs".into(), Value::list(self.tabs()));
         out.insert(
             "dashboard.control".into(),
@@ -517,7 +522,6 @@ impl Dashboard {
         }
         out.insert("dashboard.message".into(), Value::Text(line(&message, 64)));
         out.insert("dashboard.confirm".into(), Value::Bool(confirm));
-        out.insert("dashboard.customize".into(), Value::Bool(customize));
         if matches!(self.page, Page::Media | Page::Today) {
             for (key, value) in [
                 ("track", "bead.dashboard.playback-unavailable"),

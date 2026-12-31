@@ -34,6 +34,8 @@ pub struct Prefs {
     pub reduce_motion: bool,
     /// `desktop.weatherFahrenheit`.
     pub fahrenheit: bool,
+    /// `desktop.weatherLocation` is known to be empty: there is no city to show weather for.
+    pub no_weather_city: bool,
     /// `desktop.clockFormat == "12-hour"`: the bar and dashboard clocks show AM/PM.
     pub clock_12h: bool,
     /// `desktop.stackStyle` (D2, spec 0237): the bar's workspace-stack cap, `"pearls"` (default) or `"name"`.
@@ -253,6 +255,10 @@ impl Prefs {
             text_offset: size - BODY_SIZE,
             reduce_motion: flag("reduceMotion") == Some(true) || flag("animations") == Some(false),
             fahrenheit: flag("weatherFahrenheit") == Some(true),
+            no_weather_city: desktop
+                .get("weatherLocation")
+                .and_then(Json::as_str)
+                .is_some_and(|city| city.trim().is_empty()),
             clock_12h: desktop.get("clockFormat").and_then(Json::as_str) == Some("12-hour"),
             stack_style: if desktop.get("stackStyle").and_then(Json::as_str) == Some("name") {
                 "name"

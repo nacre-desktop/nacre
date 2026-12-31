@@ -1301,7 +1301,6 @@ async fn controls_stay_disabled_and_send_nothing_until_the_method_is_advertised(
         let dashboard = wired(page, fixture(page.name()), &client);
         let model = dashboard.project();
         assert_eq!(model["dashboard.control"], Value::Bool(false), "{page:?}");
-        assert_eq!(model["dashboard.customize"], Value::Bool(false));
         dashboard.act(op, wake());
         assert!(settle(&dashboard).await["dashboard.busy"] == Value::Bool(false));
     }
@@ -1980,7 +1979,7 @@ async fn a_store_read_error_blocks_writes_and_advertised_topics_offer_enabled_ta
         "Settings are unavailable"
     );
     assert!(calls.try_recv().is_err());
-    // Today lists focus and clipboard (enabled and advertised) and the customize link.
+    // Today lists focus and clipboard (enabled and advertised).
     let today = wired(Page::Today, fixture("today"), &client).project();
     let ids: Vec<_> = rows(&today, "dashboard.tabs")
         .iter()
@@ -1990,7 +1989,6 @@ async fn a_store_read_error_blocks_writes_and_advertised_topics_offer_enabled_ta
         ids,
         ["today", "weather", "media", "system", "focus", "clipboard"]
     );
-    assert_eq!(today["dashboard.customize"], Value::Bool(true));
     std::fs::remove_dir_all(dir).ok();
 }
 
@@ -2027,6 +2025,50 @@ fn weather_rounds_half_degrees_like_the_reference() {
         let shown = page_view(Page::Weather, data).project();
         assert_eq!(text(&shown, "dashboard.metric"), expected);
     }
+}
+
+/// Without a city the Weather page asks for one, and the line beside the clock stays empty.
+#[test]
+fn weather_without_a_city_offers_to_choose_one() -> Result<()> {
+    let (desktop, _dashboard, prefs, _service) = live_prefs();
+    let unavailable =
+        json!({"health":{"available":false,"stale":true},"checked":null,"provider":"Open-Meteo"});
+    let page = |page: Page, data: Json, second: Option<Json>| {
+        Dashboard::new(
+            page,
+            Arc::new(FakeSource::new(data).unwrap()),
+            second.map(|s| Arc::new(FakeSource::new(s).unwrap()) as Arc<dyn Source>),
+            false,
+        )
+        .with_prefs(Some(prefs.clone()))
+        .project()
+    };
+    let store = |rev: u32, city: &str| json!({"store":"desktop","rev":rev,"exists":true,"dirty":false,"data":{"weatherLocation":city}});
+    desktop.publish(store(2, "Harbour")).unwrap();
+    let chosen = page(Page::Weather, unavailable.clone(), None);
+    assert_eq!(chosen["dashboard.weather.no_city"], Value::Bool(false));
+    desktop.publish(store(3, " ")).unwrap();
+    let today = page(Page::Today, fixture("calendar"), Some(unavailable.clone()));
+    assert_eq!(text(&today, "dashboard.summary"), "");
+    let model = page(Page::Weather, unavailable, None);
+    assert_eq!(model["dashboard.weather.no_city"], Value::Bool(true));
+    let mut harness = extra_harness(Page::Weather, model, 1.)?;
+    let chip = harness.session.view_nodes().iter().any(|node| {
+        node.action.as_deref() == Some("dashboard.do")
+            && node.action_arg == Some(Value::Text("weather.city".into()))
+    });
+    assert!(chip, "the empty page opens the city setting");
+    let frame = harness.render()?;
+    let golden = root().join("tests/goldens/dashboard-weather-no-city-1.png");
+    if std::env::var("BEAD_UPDATE_GOLDENS").as_deref() == Ok("1") {
+        frame.save(&golden)?;
+    }
+    frame.compare(
+        &golden,
+        Default::default(),
+        &std::env::temp_dir().join("bead-dashboard-weather-no-city-diff"),
+    )?;
+    Ok(())
 }
 
 #[test]
@@ -2220,7 +2262,7 @@ fn weather_local_photo_crops_keeps_credit_and_releases_the_asset() -> Result<()>
     std::fs::create_dir_all(temp.join("bar"))?;
     std::fs::copy(root().join("bar/pearl.luau"), temp.join("bar/pearl.luau"))?;
     std::fs::create_dir_all(temp.join("ui/components"))?;
-    for module in ["weather-glyph", "panel", "window-header"] {
+    for module in ["weather-glyph", "empty-state", "panel", "window-header"] {
         std::fs::copy(
             root().join(format!("ui/components/{module}.luau")),
             temp.join(format!("ui/components/{module}.luau")),

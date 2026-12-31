@@ -34,6 +34,14 @@ on also clears a software block on its radio.
 A terminal that runs Claude or Codex has the AI chat icon in the bar, however the chat was
 started.
 
+The control center's front page fits without scrolling. Rows are for what has a level, a
+choice or its own page; plain switches and actions are buttons under Quick actions, and
+notifications have a bell with a count at the top. The volume row leads to the Sound page.
+
+On the dashboard, the music card appears only while something plays, Weather asks for a city
+when none is set, and old data is named in quiet text instead of red. Its "Customize pages"
+button is gone: Settings has the same choice under Panels & edges.
+
 Super+B opens the Brain on a packaged install. Its command, and `nacre-menu`, were
 installed without permission to run; `nacre update` repairs an existing install.
 
