@@ -60,7 +60,7 @@ generated tables, including Hyprland's resize mode, are in
 | Super+Shift+1 … 9, Super+Shift+0 | Move the window to that workspace |
 | Super+Ctrl+Left / Right, Super+scroll | Previous or next workspace |
 | Super+Ctrl+Shift+Left / Right | Move the window to the previous or next workspace |
-| Super+Tab | Overview |
+| Super+Tab | Overview of the current desk |
 
 On niri the numbers select existing workspaces on the focused output, so their
 numbers can change. Super+Alt+V brings windows visiting from another monitor
