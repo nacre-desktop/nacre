@@ -79,6 +79,10 @@ dashboard navigation is independent; data and samplers stay shared. Optional AI
 conversations move between views with draft and ownership recovery. Pearl grips,
 pop-out controls and Super+Ctrl+D support the feature; Settings can disable it.
 
+On nacre-niri, Super+Shift+Tab shows all desks at once. Rotate them with the arrow keys
+or the mouse wheel, open one with Enter, add one with N and remove one with Delete; its
+windows move to the desk before it. Super+Tab is unchanged.
+
 ## 0.1.0-dev.2
 
 Use the system keyboard layout at first install, with US as the fallback. Smaller

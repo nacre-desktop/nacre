@@ -110,8 +110,10 @@ On **nacre-niri** and **Hyprland** (not stock niri):
   Super+Alt+H brings back the hidden windows on this workspace.
 - Super+P keeps the window on all workspaces.
 
-On **nacre-niri** only: Super+Ctrl+Tab and Super+Ctrl+Shift+Tab switch desks,
-Super+Ctrl+N creates one, and Super+Ctrl+Shift+Page Down / Page Up move the
+On **nacre-niri** only: Super+Shift+Tab shows all desks at once. There, Left and
+Right rotate them, Enter opens the middle one, N adds one, Delete removes one
+(its windows move to the desk before it) and Escape goes back. Super+Ctrl+Tab
+and Super+Ctrl+Shift+Tab switch desks directly, Super+Ctrl+N creates one, and Super+Ctrl+Shift+Page Down / Page Up move the
 window to the next or previous desk. Super+Ctrl+Shift+Q force closes the
 window; it also closes that app's other windows.
 

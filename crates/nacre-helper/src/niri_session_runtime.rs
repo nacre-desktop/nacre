@@ -1426,6 +1426,7 @@ mod tests {
         for action in [
             "focus-collection-next",
             "focus-collection-previous",
+            "toggle-collections-view",
             "create-collection",
             "move-window-to-collection-next",
             "move-window-to-collection-previous",
