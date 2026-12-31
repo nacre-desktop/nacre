@@ -1436,23 +1436,29 @@ fn session_policy_uses_private_bus_shared_transport_and_existing_cli_records() -
     // parked while idle and do not leave transient helper threads behind.
     thread::sleep(Duration::from_secs(35));
     assert_eq!(fs::read(&latest)?, unchanged);
-    let tasks = fs::read_dir(format!("/proc/{}/task", daemon.0.id()))?
-        .collect::<std::io::Result<Vec<_>>>()?;
-    let names = tasks
-        .iter()
-        .map(|task| {
-            (
-                fs::read_to_string(task.path().join("comm")).unwrap_or_default(),
-                fs::read_to_string(task.path().join("wchan")).unwrap_or_default(),
-            )
-        })
-        .collect::<Vec<_>>();
+    // Without a PipeWire server each retry, every 8s, runs its own short-lived thread, so look again before the next.
+    let deadline = Instant::now() + Duration::from_secs(4);
+    let (names, thread_names) = loop {
+        let mut names = Vec::new();
+        for task in fs::read_dir(format!("/proc/{}/task", daemon.0.id()))? {
+            let task = task?.path();
+            // A thread that ends while it is read counts as gone.
+            if let Ok(name) = fs::read_to_string(task.join("comm")) {
+                let wchan = fs::read_to_string(task.join("wchan")).unwrap_or_default();
+                names.push((name, wchan));
+            }
+        }
+        let mut thread_names = names
+            .iter()
+            .map(|(name, _)| name.trim().to_owned())
+            .collect::<Vec<_>>();
+        thread_names.sort();
+        if thread_names.len() == 3 || Instant::now() >= deadline {
+            break (names, thread_names);
+        }
+        thread::sleep(Duration::from_millis(100));
+    };
     let log = fs::read_to_string(home.path().join("daemon.log"))?;
-    let mut thread_names = names
-        .iter()
-        .map(|(name, _)| name.trim().to_owned())
-        .collect::<Vec<_>>();
-    thread_names.sort();
     assert_eq!(
         thread_names,
         vec!["nacre-audio", "nacre-fast-daem", "nacre-helper"],
