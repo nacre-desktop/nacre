@@ -857,6 +857,10 @@ fn bar_golden(frame: &bead_test::Frame, name: &str) -> Result<()> {
 
 /// The stack circles at rest, left to right (spec 0253): the alpha of each circle's accent light (0 dim, 255 lit).
 fn stack_lights(scene: &bead::render::Scene) -> Vec<u8> {
+    lights_of(scene, "stack-circle-", "stack-lit-")
+}
+
+fn lights_of(scene: &bead::render::Scene, dim: &str, lit: &str) -> Vec<u8> {
     let fill = |id: String| {
         let layer = scene.layers.iter().find(|layer| layer.id.ends_with(&id))?;
         scene.primitives[layer.own.clone()]
@@ -867,9 +871,7 @@ fn stack_lights(scene: &bead::render::Scene) -> Vec<u8> {
             })
     };
     (1..)
-        .map_while(|k| {
-            fill(format!("stack-circle-{k}")).map(|_| fill(format!("stack-lit-{k}")).unwrap_or(0))
-        })
+        .map_while(|k| fill(format!("{dim}{k}")).map(|_| fill(format!("{lit}{k}")).unwrap_or(0)))
         .collect()
 }
 
@@ -2034,7 +2036,18 @@ fn bar_names_the_current_stack_once_there_are_several() -> Result<()> {
         "no glyph: {texts:?}"
     );
     h.assert_accessible("Open stack switcher for Stack 2", accesskit::Role::Button)?;
-    bar_golden(&h.pose((0., 0.), 1.)?, "bar-stack-name-1.5")
+    let dashes = |h: &Harness| lights_of(h.scene(), "stack-dash-", "stack-dash-lit-");
+    assert_eq!(dashes(&h), [0, 255, 0]);
+    bar_golden(&h.pose((0., 0.), 1.)?, "bar-stack-name-1.5")?;
+    // A switch moves the light to the other stack's dash.
+    h.update(BTreeMap::from([(
+        "bar.collection.current".into(),
+        Value::Text("stack:3".into()),
+    )]))?;
+    settle_harness_animations(&mut h)?;
+    assert!(bar_texts(&h).iter().any(|(text, _)| text == "Stack 3"));
+    assert_eq!(dashes(&h), [0, 0, 255]);
+    Ok(())
 }
 
 /// Spec 0253: a stack switch eases the light from the old circle to the new one (180 ms, out-cubic) through

@@ -69,10 +69,12 @@ return {id="workspaces",title="Workspaces",icon="view_carousel",category="bar",d
             local more=#collections-(last-first+1)
             local more_text="+"..more
             local more_width=more>0 and math.ceil(ui.text_width(more_text,stack_family,t.cap_font))+t.stack_gap or 0
-            -- The name is plain text like the window title and the clock: their font, size and accent, no pill.
+            -- The name is plain text over one short dash per stack, the current one long and lit (owner pick C, 2027-01-01).
             local title_family="IBM Plex Sans"
-            local cap_name=cap_style and measure.ellipsize(current_collection_name,math.ceil(ui.text_width(string.rep("n",t.cap_chars),title_family,t.title_font)),title_family,t.title_font) or ""
-            local cap_name_width=cap_style and math.ceil(ui.text_width(cap_name,title_family,t.title_font)) or 0
+            local cap_name=cap_style and measure.ellipsize(current_collection_name,math.ceil(ui.text_width(string.rep("n",t.cap_chars),title_family,t.stack_name_font)),title_family,t.stack_name_font) or ""
+            local cap_name_width=cap_style and math.ceil(ui.text_width(cap_name,title_family,t.stack_name_font,500)) or 0
+            local marks_width=(last-first)*(t.stack_dot+t.stack_dot_gap)+t.stack_dash
+            if cap_style then cap_name_width=math.max(cap_name_width,marks_width) end
             local stack_control_width=cap_style and t.cap_pad_left+cap_name_width+t.cap_pad_right or fanned and (last-first+1)*t.stack_slot+more_width+2*t.strand_pad or t.cap_height+(last-first)*(t.stack_circle-t.strand_overlap)
             -- The control's trailing pad plus the capsule gap puts the current pearl 6 px after the strand.
             local collection_width=show_collections and stack_control_width+2*capsule_gap+1 or 0
@@ -129,6 +131,25 @@ return {id="workspaces",title="Workspaces",icon="view_carousel",category="bar",d
                 end
                 for _,light in lights do circles[#circles+1]=light end
             end
+            -- The dashes under the name, at most `stack_circles_max` around the current one. A switch slides their places
+            -- and widths and eases the light across, all on `ui.animated` markers.
+            local marks={}
+            if show_collections and cap_style then
+                local left=t.cap_pad_left+(cap_name_width-marks_width)/2
+                for i=first,last do
+                    local k=i-first+1
+                    local key=props.instance.iid..":"..k
+                    local width=slide("workspaces.stack.dash:"..key,i==cur and t.stack_dash or t.stack_dot,.18,0)
+                    local offset=slide("workspaces.stack.place:"..key,(k-1)*(t.stack_dot+t.stack_dot_gap)+(i>cur and t.stack_dash-t.stack_dot or 0),.18,0)
+                    local function dash(id,fill)
+                        return ui.Box{id=id,position="absolute",left=left,translate_x=offset,top=t.stack_dash_top,width=width,height=t.stack_dash_height,radius=t.stack_dash_height/2,fill=fill}
+                    end
+                    marks[#marks+1]=dash("stack-dash-"..k,ui.alpha("onSurfaceVariant",.4))
+                    local drive=ui.animated("workspaces.stack.glow:"..key,i==cur and 1 or 0,.18,"out-cubic")
+                    local from,to=ui.range(drive)
+                    if from~=to or to>0 then marks[#marks+1]=dash("stack-dash-lit-"..k,ui.alpha(t.title_ink,from==to and to or drive)) end
+                end
+            end
             local fan_buttons={}
             if show_collections and fanned then
                 for i=first,last do
@@ -147,8 +168,9 @@ return {id="workspaces",title="Workspaces",icon="view_carousel",category="bar",d
             end
             local collection_control=show_collections and (fanned and ui.Row{id="stack-fan",width=stack_control_width,height=t.cap_height,padding_left=t.strand_pad,radius=t.cap_radius,fill="surfaceContainerHighest",shrink=0,table.unpack(fan_buttons)} or kit.Button{id="collection-badge",width=stack_control_width,height=t.cap_height,padding=0,radius=t.cap_radius,shrink=0,
                     fill="transparent",hover_fill=ui.alpha("onSurface",cap_style and .06 or .03),aria_label=cap_style and current_collection_label or ui.tr("bead.bar.stack-position",{index=stack_number(cur),count=tostring(#collections)}),on_activate=c.popouts and ui.action(cap_style and "collection.switcher.open" or "collection.fan") or nil,
-                    cap_style and ui.Row{id="collection-content",width=stack_control_width,height=t.cap_height,padding_left=t.cap_pad_left,padding_right=t.cap_pad_right,align="center",
-                        centered_text{id="collection-name",text=cap_name,width=cap_name_width,shrink=0,font_size=t.title_font,family=title_family,color=t.title_ink}}
+                    cap_style and ui.Box{id="collection-content",position="absolute",left=0,top=0,width=stack_control_width,height=t.cap_height,
+                        centered_text{id="collection-name",position="absolute",left=t.cap_pad_left,top=t.stack_name_top,text=cap_name,width=cap_name_width,font_size=t.stack_name_font,font_weight=500,family=title_family,text_align="center",color="onSurface"},
+                        table.unpack(marks)}
                     or ui.Box{id="stack-circles",position="absolute",left=0,top=0,width=stack_control_width,height=t.cap_height,table.unpack(circles)}})
                 or nil
             return ui.Row{id="capsule",width=pill_width,height=t.pill_height,padding_left=5,padding_right=5,gap=capsule_gap,radius=t.pill_radius,fill="transparent",clip_children=true,align="center",

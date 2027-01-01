@@ -7,10 +7,13 @@ stacks, Super+Shift+Tab. After a login, a named stack no longer takes the place 
 stack that has no name. Holding an arrow key in the view of all stacks turns them in one even
 movement instead of jumping.
 
-The top bar names the current stack once there are several, and shows no mark for a single
-one. Click the name for the stack menu, or scroll on it to switch. The circles are still a
+The top bar names the current stack once there are several, over a short dash for each stack
+with the current one lit, and shows no mark for a single one. Click the name for the stack menu, or scroll on it to switch. The circles are still a
 choice in Settings > Top bar > Stack style. Menus and labels say "stack" instead of "desk",
 and one without a name is "Stack 1", "Stack 2" and so on.
+
+AI chats, AI tasks and the sign-in window open with Nacre's terminal settings, so they no
+longer draw a second title bar.
 
 A slow boot service no longer holds the first Nacre login on a black screen. New AI
 chats start with the assistant that is installed when none is chosen, Claude Code is
