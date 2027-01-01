@@ -69,8 +69,10 @@ return {id="workspaces",title="Workspaces",icon="view_carousel",category="bar",d
             local more=#collections-(last-first+1)
             local more_text="+"..more
             local more_width=more>0 and math.ceil(ui.text_width(more_text,stack_family,t.cap_font))+t.stack_gap or 0
-            local cap_name=cap_style and measure.ellipsize(current_collection_name,math.ceil(ui.text_width(string.rep("n",t.cap_chars),stack_family,t.cap_font)),stack_family,t.cap_font) or ""
-            local cap_name_width=cap_style and math.ceil(ui.text_width(cap_name,stack_family,t.cap_font)) or 0
+            -- The name is plain text like the window title and the clock: their font, size and accent, no pill.
+            local title_family="IBM Plex Sans"
+            local cap_name=cap_style and measure.ellipsize(current_collection_name,math.ceil(ui.text_width(string.rep("n",t.cap_chars),title_family,t.title_font)),title_family,t.title_font) or ""
+            local cap_name_width=cap_style and math.ceil(ui.text_width(cap_name,title_family,t.title_font)) or 0
             local stack_control_width=cap_style and t.cap_pad_left+cap_name_width+t.cap_pad_right or fanned and (last-first+1)*t.stack_slot+more_width+2*t.strand_pad or t.cap_height+(last-first)*(t.stack_circle-t.strand_overlap)
             -- The control's trailing pad plus the capsule gap puts the current pearl 6 px after the strand.
             local collection_width=show_collections and stack_control_width+2*capsule_gap+1 or 0
@@ -144,9 +146,9 @@ return {id="workspaces",title="Workspaces",icon="view_carousel",category="bar",d
                 end
             end
             local collection_control=show_collections and (fanned and ui.Row{id="stack-fan",width=stack_control_width,height=t.cap_height,padding_left=t.strand_pad,radius=t.cap_radius,fill="surfaceContainerHighest",shrink=0,table.unpack(fan_buttons)} or kit.Button{id="collection-badge",width=stack_control_width,height=t.cap_height,padding=0,radius=t.cap_radius,shrink=0,
-                    fill=cap_style and "surfaceContainerHighest" or "transparent",hover_fill=cap_style and ui.tint("surfaceContainerHighest","onSurface",.03) or ui.alpha("onSurface",.03),aria_label=cap_style and current_collection_label or ui.tr("bead.bar.stack-position",{index=stack_number(cur),count=tostring(#collections)}),on_activate=c.popouts and ui.action(cap_style and "collection.switcher.open" or "collection.fan") or nil,
+                    fill="transparent",hover_fill=ui.alpha("onSurface",cap_style and .06 or .03),aria_label=cap_style and current_collection_label or ui.tr("bead.bar.stack-position",{index=stack_number(cur),count=tostring(#collections)}),on_activate=c.popouts and ui.action(cap_style and "collection.switcher.open" or "collection.fan") or nil,
                     cap_style and ui.Row{id="collection-content",width=stack_control_width,height=t.cap_height,padding_left=t.cap_pad_left,padding_right=t.cap_pad_right,align="center",
-                        ui.Text{id="collection-name",text=cap_name,width=cap_name_width,height=math.ceil(ui.text_line_height(stack_family,t.cap_font)),shrink=0,font_size=t.cap_font,family=stack_family,color="onSurface"}}
+                        centered_text{id="collection-name",text=cap_name,width=cap_name_width,shrink=0,font_size=t.title_font,family=title_family,color=t.title_ink}}
                     or ui.Box{id="stack-circles",position="absolute",left=0,top=0,width=stack_control_width,height=t.cap_height,table.unpack(circles)}})
                 or nil
             return ui.Row{id="capsule",width=pill_width,height=t.pill_height,padding_left=5,padding_right=5,gap=capsule_gap,radius=t.pill_radius,fill="transparent",clip_children=true,align="center",
@@ -158,7 +160,7 @@ return {id="workspaces",title="Workspaces",icon="view_carousel",category="bar",d
             -- Keep the child list dense when no stack is advertised, so Repeat still renders.
             collection_control or ui.Box{id="collection-segment",width=0,height=0,visible=false,shrink=0},
             -- A hairline closes the stack capsule off from the workspaces.
-            show_collections and ui.Box{id="stack-divider",width=1,height=14,shrink=0,fill="outlineVariant"} or ui.Box{id="stack-divider",width=0,height=0,visible=false,shrink=0},
+            show_collections and ui.Box{id="stack-divider",width=1,height=14,shrink=0,fill=cap_style and "transparent" or "outlineVariant"} or ui.Box{id="stack-divider",width=0,height=0,visible=false,shrink=0},
             ui.Repeat{id="workspaces",model=ui.bind("bead.workspaces"),key="id",render=function(item)
                 local accent=pearl_accent((item.index or 1)-1)
                 local label=item.label or item.name or ""
