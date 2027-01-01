@@ -678,8 +678,27 @@ fn select_with<S: AsRef<str>>(
     }
 }
 
+/// Kitty with Nacre's own settings, as the terminal shortcut starts it. Plain `kitty` reads only the personal
+/// config, and without one it draws its own title bar under the top bar's title.
+fn kitty_command() -> Command {
+    let home = PathBuf::from(env::var_os("HOME").unwrap_or_default());
+    let mut kitty = Command::new("kitty");
+    kitty.args(kitty_config_args(
+        &home.join(".config/nacre/terminal/kitty.conf"),
+    ));
+    kitty
+}
+
+fn kitty_config_args(config: &std::path::Path) -> Vec<std::ffi::OsString> {
+    if config.is_file() {
+        vec!["--config".into(), config.into()]
+    } else {
+        Vec::new()
+    }
+}
+
 pub(crate) fn launch_task(command: &str, args: &[String], title: &str) -> Result<()> {
-    let mut child = Command::new("kitty");
+    let mut child = kitty_command();
     child.args(kitty_task_args(command, args, title));
     launch_background(child)?;
     Ok(())
@@ -688,7 +707,7 @@ pub(crate) fn launch_task(command: &str, args: &[String], title: &str) -> Result
 /// A chat window gets no kitty `--title`: that would fix the title for good. `nacre-ai window` and `resume-record` set
 /// it themselves, and a Claude chat's tmux then follows the session title.
 fn launch_chat(args: &[String], class: &str) -> Result<()> {
-    let mut child = Command::new("kitty");
+    let mut child = kitty_command();
     child.args(kitty_chat_args(args, class));
     launch_background(child)
 }
@@ -2137,7 +2156,7 @@ fn update_account_settings(settings: &mut serde_json::Value, agent: &str, accoun
 }
 
 fn launch_account_login(agent: &str, account: &str) -> Result<()> {
-    let mut kitty = Command::new("kitty");
+    let mut kitty = kitty_command();
     kitty.args([
         "--class",
         "nacre-ai-login",
@@ -2710,6 +2729,19 @@ fn run_inner(args: &[String]) -> Result<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ai_terminals_use_the_nacre_kitty_settings_when_they_exist() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let config = temp.path().join("kitty.conf");
+        assert!(kitty_config_args(&config).is_empty());
+        fs::write(&config, "hide_window_decorations yes\n")?;
+        assert_eq!(
+            kitty_config_args(&config),
+            [std::ffi::OsStr::new("--config"), config.as_os_str()]
+        );
+        Ok(())
+    }
 
     // A sibling test thread's fork can briefly hold a just-written script's
     // write fd, so exec fails with ETXTBSY before anything ran: retry.
