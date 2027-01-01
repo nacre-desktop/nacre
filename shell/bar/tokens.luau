@@ -17,9 +17,9 @@ return {
     pill_height=34, pill_radius=17, pill_gap=0, power_size=34,
     workspace_height=30, workspace_radius=15, workspace_number_font=11,
     active_height=28, active_radius=14, app_font=14, hint_icon=16,
-    -- D2 stack: a named 28 px cap (Settings > Panels > Top bar > Stack style); the default is the stack circles below.
+    -- D2 stack: the current stack's name in a 28 px cap; the stack circles below are the other Stack style (Settings > Panels > Top bar).
     strand_overlap=4, strand_pad=3,
-    cap_height=28, cap_radius=14, cap_font=12, cap_icon=14, cap_gap=5, cap_pad_left=6, cap_pad_right=8, cap_chars=12,
+    cap_height=28, cap_radius=14, cap_font=12, cap_pad_left=8, cap_pad_right=8, cap_chars=12,
     -- Calm left island (locked 2026-11-17): one pearl size, larger numbers, app icons in every occupied pearl.
     -- Workspace pearls (Inlay, owner pick 2026-12-12): the radial pearl recipe pulled toward the wallpaper's accents.
     pearl_current=24, pearl_occupied=18, pearl_empty=18, pearl_current_border=1, pearl_empty_border=1.5,

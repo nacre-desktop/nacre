@@ -1955,7 +1955,7 @@ fn bar_stack_circles_fan_and_narrow_bars_keep_app_icons() -> Result<()> {
     Ok(())
 }
 
-/// Spec 0253 (owner pick A, 2026-11-25): one circle per stack, overlapping left to right, the current one lit: 1, 2 and 3
+/// Spec 0253 (owner pick A, 2026-11-25): one circle per stack, overlapping left to right, the current one lit: 2 and 3
 /// stacks with each position lit, stacked in one sheet per scheme (the frame bar's left 300 px at 1.5), each named for
 /// screen readers. Seven stacks show five circles around the current one.
 #[test]
@@ -1972,7 +1972,7 @@ fn bar_stack_circles_light_the_current_stack() -> Result<()> {
             height: 0,
             pixels: Vec::new(),
         };
-        for (stacks, current) in [(1, 1), (2, 1), (2, 2), (3, 1), (3, 2), (3, 3)] {
+        for (stacks, current) in [(2, 1), (2, 2), (3, 1), (3, 2), (3, 3)] {
             let mut h = stack_bar(true, palette, 1920, stacks, current, 1.5)?;
             let mut lit = vec![0u8; stacks];
             lit[current - 1] = 255;
@@ -1998,6 +1998,43 @@ fn bar_stack_circles_light_the_current_stack() -> Result<()> {
         "seven stacks show five circles, the current one (6) among them"
     );
     Ok(())
+}
+
+/// The owner, 1 January 2027: one stack shows no mark at all; with several the bar names the current one, an unnamed
+/// one as the switcher does ("Desk N"), and a click opens the switcher.
+#[test]
+fn bar_names_the_current_stack_once_there_are_several() -> Result<()> {
+    for style in ["name", "pearls"] {
+        let mut h = stack_bar(true, "palette.json", 1920, 1, 1, 1.5)?;
+        h.update(BTreeMap::from([(
+            "bar.stack.style".into(),
+            Value::Text(style.into()),
+        )]))?;
+        settle_harness_animations(&mut h)?;
+        assert!(stack_lights(h.scene()).is_empty(), "{style}");
+        assert!(!bar_texts(&h).iter().any(|(text, _)| text == "Desk 1"));
+        assert!(
+            !h.session.view_nodes().iter().any(|node| node
+                .action
+                .as_deref()
+                .is_some_and(|action| action.starts_with("collection."))),
+            "one stack shows no control: {style}"
+        );
+    }
+    let mut h = stack_bar(true, "palette.json", 1920, 3, 2, 1.5)?;
+    h.update(BTreeMap::from([(
+        "bar.stack.style".into(),
+        Value::Text("name".into()),
+    )]))?;
+    settle_harness_animations(&mut h)?;
+    let texts = bar_texts(&h);
+    assert!(texts.iter().any(|(text, _)| text == "Desk 2"), "{texts:?}");
+    assert!(
+        !texts.iter().any(|(text, _)| text == "stacks"),
+        "no glyph: {texts:?}"
+    );
+    h.assert_accessible("Open desk switcher for Desk 2", accesskit::Role::Button)?;
+    bar_golden(&h.pose((0., 0.), 1.)?, "bar-stack-name-1.5")
 }
 
 /// Spec 0253: a stack switch eases the light from the old circle to the new one (180 ms, out-cubic) through
@@ -2491,7 +2528,6 @@ fn bar_status_states_render_every_attention_state() -> Result<()> {
             "do_not_disturb_on",
             "radio_button_checked",
             "0:42",
-            "stacks",
             "Personal",
             "terminal",
             "11:02",
@@ -3221,11 +3257,7 @@ fn collection_switcher_badge_and_bounded_rename_menu_render() -> Result<()> {
                 let Value::List(rows) = &groups else {
                     unreachable!()
                 };
-                // A short name, so the tooltip is centred on its square rather than clamped to the bar edge.
-                let mut one = rows[..1].to_vec();
-                one[0]["name"] = "1".into();
-                one[0]["label"] = "1".into();
-                models.insert("bar.collections".into(), Value::list(one));
+                models.insert("bar.collections".into(), Value::list(rows[..1].to_vec()));
             }
             let mut bar = Harness::load(
                 &root(),
@@ -3246,9 +3278,11 @@ fn collection_switcher_badge_and_bounded_rename_menu_render() -> Result<()> {
                     Some("collection.switcher.open" | "collection.fan")
                 )
             });
-            assert!(badge.is_some(), "stack segment visible at {scale}: {name}");
-            // The one-stack frame is taken before its hover, which this test also looks at.
-            let mut rest = None;
+            assert_eq!(
+                badge.is_some(),
+                !single,
+                "the stack segment shows with several stacks at {scale}: {name}"
+            );
             if let Some(badge) = badge {
                 let rect = bead::ui::rect(&badge.draw);
                 assert!(matches!(
@@ -3289,7 +3323,6 @@ fn collection_switcher_badge_and_bounded_rename_menu_render() -> Result<()> {
                 let active_rect = bounds("active-capsule")?;
                 // Spec 0253: a circle per stack, the current one lit, and the active workspace capsule after them.
                 let lit: &[u8] = match name {
-                    "single" => &[255],
                     "number" => &[0, 255, 0],
                     _ => &[255, 0, 0],
                 };
@@ -3302,46 +3335,8 @@ fn collection_switcher_badge_and_bounded_rename_menu_render() -> Result<()> {
                     active_rect.0 > rect.x + rect.w,
                     "the stack mark leads the active capsule: {scale}: {active_rect:?} after {rect:?}"
                 );
-                if single {
-                    // The owner's case, one stack: hovering it shows no name tooltip (a dark pill-height circle over
-                    // its square, owner 2026-11-20), on the first hover frame or after it settles.
-                    let rect = bead::ui::rect(
-                        &nodes
-                            .iter()
-                            .find(|node| node.action.as_deref() == Some("collection.switcher.open"))
-                            .ok_or("desk badge missing")?
-                            .draw,
-                    );
-                    rest = Some(bar.pose((0., 0.), 1.)?);
-                    bar.script([Input::Pointer {
-                        x: rect.x + rect.w / 2.,
-                        y: rect.y + rect.h / 2.,
-                    }])?;
-                    let hover = bar.pose((0., 0.), 1.)?;
-                    settle_harness_animations(&mut bar)?;
-                    assert!(
-                        !bar.scene()
-                            .layers
-                            .iter()
-                            .any(|layer| layer.id.ends_with("collection-tooltip")),
-                        "no stack tooltip over one stack at {scale}"
-                    );
-                    let golden =
-                        root().join(format!("tests/goldens/desk-chip-single-hover-{scale}.png"));
-                    if std::env::var("BEAD_UPDATE_GOLDENS").as_deref() == Ok("1") {
-                        hover.save(&golden)?;
-                    }
-                    hover.compare(
-                        &golden,
-                        bead_test::Tolerance::default(),
-                        &std::env::temp_dir().join(format!("nacre-desk-chip-single-hover-{scale}")),
-                    )?;
-                }
             }
-            let frame = match rest {
-                Some(frame) => frame,
-                None => bar.pose((0., 0.), 1.)?,
-            };
+            let frame = bar.pose((0., 0.), 1.)?;
             let golden = root().join(format!("tests/goldens/desk-chip-{name}-{scale}.png"));
             if std::env::var("BEAD_UPDATE_GOLDENS").as_deref() == Ok("1") {
                 frame.save(&golden)?;
@@ -5824,7 +5819,9 @@ fn every_output_bar_lights_its_own_current_stack() -> Result<()> {
             },
         )?;
         settle_harness_animations(&mut h)?;
-        h.assert_accessible(label, accesskit::Role::Button)?;
+        if !label.is_empty() {
+            h.assert_accessible(label, accesskit::Role::Button)?;
+        }
         if let Some(name) = shot {
             bar_golden(&h.pose((0., 0.), 1.)?, name)?;
         }
@@ -5890,9 +5887,9 @@ fn every_output_bar_lights_its_own_current_stack() -> Result<()> {
         serde_json::json!({"id":"a","label":"1","index":1,"output":"eDP-1"}),
     ]);
     assert_eq!(
-        lights(single, "eDP-1", "a", "Stack 1 of 1", None)?,
-        [255],
-        "one output, one stack"
+        lights(single, "eDP-1", "a", "", None)?,
+        [0u8; 0],
+        "one output, one stack: no mark"
     );
     Ok(())
 }

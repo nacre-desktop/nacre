@@ -38,7 +38,7 @@ pub struct Prefs {
     pub no_weather_city: bool,
     /// `desktop.clockFormat == "12-hour"`: the bar and dashboard clocks show AM/PM.
     pub clock_12h: bool,
-    /// `desktop.stackStyle` (D2, spec 0237): the bar's workspace-stack cap, `"pearls"` (default) or `"name"`.
+    /// `desktop.stackStyle` (D2, spec 0237): the bar's current stack, `"name"` (default) or `"pearls"`.
     pub stack_style: String,
     /// `desktop.workspaceStyle` (owner 2026-11-14): the active workspace's windows as category glyphs
     /// (`"pearls"`, default) or real app icons (`"icons"`).
@@ -260,10 +260,10 @@ impl Prefs {
                 .and_then(Json::as_str)
                 .is_some_and(|city| city.trim().is_empty()),
             clock_12h: desktop.get("clockFormat").and_then(Json::as_str) == Some("12-hour"),
-            stack_style: if desktop.get("stackStyle").and_then(Json::as_str) == Some("name") {
-                "name"
-            } else {
+            stack_style: if desktop.get("stackStyle").and_then(Json::as_str) == Some("pearls") {
                 "pearls"
+            } else {
+                "name"
             }
             .into(),
             workspace_style: if desktop.get("workspaceStyle").and_then(Json::as_str)
@@ -829,11 +829,11 @@ mod tests {
         assert_eq!(bar["bar.workspace.hints"], bead::core::Value::Bool(false));
         assert_eq!(
             bar["bar.stack.style"],
-            bead::core::Value::Text("pearls".into())
+            bead::core::Value::Text("name".into())
         );
         assert_eq!(
-            Prefs::decode(&json!({"stackStyle": "name"}), &Json::Null).bar_stores()["bar.stack.style"],
-            bead::core::Value::Text("name".into())
+            Prefs::decode(&json!({"stackStyle": "pearls"}), &Json::Null).bar_stores()["bar.stack.style"],
+            bead::core::Value::Text("pearls".into())
         );
         assert_eq!(
             bar["bar.workspace.icons"],

@@ -3528,7 +3528,7 @@
       "labelId": "settings.registry.panels.top-bar.panel.stackStyle.label",
       "descriptionId": "settings.registry.panels.top-bar.panel.stackStyle.description",
       "type": "enum",
-      "default": "pearls",
+      "default": "name",
       "store": {
         "id": "desktop",
         "key": [

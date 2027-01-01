@@ -2232,9 +2232,8 @@ fn passive_workspace_ghost_has_collection_defaults_and_accepts_projection() {
             _ => None,
         })
         .collect();
-    // Spec 0253: a circle per stack, the current one (desk-b, the second) lit at once, with no ease from the
-    // first; the name is not text in the bar.
-    assert!(!texts.contains(&"B"), "{texts:?}");
+    // The default style names the current stack (desk-b) and draws no circles.
+    assert!(texts.contains(&"B") && !texts.contains(&"A"), "{texts:?}");
     let count = |part: &str| {
         scene
             .layers
@@ -2248,7 +2247,7 @@ fn passive_workspace_ghost_has_collection_defaults_and_accepts_projection() {
             count("stack-lit-1"),
             count("stack-lit-2")
         ),
-        (2, 0, 1),
+        (0, 0, 0),
         "{texts:?}"
     );
     assert!(ghost.input_regions().is_empty());
