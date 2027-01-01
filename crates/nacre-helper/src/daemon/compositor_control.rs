@@ -193,7 +193,7 @@ impl Control {
                     {
                         return Err("Collection disappeared".into());
                     }
-                    niri.collection_action("FocusMonitor", serde_json::json!({"output":output}))?;
+                    niri.focus_output(&output)?;
                     niri.collection_action(
                         "FocusCollection",
                         serde_json::json!({"reference":{"Id":id}}),
@@ -215,7 +215,7 @@ impl Control {
                         .iter()
                         .filter_map(|row| row["id"].as_u64())
                         .collect();
-                    niri.collection_action("FocusMonitor", serde_json::json!({"output":output}))?;
+                    niri.focus_output(&output)?;
                     niri.collection_action("CreateCollection", serde_json::json!({"name":name}))?;
                     let after = niri.collections()?;
                     if !after.iter().any(|row| {
