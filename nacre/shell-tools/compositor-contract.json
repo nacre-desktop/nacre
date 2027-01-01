@@ -1552,7 +1552,7 @@
         "keys": "SUPER + SHIFT + A",
         "action": "application.launch",
         "parameters": {
-          "command": "kitty --class nacre-ai-task -- nacre-ai window --worker-command new"
+          "command": "kitty --config ~/.config/nacre/terminal/kitty.conf --class nacre-ai-task -- nacre-ai window --worker-command new"
         },
         "options": {
           "description": "Nacre:ai-new-chat"
