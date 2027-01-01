@@ -49,7 +49,7 @@ return {id="workspaces",title="Workspaces",icon="view_carousel",category="bar",d
                 local current=collections[cur]
                 current_collection_name=current.name or ui.tr("bead.bar.collection-unnamed",{index=stack_number(cur)})
             end
-            local current_collection_label=show_collections and ui.tr("bead.bar.collection-open",{desk=current_collection_name}) or "Collection"
+            local current_collection_label=show_collections and ui.tr("bead.bar.collection-open",{stack=current_collection_name}) or "Collection"
             local spacing=kit.tokens.spacing
             local stack_family=kit.tokens.fonts.sans
             local capsule_gap=spacing.xs/2

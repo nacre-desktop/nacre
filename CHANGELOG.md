@@ -2,14 +2,15 @@
 
 ## Unreleased
 
-On nacre-niri, Super+Tab shows the current desk only; the others are in the view of all
-desks, Super+Shift+Tab. After a login, a named desk no longer takes the place of a main
-desk that has no name. Holding an arrow key in the view of all desks turns them in one even
+On nacre-niri, Super+Tab shows the current stack only; the others are in the view of all
+stacks, Super+Shift+Tab. After a login, a named stack no longer takes the place of a main
+stack that has no name. Holding an arrow key in the view of all stacks turns them in one even
 movement instead of jumping.
 
-The top bar names the current desk once there are several, and shows no mark for a single
-one. Click the name for the desk menu, or scroll on it to switch. The circles are still a
-choice in Settings > Top bar > Stack style.
+The top bar names the current stack once there are several, and shows no mark for a single
+one. Click the name for the stack menu, or scroll on it to switch. The circles are still a
+choice in Settings > Top bar > Stack style. Menus and labels say "stack" instead of "desk",
+and one without a name is "Stack 1", "Stack 2" and so on.
 
 A slow boot service no longer holds the first Nacre login on a black screen. New AI
 chats start with the assistant that is installed when none is chosen, Claude Code is
@@ -88,9 +89,9 @@ dashboard navigation is independent; data and samplers stay shared. Optional AI
 conversations move between views with draft and ownership recovery. Pearl grips,
 pop-out controls and Super+Ctrl+D support the feature; Settings can disable it.
 
-On nacre-niri, Super+Shift+Tab shows all desks at once. Rotate them with the arrow keys
+On nacre-niri, Super+Shift+Tab shows all stacks at once. Rotate them with the arrow keys
 or the mouse wheel, open one with Enter, add one with N and remove one with Delete; its
-windows move to the desk before it. Super+Tab is unchanged.
+windows move to the stack before it. Super+Tab is unchanged.
 
 ## 0.1.0-dev.2
 

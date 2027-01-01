@@ -963,7 +963,7 @@ fn translated_collection_description(description: &str) -> String {
             "Focus the previous collection",
         ),
         "collection-view" => {
-            crate::i18n::tr("shortcuts.description.view-collections", "Show all desks")
+            crate::i18n::tr("shortcuts.description.view-collections", "Show all stacks")
         }
         "collection-create" => crate::i18n::tr(
             "shortcuts.description.create-collection",

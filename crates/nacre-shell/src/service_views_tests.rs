@@ -2001,7 +2001,7 @@ fn bar_stack_circles_light_the_current_stack() -> Result<()> {
 }
 
 /// The owner, 1 January 2027: one stack shows no mark at all; with several the bar names the current one, an unnamed
-/// one as the switcher does ("Desk N"), and a click opens the switcher.
+/// one as the switcher does ("Stack N"), and a click opens the switcher.
 #[test]
 fn bar_names_the_current_stack_once_there_are_several() -> Result<()> {
     for style in ["name", "pearls"] {
@@ -2012,7 +2012,7 @@ fn bar_names_the_current_stack_once_there_are_several() -> Result<()> {
         )]))?;
         settle_harness_animations(&mut h)?;
         assert!(stack_lights(h.scene()).is_empty(), "{style}");
-        assert!(!bar_texts(&h).iter().any(|(text, _)| text == "Desk 1"));
+        assert!(!bar_texts(&h).iter().any(|(text, _)| text == "Stack 1"));
         assert!(
             !h.session.view_nodes().iter().any(|node| node
                 .action
@@ -2028,12 +2028,12 @@ fn bar_names_the_current_stack_once_there_are_several() -> Result<()> {
     )]))?;
     settle_harness_animations(&mut h)?;
     let texts = bar_texts(&h);
-    assert!(texts.iter().any(|(text, _)| text == "Desk 2"), "{texts:?}");
+    assert!(texts.iter().any(|(text, _)| text == "Stack 2"), "{texts:?}");
     assert!(
         !texts.iter().any(|(text, _)| text == "stacks"),
         "no glyph: {texts:?}"
     );
-    h.assert_accessible("Open desk switcher for Desk 2", accesskit::Role::Button)?;
+    h.assert_accessible("Open stack switcher for Stack 2", accesskit::Role::Button)?;
     bar_golden(&h.pose((0., 0.), 1.)?, "bar-stack-name-1.5")
 }
 
@@ -3496,7 +3496,7 @@ fn collection_switcher_badge_and_bounded_rename_menu_render() -> Result<()> {
             .primitives
             .iter()
             .any(|primitive| matches!(primitive,
-                bead::render::Primitive::Text { text, .. } if text.contains("Create desk")
+                bead::render::Primitive::Text { text, .. } if text.contains("Create stack")
             )),
         "create action must render localized label"
     );
@@ -3544,7 +3544,7 @@ fn collection_switcher_badge_and_bounded_rename_menu_render() -> Result<()> {
 
 #[test]
 fn desk_panel_name_required_rows_hold_their_labels() -> Result<()> {
-    // The owner's panel: one unnamed desk, so its row, Rename with the name hint, and Create desk.
+    // The owner's panel: one unnamed stack, so its row, Rename with the name hint, and Create stack.
     for scale in [1., 1.5] {
         let mut models = super::initial_models()?;
         models.insert(

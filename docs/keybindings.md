@@ -13,7 +13,7 @@ generated tables, including Hyprland's resize mode, are in
 - **Super+Shift+key** acts on the window (moves it), or opens the second thing
   on that letter: Browser on B, Widgets on W, Capture an area on S, New AI chat
   on A.
-- **Super+Ctrl+key** navigates or manages structure: workspaces, tabs, desks,
+- **Super+Ctrl+key** navigates or manages structure: workspaces, tabs, stacks,
   menus, palettes and detaching a panel.
 - **Super+Alt+key** resizes or adjusts.
 - **Super+Ctrl+Shift+key** moves a window across that structure.
@@ -60,7 +60,7 @@ generated tables, including Hyprland's resize mode, are in
 | Super+Shift+1 … 9, Super+Shift+0 | Move the window to that workspace |
 | Super+Ctrl+Left / Right, Super+scroll | Previous or next workspace |
 | Super+Ctrl+Shift+Left / Right | Move the window to the previous or next workspace |
-| Super+Tab | Overview of the current desk |
+| Super+Tab | Overview of the current stack |
 
 On niri the numbers select existing workspaces on the focused output, so their
 numbers can change. Super+Alt+V brings windows visiting from another monitor
@@ -110,11 +110,11 @@ On **nacre-niri** and **Hyprland** (not stock niri):
   Super+Alt+H brings back the hidden windows on this workspace.
 - Super+P keeps the window on all workspaces.
 
-On **nacre-niri** only: Super+Shift+Tab shows all desks at once. There, Left and
+On **nacre-niri** only: Super+Shift+Tab shows all stacks at once. There, Left and
 Right rotate them, Enter opens the middle one, N adds one, Delete removes one
-(its windows move to the desk before it) and Escape goes back. Super+Ctrl+Tab
-and Super+Ctrl+Shift+Tab switch desks directly, Super+Ctrl+N creates one, and Super+Ctrl+Shift+Page Down / Page Up move the
-window to the next or previous desk. Super+Ctrl+Shift+Q force closes the
+(its windows move to the stack before it) and Escape goes back. Super+Ctrl+Tab
+and Super+Ctrl+Shift+Tab switch stacks directly, Super+Ctrl+N creates one, and Super+Ctrl+Shift+Page Down / Page Up move the
+window to the next or previous stack. Super+Ctrl+Shift+Q force closes the
 window; it also closes that app's other windows.
 
 On **Hyprland** only: Super+S toggles the scratchpad and Super+Ctrl+S sends the

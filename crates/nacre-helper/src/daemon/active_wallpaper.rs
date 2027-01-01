@@ -107,7 +107,7 @@ pub fn set_collection_accent(hub: &Shared, paths: &Paths, name: &str, enabled: b
         .ok_or("Invalid collection wallpaper settings")?;
     let Some(value) = profiles.get(name).cloned() else {
         return if enabled {
-            Err("No wallpaper is saved for this desk".into())
+            Err("No wallpaper is saved for this stack".into())
         } else {
             Ok(())
         };
@@ -148,7 +148,7 @@ pub fn rename_collection_wallpaper(
             return Err("Invalid collection wallpaper key".into());
         }
         if next != previous && wallpapers.contains_key(next) {
-            return Err("A wallpaper profile already exists for that desk name".into());
+            return Err("A wallpaper profile already exists for that stack name".into());
         }
         if let Some(profile) = wallpapers.remove(previous) {
             wallpapers.insert(next.to_owned(), profile);
