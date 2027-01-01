@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: GPL-3.0-only
--- Desk popout: the desk list first (current marked), then Rename / Create as compact action rows, laid out like the tray menu.
+-- Stack popout: the stack list first (current marked), then Rename / Create as compact action rows, laid out like the tray menu.
 local ui=require("bead.ui")
 local kit=require("bead.kit")
 local T=kit.tokens
@@ -17,7 +17,7 @@ local function label_of(group,i)
     if group.name then return group.name end
     return ui.tr("bead.bar.collection-unnamed",{index=group.index or i})
 end
--- A transparent action/desk row: text left, optional trailing glyph, optional caption line under the text.
+-- A transparent action/stack row: text left, optional trailing glyph, optional caption line under the text.
 local function row(id,text,action,arg,opts)
     opts=opts or {}
     local h=opts.caption and 46 or ROW
@@ -34,8 +34,8 @@ local body={}
 local heights={}
 local function add(node,h) body[#body+1]=node;heights[#heights+1]=h end
 if editing then
-    add(kit.TextInput{id="group-name",text=ui.bind("collection.draft"),placeholder=ui.tr("bead.bar.collection-desk-name"),
-        aria_label=ui.tr("bead.bar.collection-desk-name"),on_activate=ui.action("collection.commit")},40)
+    add(kit.TextInput{id="group-name",text=ui.bind("collection.draft"),placeholder=ui.tr("bead.bar.collection-stack-name"),
+        aria_label=ui.tr("bead.bar.collection-stack-name"),on_activate=ui.action("collection.commit")},40)
     add(ui.Row{id="editor-actions",width="fill",height=40,shrink=0,gap=T.spacing.xs,align="center",justify="end",
         kit.Button{id="save-name",width=88,shrink=0,text=ui.tr("bead.bar.collection-save"),on_activate=ui.action("collection.commit")},
         kit.Button{id="cancel-name",width=88,shrink=0,text=ui.tr("bead.bar.collection-cancel"),on_activate=ui.action("collection.cancel")}},40)
@@ -50,7 +50,7 @@ else
     add(ui.Scroll(desks),desks_height)
     add(ui.Box{id="divider",width="fill",height=1,shrink=0,fill="outlineVariant"},1)
     if selected then
-        -- The unnamed desk's hint lives on the row that fixes it.
+        -- The unnamed stack's hint lives on the row that fixes it.
         add(row("rename-"..tostring(current),ui.tr("bead.bar.collection-rename"),"collection.begin-rename",current,
             {caption=not selected.name and ui.tr("bead.bar.collection-name-required") or nil}),selected.name and ROW or 46)
     end

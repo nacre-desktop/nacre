@@ -135,7 +135,7 @@ one etc depending on the stack". Shown three variants, the owner picked A: `(○
 - At most `stack_circles_max` (5) circles at rest, a window around the current one (the fan's window rule), so the lit
   circle is always visible; with more stacks the fan (hover 400 ms or a click) lists them all as numerals, unchanged.
 - Accessible name of the capsule: "Stack N of M" (`bead.bar.stack-position`; N the stack's index as the switcher shows
-  it, M the count). The name cap keeps "Open desk switcher for {desk}".
+  it, M the count). The name cap keeps "Open stack switcher for {stack}".
 - Fan, switcher, click and hover timings unchanged. Tokens: `stack_circle`, `stack_dim`, `stack_circles_max` added;
   `stack_roll` and the odometer (two clipped numerals, eager `ui.animate`) deleted.
 - Tests: `stack_lights` reads each circle's light; the 1/2/5-stack cases, the desk-chip cases, each output's bar

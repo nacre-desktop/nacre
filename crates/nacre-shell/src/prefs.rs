@@ -99,7 +99,7 @@ pub struct Prefs {
     pub workspace_count: u32,
     pub workspace_icons: Vec<String>,
     pub window_hints: bool,
-    /// `desktop.collectionWallpapers`: restore saved wallpaper profiles by desk name.
+    /// `desktop.collectionWallpapers`: restore saved wallpaper profiles by stack name.
     pub collection_wallpapers_enabled: bool,
     /// `launcher-layout` `order` / `hidden` category ids (strings only, bounded).
     pub rail_order: Vec<String>,
