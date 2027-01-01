@@ -20,6 +20,15 @@ fn error(message: impl Into<String>) -> Error {
     message.into().into()
 }
 
+/// General chat also lists chats started by hand in the home folder, such as those
+/// from before Nacre was installed. `None` unless `chats` is Nacre's own folder.
+pub(crate) fn general_chat_home(chats: &std::path::Path) -> Option<PathBuf> {
+    chats
+        .ends_with(".local/share/nacre/ai/chats")
+        .then(|| chats.ancestors().nth(5).map(PathBuf::from))
+        .flatten()
+}
+
 pub fn slug(value: &str) -> String {
     let slug = value
         .case_fold()

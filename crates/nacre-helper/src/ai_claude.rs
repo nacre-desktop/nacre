@@ -97,6 +97,13 @@ fn started_in(records: &[Value], directory: &Path) -> bool {
     });
     first_matches && cwds.all(|cwd| Path::new(cwd).is_absolute())
 }
+/// Scripted runs (`claude -p`, the SDK) are not chats anyone reopens.
+fn scripted(records: &[Value]) -> bool {
+    records
+        .iter()
+        .find_map(|record| record.get("entrypoint").and_then(Value::as_str))
+        .is_some_and(|entrypoint| entrypoint.starts_with("sdk"))
+}
 fn normalized_workspace(directory: &Path) -> PathBuf {
     use unicode_normalization::UnicodeNormalization;
     let resolved = fs::canonicalize(directory).unwrap_or_else(|_| directory.to_path_buf());
@@ -782,6 +789,7 @@ fn project_directories(root: &Path, chat_directory: bool) -> Vec<PathBuf> {
             paths.extend(hex_directories(&child));
             paths.push(child);
         }
+        paths.extend(ai_core::general_chat_home(root));
         return paths;
     }
     let Some(git) = executable("git") else {
@@ -916,6 +924,9 @@ fn history(
         return Ok(Vec::new());
     }
     let roots = project_directories(root, chat_directory);
+    let own_home = chat_directory
+        .then(|| ai_core::general_chat_home(root))
+        .flatten();
     let mut output = std::collections::BTreeMap::<String, Value>::new();
     for directory in &roots {
         let project = project_directory(config, directory);
@@ -955,6 +966,9 @@ fn history(
                 continue;
             }
             if !started_in(&records, directory) {
+                continue;
+            }
+            if own_home.as_ref() == Some(directory) && scripted(&records) {
                 continue;
             }
             let title = title_from(&records);
@@ -1635,6 +1649,35 @@ mod tests {
         let transcript = transcript.replace("/fixture", &cwd.to_string_lossy());
         fs::write(project.join(format!("{id}.jsonl")), transcript).unwrap();
         project
+    }
+
+    #[test]
+    fn general_chat_lists_chats_started_by_hand_in_the_home_folder() {
+        let temp = tempfile::tempdir().unwrap();
+        let own_home = fs::canonicalize(temp.path()).unwrap();
+        let config = own_home.join(".claude");
+        let root = own_home.join(".local/share/nacre/ai/chats");
+        fs::create_dir_all(&root).unwrap();
+        let project = put_fixture(&config, &own_home, "current", CURRENT_ID);
+        let listed = |root: &Path| {
+            history(&config, root, true, &BTreeMap::new())
+                .unwrap()
+                .into_iter()
+                .find(|row| row["id"] == CURRENT_ID)
+        };
+        // Reopening uses the row's folder, so it must be the home folder.
+        let row = listed(&root).expect("home chat");
+        assert_eq!(row["cwd"], json!(own_home.to_string_lossy()));
+        assert!(listed(&own_home.join("elsewhere")).is_none());
+        // A scripted run in the same folder is not a chat.
+        let transcript = project.join(format!("{CURRENT_ID}.jsonl"));
+        let text = fs::read_to_string(&transcript).unwrap();
+        fs::write(
+            &transcript,
+            format!("{{\"type\":\"mode\",\"entrypoint\":\"sdk-cli\"}}\n{text}"),
+        )
+        .unwrap();
+        assert!(listed(&root).is_none());
     }
 
     #[test]

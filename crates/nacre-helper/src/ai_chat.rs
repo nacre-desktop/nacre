@@ -377,8 +377,10 @@ fn chat_records(threads: &[Value], sessions: &BTreeMap<String, String>) -> Vec<V
 }
 fn history_paths(path: &Path, chat: bool) -> Result<Vec<String>> {
     if chat {
+        let own_home =
+            crate::ai_core::general_chat_home(path).map(|home| home.display().to_string());
         if !path.is_dir() {
-            return Ok(vec![]);
+            return Ok(own_home.into_iter().collect());
         }
         let mut result = vec![path.display().to_string()];
         for e in fs::read_dir(path)? {
@@ -394,6 +396,7 @@ fn history_paths(path: &Path, chat: bool) -> Result<Vec<String>> {
                 result.push(e.path().display().to_string())
             }
         }
+        result.extend(own_home);
         return Ok(result);
     }
     let mut command = Command::new("git");
@@ -1239,6 +1242,15 @@ mod tests {
         assert_eq!(
             p,
             vec![t.path().display().to_string(), d.display().to_string()]
+        );
+        // Nacre's own folder adds the home folder, even before the first chat.
+        let chats = t.path().join(".local/share/nacre/ai/chats");
+        let own_home = t.path().display().to_string();
+        assert_eq!(history_paths(&chats, true).unwrap(), [own_home.clone()]);
+        fs::create_dir_all(&chats).unwrap();
+        assert_eq!(
+            history_paths(&chats, true).unwrap(),
+            [chats.display().to_string(), own_home]
         );
     }
     #[test]

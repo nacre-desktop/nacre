@@ -14,7 +14,8 @@ The circles are still a choice in Settings > Top bar > Stack style. Menus and la
 "stack" instead of "desk", and one without a name is "Stack 1", "Stack 2" and so on.
 
 AI chats, AI tasks and the sign-in window open with Nacre's terminal settings, so they no
-longer draw a second title bar.
+longer draw a second title bar. The AI panel also lists chats you started yourself in your
+home folder, including those from before you installed Nacre.
 
 On niri and nacre-niri, a two-finger tap or press on the touchpad right-clicks. Tap to click
 and ignoring the touchpad while typing now start on, as Settings already showed.
