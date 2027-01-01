@@ -250,7 +250,9 @@ pub fn desktop_with(preferences: &Value, cursor_shake: bool) -> Result<String> {
             || preferences.contains_key(speed)
             || (device == "mouse" && preferences.contains_key("mouseAcceleration"));
         for (key, field) in flags {
-            if let Some(value) = preferences.get(key) {
+            // niri turns a touchpad option off when it is left out, but Settings shows both as on until they are changed.
+            let default = (device == "touchpad").then_some(&Value::Bool(true));
+            if let Some(value) = preferences.get(key).or(default) {
                 specified = true;
                 if !value.is_boolean() {
                     return Err(invalid("Invalid input toggle"));
@@ -259,6 +261,10 @@ pub fn desktop_with(preferences: &Value, cursor_shake: bool) -> Result<String> {
                     fields.push(field.to_owned());
                 }
             }
+        }
+        if device == "touchpad" {
+            // A press with two fingers right-clicks, as a tap with two does; libinput's default is the bottom corners.
+            fields.push("click-method \"clickfinger\"".into());
         }
         if specified {
             input.push(if fields.is_empty() {
@@ -649,7 +655,9 @@ mod input_settings_tests {
     fn touchpad_scroll_factor_defaults_and_respects_saved_preference() {
         for (preferences, speed) in [(json!({}), "0.35"), (json!({"scrollSpeed":1.25}), "1.25")] {
             let rendered = desktop(&preferences).unwrap();
-            assert!(rendered.contains(&format!("touchpad {{ scroll-factor {speed}; }}")));
+            assert!(rendered.contains(&format!(
+                "touchpad {{ scroll-factor {speed}; tap; dwt; click-method \"clickfinger\"; }}"
+            )));
             assert!(rendered.contains("mouse { scroll-factor 1.5; }"));
         }
         let rendered = desktop(&json!({"scrollSpeed":1.25,"mouseNaturalScroll":true})).unwrap();
@@ -672,6 +680,22 @@ mod input_node_regression {
         assert!(!desktop(&on).unwrap().contains("cursor"));
         let off = serde_json::json!({"shakeCursor": false});
         assert!(!desktop_with(&off, true).unwrap().contains("cursor"));
+    }
+
+    #[test]
+    fn touchpad_tap_and_typing_guard_are_on_until_switched_off() {
+        for (preferences, flags) in [
+            (serde_json::json!({}), "tap; dwt; "),
+            (serde_json::json!({"touchpadTap":false}), "dwt; "),
+            (
+                serde_json::json!({"touchpadTap":false,"touchpadTypingGuard":false}),
+                "",
+            ),
+        ] {
+            let expected =
+                format!("touchpad {{ scroll-factor 0.35; {flags}click-method \"clickfinger\"; }}");
+            assert!(super::desktop(&preferences).unwrap().contains(&expected));
+        }
     }
 
     #[test]

@@ -16,6 +16,9 @@ The circles are still a choice in Settings > Top bar > Stack style. Menus and la
 AI chats, AI tasks and the sign-in window open with Nacre's terminal settings, so they no
 longer draw a second title bar.
 
+On niri and nacre-niri, a two-finger tap or press on the touchpad right-clicks. Tap to click
+and ignoring the touchpad while typing now start on, as Settings already showed.
+
 The D-Bus library no longer has a deadlock that could stop Nacre from answering other
 programs (RUSTSEC-2026-0752).
 
