@@ -1246,7 +1246,7 @@ mod tests {
         // Nacre's own folder adds the home folder, even before the first chat.
         let chats = t.path().join(".local/share/nacre/ai/chats");
         let own_home = t.path().display().to_string();
-        assert_eq!(history_paths(&chats, true).unwrap(), [own_home.clone()]);
+        assert_eq!(history_paths(&chats, true).unwrap(), vec![own_home.clone()]);
         fs::create_dir_all(&chats).unwrap();
         assert_eq!(
             history_paths(&chats, true).unwrap(),
