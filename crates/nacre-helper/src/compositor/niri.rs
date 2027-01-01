@@ -140,6 +140,9 @@ impl Backend {
     pub fn collection_action(&mut self, action: &str, arguments: Value) -> Result<()> {
         self.actions.transport.collection_action(action, arguments)
     }
+    pub fn focus_output(&mut self, output: &str) -> Result<()> {
+        self.actions.transport.focus_output(output)
+    }
     pub fn collections(&mut self) -> Result<Vec<Value>> {
         self.actions.transport.collections()
     }

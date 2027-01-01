@@ -169,7 +169,7 @@ return {id="workspaces",title="Workspaces",icon="view_carousel",category="bar",d
             local collection_control=show_collections and (fanned and ui.Row{id="stack-fan",width=stack_control_width,height=t.cap_height,padding_left=t.strand_pad,radius=t.cap_radius,fill="surfaceContainerHighest",shrink=0,table.unpack(fan_buttons)} or kit.Button{id="collection-badge",width=stack_control_width,height=t.cap_height,padding=0,radius=t.cap_radius,shrink=0,
                     fill="transparent",hover_fill=ui.alpha("onSurface",cap_style and .06 or .03),aria_label=cap_style and current_collection_label or ui.tr("bead.bar.stack-position",{index=stack_number(cur),count=tostring(#collections)}),on_activate=c.popouts and ui.action(cap_style and "collection.switcher.open" or "collection.fan") or nil,
                     cap_style and ui.Box{id="collection-content",position="absolute",left=0,top=0,width=stack_control_width,height=t.cap_height,
-                        centered_text{id="collection-name",position="absolute",left=t.cap_pad_left,top=t.stack_name_top,text=cap_name,width=cap_name_width,font_size=t.stack_name_font,font_weight=500,family=title_family,text_align="center",color="onSurface"},
+                        centered_text{id="collection-name",position="absolute",left=t.cap_pad_left,top=t.stack_name_top,text=cap_name,width=cap_name_width,font_size=t.stack_name_font,font_weight=500,family=title_family,text_align="center",color=t.title_ink},
                         table.unpack(marks)}
                     or ui.Box{id="stack-circles",position="absolute",left=0,top=0,width=stack_control_width,height=t.cap_height,table.unpack(circles)}})
                 or nil

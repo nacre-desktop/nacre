@@ -392,6 +392,19 @@ impl Connection {
             Err(invalid("Unexpected collection action reply"))
         }
     }
+    /// Focuses `output`, unless it has the focus: the compositor's `FocusMonitor` also puts the pointer in the middle of
+    /// the screen, so a click in the bar's stack menu would carry it away.
+    pub fn focus_output(&mut self, output: &str) -> Result<()> {
+        let focused = self.request_value(
+            &Value::String("FocusedOutput".into()),
+            Duration::from_secs(5),
+            4 * 1024 * 1024,
+        )?;
+        if focused["FocusedOutput"]["name"].as_str() == Some(output) {
+            return Ok(());
+        }
+        self.collection_action("FocusMonitor", json!({"output":output}))
+    }
     pub fn collections(&mut self) -> Result<Vec<Value>> {
         let response = self.request_value(
             &Value::String("Collections".into()),
@@ -584,6 +597,42 @@ mod tests {
             }})),
             None
         );
+    }
+    #[test]
+    fn a_focused_output_is_left_alone_so_the_pointer_stays() -> crate::Result<()> {
+        for (focused, moves) in [
+            (json!({"name":"eDP-1"}), false),
+            (json!({"name":"DP-2"}), true),
+            (Value::Null, true),
+        ] {
+            let (ours, theirs) = UnixStream::pair()?;
+            let peer = thread::spawn(move || -> std::io::Result<Vec<Value>> {
+                let mut stream = BufReader::new(theirs);
+                let mut requests = Vec::new();
+                let mut line = String::new();
+                while stream.read_line(&mut line)? > 0 {
+                    let request: Value = serde_json::from_str(&line).unwrap();
+                    let reply = if request == "FocusedOutput" {
+                        json!({"Ok":{"FocusedOutput":focused}})
+                    } else {
+                        json!({"Ok":"Handled"})
+                    };
+                    requests.push(request);
+                    writeln!(stream.get_mut(), "{reply}")?;
+                    line.clear();
+                }
+                Ok(requests)
+            });
+            let mut transport = Connection::from_stream(ours);
+            transport.focus_output("eDP-1")?;
+            drop(transport);
+            let mut expected = vec![json!("FocusedOutput")];
+            if moves {
+                expected.push(json!({"Action":{"FocusMonitor":{"output":"eDP-1"}}}));
+            }
+            assert_eq!(peer.join().unwrap()?, expected);
+        }
+        Ok(())
     }
     #[test]
     fn prepare_launch_binds_the_unit_and_accepts_only_a_token_reply() -> crate::Result<()> {
