@@ -37,7 +37,8 @@ return {id="workspaces",title="Workspaces",icon="view_carousel",category="bar",d
             -- overlapping like a Venn row, this output's current stack lit. With 2+ stacks hovering 400 ms (or a click) fans out
             -- every stack's numeral as its own button (up to 8, then "+N"). A named 28 px cap (Settings > Panels > Top bar >
             -- Stack style) replaces it. Tier 2 advertises no collections, so neither appears and the pill starts at the current pearl.
-            local show_collections=#collections>0
+            -- One stack needs no mark: a new one comes from the stacks view (Super+Shift+Tab, N), and then the control appears.
+            local show_collections=#collections>1
             local cap_style=ui.resolve_for_check(ui.bind("bar.stack.style"))=="name"
             local cur=1
             for i,collection in ipairs(collections) do if collection.id==collection_current then cur=i end end
@@ -46,7 +47,7 @@ return {id="workspaces",title="Workspaces",icon="view_carousel",category="bar",d
             local current_collection_name=""
             if collections[cur] then
                 local current=collections[cur]
-                current_collection_name=current.name or current.label or tostring(current.index or cur)
+                current_collection_name=current.name or ui.tr("bead.bar.collection-unnamed",{index=stack_number(cur)})
             end
             local current_collection_label=show_collections and ui.tr("bead.bar.collection-open",{desk=current_collection_name}) or "Collection"
             local spacing=kit.tokens.spacing
@@ -70,7 +71,7 @@ return {id="workspaces",title="Workspaces",icon="view_carousel",category="bar",d
             local more_width=more>0 and math.ceil(ui.text_width(more_text,stack_family,t.cap_font))+t.stack_gap or 0
             local cap_name=cap_style and measure.ellipsize(current_collection_name,math.ceil(ui.text_width(string.rep("n",t.cap_chars),stack_family,t.cap_font)),stack_family,t.cap_font) or ""
             local cap_name_width=cap_style and math.ceil(ui.text_width(cap_name,stack_family,t.cap_font)) or 0
-            local stack_control_width=cap_style and t.cap_pad_left+t.cap_icon+t.cap_gap+cap_name_width+t.cap_pad_right or fanned and (last-first+1)*t.stack_slot+more_width+2*t.strand_pad or t.cap_height+(last-first)*(t.stack_circle-t.strand_overlap)
+            local stack_control_width=cap_style and t.cap_pad_left+cap_name_width+t.cap_pad_right or fanned and (last-first+1)*t.stack_slot+more_width+2*t.strand_pad or t.cap_height+(last-first)*(t.stack_circle-t.strand_overlap)
             -- The control's trailing pad plus the capsule gap puts the current pearl 6 px after the strand.
             local collection_width=show_collections and stack_control_width+2*capsule_gap+1 or 0
             local active_left,active_width,active_accent,active_icon_mode
@@ -143,9 +144,8 @@ return {id="workspaces",title="Workspaces",icon="view_carousel",category="bar",d
                 end
             end
             local collection_control=show_collections and (fanned and ui.Row{id="stack-fan",width=stack_control_width,height=t.cap_height,padding_left=t.strand_pad,radius=t.cap_radius,fill="surfaceContainerHighest",shrink=0,table.unpack(fan_buttons)} or kit.Button{id="collection-badge",width=stack_control_width,height=t.cap_height,padding=0,radius=t.cap_radius,shrink=0,
-                    fill=cap_style and "surfaceContainerHighest" or "transparent",hover_fill=cap_style and ui.tint("surfaceContainerHighest","onSurface",.03) or ui.alpha("onSurface",.03),aria_label=cap_style and current_collection_label or ui.tr("bead.bar.stack-position",{index=stack_number(cur),count=tostring(#collections)}),on_activate=c.popouts and ui.action((cap_style or #collections<2) and "collection.switcher.open" or "collection.fan") or nil,
-                    cap_style and ui.Row{id="collection-content",width=stack_control_width,height=t.cap_height,padding_left=t.cap_pad_left,padding_right=t.cap_pad_right,gap=t.cap_gap,align="center",
-                        ui.Text{id="collection-icon",text="stacks",width=t.cap_icon,height=t.cap_icon,shrink=0,family=kit.tokens.fonts.icon,font_size=t.cap_icon,color="onSurfaceVariant",text_align="center"},
+                    fill=cap_style and "surfaceContainerHighest" or "transparent",hover_fill=cap_style and ui.tint("surfaceContainerHighest","onSurface",.03) or ui.alpha("onSurface",.03),aria_label=cap_style and current_collection_label or ui.tr("bead.bar.stack-position",{index=stack_number(cur),count=tostring(#collections)}),on_activate=c.popouts and ui.action(cap_style and "collection.switcher.open" or "collection.fan") or nil,
+                    cap_style and ui.Row{id="collection-content",width=stack_control_width,height=t.cap_height,padding_left=t.cap_pad_left,padding_right=t.cap_pad_right,align="center",
                         ui.Text{id="collection-name",text=cap_name,width=cap_name_width,height=math.ceil(ui.text_line_height(stack_family,t.cap_font)),shrink=0,font_size=t.cap_font,family=stack_family,color="onSurface"}}
                     or ui.Box{id="stack-circles",position="absolute",left=0,top=0,width=stack_control_width,height=t.cap_height,table.unpack(circles)}})
                 or nil

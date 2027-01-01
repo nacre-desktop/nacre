@@ -4349,8 +4349,11 @@ impl Runtime {
                     },
                 })
             }
-            // Scrolling the stack strand (collapsed or fanned) steps this output's stacks, without wrapping.
-            ("collection.fan" | "collection.switch", UiEvent::Scroll { delta, .. }) => {
+            // Scrolling the stack's name or strand steps this output's stacks and the hidden ones, without wrapping.
+            (
+                "collection.switcher.open" | "collection.fan" | "collection.switch",
+                UiEvent::Scroll { delta, .. },
+            ) => {
                 if self.session.stores.get("bar.collection.enabled")
                     != Some(&bead::core::Value::Bool(true))
                 {
@@ -4374,10 +4377,15 @@ impl Runtime {
                 if output.is_empty() {
                     return None;
                 }
-                let mut mine: Vec<_> = rows.iter().filter(|row| row["output"] == *output).collect();
-                if mine.is_empty() {
-                    mine = rows.iter().collect();
-                }
+                // A hidden stack has no output; one shown on another screen stays there.
+                let mine: Vec<_> = rows
+                    .iter()
+                    .filter(|row| {
+                        row["output"]
+                            .as_str()
+                            .is_none_or(|on| on == output.as_str())
+                    })
+                    .collect();
                 let at = mine.iter().position(|row| row["id"] == *current)?;
                 let next = if wheel_up(*delta) {
                     at.checked_sub(1)?
@@ -9166,7 +9174,8 @@ impl SceneSource for Runtime {
                 || name == "collection.wallpaper.set"
                 || name == "collection.accent.use"
                 || name == "collection.accent.clear"
-                || (name == "collection.fan" && matches!(event, UiEvent::Scroll { .. }))
+                || (matches!(name.as_str(), "collection.fan" | "collection.switcher.open")
+                    && matches!(event, UiEvent::Scroll { .. }))
                 || (name == "status.pill.open"
                     && matches!(
                         event,

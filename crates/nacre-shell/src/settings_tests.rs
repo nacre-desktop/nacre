@@ -1081,11 +1081,12 @@ fn panels_windows_date_and_lock_pages_follow_the_registry() {
         labels[4..7],
         [("Sound", true), ("Wi-Fi", true), ("Bluetooth", true)]
     );
-    // D2 (spec 0237): the stack style is a two-option segment, Pearls by default.
+    // D2 (spec 0237): the stack style is a two-option segment, the name by default.
     let stack = row(&top, "panels/top-bar.panel.stackStyle");
     assert_eq!(stack["kind"], "choice");
     assert_eq!(stack["options"][0]["label"], "Pearls");
-    assert_eq!(stack["options"][0]["selected"], true);
+    assert_eq!(stack["options"][1]["label"], "Name");
+    assert_eq!(stack["options"][1]["selected"], true);
     assert_eq!(row(&top, "panels/top-bar.panel.enabled")["checked"], false);
     assert_eq!(row(&top, "panels/top-bar.panel.enabled")["enabled"], true);
     // The clock format is the two choices Date & time offers, never free text.

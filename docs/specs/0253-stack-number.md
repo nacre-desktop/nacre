@@ -1,5 +1,8 @@
 # 0253 Stack number: one mark that shows the stack number
 
+> Revised 2027-01-01 (the owner): the bar shows the current stack's name by default (`desktop.stackStyle`, "name"), with no
+> glyph, and nothing at all for a single stack. The circles below are the "pearls" choice.
+>
 > Revised 2026-11-25 (N0253b, owner pick A): at rest the mark is now a Venn row of circles, one per stack, the
 > current one lit; see [Revision: stack circles](#revision-stack-circles-n0253b). The numeral below survives only in
 > the fan.

@@ -614,7 +614,8 @@ fn collection_popout_rebinds_output_and_tracks_later_topic_updates() {
                     row("a", "DP-2"),
                     row("other", "DP-1"),
                     row("b", "DP-2"),
-                    row("c", "DP-2"),
+                    // Hidden: on no output.
+                    serde_json::json!({"id":"c"}),
                 ]),
             ),
             (
@@ -646,6 +647,10 @@ fn collection_popout_rebinds_output_and_tracks_later_topic_updates() {
     runtime.session.stores.commit(rows("b")).unwrap();
     assert_eq!(scroll(&runtime, "collection.fan", 1.), activate("a"));
     assert_eq!(scroll(&runtime, "collection.switch", -1.), activate("c"));
+    assert_eq!(
+        scroll(&runtime, "collection.switcher.open", -1.),
+        activate("c")
+    );
     runtime.session.stores.commit(rows("a")).unwrap();
     assert_eq!(scroll(&runtime, "collection.fan", 1.), None);
     runtime.session.stores.commit(rows("c")).unwrap();
@@ -653,7 +658,7 @@ fn collection_popout_rebinds_output_and_tracks_later_topic_updates() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn single_collection_bar_entry_keeps_the_switcher() {
+async fn a_single_collection_shows_no_bar_entry() {
     let (dir, client, _calls, _kick) = daemon(&["collection.action"]).await;
     let (mut runtime, events) = bar_with(&client, "left", true);
     let live = client.clone();
@@ -665,8 +670,8 @@ async fn single_collection_bar_entry_keeps_the_switcher() {
     .await;
     settle_runtime_animations(&mut runtime);
     assert!(
-        node(&runtime, "collection.switcher.open", None).is_some(),
-        "a single stack must retain its name segment and menu control"
+        node(&runtime, "collection.switcher.open", None).is_none(),
+        "a single stack needs no mark in the bar"
     );
     std::fs::remove_dir_all(dir).ok();
 }

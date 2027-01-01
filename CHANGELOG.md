@@ -4,7 +4,12 @@
 
 On nacre-niri, Super+Tab shows the current desk only; the others are in the view of all
 desks, Super+Shift+Tab. After a login, a named desk no longer takes the place of a main
-desk that has no name.
+desk that has no name. Holding an arrow key in the view of all desks turns them in one even
+movement instead of jumping.
+
+The top bar names the current desk once there are several, and shows no mark for a single
+one. Click the name for the desk menu, or scroll on it to switch. The circles are still a
+choice in Settings > Top bar > Stack style.
 
 A slow boot service no longer holds the first Nacre login on a black screen. New AI
 chats start with the assistant that is installed when none is chosen, Claude Code is

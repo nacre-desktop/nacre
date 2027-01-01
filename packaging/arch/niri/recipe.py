@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-SOURCE = "1ac14c46d6f67087014dccd0c55982ba9901fccc"  # nacre r3149 (r3145 plus: the overview shows one desk, and a saved desk no longer replaces the main one at login)
+SOURCE = "2fd28c720477571e83496171488faa66f42c7106"  # nacre r3152 (r3145 plus: a held key turns the view of all desks evenly, the overview shows one desk, and a saved desk no longer replaces the main one at login)
 URL = "https://github.com/nacre-desktop/nacre-niri.git"
 FILES = ("PKGBUILD", "nacre-niri-session", "nacre-niri-fork.desktop")
 
