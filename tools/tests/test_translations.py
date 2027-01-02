@@ -96,6 +96,13 @@ class CoverageTests(unittest.TestCase):
             [("test.label", "Open\nø", 7), ("test.raw", 'Quoted "label"', 8)],
         )
 
+    def test_rust_calls_with_values_are_tracked(self):
+        source = 'fn x() { tr_with("demo.count", "Stack {number}", &values); }'
+        self.assertEqual(
+            [(key, text) for key, text, _ in rust_messages(source)],
+            [("demo.count", "Stack {number}")],
+        )
+
     def test_rust_finite_wrapper_calls_own_only_their_literal_suffixes(self):
         source = """fn message(id: &str, fallback: &str) -> String {
             i18n::tr(&format!("helper.demo.{id}"), fallback)
