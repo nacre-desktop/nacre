@@ -498,7 +498,7 @@ class NiriTransportTests(unittest.TestCase):
         self.assertEqual(compositor.select_backend({}), "hyprland")
         self.assertEqual(compositor.select_backend({"NIRI_SOCKET": "/fixture"}), "niri")
         self.assertEqual(
-            compositor.select_backend({"NACRE_COMPOSITOR": "nacre-niri"}), "niri"
+            compositor.select_backend({"NACRE_COMPOSITOR": "lamella"}), "niri"
         )
         self.assertEqual(
             compositor.select_backend(

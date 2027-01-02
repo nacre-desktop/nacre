@@ -136,7 +136,7 @@
       "labelId": "settings.registry.wallpaper.collection.label",
       "order": 1,
       "visibleWhen": {
-        "capability": "workspaceCollections"
+        "capability": "workspaceStacks"
       }
     },
     {
@@ -2755,7 +2755,7 @@
       "apply": "instant",
       "synonyms": [],
       "visibleWhen": {
-        "capability": "workspaceCollections"
+        "capability": "workspaceStacks"
       }
     },
     {

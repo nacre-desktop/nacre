@@ -103,14 +103,36 @@ pub(super) fn keys(value: &Value) -> Result<String> {
     }
     Ok(pieces.join("+"))
 }
-pub(crate) const COLLECTION_ACTIONS: &str = concat!(
+pub(crate) const STACK_ACTIONS: &str = concat!(
     "binds {\n",
-    "    Super+Ctrl+Tab repeat=false hotkey-overlay-title=\"Nacre:collection-next\" { focus-collection-next; }\n",
-    "    Super+Ctrl+Shift+Tab repeat=false hotkey-overlay-title=\"Nacre:collection-previous\" { focus-collection-previous; }\n",
-    "    Super+Shift+Tab repeat=false hotkey-overlay-title=\"Nacre:collection-view\" { toggle-collections-view; }\n",
-    "    Super+Ctrl+N repeat=false hotkey-overlay-title=\"Nacre:collection-create\" { create-collection; }\n",
-    "    Super+Ctrl+Shift+Page_Down repeat=false hotkey-overlay-title=\"Nacre:collection-move-next\" { move-window-to-collection-next; }\n",
-    "    Super+Ctrl+Shift+Page_Up repeat=false hotkey-overlay-title=\"Nacre:collection-move-previous\" { move-window-to-collection-previous; }\n",
+    "    Super+Ctrl+Tab repeat=false hotkey-overlay-title=\"Nacre:stack-next\" { focus-stack-next; }\n",
+    "    Super+Ctrl+Shift+Tab repeat=false hotkey-overlay-title=\"Nacre:stack-previous\" { focus-stack-previous; }\n",
+    "    Super+Shift+Tab repeat=false hotkey-overlay-title=\"Nacre:stack-view\" { toggle-stacks-view; }\n",
+    "    Super+Ctrl+N repeat=false hotkey-overlay-title=\"Nacre:stack-create\" { create-stack; }\n",
+    "    Super+Ctrl+Shift+Page_Down repeat=false hotkey-overlay-title=\"Nacre:stack-move-next\" { move-window-to-stack-next; }\n",
+    "    Super+Ctrl+Shift+Page_Up repeat=false hotkey-overlay-title=\"Nacre:stack-move-previous\" { move-window-to-stack-previous; }\n",
+    "    Super+Ctrl+R repeat=false hotkey-overlay-title=\"Nacre:stack-rotate-next\" { rotate-stacks-next; }\n",
+    "    Super+Ctrl+Shift+R repeat=false hotkey-overlay-title=\"Nacre:stack-rotate-previous\" { rotate-stacks-previous; }\n",
+    "    Super+Ctrl+Alt+Left repeat=false hotkey-overlay-title=\"Nacre:stack-swap-previous\" { swap-stack-with-monitor-previous; }\n",
+    "    Super+Ctrl+Alt+Right repeat=false hotkey-overlay-title=\"Nacre:stack-swap-next\" { swap-stack-with-monitor-next; }\n",
+    "    Super+Ctrl+1 repeat=false hotkey-overlay-title=\"Nacre:stack-1\" { focus-stack 1; }\n",
+    "    Super+Ctrl+Shift+1 repeat=false hotkey-overlay-title=\"Nacre:stack-move-1\" { move-window-to-stack 1; }\n",
+    "    Super+Ctrl+2 repeat=false hotkey-overlay-title=\"Nacre:stack-2\" { focus-stack 2; }\n",
+    "    Super+Ctrl+Shift+2 repeat=false hotkey-overlay-title=\"Nacre:stack-move-2\" { move-window-to-stack 2; }\n",
+    "    Super+Ctrl+3 repeat=false hotkey-overlay-title=\"Nacre:stack-3\" { focus-stack 3; }\n",
+    "    Super+Ctrl+Shift+3 repeat=false hotkey-overlay-title=\"Nacre:stack-move-3\" { move-window-to-stack 3; }\n",
+    "    Super+Ctrl+4 repeat=false hotkey-overlay-title=\"Nacre:stack-4\" { focus-stack 4; }\n",
+    "    Super+Ctrl+Shift+4 repeat=false hotkey-overlay-title=\"Nacre:stack-move-4\" { move-window-to-stack 4; }\n",
+    "    Super+Ctrl+5 repeat=false hotkey-overlay-title=\"Nacre:stack-5\" { focus-stack 5; }\n",
+    "    Super+Ctrl+Shift+5 repeat=false hotkey-overlay-title=\"Nacre:stack-move-5\" { move-window-to-stack 5; }\n",
+    "    Super+Ctrl+6 repeat=false hotkey-overlay-title=\"Nacre:stack-6\" { focus-stack 6; }\n",
+    "    Super+Ctrl+Shift+6 repeat=false hotkey-overlay-title=\"Nacre:stack-move-6\" { move-window-to-stack 6; }\n",
+    "    Super+Ctrl+7 repeat=false hotkey-overlay-title=\"Nacre:stack-7\" { focus-stack 7; }\n",
+    "    Super+Ctrl+Shift+7 repeat=false hotkey-overlay-title=\"Nacre:stack-move-7\" { move-window-to-stack 7; }\n",
+    "    Super+Ctrl+8 repeat=false hotkey-overlay-title=\"Nacre:stack-8\" { focus-stack 8; }\n",
+    "    Super+Ctrl+Shift+8 repeat=false hotkey-overlay-title=\"Nacre:stack-move-8\" { move-window-to-stack 8; }\n",
+    "    Super+Ctrl+9 repeat=false hotkey-overlay-title=\"Nacre:stack-9\" { focus-stack 9; }\n",
+    "    Super+Ctrl+Shift+9 repeat=false hotkey-overlay-title=\"Nacre:stack-move-9\" { move-window-to-stack 9; }\n",
     "}\n",
 );
 const SCRATCHPAD_PIN_ACTIONS: &str = concat!(
@@ -125,7 +147,7 @@ const PINNED_WINDOW_RULES: &str = concat!(
 );
 
 /// D6 / N0239: the `inner-edge-push` block from the desktop store, only the keys the user changed
-/// (nacre-niri's defaults apply with no config; a per-output override replaces the whole block).
+/// (Lamella's defaults apply with no config; a per-output override replaces the whole block).
 pub(crate) fn inner_edge_push_config(desktop: &Value) -> String {
     // Off clears every edge rather than writing `off`: `off` drops the capability, which would hide
     // the very row that turns it back on.
@@ -161,14 +183,14 @@ pub(crate) fn inner_edge_push_config(desktop: &Value) -> String {
         format!("    inner-edge-push {{ {}; }}\n", keys.join("; "))
     }
 }
-pub(crate) fn collection_overlay(delay_ms: u64, inner_edge_push: &str) -> String {
+pub(crate) fn stack_overlay(delay_ms: u64, inner_edge_push: &str) -> String {
     let delay_ms = delay_ms.min(800);
-    let collection_actions = COLLECTION_ACTIONS
+    let stack_actions = STACK_ACTIONS
         .strip_prefix("binds {\n")
         .and_then(|text| text.strip_suffix("}\n"))
-        .unwrap_or(COLLECTION_ACTIONS);
+        .unwrap_or(STACK_ACTIONS);
     format!(
-        "include \"config.kdl\"\n\n// Generated offline for nacre-niri; native feature flags default on.\nbinds {{\n{collection_actions}{SCRATCHPAD_PIN_ACTIONS}    Super+Ctrl+Shift+Q repeat=false hotkey-overlay-title=\"Nacre:force-close\" {{ force-close-window; }}\n    Super+Alt+H repeat=false hotkey-overlay-title=\"Nacre:restore-current\" {{ restore-current-workspace-hidden-windows; }}\n}}\n{PINNED_WINDOW_RULES}{}",
+        "include \"config.kdl\"\n\n// Generated offline for lamella; native feature flags default on.\nbinds {{\n{stack_actions}{SCRATCHPAD_PIN_ACTIONS}    Super+Ctrl+Shift+Q repeat=false hotkey-overlay-title=\"Nacre:force-close\" {{ force-close-window; }}\n    Super+Alt+H repeat=false hotkey-overlay-title=\"Nacre:restore-current\" {{ restore-current-workspace-hidden-windows; }}\n}}\n{PINNED_WINDOW_RULES}{}",
         edge_trigger_config(delay_ms, inner_edge_push)
     )
 }

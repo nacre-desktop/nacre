@@ -8,13 +8,11 @@ import shutil
 import subprocess
 
 parser = argparse.ArgumentParser()
-parser.add_argument("--compositor", choices=("nacre-niri", "niri"), default="niri")
+parser.add_argument("--compositor", choices=("lamella", "niri"), default="niri")
 compositor = parser.parse_args().compositor
 home = Path.home()
 expected_home = Path("/home") / (
-    "nacre-package-test-delivery"
-    if compositor == "niri"
-    else "nacre-delivery-nacre-niri"
+    "nacre-package-test-delivery" if compositor == "niri" else "nacre-delivery-lamella"
 )
 assert os.geteuid() != 0 and home == expected_home
 assert not (home / ".config/nacre").exists()

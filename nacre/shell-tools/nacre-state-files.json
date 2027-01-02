@@ -164,7 +164,7 @@
       "paths": [
         "nacre/collection-wallpapers.json"
       ],
-      "owner": "Nacre-Niri collections / wallpaper provider",
+      "owner": "Lamella stacks / wallpaper provider",
       "shape": "object",
       "version": 1,
       "keepVersion": true,

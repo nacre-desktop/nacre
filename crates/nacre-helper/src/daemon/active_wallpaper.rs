@@ -23,17 +23,17 @@ use std::{
 pub const TOPIC: &str = "wallpaper.active";
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-struct CollectionWallpaperProfile {
+struct StackWallpaperProfile {
     wallpaper: ActiveWallpaper,
     #[serde(default)]
     accent: Option<String>,
 }
 
-fn collection_profile(value: &Value) -> Option<CollectionWallpaperProfile> {
+fn stack_profile(value: &Value) -> Option<StackWallpaperProfile> {
     let profile = if value.get("wallpaper").is_some() {
-        serde_json::from_value::<CollectionWallpaperProfile>(value.clone()).ok()?
+        serde_json::from_value::<StackWallpaperProfile>(value.clone()).ok()?
     } else {
-        CollectionWallpaperProfile {
+        StackWallpaperProfile {
             wallpaper: serde_json::from_value::<ActiveWallpaper>(value.clone()).ok()?,
             accent: None,
         }
@@ -62,35 +62,34 @@ fn collection_profile(value: &Value) -> Option<CollectionWallpaperProfile> {
     .then_some(profile)
 }
 
-/// Read the owner-configured wallpaper profiles keyed by Nacre-Niri collection name.
-pub fn collection_wallpapers(paths: &Paths) -> Result<Value> {
+/// Read the owner-configured wallpaper profiles keyed by Lamella stack name.
+pub fn stack_wallpapers(paths: &Paths) -> Result<Value> {
     let path = crate::state::settings_path_in(paths, "collection-wallpapers")?;
     crate::state::read(&path, json!({"wallpapers":{}}))
 }
 
-pub fn set_collection_wallpaper(
+pub fn set_stack_wallpaper(
     hub: &Shared,
     paths: &Paths,
     name: &str,
     pair: &ActiveWallpaper,
 ) -> Result<()> {
     if name.trim().is_empty() || name.len() > 64 || name.chars().any(char::is_control) {
-        return Err("Invalid collection wallpaper key".into());
+        return Err("Invalid stack wallpaper key".into());
     }
-    pair.validate()
-        .map_err(|_| "Invalid collection wallpaper")?;
+    pair.validate().map_err(|_| "Invalid stack wallpaper")?;
     let path = crate::state::settings_path_in(paths, "collection-wallpapers")?;
     let mut document = crate::state::read(&path, json!({"wallpapers":{}}))?;
     let wallpapers = document["wallpapers"]
         .as_object_mut()
-        .ok_or("Invalid collection wallpaper settings")?;
+        .ok_or("Invalid stack wallpaper settings")?;
     let accent = wallpapers
         .get(name.trim())
-        .and_then(collection_profile)
+        .and_then(stack_profile)
         .and_then(|profile| profile.accent);
     wallpapers.insert(
         name.trim().to_owned(),
-        serde_json::to_value(CollectionWallpaperProfile {
+        serde_json::to_value(StackWallpaperProfile {
             wallpaper: pair.clone(),
             accent,
         })?,
@@ -99,12 +98,12 @@ pub fn set_collection_wallpaper(
     Producer::default().refresh(hub, paths)
 }
 
-pub fn set_collection_accent(hub: &Shared, paths: &Paths, name: &str, enabled: bool) -> Result<()> {
+pub fn set_stack_accent(hub: &Shared, paths: &Paths, name: &str, enabled: bool) -> Result<()> {
     let path = crate::state::settings_path_in(paths, "collection-wallpapers")?;
-    let mut document = collection_wallpapers(paths)?;
+    let mut document = stack_wallpapers(paths)?;
     let profiles = document["wallpapers"]
         .as_object_mut()
-        .ok_or("Invalid collection wallpaper settings")?;
+        .ok_or("Invalid stack wallpaper settings")?;
     let Some(value) = profiles.get(name).cloned() else {
         return if enabled {
             Err("No wallpaper is saved for this stack".into())
@@ -112,7 +111,7 @@ pub fn set_collection_accent(hub: &Shared, paths: &Paths, name: &str, enabled: b
             Ok(())
         };
     };
-    let mut profile = collection_profile(&value).ok_or("Invalid collection wallpaper profile")?;
+    let mut profile = stack_profile(&value).ok_or("Invalid stack wallpaper profile")?;
     profile.accent = if enabled {
         Some(
             profile
@@ -131,21 +130,17 @@ pub fn set_collection_accent(hub: &Shared, paths: &Paths, name: &str, enabled: b
     Producer::default().refresh(hub, paths)
 }
 
-pub fn rename_collection_wallpaper(
-    paths: &Paths,
-    previous: &str,
-    next: Option<&str>,
-) -> Result<Value> {
+pub fn rename_stack_wallpaper(paths: &Paths, previous: &str, next: Option<&str>) -> Result<Value> {
     let path = crate::state::settings_path_in(paths, "collection-wallpapers")?;
-    let mut document = collection_wallpapers(paths)?;
+    let mut document = stack_wallpapers(paths)?;
     let before = document.clone();
     let wallpapers = document["wallpapers"]
         .as_object_mut()
-        .ok_or("Invalid collection wallpaper settings")?;
+        .ok_or("Invalid stack wallpaper settings")?;
     if let Some(next) = next {
         let next = next.trim();
         if next.is_empty() || next.len() > 64 || next.chars().any(char::is_control) {
-            return Err("Invalid collection wallpaper key".into());
+            return Err("Invalid stack wallpaper key".into());
         }
         if next != previous && wallpapers.contains_key(next) {
             return Err("A wallpaper profile already exists for that stack name".into());
@@ -160,17 +155,17 @@ pub fn rename_collection_wallpaper(
     Ok(before)
 }
 
-pub fn restore_collection_wallpapers(paths: &Paths, previous: &Value) -> Result<()> {
+pub fn restore_stack_wallpapers(paths: &Paths, previous: &Value) -> Result<()> {
     let path = crate::state::settings_path_in(paths, "collection-wallpapers")?;
     crate::state::write(&path, previous)
 }
 
-pub fn rollback_collection_wallpapers(hub: &Shared, paths: &Paths, previous: &Value) -> Result<()> {
-    restore_collection_wallpapers(paths, previous)?;
+pub fn rollback_stack_wallpapers(hub: &Shared, paths: &Paths, previous: &Value) -> Result<()> {
+    restore_stack_wallpapers(paths, previous)?;
     Producer::default().refresh(hub, paths)
 }
 
-pub fn refresh_collection_wallpapers(hub: &Shared, paths: &Paths) -> Result<()> {
+pub fn refresh_stack_wallpapers(hub: &Shared, paths: &Paths) -> Result<()> {
     Producer::default().refresh(hub, paths)
 }
 const PALETTE_PREWARM_BATCH: usize = 32;
@@ -1037,7 +1032,7 @@ impl Producer {
                     }
                 };
                 let profiles = if enabled {
-                    collection_wallpapers(paths)
+                    stack_wallpapers(paths)
                         .ok()
                         .and_then(|document| document["wallpapers"].as_object().cloned())
                         .unwrap_or_default()
@@ -1047,17 +1042,17 @@ impl Producer {
                 state.focused_accent = compositor_state["focus"]["outputId"]
                     .as_str()
                     .and_then(|focused| {
-                        compositor_state["collections"].as_array().and_then(|rows| {
+                        compositor_state["stacks"].as_array().and_then(|rows| {
                             rows.iter()
                                 .find(|row| row["output"].as_str() == Some(focused))
                         })
                     })
                     .and_then(|row| row["name"].as_str())
                     .and_then(|name| profiles.get(name))
-                    .and_then(collection_profile)
+                    .and_then(stack_profile)
                     .and_then(|profile| profile.accent);
                 for output in outputs.keys() {
-                    let collection = compositor_state["collections"]
+                    let stack = compositor_state["stacks"]
                         .as_array()
                         .and_then(|rows| {
                             rows.iter()
@@ -1065,9 +1060,9 @@ impl Producer {
                         })
                         .and_then(|row| row["name"].as_str())
                         .and_then(|name| profiles.get(name))
-                        .and_then(collection_profile)
+                        .and_then(stack_profile)
                         .map(|profile| profile.wallpaper);
-                    next_outputs.insert(output.clone(), collection.unwrap_or_else(|| base.clone()));
+                    next_outputs.insert(output.clone(), stack.unwrap_or_else(|| base.clone()));
                 }
             }
             if (output_wallpapers_changed(&next_outputs, &previous_outputs)
@@ -1154,7 +1149,7 @@ pub async fn outputs(
                             .as_object()
                             .map(|o| o.keys().collect::<Vec<_>>()),
                         c["focus"]["outputId"],
-                        c["collections"]
+                        c["stacks"]
                     ])
                 };
                 if inputs != last {
@@ -2430,15 +2425,18 @@ mod tests {
             paths.config.join("desktop.json"),
             json!({"collectionWallpapers":true}).to_string(),
         )?;
-        hub.borrow_mut().publish("compositor", json!({
-            "available":true,
-            "outputs":{"DP-1":{},"DP-2":{}},
-            "focus":{"outputId":"DP-1"},
-            "collections":[{"id":"niri-collection:1","name":"work","output":"DP-1","active":true}]
-        }))?;
-        set_collection_wallpaper(&hub, &paths, "work", &profile)?;
-        set_collection_accent(&hub, &paths, "work", true)?;
-        set_collection_wallpaper(&hub, &paths, "work", &profile)?;
+        hub.borrow_mut().publish(
+            "compositor",
+            json!({
+                "available":true,
+                "outputs":{"DP-1":{},"DP-2":{}},
+                "focus":{"outputId":"DP-1"},
+                "stacks":[{"id":"niri-stack:1","name":"work","output":"DP-1","active":true}]
+            }),
+        )?;
+        set_stack_wallpaper(&hub, &paths, "work", &profile)?;
+        set_stack_accent(&hub, &paths, "work", true)?;
+        set_stack_wallpaper(&hub, &paths, "work", &profile)?;
         let saved: Value = crate::state::read(
             &crate::state::settings_path_in(&paths, "collection-wallpapers")?,
             json!({"wallpapers":{}}),
@@ -2473,7 +2471,7 @@ mod tests {
                 "available":true,
                 "outputs":{"DP-1":{},"DP-2":{}},
                 "focus":{"outputId":"DP-2"},
-                "collections":[{"id":"niri-collection:1","name":"work","output":"DP-1"}]
+                "stacks":[{"id":"niri-stack:1","name":"work","output":"DP-1"}]
             }),
         )?;
         Producer::default().refresh(&hub, &paths)?;
@@ -2487,7 +2485,7 @@ mod tests {
                 "available":true,
                 "outputs":{"DP-1":{},"DP-2":{}},
                 "focus":{"outputId":"DP-1"},
-                "collections":[{"id":"niri-collection:1","name":"work","output":"DP-1"}]
+                "stacks":[{"id":"niri-stack:1","name":"work","output":"DP-1"}]
             }),
         )?;
         Producer::default().refresh(&hub, &paths)?;
@@ -2559,24 +2557,24 @@ mod tests {
             json!({
                 "available":true,"outputs":{"DP-1":{},"DP-2":{}},
                 "focus":{"outputId":"DP-1"},
-                "collections":[{"id":"niri-collection:1","name":"work","output":"DP-1"}]
+                "stacks":[{"id":"niri-stack:1","name":"work","output":"DP-1"}]
             }),
         )?;
         Producer::default().refresh(&hub, &paths)?;
         let state: WallpaperActive = serde_json::from_value(hub.borrow().snapshot(TOPIC).unwrap())?;
         let pair = state.outputs["DP-1"].clone();
-        set_collection_wallpaper(&hub, &paths, "work", &pair)?;
-        set_collection_accent(&hub, &paths, "work", true)?;
-        set_collection_wallpaper(&hub, &paths, "studio", &pair)?;
-        let before = collection_wallpapers(&paths)?;
-        assert!(rename_collection_wallpaper(&paths, "work", Some("studio")).is_err());
-        assert!(rename_collection_wallpaper(&paths, "missing-profile", Some("studio")).is_err());
+        set_stack_wallpaper(&hub, &paths, "work", &pair)?;
+        set_stack_accent(&hub, &paths, "work", true)?;
+        set_stack_wallpaper(&hub, &paths, "studio", &pair)?;
+        let before = stack_wallpapers(&paths)?;
+        assert!(rename_stack_wallpaper(&paths, "work", Some("studio")).is_err());
+        assert!(rename_stack_wallpaper(&paths, "missing-profile", Some("studio")).is_err());
         assert_eq!(
-            collection_wallpapers(&paths)?["wallpapers"],
+            stack_wallpapers(&paths)?["wallpapers"],
             before["wallpapers"]
         );
-        let failed_rename_snapshot = rename_collection_wallpaper(&paths, "work", Some("research"))?;
-        rollback_collection_wallpapers(&hub, &paths, &failed_rename_snapshot)?;
+        let failed_rename_snapshot = rename_stack_wallpaper(&paths, "work", Some("research"))?;
+        rollback_stack_wallpapers(&hub, &paths, &failed_rename_snapshot)?;
         let rolled_back: WallpaperActive =
             serde_json::from_value(hub.borrow().snapshot(TOPIC).unwrap())?;
         assert_eq!(rolled_back.outputs["DP-1"].path, pair.path);
@@ -2585,17 +2583,20 @@ mod tests {
             pair.palette.colours.get("primary").map(String::as_str)
         );
         assert_eq!(
-            collection_wallpapers(&paths)?["wallpapers"],
+            stack_wallpapers(&paths)?["wallpapers"],
             before["wallpapers"]
         );
 
-        rename_collection_wallpaper(&paths, "work", Some("research"))?;
-        hub.borrow_mut().publish("compositor", json!({
-            "available":true,"outputs":{"DP-1":{},"DP-2":{}},
-            "focus":{"outputId":"DP-1"},
-            "collections":[{"id":"niri-collection:1","name":"research","output":"DP-1","active":true}]
-        }))?;
-        refresh_collection_wallpapers(&hub, &paths)?;
+        rename_stack_wallpaper(&paths, "work", Some("research"))?;
+        hub.borrow_mut().publish(
+            "compositor",
+            json!({
+                "available":true,"outputs":{"DP-1":{},"DP-2":{}},
+                "focus":{"outputId":"DP-1"},
+                "stacks":[{"id":"niri-stack:1","name":"research","output":"DP-1","active":true}]
+            }),
+        )?;
+        refresh_stack_wallpapers(&hub, &paths)?;
         let renamed: WallpaperActive =
             serde_json::from_value(hub.borrow().snapshot(TOPIC).unwrap())?;
         assert_eq!(renamed.outputs["DP-1"].path, pair.path);
@@ -2603,12 +2604,12 @@ mod tests {
             renamed.focused_accent.as_deref(),
             pair.palette.colours.get("primary").map(String::as_str)
         );
-        let after = collection_wallpapers(&paths)?;
+        let after = stack_wallpapers(&paths)?;
         assert!(after["wallpapers"].get("work").is_none());
         assert!(after["wallpapers"].get("research").is_some());
         assert!(after["wallpapers"].get("studio").is_some());
-        rename_collection_wallpaper(&paths, "research", None)?;
-        assert!(collection_wallpapers(&paths)?["wallpapers"]
+        rename_stack_wallpaper(&paths, "research", None)?;
+        assert!(stack_wallpapers(&paths)?["wallpapers"]
             .get("research")
             .is_none());
         Ok(())

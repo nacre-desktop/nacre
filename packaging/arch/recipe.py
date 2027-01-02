@@ -60,12 +60,18 @@ def render(root, revision, sequence=None):
     session_functions = ""
     for name, definition in sessions.items():
         depends = array(["nacre=$pkgver", *mapping[definition["dependencies"]]])
+        # The package's name before a rename, which an upgrade replaces.
+        renamed = "".join(
+            f"  {field}={array([definition['replaces']])}\n"
+            for field in ("provides", "conflicts", "replaces")
+            if "replaces" in definition
+        )
         session_functions += f"""
 package_{definition["package"]}() {{
   pkgdesc='Nacre session integration for {definition["label"]}'
   arch=('any')
   depends={depends}
-  cd "$srcdir/nacre"
+{renamed}  cd "$srcdir/nacre"
   python packaging/arch/stage.py "$PWD" "$pkgdir" session-{name} "$srcdir/artifacts"
 }}
 """

@@ -415,14 +415,14 @@ pub fn spawn(transport: Transport, shared: Arc<Shared>) -> JoinHandle<()> {
     })
 }
 
-/// NN0050 (nacre-niri): while this stream is open the windows of the output fade away and only the
+/// NN0050 (Lamella): while this stream is open the windows of the output fade away and only the
 /// bar and wallpaper stay. The open connection is the hold; dropping it releases at once.
 #[derive(Debug)]
 pub struct PeekHold {
     _stream: UnixStream,
 }
 
-/// Ask nacre-niri to peek at the desktop of `output` (`None` is the focused output). Stock niri
+/// Ask Lamella to peek at the desktop of `output` (`None` is the focused output). Stock niri
 /// does not know the request and answers an error; so does an unknown output: `None` then, and the
 /// caller falls back.
 pub fn peek_desktop(socket: &std::path::Path, output: Option<&str>) -> Option<PeekHold> {

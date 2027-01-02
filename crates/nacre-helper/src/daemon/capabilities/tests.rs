@@ -203,7 +203,7 @@ fn flags_follow_the_compositor_and_the_stores() {
         )
         .unwrap();
     let niri = flags(&probe, &hub.borrow());
-    assert!(!niri.contains_key("workspaceCollections"));
+    assert!(!niri.contains_key("workspaceStacks"));
     assert!(!niri["cursorShake"] && !niri["innerEdgePush"]);
     assert!(niri["niriWorkspaces"] && niri["niriFixedWorkspaces"] && niri["input.touchpadSpeed"]);
     assert!(niri["input.controls"] && niri["ai"] && !niri["brain"]);
@@ -221,12 +221,12 @@ fn flags_follow_the_compositor_and_the_stores() {
     assert!(!niri["windowCapture"] && !niri["panelDragging"]);
 
     let mut fork_niri = compositor("niri", json!(["gapsIn", "blur"]));
-    fork_niri["capabilities"]["workspaceCollections"] = json!(true);
+    fork_niri["capabilities"]["workspaceStacks"] = json!(true);
     fork_niri["capabilities"]["cursorShake"] = json!(true);
     fork_niri["capabilities"]["innerEdgePush"] = json!(true);
     hub.borrow_mut().publish("compositor", fork_niri).unwrap();
     let fork_flags = flags(&probe, &hub.borrow());
-    assert!(fork_flags["workspaceCollections"] && fork_flags["cursorShake"]);
+    assert!(fork_flags["workspaceStacks"] && fork_flags["cursorShake"]);
     assert!(fork_flags["innerEdgePush"]);
 
     hub.borrow_mut()

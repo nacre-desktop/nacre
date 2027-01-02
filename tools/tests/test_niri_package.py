@@ -16,7 +16,12 @@ spec.loader.exec_module(recipe)
 
 class NiriPackageTests(unittest.TestCase):
     def test_stage_preserves_fork_recipe_and_pins_all_companion_files(self):
-        files = [b"# fork recipe\nbuild() { upstream; }\n", b"wrapper", b"desktop"]
+        files = [
+            b"# fork recipe\nbuild() { upstream; }\n",
+            b"wrapper",
+            b"desktop",
+            b"install",
+        ]
         with tempfile.TemporaryDirectory() as folder:
             output = Path(folder) / "PKGBUILD"
             with patch.object(

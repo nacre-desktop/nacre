@@ -893,7 +893,7 @@ pub(crate) fn bindings_from(backend: &mut Backend, paths: &Paths) -> Result<Valu
             });
         // A `Nacre:<id>` title names the action (Welcome picks its key caps by it).
         let action = titled.strip_prefix("Nacre:").map(str::to_owned);
-        let mut description = translated_collection_description(&action.clone().unwrap_or(titled));
+        let mut description = translated_stack_description(&action.clone().unwrap_or(titled));
         if !submap.is_empty() {
             description = format!("{submap} · {description}");
         }
@@ -913,7 +913,29 @@ pub(crate) fn bindings_from(backend: &mut Backend, paths: &Paths) -> Result<Valu
     Ok(Value::Array(result))
 }
 
-fn translated_collection_description(description: &str) -> String {
+fn translated_stack_description(description: &str) -> String {
+    // Shortcut files written before January 2027 call stacks collections.
+    let renamed = description.replacen("collection-", "stack-", 1);
+    let description = renamed.as_str();
+    let number = |prefix: &str| {
+        let number = description.strip_prefix(prefix)?;
+        (number.len() == 1 && number != "0" && number.bytes().all(|byte| byte.is_ascii_digit()))
+            .then(|| json!({"number":number}))
+    };
+    if let Some(number) = number("stack-move-") {
+        return crate::i18n::tr_with(
+            "shortcuts.description.move-window-to-stack",
+            "Move the window to stack {number}",
+            &number,
+        );
+    }
+    if let Some(number) = number("stack-") {
+        return crate::i18n::tr_with(
+            "shortcuts.description.focus-stack",
+            "Bring stack {number} to this screen",
+            &number,
+        );
+    }
     match description {
         "ai-sidebar" => "Open the AI sidebar".into(),
         "brightness-down" => "Lower screen brightness".into(),
@@ -954,28 +976,36 @@ fn translated_collection_description(description: &str) -> String {
         "volume-up" => "Raise volume".into(),
         "wallpaper" => "Choose wallpaper".into(),
         "workspace" => "Focus workspace".into(),
-        "collection-next" => crate::i18n::tr(
-            "shortcuts.description.next-collection",
-            "Focus the next collection",
+        "stack-next" => crate::i18n::tr("shortcuts.description.next-stack", "Focus the next stack"),
+        "stack-previous" => crate::i18n::tr(
+            "shortcuts.description.previous-stack",
+            "Focus the previous stack",
         ),
-        "collection-previous" => crate::i18n::tr(
-            "shortcuts.description.previous-collection",
-            "Focus the previous collection",
+        "stack-view" => crate::i18n::tr("shortcuts.description.view-stacks", "Show all stacks"),
+        "stack-create" => crate::i18n::tr("shortcuts.description.create-stack", "Create a stack"),
+        "stack-move-next" => crate::i18n::tr(
+            "shortcuts.description.move-window-to-next-stack",
+            "Move the window to the next stack",
         ),
-        "collection-view" => {
-            crate::i18n::tr("shortcuts.description.view-collections", "Show all stacks")
-        }
-        "collection-create" => crate::i18n::tr(
-            "shortcuts.description.create-collection",
-            "Create a collection",
+        "stack-move-previous" => crate::i18n::tr(
+            "shortcuts.description.move-window-to-previous-stack",
+            "Move the window to the previous stack",
         ),
-        "collection-move-next" => crate::i18n::tr(
-            "shortcuts.description.move-window-to-next-collection",
-            "Move the window to the next collection",
+        "stack-rotate-next" => crate::i18n::tr(
+            "shortcuts.description.rotate-stacks",
+            "Rotate the stacks around the screens",
         ),
-        "collection-move-previous" => crate::i18n::tr(
-            "shortcuts.description.move-window-to-previous-collection",
-            "Move the window to the previous collection",
+        "stack-rotate-previous" => crate::i18n::tr(
+            "shortcuts.description.rotate-stacks-back",
+            "Rotate the stacks the other way",
+        ),
+        "stack-swap-next" => crate::i18n::tr(
+            "shortcuts.description.swap-stack-next",
+            "Trade stacks with the next screen",
+        ),
+        "stack-swap-previous" => crate::i18n::tr(
+            "shortcuts.description.swap-stack-previous",
+            "Trade stacks with the previous screen",
         ),
         _ => description.to_owned(),
     }
@@ -1185,21 +1215,31 @@ mod tests {
     }
 
     #[test]
-    fn native_collection_shortcut_titles_are_translated() {
+    fn native_stack_shortcut_titles_are_translated() {
         assert_eq!(
-            translated_collection_description("collection-next"),
-            "Focus the next collection"
+            translated_stack_description("stack-next"),
+            "Focus the next stack"
         );
         assert_eq!(
-            translated_collection_description("collection-move-previous"),
-            "Move the window to the previous collection"
+            translated_stack_description("stack-move-previous"),
+            "Move the window to the previous stack"
+        );
+        assert_eq!(translated_stack_description("workspace"), "Focus workspace");
+        assert_eq!(
+            translated_stack_description("stack-3"),
+            "Bring stack 3 to this screen"
         );
         assert_eq!(
-            translated_collection_description("workspace"),
-            "Focus workspace"
+            translated_stack_description("stack-move-9"),
+            "Move the window to stack 9"
         );
         assert_eq!(
-            translated_collection_description("ai-sidebar"),
+            translated_stack_description("collection-view"),
+            "Show all stacks",
+            "a shortcut file from before the rename"
+        );
+        assert_eq!(
+            translated_stack_description("ai-sidebar"),
             "Open the AI sidebar"
         );
     }

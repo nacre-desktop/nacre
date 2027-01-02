@@ -25,7 +25,7 @@ pub const PANEL_MOTION_IDS: [&str; 13] = [
     "prompt",
     "extras",
     "popout",
-    "collection-switcher",
+    "stack-switcher",
     "sound",
     "session-popout",
     "status-peek",
@@ -295,9 +295,9 @@ pub fn calendar(
     })
 }
 
-/// Native Bead collection switcher panel. Its list comes from the opt-in
-/// Nacre-Niri extension fields on the daemon compositor topic.
-pub fn collection_switcher(
+/// Native Bead stack switcher panel. Its list comes from the opt-in
+/// Lamella extension fields on the daemon compositor topic.
+pub fn stack_switcher(
     client: crate::nacre_source::Client,
     palette: PathBuf,
     colors: Palette,
@@ -315,7 +315,7 @@ pub fn collection_switcher(
         border: None,
     }];
     if let Some(motion) = &mut fallback.motion {
-        motion.id = "collection-switcher".into();
+        motion.id = "stack-switcher".into();
         motion.edge = bead::core::Edge::Top;
         panel_motion(motion);
         motion.fade = false;
@@ -341,7 +341,7 @@ pub fn collection_switcher(
         factory: Arc::new(move |open| {
             let session = bead::ui::Session::new(
                 "shell".into(),
-                "popouts/collections.luau".into(),
+                "popouts/stacks.luau".into(),
                 palette.clone(),
                 colors.clone(),
                 cold.clone(),
@@ -349,7 +349,7 @@ pub fn collection_switcher(
             crate::reload::Runtime::panel_session(session, open)
                 .with_trace(trace)
                 .with_frame(crate::placement::Attachment::Popout, &colors)
-                .and_then(|runtime| runtime.with_collection_switcher(&client))
+                .and_then(|runtime| runtime.with_stack_switcher(&client))
                 .map(|runtime| Box::new(runtime) as Box<dyn bead::wayland::SceneSource>)
                 .map_err(|error| error.to_string())
         }),

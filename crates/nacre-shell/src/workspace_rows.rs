@@ -80,10 +80,10 @@ pub fn chat_rows(topic: &Json) -> Vec<Json> {
         .collect()
 }
 
-/// Current and available Nacre-Niri collections for the collection switcher.
-/// The wire snapshot includes detached collections; those remain selectable.
-pub fn collection_rows(topic: &Json) -> Vec<Json> {
-    topic["collections"]
+/// Current and available Lamella stacks for the stack switcher.
+/// The wire snapshot includes detached stacks; those remain selectable.
+pub fn stack_rows(topic: &Json) -> Vec<Json> {
+    topic["stacks"]
         .as_array()
         .into_iter()
         .flatten()
@@ -108,8 +108,8 @@ pub fn collection_rows(topic: &Json) -> Vec<Json> {
         .collect()
 }
 
-pub fn collection_stores(topic: &Json, output: Option<&str>) -> BTreeMap<String, Value> {
-    let rows = collection_rows(topic);
+pub fn stack_stores(topic: &Json, output: Option<&str>) -> BTreeMap<String, Value> {
+    let rows = stack_rows(topic);
     let selected_output =
         output.unwrap_or_else(|| topic["focus"]["outputId"].as_str().unwrap_or_default());
     let logical_height = topic["outputs"][selected_output]["logicalHeight"]
@@ -124,22 +124,22 @@ pub fn collection_stores(topic: &Json, output: Option<&str>) -> BTreeMap<String,
         .unwrap_or_default()
         .to_owned();
     BTreeMap::from([
-        ("bar.collections".into(), Value::list(rows)),
-        ("bar.collection.current".into(), Value::Text(current)),
+        ("bar.stacks".into(), Value::list(rows)),
+        ("bar.stack.current".into(), Value::Text(current)),
         (
-            "bar.collection.connection".into(),
+            "bar.stack.connection".into(),
             Value::Text(topic["connectionId"].as_str().unwrap_or_default().into()),
         ),
         (
-            "bar.collection.enabled".into(),
-            Value::Bool(topic["capabilities"]["workspaceCollections"] == true),
+            "bar.stack.enabled".into(),
+            Value::Bool(topic["capabilities"]["workspaceStacks"] == true),
         ),
         (
-            "bar.collection.output".into(),
+            "bar.stack.output".into(),
             Value::Text(selected_output.into()),
         ),
         (
-            "bar.collection.height".into(),
+            "bar.stack.height".into(),
             Value::Number((logical_height - 110.).clamp(120., 360.)),
         ),
     ])
@@ -756,23 +756,21 @@ mod tests {
             ["1", "2"]
         );
         assert_eq!(labels(&rows.rows_with(&two, Some("ext"), &no_dirs)), ["3"]);
-        let topic = json!({"collections":[
-            {"id":"niri-collection:1","index":1,"name":"work","output":"out","active":true},
-            {"id":"niri-collection:2","index":2,"name":"play","output":"ext","active":false}
+        let topic = json!({"stacks":[
+            {"id":"niri-stack:1","index":1,"name":"work","output":"out","active":true},
+            {"id":"niri-stack:2","index":2,"name":"play","output":"ext","active":false}
         ]});
-        let current =
-            |output| collection_stores(&topic, Some(output))["bar.collection.current"].clone();
-        assert_eq!(current("out"), Value::Text("niri-collection:1".into()));
-        assert_eq!(current("ext"), Value::Text("niri-collection:2".into()));
-        // A switch swaps the stacks between the screens (CollectionsChanged): each bar's current follows.
-        let swapped = json!({"collections":[
-            {"id":"niri-collection:1","index":1,"name":"work","output":"ext","active":false},
-            {"id":"niri-collection:2","index":2,"name":"play","output":"out","active":true}
+        let current = |output| stack_stores(&topic, Some(output))["bar.stack.current"].clone();
+        assert_eq!(current("out"), Value::Text("niri-stack:1".into()));
+        assert_eq!(current("ext"), Value::Text("niri-stack:2".into()));
+        // A switch swaps the stacks between the screens (StacksChanged): each bar's current follows.
+        let swapped = json!({"stacks":[
+            {"id":"niri-stack:1","index":1,"name":"work","output":"ext","active":false},
+            {"id":"niri-stack:2","index":2,"name":"play","output":"out","active":true}
         ]});
-        let after =
-            |output| collection_stores(&swapped, Some(output))["bar.collection.current"].clone();
-        assert_eq!(after("out"), Value::Text("niri-collection:2".into()));
-        assert_eq!(after("ext"), Value::Text("niri-collection:1".into()));
+        let after = |output| stack_stores(&swapped, Some(output))["bar.stack.current"].clone();
+        assert_eq!(after("out"), Value::Text("niri-stack:2".into()));
+        assert_eq!(after("ext"), Value::Text("niri-stack:1".into()));
     }
 
     #[test]
@@ -866,29 +864,23 @@ mod tests {
     }
 
     #[test]
-    fn collection_topic_projection_uses_name_or_index_and_scopes_current_output() {
+    fn stack_topic_projection_uses_name_or_index_and_scopes_current_output() {
         let topic = json!({
             "connectionId":"8:9",
-            "collections":[
-                {"id":"niri-collection:17","index":1,"name":"work","label":"work","output":"DP-1","active":true},
-                {"id":"niri-collection:28","index":2,"name":null,"label":"2","output":null,"active":false}
+            "stacks":[
+                {"id":"niri-stack:17","index":1,"name":"work","label":"work","output":"DP-1","active":true},
+                {"id":"niri-stack:28","index":2,"name":null,"label":"2","output":null,"active":false}
             ]
         });
-        let stores = collection_stores(&topic, Some("DP-1"));
+        let stores = stack_stores(&topic, Some("DP-1"));
+        assert_eq!(stores["bar.stacks"], Value::list(stack_rows(&topic)));
         assert_eq!(
-            stores["bar.collections"],
-            Value::list(collection_rows(&topic))
+            stores["bar.stack.current"],
+            Value::Text("niri-stack:17".into())
         );
-        assert_eq!(
-            stores["bar.collection.current"],
-            Value::Text("niri-collection:17".into())
-        );
-        assert_eq!(
-            stores["bar.collection.connection"],
-            Value::Text("8:9".into())
-        );
-        let other = collection_stores(&topic, Some("DP-2"));
-        assert_eq!(other["bar.collection.current"], Value::Text(String::new()));
+        assert_eq!(stores["bar.stack.connection"], Value::Text("8:9".into()));
+        let other = stack_stores(&topic, Some("DP-2"));
+        assert_eq!(other["bar.stack.current"], Value::Text(String::new()));
     }
 
     #[test]

@@ -24,8 +24,8 @@ fn compositor_label(
 ) -> Option<String> {
     match crate::niri_session_gate::compositor(environment) {
         "hyprland" => Some("Hyprland".into()),
-        "niri" if niri_version.is_some_and(crate::niri_identity::is_nacre_niri_version) => {
-            Some("nacre-niri".into())
+        "niri" if niri_version.is_some_and(crate::niri_identity::is_lamella_version) => {
+            Some("Lamella".into())
         }
         "niri" if niri_version.is_some() => Some("niri".into()),
         _ => None,
@@ -568,7 +568,7 @@ mod tests {
     #[test]
     fn compositor_label_uses_shared_backend_selection_and_niri_identity() {
         let running_version = running_version_text(
-            r#"{"cli":"26.04 (8ed0da4)","compositor":"26.04 (nacre-niri daa117cf)"}"#,
+            r#"{"cli":"26.04 (8ed0da4)","compositor":"26.04 (lamella daa117cf)"}"#,
         )
         .expect("compositor version field");
         assert_eq!(
@@ -576,7 +576,7 @@ mod tests {
                 &BTreeMap::from([("XDG_CURRENT_DESKTOP".into(), "niri".into())]),
                 Some(&running_version)
             ),
-            Some("nacre-niri".into())
+            Some("Lamella".into())
         );
         assert_eq!(
             compositor_label(

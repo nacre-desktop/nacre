@@ -61,7 +61,7 @@ uwsm stop
 ```
 
 This ends the current UWSM-managed session and its applications. At the greeter,
-choose a Nacre session you prepared (nacre-niri, niri or Hyprland). If one
+choose a Nacre session you prepared (Lamella, niri or Hyprland). If one
 compositor fails and you prepared another (`nacre setup --also-compositor
 NAME`), use that one while investigating. If the greeter does not return, and
 your system uses the `display-manager.service` alias:
@@ -75,7 +75,7 @@ from the TTY, after the failed session is stopped:
 
 ```sh
 # Choose one prepared session:
-nacre session nacre-niri
+nacre session Lamella
 # or: nacre session niri / nacre session hyprland
 ```
 
@@ -105,8 +105,8 @@ Launcher → **Health → Desktop logs** opens recent service logs. Release reco
 `~/.local/state/nacre`. Paths and messages in raw logs can be private.
 
 For Hyprland configuration errors, run `hyprctl configerrors` in the Hyprland
-session. For nacre-niri, run `nacre-niri validate --config
-~/.config/nacre/niri/nacre-niri.kdl`; for stock niri, `niri validate --config
+session. For Lamella, run `lamella validate --config
+~/.config/nacre/niri/lamella.kdl`; for stock niri, `niri validate --config
 ~/.config/nacre/niri/config.kdl`.
 
 ## How do I reset settings safely?

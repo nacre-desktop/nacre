@@ -79,7 +79,7 @@ def supported_compositors(root):
     )
     # The fork is the Tier 1 Nacre session; keep stock Niri and Hyprland
     # available after it for existing installations and explicit selections.
-    return sorted(available, key=lambda name: name != "nacre-niri")
+    return sorted(available, key=lambda name: name != "lamella")
 
 
 def ask(label, default):

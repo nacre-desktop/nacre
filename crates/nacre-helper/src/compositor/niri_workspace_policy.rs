@@ -209,24 +209,23 @@ pub struct Session {
     initialized: bool,
     signature: Value,
     adoptions: BTreeMap<String, String>,
-    native_collections: Option<bool>,
+    native_stacks: Option<bool>,
     capability_socket: Option<String>,
 }
 impl Session {
-    fn native_collections(&mut self) -> bool {
+    fn native_stacks(&mut self) -> bool {
         let socket = env::var("NIRI_SOCKET")
             .ok()
             .filter(|socket| !socket.is_empty());
         if socket != self.capability_socket {
             self.capability_socket = socket.clone();
-            self.native_collections = None;
+            self.native_stacks = None;
         }
-        *self.native_collections.get_or_insert_with(|| {
+        *self.native_stacks.get_or_insert_with(|| {
             socket
                 .as_ref()
                 .map(|socket| {
-                    super::niri_transport::nacre_capabilities(Path::new(socket))
-                        .workspace_collections
+                    super::niri_transport::nacre_capabilities(Path::new(socket)).workspace_stacks
                 })
                 .unwrap_or(false)
         })
@@ -285,10 +284,10 @@ impl Session {
             row["fixedSlot"] = json!(fixed);
             row["originOutput"] = json!(origin.0);
             row["originIndex"] = json!(origin.1);
-            // Native collections retain hidden rows with no output. NN0001
+            // Native stacks retain hidden rows with no output. NN0001
             // refuses actions against them; they are not visitors on a monitor.
             let visiting = origin.0 != output;
-            row["visiting"] = json!(if self.native_collections.unwrap_or(false) {
+            row["visiting"] = json!(if self.native_stacks.unwrap_or(false) {
                 visiting && !output.is_empty()
             } else {
                 visiting
@@ -317,14 +316,14 @@ impl Session {
     }
     pub fn accept(&mut self, value: &mut Value) -> Result<()> {
         if value["type"] == "configuration-reloaded" {
-            self.native_collections = None;
+            self.native_stacks = None;
             return Ok(());
         }
         if value["type"] != "snapshot" {
             return Ok(());
         }
         let paths = Paths::environment()?;
-        let native_collections = self.native_collections();
+        let native_stacks = self.native_stacks();
         // Cover ledger reads and publication as well as compositor requests.
         // Bring uses this same lock when adopting a visitor.
         let _lock = files::lock(&paths.state.join("monitor-workspaces.lock"))?;
@@ -357,7 +356,7 @@ impl Session {
         ]);
         let signature = json!([
             policy,
-            native_collections,
+            native_stacks,
             outputs,
             value["workspaces"]
                 .as_array()
@@ -546,7 +545,7 @@ impl Session {
                     // Removing a declaration unsets its name in niri. Explicitly
                     // unname any remaining empty visitor (including manual names).
                     for row in current["workspaces"].as_array().unwrap() {
-                        if (!native_collections || row["outputId"].as_str().is_some())
+                        if (!native_stacks || row["outputId"].as_str().is_some())
                             && row["name"].is_string()
                             && !occupied(&current, key(row))
                         {
@@ -574,7 +573,7 @@ impl Session {
                             if let Some(row) =
                                 now["workspaces"].as_array().unwrap().iter().find(|r| {
                                     r["name"] == *name
-                                        && (!native_collections || r["outputId"].as_str().is_some())
+                                        && (!native_stacks || r["outputId"].as_str().is_some())
                                 })
                             {
                                 let reference = json!({"Id":number(key(row),"niri-workspace:")?});
@@ -609,7 +608,7 @@ impl Session {
                         Ok(v)
                     })?;
                 }
-                if changed && self.initialized && !native_collections {
+                if changed && self.initialized && !native_stacks {
                     let focus = current["activeWorkspace"]["id"].clone();
                     let focus_window = current["activeWorkspace"]["activeWindowId"].clone();
                     for output in &reconnected {
@@ -866,7 +865,7 @@ mod tests {
         assert_eq!(session.views["B"].1, "niri-window:4");
     }
     #[test]
-    fn hidden_workspace_visitor_semantics_change_only_with_native_collections() {
+    fn hidden_workspace_visitor_semantics_change_only_with_native_stacks() {
         let desktop =
             json!({"niriWorkspaceMode":"fixed-all","niriWorkspaceSets":{"A":["a1"],"B":["b1"]}});
         let mut stock = Session::default();
@@ -879,7 +878,7 @@ mod tests {
         assert_eq!(value["workspaces"][0]["originOutput"], "B");
 
         let mut native = Session {
-            native_collections: Some(true),
+            native_stacks: Some(true),
             ..Session::default()
         };
         native.observe(&mut value, &desktop);
@@ -888,11 +887,11 @@ mod tests {
     #[test]
     fn configuration_reload_invalidates_cached_native_features() -> Result<()> {
         let mut session = Session {
-            native_collections: Some(true),
+            native_stacks: Some(true),
             ..Session::default()
         };
         session.accept(&mut json!({"type":"configuration-reloaded"}))?;
-        assert_eq!(session.native_collections, None);
+        assert_eq!(session.native_stacks, None);
         Ok(())
     }
 }

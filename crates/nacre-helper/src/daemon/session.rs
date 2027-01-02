@@ -135,8 +135,9 @@ async fn dispatch(
                     })
                 })
         }
-        method @ ("workspace.activate" | "workspace.scroll" | "window.focus"
-        | "collection.action") => super::shell_actions::compositor(hub, method, params).await,
+        method @ ("workspace.activate" | "workspace.scroll" | "window.focus" | "stack.action") => {
+            super::shell_actions::compositor(hub, method, params).await
+        }
         "session.request" => super::shell_actions::session(hub, params).await,
         method @ ("network.set_wifi" | "network.connect" | "network.disconnect"
         | "network.forget" | "network.scan" | "vpn.connect" | "vpn.disconnect") => {
@@ -682,7 +683,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn collection_action_reaches_the_registered_daemon_rpc_dispatcher() {
+    async fn stack_action_reaches_the_registered_daemon_rpc_dispatcher() {
         tokio::task::LocalSet::new()
             .run_until(async {
                 let hub = fixture();
@@ -691,7 +692,7 @@ mod tests {
                     &mut caller,
                     &Message::Call {
                         id: Id::Integer(91),
-                        m: "collection.action".into(),
+                        m: "stack.action".into(),
                         p: json!({"output":"DP-1","action":{"operation":"create","name":null}}),
                         timeout: Some(1000),
                     },
@@ -703,7 +704,7 @@ mod tests {
                     reply: Reply::Err { err },
                 } = receive(&mut reader).await
                 else {
-                    panic!("collection action did not return a method result");
+                    panic!("stack action did not return a method result");
                 };
                 assert_eq!(id, Id::Integer(91));
                 assert_eq!(

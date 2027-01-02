@@ -112,7 +112,7 @@ fn slide_layer_builds(open_scene: &bead::render::Scene, opening: bool) -> usize 
 
 /// Model Niri's single atlas plane at integer physical-pixel translations. This is a
 /// deterministic planner-vs-legacy pixel check; the compositor's GL wrapper is tested in
-/// nacre-niri, so this deliberately doesn't claim to exercise that renderer.
+/// Lamella, so this deliberately doesn't claim to exercise that renderer.
 fn compose_motion_plane(
     plan: &bead::render::layer_motion::LayerMotionPlan,
     progress: f32,

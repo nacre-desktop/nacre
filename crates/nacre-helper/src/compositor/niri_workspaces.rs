@@ -280,11 +280,11 @@ fn native_monitor_action(
         } else {
             "SwapWorkspaceWithMonitorPrevious"
         }),
-        Mode::Rotate if capabilities.workspace_collections && rotation_is_eligible => {
+        Mode::Rotate if capabilities.workspace_stacks && rotation_is_eligible => {
             Some(if direction > 0 {
-                "RotateWorkspaceSetsNext"
+                "RotateStacksNext"
             } else {
-                "RotateWorkspaceSetsPrevious"
+                "RotateStacksPrevious"
             })
         }
         _ => None,
@@ -391,15 +391,15 @@ pub fn apply_with_native_action(
             name,
             "SwapWorkspaceWithMonitorNext"
                 | "SwapWorkspaceWithMonitorPrevious"
-                | "RotateWorkspaceSetsNext"
-                | "RotateWorkspaceSetsPrevious"
+                | "RotateStacksNext"
+                | "RotateStacksPrevious"
         ) {
             return Err("Invalid native workspace exchange action".into());
         }
         let inverse = match name {
             "SwapWorkspaceWithMonitorNext" | "SwapWorkspaceWithMonitorPrevious" => name,
-            "RotateWorkspaceSetsNext" => "RotateWorkspaceSetsPrevious",
-            "RotateWorkspaceSetsPrevious" => "RotateWorkspaceSetsNext",
+            "RotateStacksNext" => "RotateStacksPrevious",
+            "RotateStacksPrevious" => "RotateStacksNext",
             _ => unreachable!(),
         };
         let request = action(io, name, json!({}));
@@ -759,7 +759,7 @@ mod tests {
             if name == "MoveWindowToWorkspace" {
                 return;
             }
-            if ["RotateWorkspaceSetsNext", "RotateWorkspaceSetsPrevious"].contains(&name.as_str()) {
+            if ["RotateStacksNext", "RotateStacksPrevious"].contains(&name.as_str()) {
                 let mut monitors = self.state["monitors"].as_array().unwrap().clone();
                 monitors.sort_by(|a, b| {
                     a["x"]
@@ -1082,14 +1082,9 @@ mod tests {
         let mut io = Fixture::new(3);
         assert!(rotation_eligible(&io.state, 6));
         let selected = plan(&io.state, 6, Mode::Rotate, 1)?;
-        apply_with_native_action(&mut io, &selected, Some("RotateWorkspaceSetsNext"), |_| {
-            Ok(())
-        })?;
+        apply_with_native_action(&mut io, &selected, Some("RotateStacksNext"), |_| Ok(()))?;
         assert_eq!(io.calls.len(), 1);
-        assert_eq!(
-            io.calls[0],
-            json!({"Action":{"RotateWorkspaceSetsNext":{}}})
-        );
+        assert_eq!(io.calls[0], json!({"Action":{"RotateStacksNext":{}}}));
         assert_eq!(layout(&io.state, 6)?.slots, selected.after.slots);
 
         let mut hidden = Fixture::new(3);
@@ -1098,12 +1093,7 @@ mod tests {
         );
         assert!(rotation_eligible(&hidden.state, 6));
         let selected = plan(&hidden.state, 6, Mode::Rotate, 1)?;
-        apply_with_native_action(
-            &mut hidden,
-            &selected,
-            Some("RotateWorkspaceSetsNext"),
-            |_| Ok(()),
-        )?;
+        apply_with_native_action(&mut hidden, &selected, Some("RotateStacksNext"), |_| Ok(()))?;
         let hidden_desk = hidden.state["workspaces"]
             .as_array()
             .unwrap()

@@ -135,10 +135,10 @@ pub fn project(snapshot: &Value, backend: &str, keyboard: &Value) -> Result<Valu
         niri_state::capabilities()
     };
     if backend == "niri" {
-        capabilities["workspaceCollections"] = json!(false);
+        capabilities["workspaceStacks"] = json!(false);
         if let Some(snapshot_capabilities) = snapshot.get("capabilities") {
             for key in [
-                "workspaceCollections",
+                "workspaceStacks",
                 "pinWindow",
                 "windowHide",
                 "windowForceKill",
@@ -153,7 +153,7 @@ pub fn project(snapshot: &Value, backend: &str, keyboard: &Value) -> Result<Valu
         }
     }
     Ok(
-        json!({"backend":backend,"available":true,"error":"","connectionId":snapshot.get("connectionId").cloned().unwrap_or(Value::Null),"outputs":outputs,"outputOrder":output_order,"workspaces":workspaces,"workspaceOrder":workspace_order,"windows":windows,"windowOrder":window_order,"focus":{"windowId":window,"workspaceId":workspace,"outputId":output},"keyboard":keyboard,"capabilities":capabilities,"collections":snapshot.get("collections").cloned().unwrap_or_else(||json!([])),"activeCollection":snapshot.get("activeCollection").cloned().unwrap_or(Value::Null),"overviewOpen":snapshot.get("overviewOpen").cloned().unwrap_or(json!(false)),"overviewHoverSupported":snapshot.get("overviewHoverSupported").cloned().unwrap_or(json!(false)),"overviewHoveredWindowId":snapshot.get("overviewHoveredWindowId").cloned().unwrap_or(Value::Null),"configFailed":snapshot.get("configFailed").cloned().unwrap_or(json!(false))}),
+        json!({"backend":backend,"available":true,"error":"","connectionId":snapshot.get("connectionId").cloned().unwrap_or(Value::Null),"outputs":outputs,"outputOrder":output_order,"workspaces":workspaces,"workspaceOrder":workspace_order,"windows":windows,"windowOrder":window_order,"focus":{"windowId":window,"workspaceId":workspace,"outputId":output},"keyboard":keyboard,"capabilities":capabilities,"stacks":snapshot.get("stacks").cloned().unwrap_or_else(||json!([])),"activeStack":snapshot.get("activeStack").cloned().unwrap_or(Value::Null),"overviewOpen":snapshot.get("overviewOpen").cloned().unwrap_or(json!(false)),"overviewHoverSupported":snapshot.get("overviewHoverSupported").cloned().unwrap_or(json!(false)),"overviewHoveredWindowId":snapshot.get("overviewHoveredWindowId").cloned().unwrap_or(Value::Null),"configFailed":snapshot.get("configFailed").cloned().unwrap_or(json!(false))}),
     )
 }
 fn publish(
@@ -416,13 +416,13 @@ fn flush_niri(
     events: &mut Vec<Value>,
 ) -> Result<()> {
     let mut snapshot = state.snapshot()?;
-    let collections = snapshot["capabilities"]["workspaceCollections"].clone();
+    let stacks = snapshot["capabilities"]["workspaceStacks"].clone();
     snapshot["capabilities"] = crate::compositor::niri::capabilities_with_native(metadata.native);
-    if metadata.native.workspace_collections && !collections.is_null() {
-        snapshot["capabilities"]["workspaceCollections"] = collections;
+    if metadata.native.workspace_stacks && !stacks.is_null() {
+        snapshot["capabilities"]["workspaceStacks"] = stacks;
     } else {
-        snapshot["collections"] = json!([]);
-        snapshot["activeCollection"] = Value::Null;
+        snapshot["stacks"] = json!([]);
+        snapshot["activeStack"] = Value::Null;
     }
     snapshot["connectionId"] = json!(metadata.connection);
     if metadata.native.edge_trigger_cues {
@@ -484,9 +484,9 @@ async fn niri(
     let mut native_capabilities = capabilities;
     let event_path = path.clone();
     let reader = tokio::task::spawn_blocking(move || {
-        // Collection support may become available after startup (ConfigLoaded).
+        // Stack support may become available after startup (ConfigLoaded).
         // Negotiate the richer stream independently of the bounded capability probe.
-        let socket = niri_events::EventSocket::connect_collections(&event_path, hover);
+        let socket = niri_events::EventSocket::connect_stacks(&event_path, hover);
         socket.map(niri_events::EventSocket::into_stream)
     })
     .await??;
@@ -535,7 +535,7 @@ async fn niri(
                     bytes=line(&mut reader,&mut partial)=>{
                         let event:Value=serde_json::from_slice(&bytes?.ok_or("Compositor event stream ended")?)?;
                         let keyboard_changed=niri_keyboard(&event,&mut keyboard)?;
-                        // NN0036: nacre-niri reports the lock keys; the OSD stops reading the LED once it hears this.
+                        // NN0036: Lamella reports the lock keys; the OSD stops reading the LED once it hears this.
                         if let Some(on)=event["KeyboardLockStateChanged"]["caps_lock"].as_bool() {super::osd::capslock(&hub,Some(on));}
                         let normalized=state.apply(&event)?;
                         if hub.borrow().services.contains_key("niri-widths") {
@@ -550,7 +550,7 @@ async fn niri(
                                         Ok(backend.actions.transport.nacre_capabilities(Duration::from_millis(500)))
                                     }).await?;
                                     native_capabilities=capabilities;
-                                    // Keep subscribed collections; flush_niri gates their publication.
+                                    // Keep subscribed stacks; flush_niri gates their publication.
                                     proportional_x11_widths=capabilities.proportional_x11_widths;
                                     let enabled=capabilities.edge_triggers && capabilities.edge_trigger_cues;
                             let next=if enabled {
@@ -862,24 +862,24 @@ mod tests {
     }
 
     #[test]
-    fn niri_collection_state_survives_compositor_topic_projection() -> Result<()> {
+    fn niri_stack_state_survives_compositor_topic_projection() -> Result<()> {
         let snapshot = json!({
             "monitors":[], "workspaces":[], "windows":[],
-            "capabilities":{"workspaceCollections":true},
-            "collections":[{"id":"niri-collection:17","index":1,"name":"work","label":"work","output":"DP-1","active":true,"workspaceIds":["niri-workspace:4"]}],
-            "activeCollection":"niri-collection:17"
+            "capabilities":{"workspaceStacks":true},
+            "stacks":[{"id":"niri-stack:17","index":1,"name":"work","label":"work","output":"DP-1","active":true,"workspaceIds":["niri-workspace:4"]}],
+            "activeStack":"niri-stack:17"
         });
         let projected = project(&snapshot, "niri", &json!({}))?;
-        assert_eq!(projected["capabilities"]["workspaceCollections"], true);
-        assert_eq!(projected["collections"][0]["name"], "work");
-        assert_eq!(projected["activeCollection"], "niri-collection:17");
+        assert_eq!(projected["capabilities"]["workspaceStacks"], true);
+        assert_eq!(projected["stacks"][0]["name"], "work");
+        assert_eq!(projected["activeStack"], "niri-stack:17");
         let stock = project(
             &json!({"monitors":[],"workspaces":[],"windows":[]}),
             "niri",
             &json!({}),
         )?;
-        assert_eq!(stock["capabilities"]["workspaceCollections"], false);
-        assert_eq!(stock["collections"], json!([]));
+        assert_eq!(stock["capabilities"]["workspaceStacks"], false);
+        assert_eq!(stock["stacks"], json!([]));
         Ok(())
     }
     #[test]

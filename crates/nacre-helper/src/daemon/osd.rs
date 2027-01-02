@@ -135,7 +135,7 @@ pub fn volume(hub: &Shared, level: f64, muted: bool, label: &str, device: &str) 
     report(hub, event);
 }
 
-/// NN0036: Caps Lock as the compositor reports it (nacre-niri `KeyboardLockStateChanged`),
+/// NN0036: Caps Lock as the compositor reports it (Lamella `KeyboardLockStateChanged`),
 /// `None` once its event stream ends. While it is `Some` the session never reads the LED.
 pub fn capslock(hub: &Shared, on: Option<bool>) {
     hub.borrow()

@@ -6,6 +6,10 @@ from pathlib import Path
 import re
 
 
+# Lamella's name until January 2027: in saved choices, scripts and sessions started before then.
+RENAMED = {"nacre-niri": "lamella"}
+
+
 def backends(value):
     values = [value] if isinstance(value, str) else list(value)
     if not values or any(
@@ -13,7 +17,7 @@ def backends(value):
         for name in values
     ):
         raise ValueError("Invalid compositor selection")
-    return tuple(dict.fromkeys(values))
+    return tuple(dict.fromkeys(RENAMED.get(name, name) for name in values))
 
 
 def registry(root):
@@ -40,6 +44,7 @@ def integration(root, name):
 
 
 def start(root, name):
+    name = RENAMED.get(name, name)
     if name not in registry(root):
         raise ValueError("Unknown packaged compositor: " + name)
     backend = integration(root, name)
@@ -49,7 +54,7 @@ def start(root, name):
         or not hasattr(backend, "session")
     ):
         raise RuntimeError("Packaged session launcher unavailable: " + name)
-    if name == "nacre-niri":
-        backend.session(compositor="nacre-niri")
+    if name == "lamella":
+        backend.session(compositor="lamella")
     else:
         backend.session()

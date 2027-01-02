@@ -2191,7 +2191,7 @@ fn widget_surface_source(
 }
 
 #[test]
-fn passive_workspace_ghost_has_collection_defaults_and_accepts_projection() {
+fn passive_workspace_ghost_has_stack_defaults_and_accepts_projection() {
     let mut model = canvas_transfer_drag_model(&default_widget_fixture(), 100.);
     model.insert("bar.popouts".into(), Value::Bool(true));
     model.insert("widgets.drag.destination".into(), Value::Text("bar".into()));
@@ -2209,19 +2209,16 @@ fn passive_workspace_ghost_has_collection_defaults_and_accepts_projection() {
     let scene = ghost
         .stage(UiEvent::Model(BTreeMap::from([
             (
-                "bar.collections".into(),
+                "bar.stacks".into(),
                 Value::list(vec![
                     json!({"id":"desk-a","name":"A"}),
                     json!({"id":"desk-b","name":"B"}),
                 ]),
             ),
-            (
-                "bar.collection.current".into(),
-                Value::Text("desk-b".into()),
-            ),
+            ("bar.stack.current".into(), Value::Text("desk-b".into())),
         ])))
         .unwrap()
-        .expect("projected collections update the workspace preview");
+        .expect("projected stacks update the workspace preview");
     ghost.validate().unwrap();
     assert!(ghost.commit());
     let texts: Vec<_> = scene
@@ -2556,12 +2553,9 @@ fn canvas_and_passive_ghost_use_distinct_declared_host_model_contracts() {
         ("widgets.rev".into(), Value::Number(8.)),
         ("widgets.editing".into(), Value::Bool(false)),
         ("bar.workspace.hints".into(), Value::Bool(false)),
+        ("bar.stack.current".into(), Value::Text("desk-a".into())),
         (
-            "bar.collection.current".into(),
-            Value::Text("desk-a".into()),
-        ),
-        (
-            "bar.collections".into(),
+            "bar.stacks".into(),
             Value::list(vec![json!({"id":"desk-a","name":"Desk A"})]),
         ),
         (
@@ -2574,7 +2568,7 @@ fn canvas_and_passive_ghost_use_distinct_declared_host_model_contracts() {
     // The bar emits the initial canvas/ghost offers and later Model envelopes.
     let mut bar = real_bar_runtime(dir.join("widgets.json"));
     bar.session.stores.commit(source_values.clone()).unwrap();
-    for key in ["bar.collections", "bar.collection.current"] {
+    for key in ["bar.stacks", "bar.stack.current"] {
         assert_eq!(bar.widget_drag_preview_values()[key], source_values[key]);
         assert_eq!(bar.widget_surface_values(true)[key], source_values[key]);
     }

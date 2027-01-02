@@ -6,17 +6,17 @@
 
 <h3 align="center">A light, fast desktop in your wallpaper's true colors.</h3>
 
-<p align="center">A Wayland desktop on <a href="https://github.com/nacre-desktop/nacre-niri">nacre-niri</a>, with a native shell built on <a href="https://github.com/nacre-desktop/bead">Bead</a> and palettes from <a href="https://github.com/nacre-desktop/orient">Orient</a>.<br>
+<p align="center">A Wayland desktop on <a href="https://github.com/nacre-desktop/lamella">Lamella</a>, with a native shell built on <a href="https://github.com/nacre-desktop/bead">Bead</a> and palettes from <a href="https://github.com/nacre-desktop/orient">Orient</a>.<br>
 Pick a wallpaper and the bar, panels and launcher recolor to match, and your apps can follow.</p>
 
 <p align="center"><a href="https://nacre-desktop.github.io/nacre/">Website</a> · <a href="docs/installation.md">Install</a> · <a href="docs/first-boot.md">First boot</a> · <a href="#a-tour">Tour</a> · <a href="#performance">Performance</a> · <a href="docs/keybindings.md">Keys</a> · <a href="docs/theming.md">Theming</a> · <a href="CHANGELOG.md">Changelog</a></p>
 
 <p align="center"><a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.1.0-8cc9cd?style=for-the-badge&labelColor=211d27" alt="Version 0.1.0"></a> <a href="https://github.com/nacre-desktop/nacre/stargazers"><img src="https://img.shields.io/github/stars/nacre-desktop/nacre?style=for-the-badge&label=stars&labelColor=211d27&color=e9e2ef" alt="GitHub stars"></a> <a href="https://github.com/nacre-desktop/nacre/commits/main"><img src="https://img.shields.io/github/last-commit/nacre-desktop/nacre/main?style=for-the-badge&label=last%20commit&labelColor=211d27&color=8cc9cd" alt="Last commit"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-e9e2ef?style=for-the-badge&labelColor=211d27" alt="License GPL-3.0"></a> <a href="https://github.com/nacre-desktop/bead"><img src="https://img.shields.io/badge/built%20on-Bead-8cc9cd?style=for-the-badge&labelColor=211d27" alt="Built on Bead"></a></p>
-<p align="center"><a href="docs/installation.md"><img src="https://img.shields.io/badge/Arch%20Linux%20%C2%B7%20CachyOS-8cc9cd?style=for-the-badge&logo=archlinux&logoColor=211d27" alt="Arch Linux and CachyOS"></a> <a href="docs/compatibility.md"><img src="https://img.shields.io/badge/nacre--niri%20%C2%B7%20niri%20%C2%B7%20Hyprland-e9e2ef?style=for-the-badge" alt="nacre-niri, niri and Hyprland"></a> <a href="https://nacre-desktop.github.io/nacre/"><img src="https://img.shields.io/badge/website-nacre--desktop.github.io%2Fnacre-8cc9cd?style=for-the-badge&labelColor=211d27" alt="Website"></a></p>
+<p align="center"><a href="docs/installation.md"><img src="https://img.shields.io/badge/Arch%20Linux%20%C2%B7%20CachyOS-8cc9cd?style=for-the-badge&logo=archlinux&logoColor=211d27" alt="Arch Linux and CachyOS"></a> <a href="docs/compatibility.md"><img src="https://img.shields.io/badge/Lamella%20%C2%B7%20niri%20%C2%B7%20Hyprland-e9e2ef?style=for-the-badge" alt="Lamella, niri and Hyprland"></a> <a href="https://nacre-desktop.github.io/nacre/"><img src="https://img.shields.io/badge/website-nacre--desktop.github.io%2Fnacre-8cc9cd?style=for-the-badge&labelColor=211d27" alt="Website"></a></p>
 
 <p align="center"><img src="assets/screenshots/hero.webp" alt="A Nacre desktop over a red illustration of a woman aiming a rifle: the bar along the top, the clock, calendar and weather on the left, system stats and the song playing on the right, and the media strip with its visualizer along the bottom, all in the wallpaper's colors"></p>
 
-nacre-niri is Nacre's fork of the niri scrolling compositor. Stock niri and
+Lamella is Nacre's fork of the niri scrolling compositor. Stock niri and
 Hyprland work too, with fewer features (see the [compatibility table](docs/compatibility.md)).
 
 **Status: Nacre is in active daily use and has not yet been released.**
@@ -32,7 +32,7 @@ bash -c "$(curl -fsSL https://nacre-desktop.github.io/nacre/install-arch.sh)"
 
 To read the script before it runs, follow the [step-by-step install](docs/installation.md#install).
 
-Setup asks which compositor to prepare: **nacre-niri** (everything), **niri** or
+Setup asks which compositor to prepare: **Lamella** (everything), **niri** or
 **Hyprland** (core shell). Log out and choose the Nacre session at your login
 screen. Full steps, updates and uninstall: [docs/installation.md](docs/installation.md).
 
@@ -120,7 +120,7 @@ More in [First boot](docs/first-boot.md) and the [keybinding cheat sheet](docs/k
 - [Troubleshooting](docs/troubleshooting.md), [Recovery](docs/recovery.md), [Compositor compatibility](docs/compatibility.md)
 - Developers: [architecture](docs/architecture/foundation.md), [build the shell](docs/development/product-shell-build.md), [CI](docs/development/ci.md), [specs](docs/specs/README.md)
 
-**The family:** [nacre-niri](https://github.com/nacre-desktop/nacre-niri), the compositor (a fork of niri) ·
+**The family:** [Lamella](https://github.com/nacre-desktop/lamella), the compositor (a fork of niri) ·
 [Bead](https://github.com/nacre-desktop/bead), the shell toolkit the UI is written with (Rust and Luau, MIT) ·
 [Orient](https://github.com/nacre-desktop/orient), the color engine that turns a wallpaper into a palette (MIT).
 

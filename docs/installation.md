@@ -43,7 +43,7 @@ gpgv --keyring /tmp/nacre-repo.gpg /tmp/install-arch.sh.sig /tmp/nacre-install-a
 
 Setup offers three compositor choices:
 
-1. **nacre-niri** — recommended; Nacre's Niri fork with all shell features.
+1. **Lamella** — recommended; Nacre's Niri fork with all shell features.
 2. **Stock niri** — the core shell, with fork-only features hidden or reduced.
 3. **Hyprland** — the core shell, with fork-only features hidden or reduced.
 
@@ -56,7 +56,7 @@ moves those files to a dated backup and lists them at the end; `nacre rollback`
 (logged out of the Nacre session) or `nacre uninstall --purge` puts them back.
 Your images in `~/Pictures` are never moved. Log out and choose the Nacre session at the login screen: SDDM lists
 sessions in a menu, and GDM shows a gear button after you pick your user. Without a login
-manager, start it from a TTY with `nacre session nacre-niri`, `nacre session niri`
+manager, start it from a TTY with `nacre session lamella`, `nacre session niri`
 or `nacre session hyprland`. With SDDM, the login screen keeps its own theme
 until you install Nacre's: Settings (Super+I) → Lock & login → Install login
 theme. It asks for your password once; other login managers keep their own

@@ -43,7 +43,7 @@
       }
     },
     "focused_accent": {
-      "description": "Optional Nacre collection accent for the focused output. The base\npresentation remains in `current`; absent means keep the base palette.",
+      "description": "Optional Nacre stack accent for the focused output. The base\npresentation remains in `current`; absent means keep the base palette.",
       "type": [
         "string",
         "null"

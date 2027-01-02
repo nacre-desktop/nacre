@@ -140,9 +140,9 @@ pub fn lua_value(value: &Value) -> Result<String> {
 pub fn runtime_lua_value(value: &Value) -> Result<String> {
     lua(value, false)
 }
-/// The nacre-niri overlay for a desktop store: edge dwell plus the inner-edge push keys.
-pub(crate) fn collection_overlay(delay_ms: u64, desktop: &Value) -> String {
-    niri::collection_overlay(delay_ms, &niri::inner_edge_push_config(desktop))
+/// The Lamella overlay for a desktop store: edge dwell plus the inner-edge push keys.
+pub(crate) fn stack_overlay(delay_ms: u64, desktop: &Value) -> String {
+    niri::stack_overlay(delay_ms, &niri::inner_edge_push_config(desktop))
 }
 pub(crate) fn native_unsupported_report(text: &str) -> Result<String> {
     niri::native_unsupported_report(text)
@@ -592,7 +592,7 @@ pub fn render_keyboard(values: &Value, backend: &str) -> Result<String> {
 mod tests {
     use super::*;
     #[test]
-    fn collection_bindings_are_emitted_only_in_the_fork_overlay() -> crate::Result<()> {
+    fn stack_bindings_are_emitted_only_in_the_fork_overlay() -> crate::Result<()> {
         let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../nacre/shell-tools");
         let contract: Value =
             serde_json::from_slice(&std::fs::read(directory.join("compositor-contract.json"))?)?;
@@ -603,29 +603,23 @@ mod tests {
             .as_str()
             .ok_or("Missing bindings")?;
         for action in [
-            "focus-collection-next",
-            "focus-collection-previous",
-            "toggle-collections-view",
-            "create-collection",
-            "move-window-to-collection-next",
-            "move-window-to-collection-previous",
+            "focus-stack-next",
+            "focus-stack-previous",
+            "toggle-stacks-view",
+            "create-stack",
+            "move-window-to-stack-next",
+            "move-window-to-stack-previous",
         ] {
             assert!(!stock_bindings.contains(action), "stock emitted {action}");
         }
-        let native = niri::collection_overlay(350, "");
+        let native = niri::stack_overlay(350, "");
         let expected = [
-            ("Super+Ctrl+Tab", "focus-collection-next"),
-            ("Super+Ctrl+Shift+Tab", "focus-collection-previous"),
-            ("Super+Shift+Tab", "toggle-collections-view"),
-            ("Super+Ctrl+N", "create-collection"),
-            (
-                "Super+Ctrl+Shift+Page_Down",
-                "move-window-to-collection-next",
-            ),
-            (
-                "Super+Ctrl+Shift+Page_Up",
-                "move-window-to-collection-previous",
-            ),
+            ("Super+Ctrl+Tab", "focus-stack-next"),
+            ("Super+Ctrl+Shift+Tab", "focus-stack-previous"),
+            ("Super+Shift+Tab", "toggle-stacks-view"),
+            ("Super+Ctrl+N", "create-stack"),
+            ("Super+Ctrl+Shift+Page_Down", "move-window-to-stack-next"),
+            ("Super+Ctrl+Shift+Page_Up", "move-window-to-stack-previous"),
         ];
         let native_actions = [
             ("Super+h", "move-window-to-scratchpad"),
@@ -647,7 +641,15 @@ mod tests {
         }
         assert!(!stock_bindings.contains("nacre {"));
         assert!(!native.contains("swap-workspace-with-monitor-next"));
-        assert!(!native.contains("rotate-collections-next"));
+        for action in [
+            "rotate-stacks-next",
+            "swap-stack-with-monitor-next",
+            "focus-stack 9",
+            "move-window-to-stack 9",
+        ] {
+            assert!(native.contains(action), "missing overlay action {action}");
+            assert!(!stock_bindings.contains(action), "stock emitted {action}");
+        }
         for edge in ["left", "right", "top", "bottom"] {
             assert!(native.contains(&format!(
                 "{edge} {{ action {{ event; }}; dwell-time-ms 350; }}"
@@ -663,13 +665,13 @@ mod tests {
                 "stock emitted edge triggers in {path}"
             );
         }
-        let delayed = collection_overlay(800, &json!({}));
+        let delayed = stack_overlay(800, &json!({}));
         assert!(delayed.contains("left { action { event; }; dwell-time-ms 800; }"));
         assert!(
             !delayed.contains("inner-edge-push"),
             "defaults write no push block"
         );
-        let pushed = collection_overlay(
+        let pushed = stack_overlay(
             350,
             &json!({"innerEdgeHoldTime": 240, "innerEdgePushDistance": 64, "edgeHandleRight": false, "edgeHandleTop": true}),
         );
@@ -677,7 +679,7 @@ mod tests {
             pushed.contains("edge-triggers {\n    inner-edge-push { hold-time-ms 240; right false; }\n    left {"),
             "{pushed}"
         );
-        assert!(collection_overlay(
+        assert!(stack_overlay(
             350,
             &json!({"innerEdgePush": false, "innerEdgeHoldTime": 240})
         )
@@ -685,13 +687,13 @@ mod tests {
             "    inner-edge-push { left false; right false; top false; bottom false; }\n    left {"
         ));
         assert!(
-            !collection_overlay(350, &json!({"innerEdgeHoldTime": 5000}))
-                .contains("inner-edge-push")
+            !stack_overlay(350, &json!({"innerEdgeHoldTime": 5000})).contains("inner-edge-push")
         );
         let document: kdl::KdlDocument = pushed.parse()?;
         assert!(document.get("edge-triggers").is_some());
-        assert!(collection_overlay(0, &json!({}))
-            .contains("bottom { action { event; }; dwell-time-ms 0; }"));
+        assert!(
+            stack_overlay(0, &json!({})).contains("bottom { action { event; }; dwell-time-ms 0; }")
+        );
         let document: kdl::KdlDocument = native.parse()?;
         let block = document
             .nodes()
@@ -707,11 +709,11 @@ mod tests {
             let binding = binds
                 .iter()
                 .find(|node| node.name().value() == combo)
-                .ok_or("Missing native collection binding")?;
+                .ok_or("Missing native stack binding")?;
             let action_node = binding
                 .children()
                 .and_then(|children| children.nodes().first())
-                .ok_or("Missing native collection action")?;
+                .ok_or("Missing native stack action")?;
             assert_eq!(action_node.name().value(), action);
         }
         for (combo, action) in native_actions {
@@ -728,12 +730,12 @@ mod tests {
         assert!(native.contains("open-pinned true"));
         assert!(native.contains("Super+Alt+H"));
         for action in [
-            "focus-collection-next",
-            "focus-collection-previous",
-            "toggle-collections-view",
-            "create-collection",
-            "move-window-to-collection-next",
-            "move-window-to-collection-previous",
+            "focus-stack-next",
+            "focus-stack-previous",
+            "toggle-stacks-view",
+            "create-stack",
+            "move-window-to-stack-next",
+            "move-window-to-stack-previous",
         ] {
             assert!(!stock_bindings.contains(action), "stock emitted {action}");
         }

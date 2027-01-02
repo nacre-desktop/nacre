@@ -868,7 +868,7 @@ pub struct Runtime {
     pointer_at: (f32, f32),
     origins_topic: Option<std::sync::Arc<dyn bead::core::source::Source>>,
     origins_subscription: Option<bead::core::source::Subscription>,
-    collection_output: std::sync::Arc<std::sync::Mutex<Option<String>>>,
+    stack_output: std::sync::Arc<std::sync::Mutex<Option<String>>>,
     backend: Option<std::sync::Arc<crate::backends::Native>>,
     subscription: Option<bead::backends::Subscription>,
     last_focused_window: Option<bead::backends::Id>,
@@ -1280,8 +1280,8 @@ impl Runtime {
         let public_bar_keys = [
             "bar.clock.text",
             "bar.clock.twelve",
-            "bar.collections",
-            "bar.collection.current",
+            "bar.stacks",
+            "bar.stack.current",
             "bar.dashboard.enabled",
             "bar.height",
             "bar.launcher",
@@ -2775,7 +2775,7 @@ impl Runtime {
             bar_daemon_subscriptions: Vec::new(),
             origins_topic: None,
             origins_subscription: None,
-            collection_output: std::sync::Arc::new(std::sync::Mutex::new(output.clone())),
+            stack_output: std::sync::Arc::new(std::sync::Mutex::new(output.clone())),
             backend: None,
             subscription: None,
             last_focused_window: None,
@@ -3190,26 +3190,26 @@ impl Runtime {
             }
         }
     }
-    /// The collection switcher panel shares the compositor topic and the same
+    /// The stack switcher panel shares the compositor topic and the same
     /// session-guarded, typed action route as the bar.
-    pub fn with_collection_switcher(
+    pub fn with_stack_switcher(
         mut self,
         client: &crate::nacre_source::Client,
     ) -> Result<Self, Box<dyn Error>> {
         for name in [
-            "collection.switch",
-            "collection.fan",
-            "collection.begin-create",
-            "collection.begin-rename",
-            "collection.commit",
-            "collection.cancel",
-            "collection.wallpaper.set",
-            "collection.accent.use",
-            "collection.accent.clear",
+            "stack.switch",
+            "stack.fan",
+            "stack.begin-create",
+            "stack.begin-rename",
+            "stack.commit",
+            "stack.cancel",
+            "stack.wallpaper.set",
+            "stack.accent.use",
+            "stack.accent.clear",
         ] {
-            self.actions.register(name, "collection.switcher")?;
+            self.actions.register(name, "stack.switcher")?;
         }
-        self.actions.grant("collection.switcher");
+        self.actions.grant("stack.switcher");
         self.routes = Some(std::rc::Rc::new(crate::bar_routes::Routes::new(
             client.clone(),
         )));
@@ -3233,7 +3233,7 @@ impl Runtime {
         topic: std::sync::Arc<dyn bead::core::source::Source>,
     ) -> Result<Self, Box<dyn Error>> {
         *self
-            .collection_output
+            .stack_output
             .lock()
             .unwrap_or_else(|error| error.into_inner()) = self.output.clone();
         let stores = BTreeMap::from([
@@ -3251,7 +3251,7 @@ impl Runtime {
             &topic.snapshot().data,
             &self.workspaces,
         ))
-        .chain(crate::workspace_rows::collection_stores(
+        .chain(crate::workspace_rows::stack_stores(
             &topic.snapshot().data,
             self.output.as_deref(),
         ))
@@ -4319,22 +4319,21 @@ impl Runtime {
             }
         };
         match (name, event) {
-            ("collection.switch", _) if press => {
-                if self.session.stores.get("bar.collection.enabled")
+            ("stack.switch", _) if press => {
+                if self.session.stores.get("bar.stack.enabled")
                     != Some(&bead::core::Value::Bool(true))
                 {
                     return None;
                 }
-                let Some(bead::core::Value::List(rows)) =
-                    self.session.stores.get("bar.collections")
+                let Some(bead::core::Value::List(rows)) = self.session.stores.get("bar.stacks")
                 else {
                     return None;
                 };
-                let collection = rows.iter().find(|row| row["id"] == text)?;
+                let stack = rows.iter().find(|row| row["id"] == text)?;
                 // A stack on another screen is activated on its own output.
                 let output = match (
-                    collection["output"].as_str(),
-                    self.session.stores.get("bar.collection.output"),
+                    stack["output"].as_str(),
+                    self.session.stores.get("bar.stack.output"),
                 ) {
                     (Some(output), _) if !output.is_empty() => output.to_owned(),
                     (_, Some(bead::core::Value::Text(output))) if !output.is_empty() => {
@@ -4342,35 +4341,34 @@ impl Runtime {
                     }
                     _ => return None,
                 };
-                Some(Route::CollectionAction {
+                Some(Route::StackAction {
                     output,
-                    action: nacre_protocol::shell_actions::CollectionOperation::Activate {
-                        collection: text.into(),
+                    action: nacre_protocol::shell_actions::StackOperation::Activate {
+                        stack: text.into(),
                     },
                 })
             }
             // Scrolling the stack's name or strand steps this output's stacks and the hidden ones, without wrapping.
             (
-                "collection.switcher.open" | "collection.fan" | "collection.switch",
+                "stack.switcher.open" | "stack.fan" | "stack.switch",
                 UiEvent::Scroll { delta, .. },
             ) => {
-                if self.session.stores.get("bar.collection.enabled")
+                if self.session.stores.get("bar.stack.enabled")
                     != Some(&bead::core::Value::Bool(true))
                 {
                     return None;
                 }
-                let Some(bead::core::Value::List(rows)) =
-                    self.session.stores.get("bar.collections")
+                let Some(bead::core::Value::List(rows)) = self.session.stores.get("bar.stacks")
                 else {
                     return None;
                 };
                 let Some(bead::core::Value::Text(output)) =
-                    self.session.stores.get("bar.collection.output")
+                    self.session.stores.get("bar.stack.output")
                 else {
                     return None;
                 };
                 let Some(bead::core::Value::Text(current)) =
-                    self.session.stores.get("bar.collection.current")
+                    self.session.stores.get("bar.stack.current")
                 else {
                     return None;
                 };
@@ -4392,108 +4390,99 @@ impl Runtime {
                 } else {
                     at + 1
                 };
-                Some(Route::CollectionAction {
+                Some(Route::StackAction {
                     output: output.clone(),
-                    action: nacre_protocol::shell_actions::CollectionOperation::Activate {
-                        collection: mine.get(next)?["id"].as_str()?.into(),
+                    action: nacre_protocol::shell_actions::StackOperation::Activate {
+                        stack: mine.get(next)?["id"].as_str()?.into(),
                     },
                 })
             }
-            ("collection.commit", _) if press => {
-                if self.session.stores.get("bar.collection.enabled")
+            ("stack.commit", _) if press => {
+                if self.session.stores.get("bar.stack.enabled")
                     != Some(&bead::core::Value::Bool(true))
                 {
                     return None;
                 }
-                let output = match self.session.stores.get("bar.collection.output") {
+                let output = match self.session.stores.get("bar.stack.output") {
                     Some(bead::core::Value::Text(output)) if !output.is_empty() => output.clone(),
                     _ => return None,
                 };
-                let name = match self.session.stores.get("collection.draft") {
+                let name = match self.session.stores.get("stack.draft") {
                     Some(bead::core::Value::Text(name)) => name.trim().to_owned(),
                     _ => return None,
                 };
                 if name.is_empty() || name.len() > 64 || name.chars().any(char::is_control) {
                     return None;
                 }
-                let action = match self.session.stores.get("collection.operation") {
+                let action = match self.session.stores.get("stack.operation") {
                     Some(bead::core::Value::Text(operation)) if operation == "create" => {
-                        nacre_protocol::shell_actions::CollectionOperation::Create {
-                            name: Some(name),
-                        }
+                        nacre_protocol::shell_actions::StackOperation::Create { name: Some(name) }
                     }
                     Some(bead::core::Value::Text(operation)) if operation == "rename" => {
                         let Some(bead::core::Value::Text(target)) =
-                            self.session.stores.get("collection.target")
+                            self.session.stores.get("stack.target")
                         else {
                             return None;
                         };
-                        nacre_protocol::shell_actions::CollectionOperation::Rename {
-                            collection: target.clone(),
+                        nacre_protocol::shell_actions::StackOperation::Rename {
+                            stack: target.clone(),
                             name: Some(name),
                         }
                     }
                     _ => return None,
                 };
-                Some(Route::CollectionAction { output, action })
+                Some(Route::StackAction { output, action })
             }
-            ("collection.wallpaper.set", _) if press => {
-                if self.session.stores.get("bar.collection.enabled")
+            ("stack.wallpaper.set", _) if press => {
+                if self.session.stores.get("bar.stack.enabled")
                     != Some(&bead::core::Value::Bool(true))
                 {
                     return None;
                 }
-                let collection = match self.session.stores.get("bar.collection.current") {
-                    Some(bead::core::Value::Text(collection)) if !collection.is_empty() => {
-                        collection.clone()
-                    }
+                let stack = match self.session.stores.get("bar.stack.current") {
+                    Some(bead::core::Value::Text(stack)) if !stack.is_empty() => stack.clone(),
                     _ => return None,
                 };
-                let Some(bead::core::Value::List(rows)) =
-                    self.session.stores.get("bar.collections")
+                let Some(bead::core::Value::List(rows)) = self.session.stores.get("bar.stacks")
                 else {
                     return None;
                 };
                 if !rows.iter().any(|row| {
-                    row["id"] == collection
+                    row["id"] == stack
                         && row["name"]
                             .as_str()
                             .is_some_and(|name| !name.trim().is_empty())
                 }) {
                     return None;
                 }
-                let output = match self.session.stores.get("bar.collection.output") {
+                let output = match self.session.stores.get("bar.stack.output") {
                     Some(bead::core::Value::Text(output)) if !output.is_empty() => output.clone(),
                     _ => return None,
                 };
-                Some(Route::CollectionAction {
+                Some(Route::StackAction {
                     output,
-                    action: nacre_protocol::shell_actions::CollectionOperation::SetWallpaper {
-                        collection,
-                    },
+                    action: nacre_protocol::shell_actions::StackOperation::SetWallpaper { stack },
                 })
             }
-            ("collection.accent.use" | "collection.accent.clear", _) if press => {
-                if self.session.stores.get("bar.collection.enabled")
+            ("stack.accent.use" | "stack.accent.clear", _) if press => {
+                if self.session.stores.get("bar.stack.enabled")
                     != Some(&bead::core::Value::Bool(true))
                 {
                     return None;
                 }
-                let collection = match self.session.stores.get("bar.collection.current") {
-                    Some(bead::core::Value::Text(collection)) if !collection.is_empty() => {
-                        collection.clone()
-                    }
+                let stack = match self.session.stores.get("bar.stack.current") {
+                    Some(bead::core::Value::Text(stack)) if !stack.is_empty() => stack.clone(),
                     _ => return None,
                 };
-                let output = match self.session.stores.get("bar.collection.output") {
+                let output = match self.session.stores.get("bar.stack.output") {
                     Some(bead::core::Value::Text(output)) if !output.is_empty() => output.clone(),
                     _ => return None,
                 };
-                Some(Route::CollectionAction {
+                Some(Route::StackAction {
                     output,
-                    action: nacre_protocol::shell_actions::CollectionOperation::SetAccent {
-                        collection,
-                        enabled: name == "collection.accent.use",
+                    action: nacre_protocol::shell_actions::StackOperation::SetAccent {
+                        stack,
+                        enabled: name == "stack.accent.use",
                     },
                 })
             }
@@ -4592,15 +4581,15 @@ impl Runtime {
         for name in [
             "view.open",
             "status.pill.open",
-            "collection.switcher.open",
-            "collection.switch",
-            "collection.begin-create",
-            "collection.begin-rename",
-            "collection.commit",
-            "collection.cancel",
-            "collection.wallpaper.set",
-            "collection.accent.use",
-            "collection.accent.clear",
+            "stack.switcher.open",
+            "stack.switch",
+            "stack.begin-create",
+            "stack.begin-rename",
+            "stack.commit",
+            "stack.cancel",
+            "stack.wallpaper.set",
+            "stack.accent.use",
+            "stack.accent.clear",
             "widgets.edit",
         ] {
             self.actions.register(name, "ui.popouts")?;
@@ -4617,7 +4606,7 @@ impl Runtime {
     }
     fn popout_center(&self, id: &str, view: &str) -> Option<f32> {
         // Top-bar popouts center on their invoking control, including keyboard activation.
-        ((self.bar && matches!(view, "calendar" | "tray" | "collections"))
+        ((self.bar && matches!(view, "calendar" | "tray" | "stacks"))
             || (self.bar && view.starts_with("peek-")))
         .then(|| {
             self.session
@@ -6251,14 +6240,14 @@ impl SceneSource for Runtime {
         if let Some(topic) = &self.origins_topic {
             let wakeup = wakeup.clone();
             // Titles and focus churn the topic constantly; only desk/origin changes reach the bar.
-            let output = self.collection_output.clone();
+            let output = self.stack_output.clone();
             let last = std::sync::Mutex::new(serde_json::Value::Null);
             let title_rows = std::sync::Mutex::new(crate::workspace_rows::Rows::default());
             match topic.subscribe(std::sync::Arc::new(move |snapshot| {
                 let rows = crate::workspace_rows::origin_rows(&snapshot.data);
                 let chats = crate::workspace_rows::chat_rows(&snapshot.data);
                 let selected_output = output.lock().unwrap_or_else(|error| error.into_inner()).clone();
-                let collections = crate::workspace_rows::collection_stores(&snapshot.data, selected_output.as_deref());
+                let stacks = crate::workspace_rows::stack_stores(&snapshot.data, selected_output.as_deref());
                 let title_values = overview_title_values(
                     &snapshot.data,
                     &title_rows.lock().unwrap_or_else(|e| e.into_inner()),
@@ -6273,11 +6262,11 @@ impl SceneSource for Runtime {
                 let signature = serde_json::json!({
                     "origins": rows,
                     "chats": chats,
-                    "collections": crate::workspace_rows::collection_rows(&snapshot.data),
-                    "current": match collections.get("bar.collection.current") { Some(bead::core::Value::Text(value)) => value.as_str(), _ => "" },
-                    "connection": match collections.get("bar.collection.connection") { Some(bead::core::Value::Text(value)) => value.as_str(), _ => "" },
-                    "enabled": match collections.get("bar.collection.enabled") { Some(bead::core::Value::Bool(value)) => *value, _ => false },
-                    "output": match collections.get("bar.collection.output") { Some(bead::core::Value::Text(value)) => value.as_str(), _ => "" },
+                    "stacks": crate::workspace_rows::stack_rows(&snapshot.data),
+                    "current": match stacks.get("bar.stack.current") { Some(bead::core::Value::Text(value)) => value.as_str(), _ => "" },
+                    "connection": match stacks.get("bar.stack.connection") { Some(bead::core::Value::Text(value)) => value.as_str(), _ => "" },
+                    "enabled": match stacks.get("bar.stack.enabled") { Some(bead::core::Value::Bool(value)) => *value, _ => false },
+                    "output": match stacks.get("bar.stack.output") { Some(bead::core::Value::Text(value)) => value.as_str(), _ => "" },
                     "overview_open": title_bool("bead.overview.open"),
                     "overview_title": title_text("bead.overview.title"),
                     "overview_has_window": title_bool("bead.overview.has_window"),
@@ -6295,7 +6284,7 @@ impl SceneSource for Runtime {
                         "bar.workspace.chats".into(),
                         bead::core::Value::list(chats),
                     )]);
-                    values.extend(collections);
+                    values.extend(stacks);
                     values.extend(title_values);
                     wakeup(UiEvent::Model(values));
                 }
@@ -7348,7 +7337,7 @@ impl SceneSource for Runtime {
                     || name.starts_with("network.")
                     || name.starts_with("bluetooth.")
                     || name.starts_with("session.")
-                    || name.starts_with("collection.")
+                    || name.starts_with("stack.")
             });
         }
         if let Some((_, name, argument)) = &host_action
@@ -8304,13 +8293,13 @@ impl SceneSource for Runtime {
             status.bluetooth_pair_leave();
         }
         if let Some((_, name, arg)) = &mut host_action
-            && name == "collection.switcher.open"
+            && name == "stack.switcher.open"
             && (matches!(&event, UiEvent::Click { .. } | UiEvent::Release)
                 || matches!(&event, UiEvent::Command { command, .. } if command == "enter"))
         {
             self.actions.authorize(name)?;
             *name = "view.open".into();
-            *arg = bead::core::Value::Text("collections".into());
+            *arg = bead::core::Value::Text("stacks".into());
         }
         if let Some((_, name, arg)) = &mut host_action
             && name == "view.open"
@@ -9067,37 +9056,34 @@ impl SceneSource for Runtime {
         if let Some((_, name, arg)) = host_action.as_ref()
             && matches!(
                 name.as_str(),
-                "collection.begin-create" | "collection.begin-rename" | "collection.cancel"
+                "stack.begin-create" | "stack.begin-rename" | "stack.cancel"
             )
             && (matches!(&event, UiEvent::Click { .. } | UiEvent::Release)
                 || matches!(&event, UiEvent::Command { command, .. } if command == "enter"))
         {
             self.actions.authorize(name)?;
             let changes = match name.as_str() {
-                "collection.begin-create" => BTreeMap::from([
+                "stack.begin-create" => BTreeMap::from([
                     (
-                        "collection.operation".into(),
+                        "stack.operation".into(),
                         bead::core::Value::Text("create".into()),
                     ),
                     (
-                        "collection.target".into(),
+                        "stack.target".into(),
                         bead::core::Value::Text(String::new()),
                     ),
-                    (
-                        "collection.draft".into(),
-                        bead::core::Value::Text(String::new()),
-                    ),
-                    ("collection.scroll".into(), bead::core::Value::Number(0.)),
+                    ("stack.draft".into(), bead::core::Value::Text(String::new())),
+                    ("stack.scroll".into(), bead::core::Value::Number(0.)),
                     (
                         "bead.focused".into(),
-                        bead::core::Value::Text("collection-switcher-menu.group-name".into()),
+                        bead::core::Value::Text("stack-switcher-menu.group-name".into()),
                     ),
                 ]),
-                "collection.begin-rename" => {
+                "stack.begin-rename" => {
                     let bead::core::Value::Text(target) = arg else {
                         return self.finish_scene(None);
                     };
-                    let existing_name = match self.session.stores.get("bar.collections") {
+                    let existing_name = match self.session.stores.get("bar.stacks") {
                         Some(bead::core::Value::List(rows)) => rows
                             .iter()
                             .find(|row| row["id"].as_str() == Some(target.as_str()))
@@ -9108,28 +9094,25 @@ impl SceneSource for Runtime {
                     };
                     BTreeMap::from([
                         (
-                            "collection.operation".into(),
+                            "stack.operation".into(),
                             bead::core::Value::Text("rename".into()),
                         ),
                         (
-                            "collection.target".into(),
+                            "stack.target".into(),
                             bead::core::Value::Text(target.clone()),
                         ),
-                        (
-                            "collection.draft".into(),
-                            bead::core::Value::Text(existing_name),
-                        ),
-                        ("collection.scroll".into(), {
+                        ("stack.draft".into(), bead::core::Value::Text(existing_name)),
+                        ("stack.scroll".into(), {
                             let count = self
                                 .session
                                 .stores
-                                .get("bar.collections")
+                                .get("bar.stacks")
                                 .and_then(|value| match value {
                                     bead::core::Value::List(rows) => Some(rows.len()),
                                     _ => None,
                                 })
                                 .unwrap_or(0);
-                            let viewport = match self.session.stores.get("bar.collection.height") {
+                            let viewport = match self.session.stores.get("bar.stack.height") {
                                 Some(bead::core::Value::Number(height)) => *height,
                                 _ => 260.,
                             };
@@ -9137,23 +9120,20 @@ impl SceneSource for Runtime {
                         }),
                         (
                             "bead.focused".into(),
-                            bead::core::Value::Text("collection-switcher-menu.group-name".into()),
+                            bead::core::Value::Text("stack-switcher-menu.group-name".into()),
                         ),
                     ])
                 }
                 _ => BTreeMap::from([
                     (
-                        "collection.operation".into(),
+                        "stack.operation".into(),
                         bead::core::Value::Text(String::new()),
                     ),
                     (
-                        "collection.target".into(),
+                        "stack.target".into(),
                         bead::core::Value::Text(String::new()),
                     ),
-                    (
-                        "collection.draft".into(),
-                        bead::core::Value::Text(String::new()),
-                    ),
+                    ("stack.draft".into(), bead::core::Value::Text(String::new())),
                     (
                         "bead.focused".into(),
                         bead::core::Value::Text(String::new()),
@@ -9169,12 +9149,12 @@ impl SceneSource for Runtime {
                 || name == "bar.title"
                 || name == "backend.workspace.switch"
                 || name == "backend.window.focus"
-                || name == "collection.switch"
-                || name == "collection.commit"
-                || name == "collection.wallpaper.set"
-                || name == "collection.accent.use"
-                || name == "collection.accent.clear"
-                || (matches!(name.as_str(), "collection.fan" | "collection.switcher.open")
+                || name == "stack.switch"
+                || name == "stack.commit"
+                || name == "stack.wallpaper.set"
+                || name == "stack.accent.use"
+                || name == "stack.accent.clear"
+                || (matches!(name.as_str(), "stack.fan" | "stack.switcher.open")
                     && matches!(event, UiEvent::Scroll { .. }))
                 || (name == "status.pill.open"
                     && matches!(
@@ -9197,20 +9177,17 @@ impl SceneSource for Runtime {
                 }
             }
             let mut route_scene = None;
-            if routed && name == "collection.commit" {
+            if routed && name == "stack.commit" {
                 route_scene = self.session.update(BTreeMap::from([
                     (
-                        "collection.operation".into(),
+                        "stack.operation".into(),
                         bead::core::Value::Text(String::new()),
                     ),
                     (
-                        "collection.target".into(),
+                        "stack.target".into(),
                         bead::core::Value::Text(String::new()),
                     ),
-                    (
-                        "collection.draft".into(),
-                        bead::core::Value::Text(String::new()),
-                    ),
+                    ("stack.draft".into(), bead::core::Value::Text(String::new())),
                 ]))?;
             }
             if self.session.has_preview(id)
@@ -9465,7 +9442,7 @@ impl SceneSource for Runtime {
             UiEvent::OutputName(name) => {
                 self.output = Some(name.clone());
                 *self
-                    .collection_output
+                    .stack_output
                     .lock()
                     .unwrap_or_else(|error| error.into_inner()) = Some(name.clone());
                 let luma = crate::wallpaper_luma::values(Some(&name));
@@ -9483,7 +9460,7 @@ impl SceneSource for Runtime {
                 };
                 let mut values = values;
                 if let Some(topic) = &self.origins_topic {
-                    values.extend(crate::workspace_rows::collection_stores(
+                    values.extend(crate::workspace_rows::stack_stores(
                         &topic.snapshot().data,
                         Some(&name),
                     ));

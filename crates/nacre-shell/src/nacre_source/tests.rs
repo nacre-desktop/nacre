@@ -2181,13 +2181,13 @@ async fn pearl_motion_watch_reuses_notices_topic_or_releases_its_own_lease() {
 /// Live freeze 2026-11-18: the switcher leased the UI provider's permanent desktop settings,
 /// so its factory failed and the dead panel's click-catcher swallowed the output's pointer.
 #[tokio::test(flavor = "current_thread")]
-async fn collection_switcher_opens_on_the_ui_providers_permanent_topics() {
+async fn stack_switcher_opens_on_the_ui_providers_permanent_topics() {
     let lab = Lab::new();
     let topics = vec![crate::prefs::DESKTOP.into(), "compositor".into()];
     let client = Client::start(Config::new(lab.socket(), topics)).unwrap();
     let palette = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell/palette.json");
     let colors = bead::render::Palette::read(&palette).unwrap();
-    let spec = crate::popouts::collection_switcher(client.clone(), palette, colors, false).unwrap();
+    let spec = crate::popouts::stack_switcher(client.clone(), palette, colors, false).unwrap();
     let runtime = (spec.factory)(true).expect("the switcher shares the permanent topics");
     assert!(client.0.shared.leases.wanted().is_empty());
     drop(runtime);

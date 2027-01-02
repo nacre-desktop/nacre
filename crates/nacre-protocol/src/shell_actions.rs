@@ -33,10 +33,10 @@ pub struct WorkspaceScroll {
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
-pub enum CollectionOperation {
+pub enum StackOperation {
     Activate {
         #[schemars(length(min = 17, max = 40))]
-        collection: String,
+        stack: String,
     },
     Create {
         #[serde(default)]
@@ -45,27 +45,27 @@ pub enum CollectionOperation {
     },
     Rename {
         #[schemars(length(min = 17, max = 40))]
-        collection: String,
+        stack: String,
         #[serde(default)]
         #[schemars(length(max = 64))]
         name: Option<String>,
     },
     SetWallpaper {
         #[schemars(length(min = 17, max = 40))]
-        collection: String,
+        stack: String,
     },
     SetAccent {
         #[schemars(length(min = 17, max = 40))]
-        collection: String,
+        stack: String,
         enabled: bool,
     },
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct CollectionAction {
+pub struct StackAction {
     #[schemars(length(min = 1, max = 128))]
     pub output: String,
-    pub action: CollectionOperation,
+    pub action: StackOperation,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -116,10 +116,10 @@ impl WorkspaceScroll {
         Ok(())
     }
 }
-impl CollectionAction {
+impl StackAction {
     pub fn validate(&self) -> Result<(), Failure> {
-        let valid_collection = |value: &str| {
-            value.strip_prefix("niri-collection:").is_some_and(|id| {
+        let valid_stack = |value: &str| {
+            value.strip_prefix("niri-stack:").is_some_and(|id| {
                 !id.is_empty()
                     && id.bytes().all(|byte| byte.is_ascii_digit())
                     && id.parse::<u64>().is_ok()
@@ -133,13 +133,11 @@ impl CollectionAction {
         };
         if !valid_id(&self.output)
             || match &self.action {
-                CollectionOperation::Activate { collection } => !valid_collection(collection),
-                CollectionOperation::Create { name } => !valid_name(name),
-                CollectionOperation::Rename { collection, name } => {
-                    !valid_collection(collection) || !valid_name(name)
-                }
-                CollectionOperation::SetWallpaper { collection } => !valid_collection(collection),
-                CollectionOperation::SetAccent { collection, .. } => !valid_collection(collection),
+                StackOperation::Activate { stack } => !valid_stack(stack),
+                StackOperation::Create { name } => !valid_name(name),
+                StackOperation::Rename { stack, name } => !valid_stack(stack) || !valid_name(name),
+                StackOperation::SetWallpaper { stack } => !valid_stack(stack),
+                StackOperation::SetAccent { stack, .. } => !valid_stack(stack),
             }
         {
             return Err(invalid());
@@ -176,7 +174,7 @@ pub fn methods() -> BTreeMap<String, Method> {
     [
         ("workspace.activate", crate::schema::<WorkspaceActivate>()),
         ("workspace.scroll", crate::schema::<WorkspaceScroll>()),
-        ("collection.action", crate::schema::<CollectionAction>()),
+        ("stack.action", crate::schema::<StackAction>()),
         ("window.focus", crate::schema::<WindowFocus>()),
         ("session.request", crate::schema::<SessionRequest>()),
     ].into_iter().map(|(name, schema)| {
@@ -210,9 +208,9 @@ pub(crate) fn exports() -> BTreeMap<String, String> {
             crate::schema::<WorkspaceScroll>(),
         ),
         (
-            "CollectionAction",
-            "collection-action",
-            crate::schema::<CollectionAction>(),
+            "StackAction",
+            "stack-action",
+            crate::schema::<StackAction>(),
         ),
         (
             "WindowFocus",
@@ -253,7 +251,7 @@ pub(crate) fn exports() -> BTreeMap<String, String> {
     let frames = [
         json!({"t":"call","id":301,"m":"workspace.activate","p":{"output":"DP-1","workspace":"niri-workspace:42"}}),
         json!({"t":"ret","id":301,"ok":{"changed":true}}),
-        json!({"t":"call","id":307,"m":"collection.action","p":{"output":"DP-1","action":{"operation":"create","name":"work"}}}),
+        json!({"t":"call","id":307,"m":"stack.action","p":{"output":"DP-1","action":{"operation":"create","name":"work"}}}),
         json!({"t":"ret","id":307,"ok":{"changed":true}}),
         json!({"t":"call","id":305,"m":"workspace.activate","p":{"output":"DP-2","workspace":6}}),
         json!({"t":"ret","id":305,"ok":{"changed":true}}),
@@ -309,18 +307,18 @@ mod tests {
         let agnostic =
             serde_json::from_value::<WindowFocus>(json!({"window":"niri-window:7"})).unwrap();
         assert!(agnostic.output.is_none() && agnostic.validate().is_ok());
-        assert!(CollectionAction {
+        assert!(StackAction {
             output: "DP-1".into(),
-            action: CollectionOperation::Activate {
-                collection: "niri-collection:42".into(),
+            action: StackOperation::Activate {
+                stack: "niri-stack:42".into(),
             },
         }
         .validate()
         .is_ok());
-        assert!(CollectionAction {
+        assert!(StackAction {
             output: "DP-1".into(),
-            action: CollectionOperation::Rename {
-                collection: "niri-collection:42".into(),
+            action: StackOperation::Rename {
+                stack: "niri-stack:42".into(),
                 name: Some("  ".into()),
             },
         }
@@ -340,6 +338,6 @@ mod tests {
         assert!(types.contains("export type WorkspaceDirection ="));
         assert!(types.contains("export type SessionAction ="));
         assert!(types.contains("export type WorkspaceTarget ="));
-        assert!(types.contains("export type CollectionOperation ="));
+        assert!(types.contains("export type StackOperation ="));
     }
 }

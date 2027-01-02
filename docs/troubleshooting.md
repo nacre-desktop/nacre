@@ -48,7 +48,7 @@ contain paths.
 4. Without a login manager, start a session from the TTY:
 
    ```sh
-   nacre session nacre-niri     # or: nacre session niri / nacre session hyprland
+   nacre session Lamella     # or: nacre session niri / nacre session hyprland
    ```
 
    On a source install (`nacre/shell-tools/install.py`), `nacre session refresh`
@@ -82,7 +82,7 @@ Nacre runs, it stops writing there until you restart the daemon.
 ## Compositor config errors
 
 ```sh
-nacre-niri validate --config ~/.config/nacre/niri/nacre-niri.kdl  # nacre-niri
+lamella validate --config ~/.config/nacre/niri/lamella.kdl  # Lamella
 niri validate --config ~/.config/nacre/niri/config.kdl              # stock niri
 hyprctl configerrors                                                # Hyprland
 ```

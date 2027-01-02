@@ -24,7 +24,7 @@ body:
     attributes:
       label: Compositor
       options:
-        - nacre-niri
+        - lamella
         - niri
         - Hyprland
     validations:
@@ -43,7 +43,7 @@ body:
     id: versions
     attributes:
       label: Package versions
-      description: The output of `pacman -Q nacre nacre-niri`.
+      description: The output of `pacman -Q nacre lamella`.
     validations:
       required: true
   - type: textarea

@@ -203,8 +203,8 @@ fn flags(probe: &Probe, hub: &Hub) -> BTreeMap<String, bool> {
         ("cursorShake".into(), capability("cursorShake")),
         ("innerEdgePush".into(), capability("innerEdgePush")),
     ]);
-    if capability("workspaceCollections") {
-        flags.insert("workspaceCollections".into(), true);
+    if capability("workspaceStacks") {
+        flags.insert("workspaceStacks".into(), true);
     }
     // A compositor that lists no options (or none yet) offers all of them, as QML did.
     let options = compositor["capabilities"]["desktopOptions"].as_array();

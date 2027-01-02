@@ -104,18 +104,36 @@ Super+Space.
 
 ## Compositor extras
 
-On **nacre-niri** and **Hyprland** (not stock niri):
+On **Lamella** and **Hyprland** (not stock niri):
 
 - Super+H hides the window, Super+Shift+H brings back the last hidden one and
   Super+Alt+H brings back the hidden windows on this workspace.
 - Super+P keeps the window on all workspaces.
 
-On **nacre-niri** only: Super+Shift+Tab shows all stacks at once. There, Left and
-Right rotate them, Enter opens the middle one, N adds one, Delete removes one
-(its windows move to the stack before it) and Escape goes back. Super+Ctrl+Tab
-and Super+Ctrl+Shift+Tab switch stacks directly, Super+Ctrl+N creates one, and Super+Ctrl+Shift+Page Down / Page Up move the
-window to the next or previous stack. Super+Ctrl+Shift+Q force closes the
-window; it also closes that app's other windows.
+On **Lamella** only, for stacks (groups of workspaces; each screen shows one):
+
+| Key | Action |
+| --- | --- |
+| Super+Shift+Tab | Show all stacks |
+| Super+Ctrl+Tab / Super+Ctrl+Shift+Tab | Next or previous hidden stack on this screen |
+| Super+Ctrl+1 to 9 | Bring stack 1 to 9 to this screen; if another screen shows it, the two trade |
+| Super+Ctrl+Shift+1 to 9 | Move the window to stack 1 to 9 |
+| Super+Ctrl+Shift+Page Down / Page Up | Move the window to the next or previous stack |
+| Super+Ctrl+R / Super+Ctrl+Shift+R | Rotate the stacks around the screens, or back |
+| Super+Ctrl+Alt+Left / Right | Trade stacks with the previous or next screen |
+| Super+Ctrl+N | Create a stack |
+
+In the view of all stacks, Left and Right turn the row, Enter opens the middle
+stack, N adds one, Delete removes one (its windows move to the stack before it)
+and Escape goes back. You can also rename stacks and drag them there. On a
+trackpad, two fingers sideways over the middle stack slide its windows, two
+fingers anywhere else turn the row, and three fingers always turn the row.
+
+When you plug in the same screens again, their stacks come back by themselves. To turn that
+off, add `layout { stacks { restore-screens false; }; }` to `~/.config/nacre/niri/custom.kdl`.
+
+Also on **Lamella**: Super+Ctrl+Shift+Q force closes the window; it also closes
+that app's other windows.
 
 On **Hyprland** only: Super+S toggles the scratchpad and Super+Ctrl+S sends the
 window there, Super+J toggles the split direction, Super+Shift+P toggles pseudo

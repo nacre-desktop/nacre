@@ -109,8 +109,8 @@ def stage(root, destination, component, build):
         # Preserve the documented managed-session template path across upgrades.
         session_templates = shared / "uwsm/sessions"
         session_templates.mkdir(parents=True)
-        (session_templates / "nacre-niri-managed.desktop").symlink_to(
-            "../../config/uwsm/sessions/nacre-niri-managed.desktop"
+        (session_templates / "lamella-managed.desktop").symlink_to(
+            "../../config/uwsm/sessions/lamella-managed.desktop"
         )
         (shared / "package.json.installed").write_text(
             json.dumps(
@@ -333,7 +333,7 @@ def stage(root, destination, component, build):
         )
     elif component.startswith("session-"):
         name = component.removeprefix("session-")
-        if name != "nacre-niri":
+        if name != "lamella":
             desktop_name = (
                 "nacre-session-niri.desktop"
                 if name == "niri"

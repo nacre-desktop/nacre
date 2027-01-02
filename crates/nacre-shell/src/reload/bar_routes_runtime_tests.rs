@@ -46,15 +46,15 @@ fn compositor() -> serde_json::Value {
     }})
 }
 
-fn compositor_with_collections() -> serde_json::Value {
+fn compositor_with_stacks() -> serde_json::Value {
     serde_json::json!({
         "available":true,"backend":"niri","connectionId":"fixture:1",
-        "capabilities":{"workspaceCollections":true},
+        "capabilities":{"workspaceStacks":true},
         "outputs":{"left":{"name":"left","logicalHeight":700}},
         "focus":{"outputId":"left"},
         "workspaces":{"niri-workspace:3":{"originOutput":"B","originIndex":1,"visiting":true},"niri-workspace:4":{"outputId":"left"}},
         "windows":{},
-        "collections":[{"id":"niri-collection:17","index":1,"name":"work","label":"work","output":"left","active":true}]
+        "stacks":[{"id":"niri-stack:17","index":1,"name":"work","label":"work","output":"left","active":true}]
     })
 }
 
@@ -76,7 +76,7 @@ async fn daemon(
     let (calls, received) = mpsc::unbounded_channel();
     let kick = Arc::new(Notify::new());
     let kicked = kick.clone();
-    let collection_fixture = methods.contains(&"collection.action");
+    let stack_fixture = methods.contains(&"stack.action");
     tokio::spawn(async move {
         let mut generation = 0;
         loop {
@@ -129,7 +129,7 @@ async fn daemon(
                         }
                         Ok(Some(Message::Sub { topics })) => {
                             for topic in topics {
-                                let data = if topic == "compositor" && collection_fixture { compositor_with_collections() }
+                                let data = if topic == "compositor" && stack_fixture { compositor_with_stacks() }
                                     else if topic == "compositor" { compositor() } else { tray() };
                                 let snap = Message::Snap { topic, seq: 0, data };
                                 framing::write(&mut writer, &snap).await.unwrap();
@@ -404,18 +404,18 @@ async fn workspace_title_pill_and_tray_actions_are_scoped_published_calls() {
 }
 
 #[test]
-fn collection_popout_rebinds_output_and_tracks_later_topic_updates() {
+fn stack_popout_rebinds_output_and_tracks_later_topic_updates() {
     let data = |second_name: &str| {
         serde_json::json!({
             "available":true,
             "connectionId":"8:9",
-            "capabilities":{"workspaceCollections":true},
+            "capabilities":{"workspaceStacks":true},
             "focus":{"outputId":"DP-1"},
             "outputs":{"DP-1":{"name":"DP-1","logicalHeight":900},"DP-2":{"name":"DP-2","logicalHeight":700}},
             "workspaces":{},"windows":{},
-            "collections":[
-                {"id":"niri-collection:17","index":1,"name":"work","label":"work","output":"DP-1","active":true},
-                {"id":"niri-collection:28","index":2,"name":second_name,"label":second_name,"output":"DP-2","active":false}
+            "stacks":[
+                {"id":"niri-stack:17","index":1,"name":"work","label":"work","output":"DP-1","active":true},
+                {"id":"niri-stack:28","index":2,"name":second_name,"label":second_name,"output":"DP-2","active":false}
             ]
         })
     };
@@ -427,7 +427,7 @@ fn collection_popout_rebinds_output_and_tracks_later_topic_updates() {
     let cold = crate::sound::fallback(colors.get("surface").unwrap());
     let session = bead::ui::Session::new(
         palette.parent().unwrap().into(),
-        "popouts/collections.luau".into(),
+        "popouts/stacks.luau".into(),
         palette,
         colors,
         cold,
@@ -449,34 +449,34 @@ fn collection_popout_rebinds_output_and_tracks_later_topic_updates() {
         runtime.commit();
     }
     assert_eq!(
-        runtime.session.stores.get("bar.collection.current"),
-        Some(&bead::core::Value::Text("niri-collection:17".into()))
+        runtime.session.stores.get("bar.stack.current"),
+        Some(&bead::core::Value::Text("niri-stack:17".into()))
     );
 
     runtime.stage(UiEvent::OutputName("DP-2".into())).unwrap();
     runtime.commit();
     assert_eq!(
-        runtime.session.stores.get("bar.collection.current"),
-        Some(&bead::core::Value::Text("niri-collection:28".into()))
+        runtime.session.stores.get("bar.stack.current"),
+        Some(&bead::core::Value::Text("niri-stack:28".into()))
     );
     assert_eq!(
-        runtime.session.stores.get("bar.collection.output"),
+        runtime.session.stores.get("bar.stack.output"),
         Some(&bead::core::Value::Text("DP-2".into()))
     );
     let route = runtime
         .bar_route(
             &UiEvent::Click { x: 0., y: 0. },
             "desk",
-            "collection.switch",
-            &bead::core::Value::Text("niri-collection:28".into()),
+            "stack.switch",
+            &bead::core::Value::Text("niri-stack:28".into()),
         )
         .unwrap();
     assert_eq!(
         route,
-        crate::bar_routes::Route::CollectionAction {
+        crate::bar_routes::Route::StackAction {
             output: "DP-2".into(),
-            action: nacre_protocol::shell_actions::CollectionOperation::Activate {
-                collection: "niri-collection:28".into()
+            action: nacre_protocol::shell_actions::StackOperation::Activate {
+                stack: "niri-stack:28".into()
             },
         }
     );
@@ -487,60 +487,52 @@ fn collection_popout_rebinds_output_and_tracks_later_topic_updates() {
             .stores
             .commit(std::collections::BTreeMap::from([
                 (
-                    "collection.operation".into(),
+                    "stack.operation".into(),
                     bead::core::Value::Text(operation.into()),
                 ),
                 (
-                    "collection.target".into(),
+                    "stack.target".into(),
                     bead::core::Value::Text(target.into()),
                 ),
-                (
-                    "collection.draft".into(),
-                    bead::core::Value::Text(draft.into()),
-                ),
+                ("stack.draft".into(), bead::core::Value::Text(draft.into())),
             ]))
             .unwrap();
     };
     install_editor(&mut runtime, "create", "", "new desk");
     assert_eq!(
-        runtime.session.stores.get("collection.operation"),
+        runtime.session.stores.get("stack.operation"),
         Some(&bead::core::Value::Text("create".into()))
     );
     assert_eq!(
-        runtime.session.stores.get("collection.draft"),
+        runtime.session.stores.get("stack.draft"),
         Some(&bead::core::Value::Text("new desk".into()))
     );
     assert_eq!(
         runtime.bar_route(
             &UiEvent::Click { x: 0., y: 0. },
-            "collection-switcher-menu",
-            "collection.commit",
+            "stack-switcher-menu",
+            "stack.commit",
             &bead::core::Value::Text(String::new())
         ),
-        Some(crate::bar_routes::Route::CollectionAction {
+        Some(crate::bar_routes::Route::StackAction {
             output: "DP-2".into(),
-            action: nacre_protocol::shell_actions::CollectionOperation::Create {
+            action: nacre_protocol::shell_actions::StackOperation::Create {
                 name: Some("new desk".into())
             },
         })
     );
-    install_editor(
-        &mut runtime,
-        "rename",
-        "niri-collection:28",
-        "studio renamed",
-    );
+    install_editor(&mut runtime, "rename", "niri-stack:28", "studio renamed");
     assert_eq!(
         runtime.bar_route(
             &UiEvent::Click { x: 0., y: 0. },
-            "collection-switcher-menu",
-            "collection.commit",
+            "stack-switcher-menu",
+            "stack.commit",
             &bead::core::Value::Text(String::new())
         ),
-        Some(crate::bar_routes::Route::CollectionAction {
+        Some(crate::bar_routes::Route::StackAction {
             output: "DP-2".into(),
-            action: nacre_protocol::shell_actions::CollectionOperation::Rename {
-                collection: "niri-collection:28".into(),
+            action: nacre_protocol::shell_actions::StackOperation::Rename {
+                stack: "niri-stack:28".into(),
                 name: Some("studio renamed".into())
             },
         })
@@ -548,27 +540,24 @@ fn collection_popout_rebinds_output_and_tracks_later_topic_updates() {
     assert_eq!(
         runtime.bar_route(
             &UiEvent::Click { x: 0., y: 0. },
-            "collection-switcher-menu",
-            "collection.cancel",
+            "stack-switcher-menu",
+            "stack.cancel",
             &bead::core::Value::Text(String::new())
         ),
         None
     );
-    for (action_name, enabled) in [
-        ("collection.accent.use", true),
-        ("collection.accent.clear", false),
-    ] {
+    for (action_name, enabled) in [("stack.accent.use", true), ("stack.accent.clear", false)] {
         assert_eq!(
             runtime.bar_route(
                 &UiEvent::Click { x: 0., y: 0. },
-                "collection-switcher-menu",
+                "stack-switcher-menu",
                 action_name,
                 &bead::core::Value::Text(String::new())
             ),
-            Some(crate::bar_routes::Route::CollectionAction {
+            Some(crate::bar_routes::Route::StackAction {
                 output: "DP-2".into(),
-                action: nacre_protocol::shell_actions::CollectionOperation::SetAccent {
-                    collection: "niri-collection:28".into(),
+                action: nacre_protocol::shell_actions::StackOperation::SetAccent {
+                    stack: "niri-stack:28".into(),
                     enabled
                 },
             })
@@ -577,14 +566,14 @@ fn collection_popout_rebinds_output_and_tracks_later_topic_updates() {
     assert_eq!(
         runtime.bar_route(
             &UiEvent::Click { x: 0., y: 0. },
-            "collection-switcher-menu",
-            "collection.wallpaper.set",
+            "stack-switcher-menu",
+            "stack.wallpaper.set",
             &bead::core::Value::Text(String::new())
         ),
-        Some(crate::bar_routes::Route::CollectionAction {
+        Some(crate::bar_routes::Route::StackAction {
             output: "DP-2".into(),
-            action: nacre_protocol::shell_actions::CollectionOperation::SetWallpaper {
-                collection: "niri-collection:28".into()
+            action: nacre_protocol::shell_actions::StackOperation::SetWallpaper {
+                stack: "niri-stack:28".into()
             },
         })
     );
@@ -594,14 +583,13 @@ fn collection_popout_rebinds_output_and_tracks_later_topic_updates() {
         runtime.stage(event).unwrap();
         runtime.commit();
     }
-    let bead::core::Value::List(groups) = runtime.session.stores.get("bar.collections").unwrap()
-    else {
-        panic!("collection list missing")
+    let bead::core::Value::List(groups) = runtime.session.stores.get("bar.stacks").unwrap() else {
+        panic!("stack list missing")
     };
     assert_eq!(groups[1]["label"], "studio");
     assert_eq!(
-        runtime.session.stores.get("bar.collection.current"),
-        Some(&bead::core::Value::Text("niri-collection:28".into()))
+        runtime.session.stores.get("bar.stack.current"),
+        Some(&bead::core::Value::Text("niri-stack:28".into()))
     );
 
     // Scrolling the stack strand steps this output's stacks (up = previous), clamped at both ends.
@@ -609,7 +597,7 @@ fn collection_popout_rebinds_output_and_tracks_later_topic_updates() {
         let row = |id: &str, output: &str| serde_json::json!({"id":id,"output":output});
         std::collections::BTreeMap::from([
             (
-                "bar.collections".into(),
+                "bar.stacks".into(),
                 bead::core::Value::list(vec![
                     row("a", "DP-2"),
                     row("other", "DP-1"),
@@ -619,7 +607,7 @@ fn collection_popout_rebinds_output_and_tracks_later_topic_updates() {
                 ]),
             ),
             (
-                "bar.collection.current".into(),
+                "bar.stack.current".into(),
                 bead::core::Value::Text(current.into()),
             ),
         ])
@@ -637,48 +625,43 @@ fn collection_popout_rebinds_output_and_tracks_later_topic_updates() {
         )
     };
     let activate = |id: &str| {
-        Some(crate::bar_routes::Route::CollectionAction {
+        Some(crate::bar_routes::Route::StackAction {
             output: "DP-2".into(),
-            action: nacre_protocol::shell_actions::CollectionOperation::Activate {
-                collection: id.into(),
-            },
+            action: nacre_protocol::shell_actions::StackOperation::Activate { stack: id.into() },
         })
     };
     runtime.session.stores.commit(rows("b")).unwrap();
-    assert_eq!(scroll(&runtime, "collection.fan", 1.), activate("a"));
-    assert_eq!(scroll(&runtime, "collection.switch", -1.), activate("c"));
-    assert_eq!(
-        scroll(&runtime, "collection.switcher.open", -1.),
-        activate("c")
-    );
+    assert_eq!(scroll(&runtime, "stack.fan", 1.), activate("a"));
+    assert_eq!(scroll(&runtime, "stack.switch", -1.), activate("c"));
+    assert_eq!(scroll(&runtime, "stack.switcher.open", -1.), activate("c"));
     runtime.session.stores.commit(rows("a")).unwrap();
-    assert_eq!(scroll(&runtime, "collection.fan", 1.), None);
+    assert_eq!(scroll(&runtime, "stack.fan", 1.), None);
     runtime.session.stores.commit(rows("c")).unwrap();
-    assert_eq!(scroll(&runtime, "collection.fan", -1.), None);
+    assert_eq!(scroll(&runtime, "stack.fan", -1.), None);
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn a_single_collection_shows_no_bar_entry() {
-    let (dir, client, _calls, _kick) = daemon(&["collection.action"]).await;
+async fn a_single_stack_shows_no_bar_entry() {
+    let (dir, client, _calls, _kick) = daemon(&["stack.action"]).await;
     let (mut runtime, events) = bar_with(&client, "left", true);
     let live = client.clone();
     until(&mut runtime, &events, |runtime| {
         live.snapshot().connected
-            && runtime.session.stores.get("bar.collection.enabled")
+            && runtime.session.stores.get("bar.stack.enabled")
                 == Some(&bead::core::Value::Bool(true))
     })
     .await;
     settle_runtime_animations(&mut runtime);
     assert!(
-        node(&runtime, "collection.switcher.open", None).is_none(),
+        node(&runtime, "stack.switcher.open", None).is_none(),
         "a single stack needs no mark in the bar"
     );
     std::fs::remove_dir_all(dir).ok();
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn stock_compositor_topic_draws_no_collection_switcher() {
-    // N0202: a topic without `workspaceCollections` (stock niri, Hyprland) hides the switcher.
+async fn stock_compositor_topic_draws_no_stack_switcher() {
+    // N0202: a topic without `workspaceStacks` (stock niri, Hyprland) hides the switcher.
     let (dir, client, _calls, _kick) = daemon(ALL).await;
     let (mut runtime, events) = bar_with(&client, "right", true);
     // The origins prove this compositor topic was projected into the bar stores.
@@ -688,8 +671,8 @@ async fn stock_compositor_topic_draws_no_collection_switcher() {
     })
     .await;
     settle_runtime_animations(&mut runtime);
-    assert!(!flag(&runtime, "bar.collection.enabled"));
-    assert!(node(&runtime, "collection.switcher.open", None).is_none());
+    assert!(!flag(&runtime, "bar.stack.enabled"));
+    assert!(node(&runtime, "stack.switcher.open", None).is_none());
     std::fs::remove_dir_all(dir).ok();
 }
 

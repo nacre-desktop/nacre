@@ -73,7 +73,7 @@ fn wake_at(at: Instant, wake: &Option<CallWake>) {
 }
 /// What keeps the windows out of the way while the strand is open.
 enum Peek {
-    /// nacre-niri holds the peek for as long as these connections (one per output) live.
+    /// Lamella holds the peek for as long as these connections (one per output) live.
     Held {
         _holds: Vec<crate::backends::niri::PeekHold>,
     },
@@ -223,7 +223,7 @@ struct State {
     peek_release_at: Option<Instant>,
     /// This visit's latest pick: its preview selection generation and when it was made.
     wallpaper_pick: Option<(u64, Instant)>,
-    /// The nacre-niri command socket, when the session runs on niri.
+    /// The Lamella command socket, when the session runs on niri.
     niri_socket: Option<std::path::PathBuf>,
     wallpaper_prefetched: bool,
     wallpaper_boot: Option<String>,

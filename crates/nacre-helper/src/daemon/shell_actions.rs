@@ -2,8 +2,8 @@
 use super::hub::{failure, Shared};
 use nacre_protocol::{
     shell_actions::{
-        CollectionAction, CollectionOperation, SessionAction, SessionRequest, WindowFocus,
-        WorkspaceActivate, WorkspaceDirection, WorkspaceScroll, WorkspaceTarget,
+        SessionAction, SessionRequest, StackAction, StackOperation, WindowFocus, WorkspaceActivate,
+        WorkspaceDirection, WorkspaceScroll, WorkspaceTarget,
     },
     ErrorCode, Failure, Method,
 };
@@ -55,9 +55,9 @@ pub fn available_methods(hub: &super::hub::Hub) -> BTreeMap<String, Method> {
     } else {
         let mut methods = methods();
         if hub.snapshot_ref("compositor").is_none_or(|topic| {
-            topic["backend"] != "niri" || topic["capabilities"]["workspaceCollections"] != true
+            topic["backend"] != "niri" || topic["capabilities"]["workspaceStacks"] != true
         }) {
-            methods.remove("collection.action");
+            methods.remove("stack.action");
         }
         methods
     }
@@ -115,11 +115,10 @@ fn native(value: &Value) -> Value {
 }
 
 pub async fn compositor(hub: Shared, method: &str, params: Value) -> Result<Value, Failure> {
-    static COLLECTION_ACTIONS: std::sync::OnceLock<tokio::sync::Mutex<()>> =
-        std::sync::OnceLock::new();
-    let _collection_action_guard = if method == "collection.action" {
+    static STACK_ACTIONS: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();
+    let _stack_action_guard = if method == "stack.action" {
         Some(
-            COLLECTION_ACTIONS
+            STACK_ACTIONS
                 .get_or_init(|| tokio::sync::Mutex::new(()))
                 .lock()
                 .await,
@@ -186,30 +185,27 @@ pub async fn compositor(hub: Shared, method: &str, params: Value) -> Result<Valu
                 .await
                 .map_err(|_| action_error())?
         }
-        "collection.action" => {
-            let request: CollectionAction =
-                serde_json::from_value(params).map_err(|_| invalid())?;
+        "stack.action" => {
+            let request: StackAction = serde_json::from_value(params).map_err(|_| invalid())?;
             request.validate()?;
-            if snapshot["backend"] != "niri"
-                || snapshot["capabilities"]["workspaceCollections"] != true
+            if snapshot["backend"] != "niri" || snapshot["capabilities"]["workspaceStacks"] != true
             {
                 return Err(invalid());
             }
             let _ = output(&snapshot, &request.output)?;
             match &request.action {
-                CollectionOperation::Activate { collection }
-                | CollectionOperation::Rename { collection, .. } => {
-                    if !snapshot["collections"].as_array().is_some_and(|rows| {
+                StackOperation::Activate { stack } | StackOperation::Rename { stack, .. } => {
+                    if !snapshot["stacks"].as_array().is_some_and(|rows| {
                         rows.iter()
-                            .any(|row| row["id"].as_str() == Some(collection.as_str()))
+                            .any(|row| row["id"].as_str() == Some(stack.as_str()))
                     }) {
                         return Err(invalid());
                     }
                 }
-                CollectionOperation::SetWallpaper { collection } => {
-                    if !snapshot["collections"].as_array().is_some_and(|rows| {
+                StackOperation::SetWallpaper { stack } => {
+                    if !snapshot["stacks"].as_array().is_some_and(|rows| {
                         rows.iter().any(|row| {
-                            row["id"].as_str() == Some(collection.as_str())
+                            row["id"].as_str() == Some(stack.as_str())
                                 && row["name"]
                                     .as_str()
                                     .is_some_and(|name| !name.trim().is_empty())
@@ -218,10 +214,10 @@ pub async fn compositor(hub: Shared, method: &str, params: Value) -> Result<Valu
                         return Err(invalid());
                     }
                 }
-                CollectionOperation::SetAccent { collection, .. } => {
-                    if !snapshot["collections"].as_array().is_some_and(|rows| {
+                StackOperation::SetAccent { stack, .. } => {
+                    if !snapshot["stacks"].as_array().is_some_and(|rows| {
                         rows.iter().any(|row| {
-                            row["id"].as_str() == Some(collection.as_str())
+                            row["id"].as_str() == Some(stack.as_str())
                                 && row["name"]
                                     .as_str()
                                     .is_some_and(|name| !name.trim().is_empty())
@@ -230,15 +226,15 @@ pub async fn compositor(hub: Shared, method: &str, params: Value) -> Result<Valu
                         return Err(invalid());
                     }
                 }
-                CollectionOperation::Create { .. } => {}
+                StackOperation::Create { .. } => {}
             }
             match request.action {
-                CollectionOperation::SetWallpaper { collection } => {
-                    let row = snapshot["collections"]
+                StackOperation::SetWallpaper { stack } => {
+                    let row = snapshot["stacks"]
                         .as_array()
                         .and_then(|rows| {
                             rows.iter()
-                                .find(|row| row["id"].as_str() == Some(collection.as_str()))
+                                .find(|row| row["id"].as_str() == Some(stack.as_str()))
                         })
                         .ok_or_else(invalid)?;
                     let name = row["name"].as_str().ok_or_else(invalid)?;
@@ -255,33 +251,28 @@ pub async fn compositor(hub: Shared, method: &str, params: Value) -> Result<Valu
                         .and_then(|state| state.outputs.get(&request.output).cloned())
                         .ok_or_else(unavailable)?;
                     let paths = crate::paths::Paths::environment().map_err(|_| unavailable())?;
-                    super::active_wallpaper::set_collection_wallpaper(
-                        &hub, &paths, name, &wallpaper,
-                    )
-                    .map_err(|_| action_error())?;
+                    super::active_wallpaper::set_stack_wallpaper(&hub, &paths, name, &wallpaper)
+                        .map_err(|_| action_error())?;
                 }
-                CollectionOperation::SetAccent {
-                    collection,
-                    enabled,
-                } => {
-                    let row = snapshot["collections"]
+                StackOperation::SetAccent { stack, enabled } => {
+                    let row = snapshot["stacks"]
                         .as_array()
                         .and_then(|rows| {
                             rows.iter()
-                                .find(|row| row["id"].as_str() == Some(collection.as_str()))
+                                .find(|row| row["id"].as_str() == Some(stack.as_str()))
                         })
                         .ok_or_else(invalid)?;
                     let name = row["name"].as_str().ok_or_else(invalid)?;
                     let paths = crate::paths::Paths::environment().map_err(|_| unavailable())?;
-                    super::active_wallpaper::set_collection_accent(&hub, &paths, name, enabled)
+                    super::active_wallpaper::set_stack_accent(&hub, &paths, name, enabled)
                         .map_err(|_| action_error())?;
                 }
-                CollectionOperation::Rename { collection, name } => {
-                    let row = snapshot["collections"]
+                StackOperation::Rename { stack, name } => {
+                    let row = snapshot["stacks"]
                         .as_array()
                         .and_then(|rows| {
                             rows.iter()
-                                .find(|row| row["id"].as_str() == Some(collection.as_str()))
+                                .find(|row| row["id"].as_str() == Some(stack.as_str()))
                         })
                         .ok_or_else(invalid)?;
                     let paths = crate::paths::Paths::environment().map_err(|_| unavailable())?;
@@ -291,7 +282,7 @@ pub async fn compositor(hub: Shared, method: &str, params: Value) -> Result<Valu
                         .map(str::to_owned);
                     let previous_profiles = if let Some(old_name) = old_name.as_deref() {
                         Some(
-                            super::active_wallpaper::rename_collection_wallpaper(
+                            super::active_wallpaper::rename_stack_wallpaper(
                                 &paths,
                                 old_name,
                                 name.as_deref(),
@@ -302,10 +293,10 @@ pub async fn compositor(hub: Shared, method: &str, params: Value) -> Result<Valu
                         None
                     };
                     if control
-                        .collection_action(
+                        .stack_action(
                             request.output,
-                            CollectionOperation::Rename {
-                                collection,
+                            StackOperation::Rename {
+                                stack,
                                 name: name.clone(),
                             },
                         )
@@ -313,7 +304,7 @@ pub async fn compositor(hub: Shared, method: &str, params: Value) -> Result<Valu
                         .is_err()
                     {
                         if let Some(previous) = previous_profiles.as_ref() {
-                            super::active_wallpaper::rollback_collection_wallpapers(
+                            super::active_wallpaper::rollback_stack_wallpapers(
                                 &hub, &paths, previous,
                             )
                             .map_err(|_| action_error())?;
@@ -321,13 +312,13 @@ pub async fn compositor(hub: Shared, method: &str, params: Value) -> Result<Valu
                         return Err(action_error());
                     }
                     if previous_profiles.is_some() {
-                        super::active_wallpaper::refresh_collection_wallpapers(&hub, &paths)
+                        super::active_wallpaper::refresh_stack_wallpapers(&hub, &paths)
                             .map_err(|_| action_error())?;
                     }
                 }
                 action => {
                     control
-                        .collection_action(request.output, action)
+                        .stack_action(request.output, action)
                         .await
                         .map_err(|_| action_error())?;
                 }

@@ -30,7 +30,7 @@ package_sessions = importlib.util.module_from_spec(session_spec)
 session_spec.loader.exec_module(package_sessions)
 
 
-class NacreNiriSessionTests(unittest.TestCase):
+class LamellaSessionTests(unittest.TestCase):
     def test_packagers_preserve_generated_power_policies_and_seed_safe_files(self):
         profile = {
             "workspaceCount": 1,
@@ -181,30 +181,30 @@ class NacreNiriSessionTests(unittest.TestCase):
 
     def test_prepared_wrapper_keeps_fork_selected_for_offline_queries(self):
         wrapper = (ROOT / "config/uwsm/niri-session-bin/niri").read_text()
-        self.assertIn('if [ "${NACRE_NIRI_FORK:-0}" = 1 ]', wrapper)
-        self.assertIn("fork=/usr/bin/nacre-niri", wrapper)
+        self.assertIn('if [ "${NACRE_LAMELLA:-${NACRE_NIRI_FORK:-0}}" = 1 ]', wrapper)
+        self.assertIn("fork=/usr/bin/lamella", wrapper)
         self.assertIn('exec "$fork" "$@"', wrapper)
         self.assertIn(
-            "fork was selected but its version identity did not match", wrapper
+            "Lamella was selected but its version identity did not match", wrapper
         )
 
-    def test_nacre_niri_command_uses_fork_binary_and_shared_config(self):
+    def test_lamella_command_uses_fork_binary_and_shared_config(self):
         config = Path(
             "/home/test/.local/share/nacre/niri-on-pc/session/config/config.kdl"
         )
-        command = package_niri.command(config, "nacre-niri")
+        command = package_niri.command(config, "lamella")
         self.assertEqual(command[command.index("-D") + 1], "niri")
-        self.assertEqual(command[command.index("--") + 1], "/usr/bin/nacre-niri")
+        self.assertEqual(command[command.index("--") + 1], "/usr/bin/lamella")
         self.assertEqual(command[-3:], ["--session", "--config", str(config)])
         stock = package_niri.command(config)
         self.assertEqual(stock[stock.index("--") + 1], "niri")
 
     def test_fork_validator_uses_packaged_binary(self):
         with patch.object(package_niri.subprocess, "run") as run:
-            package_niri.validate(Path("/fixture/config.kdl"), "nacre-niri")
+            package_niri.validate(Path("/fixture/config.kdl"), "lamella")
         self.assertEqual(
             run.call_args.args[0],
-            ["/usr/bin/nacre-niri", "validate", "-c", "/fixture/config.kdl"],
+            ["/usr/bin/lamella", "validate", "-c", "/fixture/config.kdl"],
         )
 
     def test_stock_and_fork_validate_separate_private_home_configs(self):
@@ -232,9 +232,9 @@ class NacreNiriSessionTests(unittest.TestCase):
                 validate_config=False,
             )
             config = generated[Path(".config/nacre/niri/config.kdl")]
-            overlay = generated[Path(".config/nacre/niri/nacre-niri.kdl")]
+            overlay = generated[Path(".config/nacre/niri/lamella.kdl")]
             native_unsupported_path = Path(
-                ".config/nacre/niri/nacre-niri-unsupported.json"
+                ".config/nacre/niri/lamella-unsupported.json"
             )
             native_unsupported = json.loads(
                 generated[native_unsupported_path].read_text()
@@ -244,12 +244,12 @@ class NacreNiriSessionTests(unittest.TestCase):
             )["unsupported"]
             bindings = generated[Path(".config/nacre/niri/bindings.kdl")]
             for action in (
-                "focus-collection-next",
-                "focus-collection-previous",
-                "toggle-collections-view",
-                "create-collection",
-                "move-window-to-collection-next",
-                "move-window-to-collection-previous",
+                "focus-stack-next",
+                "focus-stack-previous",
+                "toggle-stacks-view",
+                "create-stack",
+                "move-window-to-stack-next",
+                "move-window-to-stack-previous",
             ):
                 self.assertNotIn(action, config.read_text())
                 self.assertNotIn(action, bindings.read_text())
@@ -414,7 +414,7 @@ class NacreNiriSessionTests(unittest.TestCase):
             )
         )
         result = json.loads(
-            package_niri.nacre_niri_unsupported(
+            package_niri.lamella_unsupported(
                 json.dumps({"backend": "niri", "unsupported": rows})
             )
         )
@@ -458,7 +458,7 @@ class NacreNiriSessionTests(unittest.TestCase):
         self.assertEqual(package_niri.edge_trigger_delay(home), 350)
         self.assertIn("dwell-time-ms 800", package_niri.edge_trigger_config(800))
 
-    def test_nacre_niri_generated_edge_cues_match_configured_handle_depths(self):
+    def test_lamella_generated_edge_cues_match_configured_handle_depths(self):
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory)
             settings = home / ".config/nacre/desktop.json"
@@ -499,11 +499,11 @@ class NacreNiriSessionTests(unittest.TestCase):
     def test_nacre_session_dispatch_selects_fork_launcher(self):
         backend = SimpleNamespace(supported=lambda root: True, session=Mock())
         with (
-            patch.object(package_sessions, "registry", return_value={"nacre-niri": {}}),
+            patch.object(package_sessions, "registry", return_value={"lamella": {}}),
             patch.object(package_sessions, "integration", return_value=backend),
         ):
-            package_sessions.start(Path("/fixture/nacre"), "nacre-niri")
-        backend.session.assert_called_once_with(compositor="nacre-niri")
+            package_sessions.start(Path("/fixture/nacre"), "lamella")
+        backend.session.assert_called_once_with(compositor="lamella")
 
     def test_stock_session_clears_fork_selector_and_keeps_standard_niri_path(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -527,15 +527,15 @@ class NacreNiriSessionTests(unittest.TestCase):
                 patch.object(package_niri.subprocess, "run"),
                 patch.object(package_niri.os, "execvpe") as execute,
                 patch.dict(
-                    package_niri.os.environ, {"NACRE_NIRI_FORK": "stale"}, clear=True
+                    package_niri.os.environ, {"NACRE_LAMELLA": "stale"}, clear=True
                 ),
             ):
                 package_niri.session(home)
             environment = execute.call_args.args[2]
-            self.assertEqual(environment["NACRE_NIRI_FORK"], "0")
+            self.assertEqual(environment["NACRE_LAMELLA"], "0")
             self.assertEqual(execute.call_args.args[1][6], "niri")
             self.assertEqual(environment["XDG_CURRENT_DESKTOP"], "niri")
-            self.assertIn("NACRE_NIRI_FORK", environment["UWSM_FINALIZE_VARNAMES"])
+            self.assertIn("NACRE_LAMELLA", environment["UWSM_FINALIZE_VARNAMES"])
             self.assertEqual(standard_bindings.read_text(), generated)
             self.assertEqual(managed_bindings.read_text(), generated)
             self.assertEqual(
@@ -552,30 +552,30 @@ class NacreNiriSessionTests(unittest.TestCase):
             config.parent.mkdir(parents=True)
             config.write_text("// shared generated configuration\n")
             (prepared / "source-revision").write_text("a" * 40)
-            overlay = config.with_name("nacre-niri.kdl")
+            overlay = config.with_name("lamella.kdl")
             overlay.write_text(
-                'include "config.kdl"\nbinds { Super+Ctrl+Tab { focus-collection-next; } }\n'
+                'include "config.kdl"\nbinds { Super+Ctrl+Tab { focus-stack-next; } }\n'
             )
             with (
                 patch.object(package_niri, "validate") as validate,
                 patch.object(package_niri.subprocess, "run") as run,
                 patch.object(package_niri.os, "execvpe") as execute,
                 patch.dict(
-                    package_niri.os.environ, {"NACRE_NIRI_FORK": "stale"}, clear=True
+                    package_niri.os.environ, {"NACRE_LAMELLA": "stale"}, clear=True
                 ),
             ):
-                package_niri.session(home, compositor="nacre-niri")
-            validate.assert_called_once_with(overlay, "nacre-niri")
+                package_niri.session(home, compositor="lamella")
+            validate.assert_called_once_with(overlay, "lamella")
             args, environment = execute.call_args.args[1:]
-            self.assertEqual(args[args.index("--") + 1], "/usr/bin/nacre-niri")
+            self.assertEqual(args[args.index("--") + 1], "/usr/bin/lamella")
             self.assertEqual(args[-3:], ["--session", "--config", str(overlay)])
             self.assertEqual(environment["NACRE_COMPOSITOR"], "niri")
             self.assertEqual(environment["XDG_CURRENT_DESKTOP"], "niri")
-            self.assertEqual(environment["NACRE_NIRI_FORK"], "1")
+            self.assertEqual(environment["NACRE_LAMELLA"], "1")
             self.assertEqual(environment["NIRI_CONFIG"], str(overlay))
             self.assertIn("NIRI_SOCKET", environment["UWSM_WAIT_VARNAMES"])
             self.assertIn("XCURSOR_THEME", environment["UWSM_FINALIZE_VARNAMES"])
-            self.assertIn("NACRE_NIRI_FORK", environment["UWSM_FINALIZE_VARNAMES"])
+            self.assertIn("NACRE_LAMELLA", environment["UWSM_FINALIZE_VARNAMES"])
             run.assert_called_once_with(
                 ["systemctl", "--user", "daemon-reload"], check=True
             )
@@ -592,8 +592,8 @@ class NacreNiriSessionTests(unittest.TestCase):
                 patch.object(package_niri.os, "execvpe") as execute,
                 patch.dict(package_niri.os.environ, {}, clear=True),
             ):
-                package_niri.session(home, compositor="nacre-niri")
-            validate.assert_called_once_with(config, "nacre-niri")
+                package_niri.session(home, compositor="lamella")
+            validate.assert_called_once_with(config, "lamella")
             self.assertEqual(execute.call_args.args[2]["NIRI_CONFIG"], str(config))
 
     def test_fork_session_prefers_overlay_beside_nacre_generated_config(self):
@@ -602,7 +602,7 @@ class NacreNiriSessionTests(unittest.TestCase):
             config = home / ".config/nacre/niri/config.kdl"
             config.parent.mkdir(parents=True)
             config.write_text("// stock config\n")
-            overlay = config.with_name("nacre-niri.kdl")
+            overlay = config.with_name("lamella.kdl")
             overlay.write_text('include "config.kdl"\n')
             with (
                 patch.object(package_niri, "validate") as validate,
@@ -610,8 +610,8 @@ class NacreNiriSessionTests(unittest.TestCase):
                 patch.object(package_niri.os, "execvpe") as execute,
                 patch.dict(package_niri.os.environ, {}, clear=True),
             ):
-                package_niri.session(home, compositor="nacre-niri")
-            validate.assert_called_once_with(overlay, "nacre-niri")
+                package_niri.session(home, compositor="lamella")
+            validate.assert_called_once_with(overlay, "lamella")
             self.assertEqual(execute.call_args.args[2]["NIRI_CONFIG"], str(overlay))
 
     def test_invalid_custom_kdl_starts_without_it_and_tells_the_user(self):
@@ -635,14 +635,14 @@ class NacreNiriSessionTests(unittest.TestCase):
 
         for compositor, started in (
             ("niri", "config-without-custom.kdl"),
-            ("nacre-niri", "nacre-niri-without-custom.kdl"),
+            ("lamella", "lamella-without-custom.kdl"),
         ):
             with self.subTest(compositor), tempfile.TemporaryDirectory() as folder:
                 niri = Path(folder) / ".config/nacre/niri"
                 niri.mkdir(parents=True)
                 generated = {
                     "config.kdl": '// generated\ninclude "custom.kdl"\n',
-                    "nacre-niri.kdl": 'include "config.kdl"\nbinds {}\n',
+                    "lamella.kdl": 'include "config.kdl"\nbinds {}\n',
                     "custom.kdl": "typo\n",
                 }
                 for name, text in generated.items():
@@ -688,7 +688,7 @@ class NacreNiriSessionTests(unittest.TestCase):
                     **os.environ,
                     "HOME": str(home),
                     "PATH": "/fixture/bin",
-                    "NACRE_NIRI_FORK": "1" if fork else "",
+                    "NACRE_LAMELLA": "1" if fork else "",
                 }
                 output = subprocess.check_output(
                     [
@@ -715,8 +715,8 @@ class NacreNiriSessionTests(unittest.TestCase):
             self.assertEqual(fork["NIRI_CONFIG"], shared)
             self.assertTrue(fork["PATH"].startswith(wrapped))
             self.assertEqual(fork["LOGINCTL"], str(loginctl))
-            command = package_niri.command(Path(shared), "nacre-niri")
-            self.assertEqual(command[command.index("--") + 1], "/usr/bin/nacre-niri")
+            command = package_niri.command(Path(shared), "lamella")
+            self.assertEqual(command[command.index("--") + 1], "/usr/bin/lamella")
 
 
 if __name__ == "__main__":

@@ -154,7 +154,7 @@ async fn an_unplugged_capslock_led_is_replaced_by_rediscovery() {
         .await;
 }
 
-/// NN0036: with nacre-niri the compositor reports Caps Lock and the LED is not read; when its
+/// NN0036: with Lamella the compositor reports Caps Lock and the LED is not read; when its
 /// stream ends the LED takes over again from a silent baseline.
 #[tokio::test(flavor = "current_thread")]
 async fn compositor_reported_capslock_replaces_the_led() {

@@ -6,9 +6,9 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-SOURCE = "54a963f6418cd1e8579aa213db08765eae48f7ed"  # nacre r3156 (r3145 plus: zbus 5.19.3, unnamed stacks are "Stack N", a held key turns the view of all desks evenly, the overview shows one desk, and a saved desk no longer replaces the main one at login)
-URL = "https://github.com/nacre-desktop/nacre-niri.git"
-FILES = ("PKGBUILD", "nacre-niri-session", "nacre-niri-fork.desktop")
+SOURCE = "52956e3f47e4ae8e3b86d45b8efe0fe210559956"  # lamella r3163 (r3156 plus: the name Lamella, and stacks across screens)
+URL = "https://github.com/nacre-desktop/lamella.git"
+FILES = ("PKGBUILD", "lamella-session", "lamella.desktop", "lamella.install")
 
 
 def stage(repository, output):

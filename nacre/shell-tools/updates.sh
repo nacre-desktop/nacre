@@ -101,7 +101,7 @@ else
     printf 'no Nacre package changes\n'
 fi
 if grep -Eq \
-    '^(niri|hyprland|nacre-niri|nacre-session-(niri|hyprland|nacre-niri)) ' \
+    '^(niri|hyprland|lamella|nacre-session-(niri|hyprland|lamella)) ' \
     <<<"$changed_packages"; then
     printf 'Log out and back in to use the updated compositor.\n'
 elif grep -Eq '^nacre ' <<<"$changed_packages"; then

@@ -964,7 +964,7 @@ return {
         ["settings.searching"]=false,["settings.empty"]=true,
         ["bar.height"]=50,["bar.frame"]=true,["bar.panel.open"]=false,["bar.launcher"]=true,["bar.popouts"]=true,["bar.reconnecting"]=false,
         ["bar.recording"]=false,["bar.recording.elapsed"]="",["bar.recording.shape"]="",
-        ["bar.collections"]={},["bar.collection.current"]="",["bar.collection.output"]="",["bar.stack.fan"]=0,
+        ["bar.stacks"]={},["bar.stack.current"]="",["bar.stack.output"]="",["bar.stack.fan"]=0,
         ["bar.workspace.enabled"]=true,["bar.tray.enabled"]=true,["bar.window.focus.enabled"]=true,
         ["bar.workspace.origins"]={},["bar.workspace.chats"]={},["bar.dashboard.enabled"]=true,["bar.tray.visible"]=false,
         ["bar.workspace.count"]=6,["bar.workspace.icons"]={},["bar.workspace.hints"]=true,["bar.workspace.style"]="pearls",["bar.workspace.overflow"]=true,["bar.title.handle"]=false,

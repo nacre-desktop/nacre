@@ -3871,7 +3871,7 @@ async fn a_thumbnail_that_loads_is_never_retried() {
     assert!(extras.state.borrow().thumb_retries.is_empty());
     let _ = std::fs::remove_file(file);
 }
-/// A fake nacre-niri: answers the first request with `reply`, then reports whether the connection
+/// A fake Lamella: answers the first request with `reply`, then reports whether the connection
 /// stayed open (`true` once the client is gone, i.e. EOF).
 fn fake_niri(
     name: &str,

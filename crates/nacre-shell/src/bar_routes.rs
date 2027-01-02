@@ -22,9 +22,9 @@ const TRAY_NOTCH: i16 = 120;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Route {
-    CollectionAction {
+    StackAction {
         output: String,
-        action: nacre_protocol::shell_actions::CollectionOperation,
+        action: nacre_protocol::shell_actions::StackOperation,
     },
     WorkspaceActivate {
         slot: u16,
@@ -58,7 +58,7 @@ pub enum Route {
 impl Route {
     pub fn method(&self) -> &'static str {
         match self {
-            Self::CollectionAction { .. } => "collection.action",
+            Self::StackAction { .. } => "stack.action",
             Self::WorkspaceActivate { .. } => "workspace.activate",
             Self::WorkspaceScroll { .. } => "workspace.scroll",
             Self::WindowFocus { .. } => "window.focus",
@@ -73,7 +73,7 @@ impl Route {
     fn exclusive(&self) -> bool {
         !matches!(
             self,
-            Self::CollectionAction { .. }
+            Self::StackAction { .. }
                 | Self::WorkspaceActivate { .. }
                 | Self::WindowFocus { .. }
                 | Self::Tray { .. }
@@ -83,10 +83,10 @@ impl Route {
     fn params(&self, output: Option<&str>) -> Option<serde_json::Value> {
         use serde_json::json;
         Some(match self {
-            Self::CollectionAction {
-                output: collection_output,
+            Self::StackAction {
+                output: stack_output,
                 action,
-            } => json!({"output":collection_output,"action":action}),
+            } => json!({"output":stack_output,"action":action}),
             Self::WorkspaceActivate { slot } => {
                 json!({"output": output?, "workspace": slot})
             }

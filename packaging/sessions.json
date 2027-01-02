@@ -1,10 +1,11 @@
 {
-  "nacre-niri": {
-    "label": "nacre-niri",
+  "lamella": {
+    "label": "Lamella",
     "module": "package_niri",
-    "package": "nacre-session-nacre-niri",
-    "dependencies": "session_nacre_niri",
-    "desktop": "config/uwsm/sessions/nacre-niri-managed.desktop"
+    "package": "nacre-session-lamella",
+    "replaces": "nacre-session-nacre-niri",
+    "dependencies": "session_lamella",
+    "desktop": "config/uwsm/sessions/lamella-managed.desktop"
   },
   "niri": {
     "label": "Niri",

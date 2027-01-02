@@ -56,7 +56,7 @@
       "mpv: video wallpaper playback",
       "nacre-session-niri: Nacre session and dependencies for Niri",
       "nacre-session-hyprland: Nacre session and dependencies for Hyprland",
-      "nacre-session-nacre-niri: Nacre login session using nacre-niri",
+      "nacre-session-lamella: Nacre login session using Lamella",
       "nacre-ai: optional assistant workspace",
       "nacre-brain: optional private Markdown knowledge library",
       "wlr-randr: refresh-rate step of the battery saver on Hyprland"
@@ -125,8 +125,8 @@
       "kwallet-pam",
       "polkit-gnome"
     ],
-    "session_nacre_niri": [
-      "nacre-niri",
+    "session_lamella": [
+      "lamella",
       "xwayland-satellite",
       "xdg-desktop-portal",
       "xdg-desktop-portal-gnome",

@@ -895,10 +895,10 @@ fn stack_bar(
             "bar.height".into(),
             Value::Number(if frame { 50. } else { 44. }),
         ),
-        ("bar.collections".into(), Value::list(rows)),
-        ("bar.collection.output".into(), Value::Text("eDP-1".into())),
+        ("bar.stacks".into(), Value::list(rows)),
+        ("bar.stack.output".into(), Value::Text("eDP-1".into())),
         (
-            "bar.collection.current".into(),
+            "bar.stack.current".into(),
             Value::Text(format!("stack:{current}")),
         ),
     ]);
@@ -1838,7 +1838,7 @@ fn bar_stack_circles_fan_and_narrow_bars_keep_app_icons() -> Result<()> {
                 .session
                 .view_nodes()
                 .iter()
-                .find(|node| node.action.as_deref() == Some("collection.fan"))
+                .find(|node| node.action.as_deref() == Some("stack.fan"))
                 .map(|node| bead::ui::rect(&node.draw))
                 .ok_or("stack strand missing")?;
             h.script([Input::Pointer {
@@ -1849,7 +1849,7 @@ fn bar_stack_circles_fan_and_narrow_bars_keep_app_icons() -> Result<()> {
                 !h.scene()
                     .layers
                     .iter()
-                    .any(|layer| layer.id.ends_with("collection-tooltip")),
+                    .any(|layer| layer.id.ends_with("stack-tooltip")),
                 "no tooltip circle on the first hover frame: {palette} {scale}"
             );
             if !frame && palette == "palette.json" {
@@ -1866,7 +1866,7 @@ fn bar_stack_circles_fan_and_narrow_bars_keep_app_icons() -> Result<()> {
         .session
         .view_nodes()
         .iter()
-        .find(|node| node.action.as_deref() == Some("collection.fan"))
+        .find(|node| node.action.as_deref() == Some("stack.fan"))
         .map(|node| bead::ui::rect(&node.draw))
         .ok_or("stack strand missing")?;
     h.script([Input::Pointer {
@@ -1895,7 +1895,7 @@ fn bar_stack_circles_fan_and_narrow_bars_keep_app_icons() -> Result<()> {
         h.session
             .view_nodes()
             .iter()
-            .filter(|node| node.action.as_deref() == Some("collection.switch"))
+            .filter(|node| node.action.as_deref() == Some("stack.switch"))
             .count()
     };
     assert_eq!(
@@ -1907,8 +1907,8 @@ fn bar_stack_circles_fan_and_narrow_bars_keep_app_icons() -> Result<()> {
         !h.session
             .view_nodes()
             .iter()
-            .any(|node| node.action.as_deref() == Some("collection.switcher.open")),
-        "a fanned strand never opens the desk switcher on a click"
+            .any(|node| node.action.as_deref() == Some("stack.switcher.open")),
+        "a fanned strand never opens the stack switcher on a click"
     );
     assert_eq!(stack_numbers(&h), ["1", "2", "3", "4", "5"]);
     bar_golden(&h.pose((0., 0.), 1.)?, "bar-stacks-fan-1")?;
@@ -1925,7 +1925,7 @@ fn bar_stack_circles_fan_and_narrow_bars_keep_app_icons() -> Result<()> {
             .session
             .view_nodes()
             .iter()
-            .find(|node| node.action.as_deref() == Some("collection.fan"))
+            .find(|node| node.action.as_deref() == Some("stack.fan"))
             .map(|node| bead::ui::rect(&node.draw))
             .ok_or("stack mark missing")?;
         h.script([Input::Pointer {
@@ -2019,7 +2019,7 @@ fn bar_names_the_current_stack_once_there_are_several() -> Result<()> {
             !h.session.view_nodes().iter().any(|node| node
                 .action
                 .as_deref()
-                .is_some_and(|action| action.starts_with("collection."))),
+                .is_some_and(|action| action.starts_with("stack."))),
             "one stack shows no control: {style}"
         );
     }
@@ -2041,7 +2041,7 @@ fn bar_names_the_current_stack_once_there_are_several() -> Result<()> {
     bar_golden(&h.pose((0., 0.), 1.)?, "bar-stack-name-1.5")?;
     // A switch moves the light to the other stack's dash.
     h.update(BTreeMap::from([(
-        "bar.collection.current".into(),
+        "bar.stack.current".into(),
         Value::Text("stack:3".into()),
     )]))?;
     settle_harness_animations(&mut h)?;
@@ -2060,7 +2060,7 @@ fn a_stack_switch_eases_the_light_with_no_luau_per_frame() -> Result<()> {
     let built = h
         .session
         .update(BTreeMap::from([(
-            "bar.collection.current".into(),
+            "bar.stack.current".into(),
             Value::Text("stack:2".into()),
         )]))?
         .ok_or("a switch rebuilds the bar")?;
@@ -2376,12 +2376,9 @@ fn bar_actions_survive_whole_numbers_in_the_wallpaper_luma() -> Result<()> {
     values.extend([
         ("bar.frame".into(), Value::Bool(false)),
         ("bar.height".into(), Value::Number(44.)),
-        ("bar.collections".into(), Value::list(rows)),
-        ("bar.collection.output".into(), Value::Text("eDP-1".into())),
-        (
-            "bar.collection.current".into(),
-            Value::Text("stack:3".into()),
-        ),
+        ("bar.stacks".into(), Value::list(rows)),
+        ("bar.stack.output".into(), Value::Text("eDP-1".into())),
+        ("bar.stack.current".into(), Value::Text("stack:3".into())),
         (
             crate::wallpaper_luma::STORE.into(),
             crate::wallpaper_luma::store_value_for_test(1., 0., cells),
@@ -2403,7 +2400,7 @@ fn bar_actions_survive_whole_numbers_in_the_wallpaper_luma() -> Result<()> {
         .session
         .view_nodes()
         .iter()
-        .find(|node| node.action.as_deref() == Some("collection.fan"))
+        .find(|node| node.action.as_deref() == Some("stack.fan"))
         .map(|node| bead::ui::rect(&node.draw))
         .ok_or("stack strand missing")?;
     h.script([
@@ -2485,9 +2482,9 @@ fn hovering_a_long_title_keeps_it_in_the_bar() -> Result<()> {
 #[test]
 fn bar_status_states_render_every_attention_state() -> Result<()> {
     let groups = Value::list(vec![
-        serde_json::json!({"id":"niri-collection:1","label":"Personal","name":"Personal","index":1,"active":true}),
-        serde_json::json!({"id":"niri-collection:2","label":"Research","name":"Research","index":2,"active":false}),
-        serde_json::json!({"id":"niri-collection:3","label":"3","index":3,"active":false}),
+        serde_json::json!({"id":"niri-stack:1","label":"Personal","name":"Personal","index":1,"active":true}),
+        serde_json::json!({"id":"niri-stack:2","label":"Research","name":"Research","index":2,"active":false}),
+        serde_json::json!({"id":"niri-stack:3","label":"3","index":3,"active":false}),
     ]);
     for (palette, suffix) in [
         ("palette.json", ""),
@@ -2506,8 +2503,8 @@ fn bar_status_states_render_every_attention_state() -> Result<()> {
             ("bead.desktop.battery.value".into(), Value::Text("18".into())),
             ("bead.desktop.audio".into(), Value::Text("headphones".into())),
             ("bar.stack.style".into(), Value::Text("name".into())),
-            ("bar.collections".into(), groups.clone()),
-            ("bar.collection.current".into(), Value::Text("niri-collection:1".into())),
+            ("bar.stacks".into(), groups.clone()),
+            ("bar.stack.current".into(), Value::Text("niri-stack:1".into())),
             ("bead.focused_app_glyph".into(), Value::Text("terminal".into())),
             (
                 "bead.focused_title".into(),
@@ -3232,18 +3229,18 @@ fn workspace_icon_cells_share_one_bar_pill_at_both_scales() -> Result<()> {
 }
 
 #[test]
-fn collection_switcher_badge_and_bounded_rename_menu_render() -> Result<()> {
+fn stack_switcher_badge_and_bounded_rename_menu_render() -> Result<()> {
     let groups = Value::list(vec![
-        serde_json::json!({"id":"niri-collection:17","label":"Very long personal research and writing desk","name":"Very long personal research and writing desk","index":1,"output":"DP-1","active":true}),
-        serde_json::json!({"id":"niri-collection:28","label":"2","index":2,"output":"DP-2","active":false}),
-        serde_json::json!({"id":"niri-collection:39","label":"studio","name":"studio","index":3,"output":"DP-2","active":false}),
+        serde_json::json!({"id":"niri-stack:17","label":"Very long personal research and writing desk","name":"Very long personal research and writing desk","index":1,"output":"DP-1","active":true}),
+        serde_json::json!({"id":"niri-stack:28","label":"2","index":2,"output":"DP-2","active":false}),
+        serde_json::json!({"id":"niri-stack:39","label":"studio","name":"studio","index":3,"output":"DP-2","active":false}),
     ]);
     let capture = std::env::var_os("N0117_CAPTURE_DIR").map(PathBuf::from);
     let mut bar_models = super::initial_models()?;
-    bar_models.insert("bar.collections".into(), groups.clone());
+    bar_models.insert("bar.stacks".into(), groups.clone());
     bar_models.insert(
-        "bar.collection.current".into(),
-        Value::Text("niri-collection:17".into()),
+        "bar.stack.current".into(),
+        Value::Text("niri-stack:17".into()),
     );
     bar_models.insert("bar.popouts".into(), Value::Bool(true));
     bar_models.insert("bar.workspace.enabled".into(), Value::Bool(false));
@@ -3260,17 +3257,17 @@ fn collection_switcher_badge_and_bounded_rename_menu_render() -> Result<()> {
     bar_models.insert("widgets.layout".into(), Value::list(vec![default_layout]));
     for scale in [1., 1.5] {
         for (name, current, single) in [
-            ("long", "niri-collection:17", false),
-            ("number", "niri-collection:28", false),
-            ("single", "niri-collection:17", true),
+            ("long", "niri-stack:17", false),
+            ("number", "niri-stack:28", false),
+            ("single", "niri-stack:17", true),
         ] {
             let mut models = bar_models.clone();
-            models.insert("bar.collection.current".into(), Value::Text(current.into()));
+            models.insert("bar.stack.current".into(), Value::Text(current.into()));
             if single {
                 let Value::List(rows) = &groups else {
                     unreachable!()
                 };
-                models.insert("bar.collections".into(), Value::list(rows[..1].to_vec()));
+                models.insert("bar.stacks".into(), Value::list(rows[..1].to_vec()));
             }
             let mut bar = Harness::load(
                 &root(),
@@ -3288,7 +3285,7 @@ fn collection_switcher_badge_and_bounded_rename_menu_render() -> Result<()> {
             let badge = nodes.iter().find(|node| {
                 matches!(
                     node.action.as_deref(),
-                    Some("collection.switcher.open" | "collection.fan")
+                    Some("stack.switcher.open" | "stack.fan")
                 )
             });
             assert_eq!(
@@ -3302,7 +3299,7 @@ fn collection_switcher_badge_and_bounded_rename_menu_render() -> Result<()> {
                     bar.session
                         .action_at(rect.x + rect.w / 2., rect.y + rect.h / 2.)
                         .map(|(_, action, _)| action),
-                    Some(a) if a == "collection.switcher.open" || a == "collection.fan"
+                    Some(a) if a == "stack.switcher.open" || a == "stack.fan"
                 ));
                 // D2: the stack number replaces the chip; no icon, name or chevron in the pill.
                 let texts: Vec<_> = bar
@@ -3350,18 +3347,18 @@ fn collection_switcher_badge_and_bounded_rename_menu_render() -> Result<()> {
                 );
             }
             let frame = bar.pose((0., 0.), 1.)?;
-            let golden = root().join(format!("tests/goldens/desk-chip-{name}-{scale}.png"));
+            let golden = root().join(format!("tests/goldens/stack-chip-{name}-{scale}.png"));
             if std::env::var("BEAD_UPDATE_GOLDENS").as_deref() == Ok("1") {
                 frame.save(&golden)?;
             }
             frame.compare(
                 &golden,
                 bead_test::Tolerance::default(),
-                &std::env::temp_dir().join(format!("nacre-desk-chip-{name}-{scale}")),
+                &std::env::temp_dir().join(format!("nacre-stack-chip-{name}-{scale}")),
             )?;
             if let Some(dir) = &capture {
                 std::fs::create_dir_all(dir)?;
-                frame.save(&dir.join(format!("collections-bar-{name}-{scale}.png")))?;
+                frame.save(&dir.join(format!("stacks-bar-{name}-{scale}.png")))?;
             }
             if name == "long" {
                 let nodes = bar.session.view_nodes();
@@ -3370,10 +3367,10 @@ fn collection_switcher_badge_and_bounded_rename_menu_render() -> Result<()> {
                     .find(|node| {
                         matches!(
                             node.action.as_deref(),
-                            Some("collection.switcher.open" | "collection.fan")
+                            Some("stack.switcher.open" | "stack.fan")
                         )
                     })
-                    .ok_or("desk badge missing")?;
+                    .ok_or("stack badge missing")?;
                 let rect = bead::ui::rect(&badge.draw);
                 bar.script([Input::Pointer {
                     x: rect.x + rect.w / 2.,
@@ -3395,7 +3392,7 @@ fn collection_switcher_badge_and_bounded_rename_menu_render() -> Result<()> {
                         bar.session
                             .action_at(rect.x + rect.w / 2., rect.y + rect.h / 2.)
                             .map(|(_, action, _)| action),
-                        Some(a) if a == "collection.switcher.open" || a == "collection.fan"
+                        Some(a) if a == "stack.switcher.open" || a == "stack.fan"
                     ),
                     "hover tooltip must preserve menu click"
                 );
@@ -3404,26 +3401,20 @@ fn collection_switcher_badge_and_bounded_rename_menu_render() -> Result<()> {
     }
 
     let mut menu_models = BTreeMap::from([
-        ("bar.collections".into(), groups.clone()),
+        ("bar.stacks".into(), groups.clone()),
         (
-            "bar.collection.current".into(),
-            Value::Text("niri-collection:17".into()),
+            "bar.stack.current".into(),
+            Value::Text("niri-stack:17".into()),
         ),
-        ("bar.collection.height".into(), Value::Number(140.into())),
+        ("bar.stack.height".into(), Value::Number(140.into())),
+        ("bar.stack.wallpapers.enabled".into(), Value::Bool(false)),
+        ("stack.operation".into(), Value::Text("rename".into())),
+        ("stack.target".into(), Value::Text("niri-stack:17".into())),
         (
-            "bar.collection.wallpapers.enabled".into(),
-            Value::Bool(false),
-        ),
-        ("collection.operation".into(), Value::Text("rename".into())),
-        (
-            "collection.target".into(),
-            Value::Text("niri-collection:17".into()),
-        ),
-        (
-            "collection.draft".into(),
+            "stack.draft".into(),
             Value::Text("Very long personal research and writing desk".into()),
         ),
-        ("collection.scroll".into(), Value::Number(100.into())),
+        ("stack.scroll".into(), Value::Number(100.into())),
         ("panel.open".into(), Value::Bool(true)),
         ("view.edge".into(), Value::Text("top".into())),
     ]);
@@ -3431,7 +3422,7 @@ fn collection_switcher_badge_and_bounded_rename_menu_render() -> Result<()> {
     initial.append(&mut menu_models);
     let mut menu = Harness::load(
         &root(),
-        Path::new("popouts/collections.luau"),
+        Path::new("popouts/stacks.luau"),
         &root().join("palette.json"),
         initial,
         Config {
@@ -3443,7 +3434,7 @@ fn collection_switcher_badge_and_bounded_rename_menu_render() -> Result<()> {
     settle_harness_animations(&mut menu)?;
     let menu_frame = menu.pose((0., 0.), 1.)?;
     if let Some(dir) = &capture {
-        menu_frame.save(&dir.join("collections-rename-popout.png"))?;
+        menu_frame.save(&dir.join("stacks-rename-popout.png"))?;
     }
     let text: Vec<_> = menu
         .scene()
@@ -3461,27 +3452,24 @@ fn collection_switcher_badge_and_bounded_rename_menu_render() -> Result<()> {
     );
     assert!(menu.scene().primitives.iter().any(|primitive| matches!(primitive,
         bead::render::Primitive::Text { text, .. } if text.contains("Very long personal research")
-    )), "the selected long collection label must be present in the bounded popout");
+    )), "the selected long stack label must be present in the bounded popout");
 
     let Value::List(group_rows) = &groups else {
         unreachable!()
     };
     let mut create_models = BTreeMap::from([
         (
-            "bar.collections".into(),
+            "bar.stacks".into(),
             Value::list(group_rows.iter().take(2).cloned().collect()),
         ),
         (
-            "bar.collection.current".into(),
-            Value::Text("niri-collection:17".into()),
+            "bar.stack.current".into(),
+            Value::Text("niri-stack:17".into()),
         ),
-        ("bar.collection.height".into(), Value::Number(210.into())),
-        (
-            "bar.collection.wallpapers.enabled".into(),
-            Value::Bool(false),
-        ),
-        ("collection.scroll".into(), Value::Number(0.into())),
-        ("collection.operation".into(), Value::Text(String::new())),
+        ("bar.stack.height".into(), Value::Number(210.into())),
+        ("bar.stack.wallpapers.enabled".into(), Value::Bool(false)),
+        ("stack.scroll".into(), Value::Number(0.into())),
+        ("stack.operation".into(), Value::Text(String::new())),
         ("panel.open".into(), Value::Bool(true)),
         ("view.edge".into(), Value::Text("top".into())),
     ]);
@@ -3489,7 +3477,7 @@ fn collection_switcher_badge_and_bounded_rename_menu_render() -> Result<()> {
     initial.append(&mut create_models);
     let mut create = Harness::load(
         &root(),
-        Path::new("popouts/collections.luau"),
+        Path::new("popouts/stacks.luau"),
         &root().join("palette.json"),
         initial,
         Config {
@@ -3501,7 +3489,7 @@ fn collection_switcher_badge_and_bounded_rename_menu_render() -> Result<()> {
     settle_harness_animations(&mut create)?;
     let create_frame = create.pose((0., 0.), 1.)?;
     if let Some(dir) = &capture {
-        create_frame.save(&dir.join("collections-create-popout.png"))?;
+        create_frame.save(&dir.join("stacks-create-popout.png"))?;
     }
     assert!(
         create
@@ -3518,11 +3506,8 @@ fn collection_switcher_badge_and_bounded_rename_menu_render() -> Result<()> {
         .view_nodes()
         .iter()
         .find(|node| node.id.ends_with("create"))
-        .expect("create desk button");
-    assert_eq!(
-        create_button.action.as_deref(),
-        Some("collection.begin-create")
-    );
+        .expect("create stack button");
+    assert_eq!(create_button.action.as_deref(), Some("stack.begin-create"));
     let create_bounds = bead::ui::rect(&create_button.draw);
     assert!(
         create_bounds.x >= 0.
@@ -3538,7 +3523,7 @@ fn collection_switcher_badge_and_bounded_rename_menu_render() -> Result<()> {
         .expect("rename input node");
     assert_eq!(
         input.action.as_deref(),
-        Some("collection.commit"),
+        Some("stack.commit"),
         "rename input semantic action"
     );
     for suffix in ["group-name", "save-name", "cancel-name"] {
@@ -3556,25 +3541,22 @@ fn collection_switcher_badge_and_bounded_rename_menu_render() -> Result<()> {
 }
 
 #[test]
-fn desk_panel_name_required_rows_hold_their_labels() -> Result<()> {
+fn stack_panel_name_required_rows_hold_their_labels() -> Result<()> {
     // The owner's panel: one unnamed stack, so its row, Rename with the name hint, and Create stack.
     for scale in [1., 1.5] {
         let mut models = super::initial_models()?;
         models.insert(
-            "bar.collections".into(),
+            "bar.stacks".into(),
             Value::list(vec![
-                serde_json::json!({"id":"niri-collection:17","label":"1","index":1,"output":"DP-1","active":true}),
+                serde_json::json!({"id":"niri-stack:17","label":"1","index":1,"output":"DP-1","active":true}),
             ]),
         );
         for (key, value) in [
-            (
-                "bar.collection.current",
-                Value::Text("niri-collection:17".into()),
-            ),
-            ("bar.collection.height", Value::Number(260.into())),
-            ("bar.collection.wallpapers.enabled", Value::Bool(false)),
-            ("collection.scroll", Value::Number(0.into())),
-            ("collection.operation", Value::Text(String::new())),
+            ("bar.stack.current", Value::Text("niri-stack:17".into())),
+            ("bar.stack.height", Value::Number(260.into())),
+            ("bar.stack.wallpapers.enabled", Value::Bool(false)),
+            ("stack.scroll", Value::Number(0.into())),
+            ("stack.operation", Value::Text(String::new())),
             ("panel.open", Value::Bool(true)),
             ("view.edge", Value::Text("top".into())),
         ] {
@@ -3582,7 +3564,7 @@ fn desk_panel_name_required_rows_hold_their_labels() -> Result<()> {
         }
         let mut panel = Harness::load(
             &root(),
-            Path::new("popouts/collections.luau"),
+            Path::new("popouts/stacks.luau"),
             &root().join("palette.json"),
             models,
             Config {
@@ -3594,7 +3576,7 @@ fn desk_panel_name_required_rows_hold_their_labels() -> Result<()> {
         settle_harness_animations(&mut panel)?;
         let frame = panel.pose((0., 0.), 1.)?;
         let golden = root().join(format!(
-            "tests/goldens/desk-panel-name-required-{scale}.png"
+            "tests/goldens/stack-panel-name-required-{scale}.png"
         ));
         if std::env::var("BEAD_UPDATE_GOLDENS").as_deref() == Ok("1") {
             frame.save(&golden)?;
@@ -3602,32 +3584,32 @@ fn desk_panel_name_required_rows_hold_their_labels() -> Result<()> {
         frame.compare(
             &golden,
             bead_test::Tolerance::default(),
-            &std::env::temp_dir().join(format!("nacre-desk-panel-name-required-{scale}")),
+            &std::env::temp_dir().join(format!("nacre-stack-panel-name-required-{scale}")),
         )?;
         let nodes = panel.session.view_nodes();
         let rect_of = |suffix: &str| -> Result<bead::render::Rect> {
             let node = nodes
                 .iter()
                 .find(|node| node.id.ends_with(suffix))
-                .ok_or("desk panel control missing")?;
+                .ok_or("stack panel control missing")?;
             Ok(bead::ui::rect(&node.draw))
         };
         let layer = panel
             .scene()
             .layers
             .iter()
-            .find(|layer| layer.id.ends_with("collection-switcher"))
-            .ok_or("desk panel layer missing")?;
+            .find(|layer| layer.id.ends_with("stack-switcher"))
+            .ok_or("stack panel layer missing")?;
         let panel_rect = panel.scene().primitives[layer.own.clone()]
             .iter()
             .find_map(|primitive| match primitive {
                 bead::render::Primitive::Rounded { rect, .. } => Some(*rect),
                 _ => None,
             })
-            .ok_or("desk panel surface missing")?;
+            .ok_or("stack panel surface missing")?;
         // No label's text box is shorter than its line (it would clip) or leaves its row, and no row leaves the
         // panel's 12 px padded content box.
-        for suffix in ["rename-niri-collection:17", "create"] {
+        for suffix in ["rename-niri-stack:17", "create"] {
             let row = rect_of(suffix)?;
             assert!(
                 row.y + row.h <= panel_rect.y + panel_rect.h - 12. + 0.5,
@@ -3659,28 +3641,25 @@ fn desk_panel_name_required_rows_hold_their_labels() -> Result<()> {
 }
 
 #[test]
-fn desk_panel_named_and_editing_states_render() -> Result<()> {
+fn stack_panel_named_and_editing_states_render() -> Result<()> {
     for scale in [1., 1.5] {
         for (name, operation) in [("three", ""), ("editing", "rename")] {
             let mut models = super::initial_models()?;
             models.insert(
-                "bar.collections".into(),
+                "bar.stacks".into(),
                 Value::list(vec![
-                    serde_json::json!({"id":"niri-collection:1","label":"Personal","name":"Personal","index":1,"active":true}),
-                    serde_json::json!({"id":"niri-collection:2","label":"Research","name":"Research","index":2,"active":false}),
-                    serde_json::json!({"id":"niri-collection:3","label":"3","index":3,"active":false}),
+                    serde_json::json!({"id":"niri-stack:1","label":"Personal","name":"Personal","index":1,"active":true}),
+                    serde_json::json!({"id":"niri-stack:2","label":"Research","name":"Research","index":2,"active":false}),
+                    serde_json::json!({"id":"niri-stack:3","label":"3","index":3,"active":false}),
                 ]),
             );
             for (key, value) in [
-                (
-                    "bar.collection.current",
-                    Value::Text("niri-collection:1".into()),
-                ),
-                ("bar.collection.height", Value::Number(260.into())),
-                ("bar.collection.wallpapers.enabled", Value::Bool(true)),
-                ("collection.scroll", Value::Number(0.into())),
-                ("collection.operation", Value::Text(operation.into())),
-                ("collection.draft", Value::Text("Personal".into())),
+                ("bar.stack.current", Value::Text("niri-stack:1".into())),
+                ("bar.stack.height", Value::Number(260.into())),
+                ("bar.stack.wallpapers.enabled", Value::Bool(true)),
+                ("stack.scroll", Value::Number(0.into())),
+                ("stack.operation", Value::Text(operation.into())),
+                ("stack.draft", Value::Text("Personal".into())),
                 ("panel.open", Value::Bool(true)),
                 ("view.edge", Value::Text("top".into())),
             ] {
@@ -3688,7 +3667,7 @@ fn desk_panel_named_and_editing_states_render() -> Result<()> {
             }
             let mut panel = Harness::load(
                 &root(),
-                Path::new("popouts/collections.luau"),
+                Path::new("popouts/stacks.luau"),
                 &root().join("palette.json"),
                 models,
                 Config {
@@ -3699,14 +3678,14 @@ fn desk_panel_named_and_editing_states_render() -> Result<()> {
             )?;
             settle_harness_animations(&mut panel)?;
             let frame = panel.pose((0., 0.), 1.)?;
-            let golden = root().join(format!("tests/goldens/desk-panel-{name}-{scale}.png"));
+            let golden = root().join(format!("tests/goldens/stack-panel-{name}-{scale}.png"));
             if std::env::var("BEAD_UPDATE_GOLDENS").as_deref() == Ok("1") {
                 frame.save(&golden)?;
             }
             frame.compare(
                 &golden,
                 bead_test::Tolerance::default(),
-                &std::env::temp_dir().join(format!("nacre-desk-panel-{name}-{scale}")),
+                &std::env::temp_dir().join(format!("nacre-stack-panel-{name}-{scale}")),
             )?;
         }
     }
@@ -4505,12 +4484,12 @@ fn live_palette_overlay_recolors_panel_views_without_reload_or_file_write() -> R
     Ok(())
 }
 
-/// B0541: `kit.Panel` without an edge opens from the top (it was the left). The desk switcher and the session menu
+/// B0541: `kit.Panel` without an edge opens from the top (it was the left). The stack switcher and the session menu
 /// pass `view.edge`: their behaviours always declare it, so it is set before the host's, and the host's edge wins.
 #[test]
 fn view_edge_popouts_always_have_an_edge() -> Result<()> {
     use bead::core::Edge;
-    for entry in ["popouts/collections.luau", "session/main.luau"] {
+    for entry in ["popouts/stacks.luau", "session/main.luau"] {
         for (given, edge) in [(None, Edge::Top), (Some("bottom"), Edge::Bottom)] {
             let mut stores = super::initial_models()?;
             if let Some(given) = given {
@@ -5802,12 +5781,12 @@ fn bar_counts_stay_whole_on_every_output_scale_and_after_hotplug() -> Result<()>
     Ok(())
 }
 
-/// Stacks belong to an output on nacre-niri (owner 2026-11-18: "the laptop and the external monitor should have
+/// Stacks belong to an output on Lamella (owner 2026-11-18: "the laptop and the external monitor should have
 /// different ones"): each bar lights its own output's current stack's circle and names it for screen readers by its
 /// index, the switcher's "Stack N" (spec 0253). A switch swaps stacks between screens, so each bar's light follows.
 #[test]
 fn every_output_bar_lights_its_own_current_stack() -> Result<()> {
-    let lights = |collections: Value,
+    let lights = |stacks: Value,
                   output: &str,
                   current: &str,
                   label: &str,
@@ -5816,9 +5795,9 @@ fn every_output_bar_lights_its_own_current_stack() -> Result<()> {
         let mut values = super::initial_models()?;
         values.extend(parity_models());
         values.extend(BTreeMap::from([
-            ("bar.collections".into(), collections),
-            ("bar.collection.current".into(), Value::Text(current.into())),
-            ("bar.collection.output".into(), Value::Text(output.into())),
+            ("bar.stacks".into(), stacks),
+            ("bar.stack.current".into(), Value::Text(current.into())),
+            ("bar.stack.output".into(), Value::Text(output.into())),
         ]));
         let mut h = Harness::load(
             &root(),
@@ -5841,14 +5820,14 @@ fn every_output_bar_lights_its_own_current_stack() -> Result<()> {
         Ok(stack_lights(h.scene()))
     };
     let live = Value::list(vec![
-        serde_json::json!({"id":"niri-collection:1","label":"1","index":1,"active":true,"output":"DP-1"}),
-        serde_json::json!({"id":"niri-collection:4","label":"2","index":2,"active":false,"output":"eDP-1"}),
+        serde_json::json!({"id":"niri-stack:1","label":"1","index":1,"active":true,"output":"DP-1"}),
+        serde_json::json!({"id":"niri-stack:4","label":"2","index":2,"active":false,"output":"eDP-1"}),
     ]);
     assert_eq!(
         lights(
             live.clone(),
             "eDP-1",
-            "niri-collection:4",
+            "niri-stack:4",
             "Stack 2 of 2",
             Some("bar-screens-edp")
         )?,
@@ -5858,7 +5837,7 @@ fn every_output_bar_lights_its_own_current_stack() -> Result<()> {
         lights(
             live.clone(),
             "DP-1",
-            "niri-collection:1",
+            "niri-stack:1",
             "Stack 1 of 2",
             Some("bar-screens-dp")
         )?,
@@ -5866,17 +5845,11 @@ fn every_output_bar_lights_its_own_current_stack() -> Result<()> {
     );
     // Super+Ctrl+Tab on DP-1 swaps the two stacks between the screens: each bar's light follows.
     assert_eq!(
-        lights(
-            live.clone(),
-            "DP-1",
-            "niri-collection:4",
-            "Stack 2 of 2",
-            None
-        )?,
+        lights(live.clone(), "DP-1", "niri-stack:4", "Stack 2 of 2", None)?,
         [0, 255]
     );
     assert_eq!(
-        lights(live, "eDP-1", "niri-collection:1", "Stack 1 of 2", None)?,
+        lights(live, "eDP-1", "niri-stack:1", "Stack 1 of 2", None)?,
         [255, 0]
     );
     let more = Value::list(vec![
