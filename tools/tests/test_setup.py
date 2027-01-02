@@ -464,6 +464,25 @@ class PackageSetupTests(unittest.TestCase):
                 self.assertFalse(fallback.exists())
                 self.assertEqual(account.read_text(), "private fixture")
 
+    def test_an_update_draws_the_icons_again_once_there_is_a_palette(self):
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            helper = home / ".local/share/nacre/shell/tools/nacre-helper"
+            scheme = home / ".local/state/nacre/scheme.json"
+            for path in (helper, scheme):
+                path.parent.mkdir(parents=True)
+            helper.write_text('#!/bin/sh\necho "$@" >> "$0.calls"\nexit 1\n')
+            helper.chmod(0o755)
+            with patch.object(releases, "HOME", home):
+                releases.repaint_icons()
+                self.assertFalse(Path(f"{helper}.calls").exists())
+                scheme.write_text("{}")
+                # A failure is reported, and never undoes a good update.
+                with contextlib.redirect_stdout(io.StringIO()) as output:
+                    releases.repaint_icons()
+            self.assertEqual(Path(f"{helper}.calls").read_text(), "branding\n")
+            self.assertIn("next wallpaper", output.getvalue())
+
     def test_update_moves_unedited_nacre_lock_files_to_clasp_only(self):
         shim = Path(".config/uwsm/session-bin/loginctl")
         older = Path(".config/uwsm/niri-session-bin/loginctl")

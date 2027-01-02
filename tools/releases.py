@@ -828,9 +828,23 @@ def deploy_package(
             fcntl.flock(lock, fcntl.LOCK_EX)
         with _writer.writer_lease(HOME / ".config/nacre") as lease:
             lease.ensure_valid()
-            return _deploy_package_locked(
+            record = _deploy_package_locked(
                 repo, profile, keyboard, compositor, lease, modules, adopt
             )
+    repaint_icons()
+    return record
+
+
+def repaint_icons():
+    """Draw the app icons and the terminal logo again: they carry the palette's colors, so Nacre
+    writes them on a wallpaper pick, and a new release's shapes would wait for the next one."""
+    helper = HOME / ".local/share/nacre/shell/tools/nacre-helper"
+    if not (HOME / ".local/state/nacre/scheme.json").is_file() or not helper.is_file():
+        return
+    try:
+        subprocess.run([str(helper), "branding"], check=True, timeout=60)
+    except (OSError, subprocess.SubprocessError) as error:
+        print(f"The icons keep their old look until the next wallpaper: {error}")
 
 
 def _deploy_package_locked(
