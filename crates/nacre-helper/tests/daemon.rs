@@ -1728,9 +1728,10 @@ fn native_width_clients_share_stream_scope_and_reconnect() -> Result<()> {
     wait_width(&mut reader, &mut mirror, 52.5)?;
     let mut second = legacy("44.5")?;
     wait_width(&mut reader, &mut mirror, 44.5)?;
+    // The event stream, a request connection, and the two rejected stack-stream probes.
     assert_eq!(
         source.sockets.lock().unwrap().len(),
-        3,
+        4,
         "Compatibility widths clients opened compositor sockets"
     );
     let other_path = home.path().join("other-niri.sock");
@@ -1787,14 +1788,14 @@ fn native_width_clients_share_stream_scope_and_reconnect() -> Result<()> {
         .env("XAUTHORITY", &authority)
         .output()?;
     assert!(!wrong_display.status.success());
-    assert_eq!(source.sockets.lock().unwrap().len(), 3);
+    assert_eq!(source.sockets.lock().unwrap().len(), 4);
     daemon.0.kill()?;
     daemon.0.wait()?;
     thread::sleep(Duration::from_millis(250));
     assert!(first.0.try_wait()?.is_none() && second.0.try_wait()?.is_none());
     assert_eq!(
         source.sockets.lock().unwrap().len(),
-        3,
+        4,
         "Disconnected client opened a standalone compositor stream"
     );
     daemon = start()?;
@@ -1802,7 +1803,7 @@ fn native_width_clients_share_stream_scope_and_reconnect() -> Result<()> {
     loop {
         if status(home.path(), &source_path, &endpoint)
             .is_ok_and(|v| v["services"]["niri-widths"]["status"] == "running")
-            && source.sockets.lock().unwrap().len() == 6
+            && source.sockets.lock().unwrap().len() == 8
         {
             break;
         }
