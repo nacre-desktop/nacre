@@ -79,8 +79,9 @@ return {id="workspaces",title="Workspaces",icon="view_carousel",category="bar",d
             local marks_width=(last-first)*(t.stack_dot+t.stack_dot_gap)+t.stack_dash
             if cap_style then cap_name_width=math.max(cap_name_width,marks_width) end
             local stack_control_width=cap_style and t.cap_pad_left+cap_name_width+t.cap_pad_right or fanned and (last-first+1)*t.stack_slot+more_width+2*t.strand_pad or t.cap_height+(last-first)*(t.stack_circle-t.strand_overlap)
-            -- The control's trailing pad plus the capsule gap puts the current pearl 6 px after the strand.
-            local stack_width=show_stacks and stack_control_width+2*capsule_gap+1 or 0
+            -- The circles end in a hairline; the name stands free, as far from the first pearl as from the logo.
+            local divider_width=cap_style and 0 or 1
+            local stack_width=show_stacks and stack_control_width+2*capsule_gap+divider_width or 0
             local active_left,active_width,active_accent,active_icon_mode
             local cursor=0
             local last_left=0
@@ -184,8 +185,7 @@ return {id="workspaces",title="Workspaces",icon="view_carousel",category="bar",d
                 fill=active_icon_mode and active_accent or ui.tint(c.base,active_accent,.2)} or ui.Box{id="active-capsule",width=0,height=0,visible=false,shrink=0},
             -- Keep the child list dense when no stack is advertised, so Repeat still renders.
             stack_control or ui.Box{id="stack-segment",width=0,height=0,visible=false,shrink=0},
-            -- A hairline closes the stack capsule off from the workspaces.
-            show_stacks and ui.Box{id="stack-divider",width=1,height=14,shrink=0,fill=cap_style and "transparent" or "outlineVariant"} or ui.Box{id="stack-divider",width=0,height=0,visible=false,shrink=0},
+            show_stacks and ui.Box{id="stack-divider",width=divider_width,height=14,shrink=0,fill="outlineVariant"} or ui.Box{id="stack-divider",width=0,height=0,visible=false,shrink=0},
             ui.Repeat{id="workspaces",model=ui.bind("bead.workspaces"),key="id",render=function(item)
                 local accent=pearl_accent((item.index or 1)-1)
                 local label=item.label or item.name or ""

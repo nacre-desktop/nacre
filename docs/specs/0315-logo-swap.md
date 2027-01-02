@@ -1,5 +1,7 @@
 # N0315: In-product logo swap to the refined mark
 
+Replaced on 2027-01-02 by [N0457](0457-folded-icons.md).
+
 ## Outcome
 
 The owner's pick (2026-11-13) is the current Nacre silhouette rebuilt as clean

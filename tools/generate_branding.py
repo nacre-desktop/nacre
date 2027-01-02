@@ -1,115 +1,109 @@
 #!/usr/bin/env python3
-"""Developer-only regeneration of existing branding sources; never installed."""
+"""Developer-only: copy the Nacre artwork into every surface that carries its own copy; never installed.
+
+The masters are nacre/shell-tools/branding/*.svg and *.svg.in. Run --build after editing one; --check
+only reports the copies that differ.
+"""
 
 import json
 import os
 from pathlib import Path
 import re
-import shutil
-import subprocess
 import sys
 
 HERE = Path(__file__).resolve().parent
-if not (HERE / "logo-data.js.in").is_file():
+if (HERE.parent / "nacre/shell-tools").is_dir():
     HERE = HERE.parent / "nacre/shell-tools"
 sys.path.insert(0, str(HERE))
 from nacre_native_palette import _call  # noqa: E402
-from nacre_i18n import tr  # noqa: E402
 
 os.environ["NACRE_HELPER_TOOLS"] = str(HERE)
-APPLICATIONS = ("ai", "brain", "settings", "colors", "notifications")
-VIEWBOX = "2.8 3 58 58"
+# shell/dashboard, shell/bar and shell/welcome link to the shell/ui copy.
+SHELL = {
+    "ui/assets/nacre-logo": "full",
+    "settings/assets/nacre-logo": "settings-full",
+    "colors/assets/nacre-colors": "colors-full",
+    "widgets/app/assets/nacre-widgets": "widgets-full",
+    "chat/assets/nacre-ai": "ai-full",
+    "notifications/fallback": "notifications-compact",
+}
+# The Brain page has the palette as CSS variables and mixes the faces in the browser.
+WEB = {
+    "primary": "accent",
+    "primaryVivid": "accent",
+    "secondary": "secondary",
+    "tertiary": "tertiary",
+    "primaryFixed": "logo-highlight",
+    "onSurface": "text",
+}
 
 
-def templates():
-    return _call("branding", "templates")
+def web_color(token):
+    def role(name):
+        return f"var(--{WEB[name]})"
+
+    def mix(a, b, amount):
+        share = round(float(amount) * 100)
+        return a if a == b or not share else f"color-mix(in srgb,{a},{b} {share}%)"
+
+    parts = token.split("|")
+    if parts[0] != "fold":
+        return mix(role(parts[0]), role(parts[1]), parts[2])
+    face, light = mix(role(parts[1]), role(parts[2]), parts[3]), float(parts[4])
+    if light < 0:
+        return mix(face, "#0c0a10", -light * 1.6)
+    return f"light-dark({mix(face, '#fff', light / 2)},{mix(face, '#fff', light)})"
 
 
-def asset_names():
-    return _call("branding", "asset_names")
-
-
-def text_logo():
-    return _call("branding", "text_logo")
-
-
-def build():
-    formatter = (
-        "/usr/lib/qt6/bin/qmlformat"
-        if Path("/usr/lib/qt6/bin/qmlformat").exists()
-        else shutil.which("qmlformat")
+def build(root):
+    values = _call("branding", "templates")
+    outputs = {
+        root / "shell" / f"{name}.themed.svg": values[variant] + "\n"
+        for name, variant in SHELL.items()
+    }
+    login = root / "nacre/login/LogoData.js"
+    outputs[login] = re.sub(
+        r"^var template = .*$",
+        lambda _: "var template = " + json.dumps(values["full"]) + ";",
+        login.read_text(),
+        count=1,
+        flags=re.M,
     )
-    if not formatter:
-        raise RuntimeError(
-            tr(
-                "helper.branding.regenerating-qml-branding-requires-qmlformat",
-                "Regenerating QML branding requires qmlformat",
-            )
-        )
-    root = HERE.parent
-    values = templates()
-    helper = (HERE / "logo-data.js.in").read_text()
-    data = ".pragma library\n"
-    for application in ("", *APPLICATIONS):
-        for variant in ("full", "compact"):
-            name = application + variant.capitalize() if application else variant
-            key = application + "-" + variant if application else variant
-            data += "var " + name + "Template=" + json.dumps(values[key]) + ";\n"
-    data += helper
-    for target in [root / "login/LogoData.js"]:
-        target.write_text(data)
-    common = (HERE / "logo-widget.qml.in").read_text()
-    login_i18n = """property string language: "system"
-    function tr(id, fallback, args = {}) {
-        return Translation.translate(Messages.english, language, id, fallback, args);
-    }"""
-    login = root / "login/Logo.qml"
-    login.write_text(
-        'import QtQuick\nimport "LogoData.js" as LogoData\nimport "translation.js" as Translation\nimport "messages.js" as Messages\n'
-        + common.replace("I18N_HELPER", login_i18n)
-        .replace("I18N_TR", "root.tr")
-        .replace("DEFAULT_PRIMARY", '"#dda1ba"')
-        .replace("DEFAULT_SECONDARY", '"#afa2df"')
-        .replace("DEFAULT_TERTIARY", '"#8cc9cd"')
-        .replace("DEFAULT_HIGHLIGHT", '"#eee9f4"')
-        .replace("DEFAULT_BACKGROUND", '"#151310"')
-        .replace("DEFAULT_FOREGROUND", '"#f4f1ef"')
-        .replace("DEFAULT_MOTION", "false")
+    web = root / "brain/web/index.html"
+    opening, inner = values["brain-compact"].split(">", 1)
+    inner = re.sub(
+        r"@([^@]+)@", lambda m: web_color(m[1]), inner.rsplit("</svg>", 1)[0]
     )
-    for file in [login]:
-        for _ in range(3):
-            formatted = subprocess.check_output(
-                [formatter, str(file.resolve())], text=True
-            )
-            if formatted == file.read_text():
-                break
-            file.write_text(formatted)
-    web = root.parent / "brain/web/index.html"
-    text = web.read_text()
-    symbol_match = re.search(r'<symbol id="(?:sh|nacre)".*?</symbol>', text, re.S)
-    if not symbol_match:
-        raise RuntimeError(
-            tr("helper.branding.brain-logo-symbol-missing", "Brain logo symbol missing")
-        )
-    inner = values["brain-compact"].split(">", 1)[1].rsplit("</svg>", 1)[0]
-    for role, var in [
-        ("PRIMARY", "accent"),
-        ("SECONDARY", "secondary"),
-        ("TERTIARY", "tertiary"),
-        ("HIGHLIGHT", "logo-highlight"),
-        ("ON_PRIMARY", "on-accent"),
-    ]:
-        inner = inner.replace("@" + role + "@", "var(--" + var + ")")
-    text = (
-        text[: symbol_match.start()]
-        + f'<symbol id="nacre" viewBox="{VIEWBOX}" stroke="none">'
-        + inner
-        + "</symbol>"
-        + text[symbol_match.end() :]
+    box = re.search(r'viewBox="([^"]+)"', opening)[1]
+    symbol = f'<symbol id="nacre" viewBox="{box}" stroke="none">{inner}</symbol>'
+    page, count = re.subn(
+        r'<symbol id="nacre".*?</symbol>',
+        lambda _: symbol,
+        web.read_text(),
+        count=1,
+        flags=re.S,
     )
-    text = text.replace('href="#sh"', 'href="#nacre"')
-    web.write_text(text)
+    if not count:
+        raise RuntimeError("The Brain page has no logo symbol")
+    outputs[web] = page
+    return outputs
+
+
+def main():
+    if sys.argv[1:] not in (["--build"], ["--check"]):
+        raise SystemExit("usage: generate_branding.py --build | --check")
+    root = HERE.parents[1]
+    stale = {
+        path: text
+        for path, text in build(root).items()
+        if not path.is_file() or path.read_text() != text
+    }
+    for path, text in stale.items():
+        if sys.argv[1] == "--build":
+            path.write_text(text)
+        print(path.relative_to(root))
+    return int(sys.argv[1] == "--check" and bool(stale))
 
 
 if __name__ == "__main__":
-    build()
+    raise SystemExit(main())

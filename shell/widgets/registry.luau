@@ -293,7 +293,9 @@ function M.bar_regions(layout)
     local regions={}
     for name,region in layout.regions do regions[name]=table.clone(region) end
     -- Islands: 6 px before the icon = the 1 px island padding + the workspace capsule's 5 px after the last pearl.
-    regions.left.props=context.island{id="left",height=34,gap=context.islands and 4 or 12,shrink=1,align="center",radius=context.islands and 17 or nil,
+    -- The framed bar: 16 to 17 px from the edge to the logo, the logo to the stack name and the name to the first pearl
+    -- (owner 2027-01-02). Here that is 5 px + the capsule's 5 + the name's 6.
+    regions.left.props=context.island{id="left",height=34,gap=context.islands and 4 or 5,shrink=1,align="center",radius=context.islands and 17 or nil,
         padding_left=context.islands and 6 or nil,padding_right=context.islands and 1 or nil}
     regions.centre.inline=true
     -- The right strip (tray, status icons, power): islands keep t.power_gap between them; the bare framed bar packs

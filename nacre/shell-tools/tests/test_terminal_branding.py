@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -143,65 +144,27 @@ class TerminalBrandingTests(unittest.TestCase):
         self.assertIn("\033[34mTerminal", result.stdout)
         self.assertNotIn("JsonConfig Error", result.stderr)
 
-    @unittest.skipUnless(
-        Path("/usr/lib/qt6/bin/qmlformat").exists() or shutil.which("qmlformat"),
-        "QML formatter unavailable",
-    )
-    def test_build_only_is_reproducible_and_does_not_publish_into_home(self):
+    def test_text_logo_has_its_own_colors_and_a_plain_version(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory) / "project"
-            home = Path(directory) / "home"
-            tools = root / "nacre/shell-tools"
-            for folder in [
-                tools,
-                root / "nacre/shell-tools/branding",
-                root / "nacre/login",
-                root / "brain/web",
-                home,
-            ]:
-                folder.mkdir(parents=True, exist_ok=True)
-            script = tools / "branding.py"
-            shutil.copyfile(branding.__file__, script)
-            for name in (
-                "logo-data.js.in",
-                "logo-widget.qml.in",
-                *(p.name for p in (ROOT / "nacre/shell-tools").glob("*-label.svg.in")),
-            ):
-                shutil.copyfile(ROOT / "nacre/shell-tools" / name, tools / name)
-            shutil.copyfile(
-                branding.GEOMETRY, root / "nacre/shell-tools/branding/nacre-master.svg"
+            home = Path(directory)
+            branding.publish(
+                {"primary": "ff9e7b", "secondary": "b0b4d8", "surface": "141215"}, home
             )
-            (root / "brain/web/index.html").write_text(
-                '<svg><symbol id="sh" viewBox="0 0 34 28"></symbol></svg>'
+            folder = home / ".local/share/nacre/branding"
+            colored = (folder / "nacre-text.ans").read_text()
+            plain = (folder / "nacre-text.txt").read_text().splitlines()
+            rows = re.sub("\x1b\\[[0-9;]*m", "", colored).splitlines()
+            self.assertEqual([len(row) for row in rows], [36] * 18)
+            self.assertEqual([len(row) for row in plain], [36] * 18)
+            self.assertLessEqual(set("".join(rows + plain)), set(" ▘▝▀▖▌▞▛▗▚▐▜▄▙▟█"))
+            self.assertGreater(len(set(re.findall("38;2;[0-9;]+", colored))), 12)
+            # Without colors only the faces in the light are drawn, so it has fewer blocks.
+            self.assertLess(
+                sum(map(len, "".join(plain).split())),
+                sum(map(len, "".join(rows).split())),
             )
-            env = {**os.environ, "HOME": str(home)}
-            paths = [
-                root / "nacre/login/Logo.qml",
-                root / "nacre/login/LogoData.js",
-                root / "brain/web/index.html",
-            ]
-            subprocess.run(
-                [sys.executable, str(script), "--build"],
-                env=env,
-                check=True,
-                capture_output=True,
-                text=True,
-            )
-            first = {p: p.read_bytes() for p in paths}
-            subprocess.run(
-                [sys.executable, str(script), "--build"],
-                env=env,
-                check=True,
-                capture_output=True,
-                text=True,
-            )
-            self.assertEqual({p: p.read_bytes() for p in paths}, first)
-            self.assertEqual(list(home.rglob("*")), [])
-            logo = paths[0].read_text()
-            widget = paths[1].read_text()
-            self.assertIn("property color primary:", logo)
-            self.assertIn("LogoData.colored(root.primary", logo)
-            self.assertNotIn("root:/", widget)
+            small = (folder / "nacre-ai-text.txt").read_text().splitlines()
+            self.assertEqual([len(row) for row in small], [12] * 3)
 
     def test_published_lock_logo_is_transparent_and_roles_remain_distinct(self):
         from PIL import Image

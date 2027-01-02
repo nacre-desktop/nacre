@@ -20,7 +20,11 @@ pub const APPLICATIONS: [&str; 9] = [
     "control",
     "chat",
 ];
-pub const VIEWBOX: &str = "2.8 3 58 58";
+pub const VIEWBOX: &str = "0 0 64 64";
+/// The terminal text uses the shell without the free edge around it.
+const TEXT_VIEWBOX: &str = "1 1 62 62";
+pub const TEXT_COLUMNS: u32 = 36;
+pub const TEXT_ROWS: u32 = 18;
 pub fn master(assets: &Path) -> Result<PathBuf> {
     let path = assets.join("branding/nacre-master.svg");
     if path.is_file() {
@@ -58,79 +62,56 @@ pub fn asset_names() -> Vec<(String, String)> {
     }
     result
 }
-pub fn templates(assets: &Path) -> Result<Map<String, Value>> {
-    let original = fs::read_to_string(master(assets)?)?;
-    let document = roxmltree::Document::parse(&original)?;
-    let root = document.root_element();
-    let ns = "http://www.w3.org/2000/svg";
-    let chambers: Vec<_> = root
-        .children()
-        .filter(|n| {
-            n.has_tag_name((ns, "path")) && n.attribute("fill").is_some_and(|v| v.starts_with('@'))
-        })
-        .collect();
-    let pearl = root
-        .descendants()
-        .find(|n| {
-            n.has_tag_name((ns, "circle"))
-                && n.attribute("fill") == Some("url(#nacre-logo-pearl-body)")
-        })
-        .ok_or("Branding pearl is missing")?;
-    let opening = format!("<svg xmlns=\"{ns}\" viewBox=\"{VIEWBOX}\">");
-    let dot = format!(
-        "<circle cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"@HIGHLIGHT@\"/>",
-        pearl.attribute("cx").ok_or("Missing cx")?,
-        pearl.attribute("cy").ok_or("Missing cy")?,
-        pearl.attribute("r").ok_or("Missing r")?
-    );
-    let mut compact = opening.clone();
-    for node in &chambers {
-        compact.push_str(&format!(
-            "<path d=\"{}\" fill=\"{}\" fill-rule=\"evenodd\"/>",
-            node.attribute("d").ok_or("Missing chamber path")?,
-            node.attribute("fill").ok_or("Missing chamber fill")?
-        ));
-    }
-    compact.push_str(&dot);
-    compact.push_str("</svg>");
-    let symbolic = format!(
-        "{opening}<path fill=\"currentColor\" fill-rule=\"evenodd\" d=\"{}\"/>{}</svg>",
-        chambers
-            .iter()
-            .map(|n| n.attribute("d").unwrap_or(""))
-            .collect::<Vec<_>>()
-            .join(" "),
-        dot.replace("@HIGHLIGHT@", "currentColor")
-    );
-    let full = regex::Regex::new(r#"viewBox="[^"]+""#)?
-        .replace(&original, format!("viewBox=\"{VIEWBOX}\""))
-        .into_owned();
-    let mut values: Map<_, _> = [
-        ("full".into(), json!(full)),
-        ("compact".into(), json!(compact)),
-        ("symbolic".into(), json!(symbolic)),
-    ]
-    .into_iter()
-    .collect();
-    let symbolic_roles = regex::Regex::new(r"@[A-Z_]+@")?;
-    for app in APPLICATIONS {
-        let label = fs::read_to_string(assets.join(format!("{app}-label.svg.in")))?;
-        for variant in ["full", "compact", "symbolic"] {
-            let suffix = if variant == "symbolic" {
-                symbolic_roles
-                    .replace_all(&label, "currentColor")
-                    .into_owned()
-            } else {
-                label.clone()
-            };
-            let pattern = values[variant]
-                .as_str()
-                .ok_or("Invalid branding template")?;
-            values.insert(
-                format!("{app}-{variant}"),
-                json!(pattern.replace("</svg>", &format!("{suffix}</svg>"))),
-            );
+/// The artwork in one colour: faces turned away from the light are half as strong, so the folds stay readable.
+fn symbolic(artwork: &str) -> Result<String> {
+    let document = roxmltree::Document::parse(artwork)?;
+    let mut output = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"{VIEWBOX}\">");
+    for node in document.root_element().children() {
+        let attribute = |name: &str| {
+            node.attribute(name)
+                .ok_or_else(|| format!("Branding artwork lacks {name}"))
+        };
+        match node.tag_name().name() {
+            "circle" => output.push_str(&format!(
+                "<circle cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"currentColor\"/>",
+                attribute("cx")?,
+                attribute("cy")?,
+                attribute("r")?
+            )),
+            "path" => output.push_str(&format!(
+                "<path d=\"{}\" fill=\"currentColor\"{} fill-rule=\"evenodd\"/>",
+                attribute("d")?,
+                if attribute("class")? == "shaded" {
+                    " fill-opacity=\".5\""
+                } else {
+                    ""
+                }
+            )),
+            _ => (),
         }
+    }
+    output.push_str("</svg>");
+    Ok(output)
+}
+/// The artwork with its palette tokens. An app icon is the shell with a shorter last chamber and the app's symbol
+/// under the lip; `compact` has the plainer symbol that survives 16 px.
+pub fn templates(assets: &Path) -> Result<Map<String, Value>> {
+    let read = |path: PathBuf| -> Result<String> { Ok(fs::read_to_string(path)?.trim().into()) };
+    let shell = read(master(assets)?)?;
+    let base = read(assets.join("branding/nacre-app.svg"))?;
+    let mut values = Map::new();
+    values.insert("full".into(), json!(shell));
+    values.insert("compact".into(), json!(shell));
+    values.insert("symbolic".into(), json!(symbolic(&shell)?));
+    for app in APPLICATIONS {
+        let with = |size: &str| -> Result<String> {
+            let symbol = read(assets.join(format!("branding/{app}-{size}.svg.in")))?;
+            Ok(base.replace("</svg>", &format!("{symbol}</svg>")))
+        };
+        let small = with("small")?;
+        values.insert(format!("{app}-full"), json!(with("big")?));
+        values.insert(format!("{app}-symbolic"), json!(symbolic(&small)?));
+        values.insert(format!("{app}-compact"), json!(small));
     }
     Ok(values)
 }
@@ -141,99 +122,147 @@ fn clean(value: &str) -> Result<String> {
     }
     Ok(format!("#{value}"))
 }
-pub fn role_colors(colors: &Map<String, Value>) -> Result<Map<String, Value>> {
-    let color = |key: &str, default: &str| {
-        colors
-            .get(key)
-            .and_then(Value::as_str)
-            .unwrap_or(default)
-            .to_owned()
+type Rgb = [u8; 3];
+fn rgb(value: &str) -> Result<Rgb> {
+    let value = u32::from_str_radix(clean(value)?.trim_start_matches('#'), 16)?;
+    Ok([(value >> 16) as u8, (value >> 8) as u8, value as u8])
+}
+fn hex([r, g, b]: Rgb) -> String {
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
+fn mix(a: Rgb, b: Rgb, t: f64) -> Rgb {
+    std::array::from_fn(|i| {
+        (f64::from(a[i]) + (f64::from(b[i]) - f64::from(a[i])) * t).round() as u8
+    })
+}
+/// Darker in its own hue, never grey.
+fn deepen(color: Rgb, amount: f64) -> Rgb {
+    color.map(|v| (255.0 * (f64::from(v) / 255.0).powf(1.0 + 2.1 * amount)).round() as u8)
+}
+fn brightness(color: Rgb) -> Result<f64> {
+    luminance(&hex(color)[1..])
+}
+/// One face of a folded sheet, the same rule as `@fold@` in Bead's themed images: `light` above 0 turns it toward
+/// white, below 0 deepens it and pulls it toward `shade`; a luminance ceiling keeps the two sides of a fold apart.
+fn fold(face: Rgb, light: f64, shade: Rgb, on_light: bool, open: bool) -> Result<Rgb> {
+    let color = if light < 0.0 {
+        mix(
+            deepen(face, -light),
+            mix(shade, [12, 10, 16], 0.72),
+            -light * 0.62,
+        )
+    } else {
+        mix(face, [255; 3], if on_light { light / 2.0 } else { light })
     };
-    let bg = color("frame", &color("surface", "101014"))
-        .trim_start_matches('#')
-        .to_owned();
-    let background = luminance(&bg)?;
-    let foreground = clean(&color(
-        "onSurface",
+    let ceiling = match (light < 0.0, on_light) {
+        (true, true) => 0.11,
+        (true, false) => 0.21,
+        (false, true) => 0.38,
+        (false, false) => 1.0,
+    };
+    if open || brightness(color)? <= ceiling {
+        return Ok(color);
+    }
+    let deep = deepen(color, 1.0);
+    let (mut low, mut high) = (0.0, 1.0);
+    for _ in 0..12 {
+        let middle = (low + high) / 2.0;
+        if brightness(mix(color, deep, middle))? <= ceiling {
+            high = middle;
+        } else {
+            low = middle;
+        }
+    }
+    Ok(mix(color, deep, high))
+}
+/// The palette roles the artwork names, plus `mark`, the accent of the one-colour icons.
+pub fn role_colors(colors: &Map<String, Value>) -> Result<Map<String, Value>> {
+    let color = |keys: &[&str], default: &str| {
+        clean(
+            keys.iter()
+                .find_map(|key| colors.get(*key).and_then(Value::as_str))
+                .unwrap_or(default),
+        )
+    };
+    let surface = color(&["frame", "surface"], "101014")?;
+    let background = brightness(rgb(&surface)?)?;
+    let foreground = color(
+        &["onSurface"],
         if background < 0.5 { "ffffff" } else { "101014" },
-    ))?;
-    let ratio = |value: &str| -> Result<f64> {
-        let value = luminance(value)?;
+    )?;
+    let primary = color(&["primary"], "47a99a")?;
+    let secondary = color(&["secondary", "primary"], &primary)?;
+    let tertiary = color(&["tertiary"], &secondary)?;
+    let ratio = |value: Rgb| -> Result<f64> {
+        let value = brightness(value)?;
         Ok((value.max(background) + 0.05) / (value.min(background) + 0.05))
     };
-    let lift = |value: &str, minimum: f64| -> Result<String> {
-        let value = clean(value)?;
-        if ratio(&value)? >= minimum {
-            return Ok(value);
-        }
-        let a = orient_core::colour::rgb(&value)?.map(|v| v * 255.0);
-        let target = if ratio(&foreground)? >= minimum {
-            foreground.clone()
-        } else if ratio("#ffffff")? >= ratio("#000000")? {
-            "#ffffff".into()
-        } else {
-            "#000000".into()
-        };
-        let b = orient_core::colour::rgb(&target)?.map(|v| v * 255.0);
-        for step in 1..=20 {
-            let rgb: Vec<_> = a
-                .iter()
-                .zip(b)
-                .map(|(x, y)| (x + (y - x) * f64::from(step) / 20.0).round_ties_even() as u8)
-                .collect();
-            let result = format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]);
-            if ratio(&result)? >= minimum {
-                return Ok(result);
-            }
-        }
-        Ok(target)
+    let accent = rgb(&primary)?;
+    let target = if ratio(rgb(&foreground)?)? >= 3.4 {
+        rgb(&foreground)?
+    } else if ratio([255; 3])? >= ratio([0; 3])? {
+        [255; 3]
+    } else {
+        [0; 3]
     };
-    let primary = lift(&color("primary", "47a99a"), 3.4)?;
+    let mut mark = target;
+    for step in 0..=20 {
+        let mixed = mix(accent, target, f64::from(step) / 20.0);
+        if ratio(mixed)? >= 3.4 {
+            mark = mixed;
+            break;
+        }
+    }
     Ok([
-        ("PRIMARY", primary.clone()),
         (
-            "ON_PRIMARY",
-            if luminance(&primary)? < 0.179 {
-                "#ffffff"
-            } else {
-                "#000000"
-            }
-            .into(),
-        ),
-        ("SECONDARY", lift(&color("secondary", &primary), 3.4)?),
-        ("AI_PRIMARY", lift(&color("primary", &primary), 4.5)?),
-        ("AI_SECONDARY", lift(&color("secondary", &primary), 4.5)?),
-        (
-            "TERTIARY",
-            lift(&color("tertiary", &color("secondary", &primary)), 3.4)?,
+            "primaryVivid",
+            color(&["primaryVivid", "primary"], &primary)?,
         ),
         (
-            "HIGHLIGHT",
-            if background > 0.5 {
-                primary
-            } else {
-                clean(&color("primaryFixed", &color("onSurface", "f4f1ef")))?
-            },
+            "primaryFixed",
+            color(&["primaryFixed"], &hex(mix(accent, [255; 3], 0.5)))?,
         ),
+        ("primary", primary),
+        ("secondary", secondary),
+        ("tertiary", tertiary),
+        ("onSurface", foreground),
+        ("surface", surface),
+        ("mark", hex(mark)),
     ]
     .into_iter()
     .map(|(key, value)| (key.into(), json!(value)))
     .collect())
 }
+/// Fill `@role@`, `@a|b|amount@` and `@fold|a|b|t|light|shade[|open]@`, the grammar of Bead's themed images.
 pub fn paint_svg(text: &str, roles: &Map<String, Value>) -> Result<String> {
-    let mut result = text.to_owned();
-    for (name, value) in roles {
-        result = result.replace(
-            &format!("@{name}@"),
-            value.as_str().ok_or("Invalid branding role")?,
-        );
+    let role = |name: &str| -> Result<Rgb> {
+        rgb(roles
+            .get(name)
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("Unknown branding role {name}"))?)
+    };
+    let on_light = brightness(role("surface")?)? > 0.5;
+    let mut output = String::with_capacity(text.len());
+    for (index, part) in text.split('@').enumerate() {
+        if index % 2 == 0 {
+            output.push_str(part);
+            continue;
+        }
+        let parts: Vec<_> = part.split('|').collect();
+        output.push_str(&hex(match parts.as_slice() {
+            [name] => role(name)?,
+            [a, b, amount] => mix(role(a)?, role(b)?, amount.parse()?),
+            ["fold", a, b, t, light, shade, open @ ..] => fold(
+                mix(role(a)?, role(b)?, t.parse()?),
+                light.parse()?,
+                role(shade)?,
+                on_light,
+                open == ["open"],
+            )?,
+            _ => return Err(format!("Unknown branding token {part}").into()),
+        }));
     }
-    Ok(result.replace(
-        "currentColor",
-        roles["PRIMARY"]
-            .as_str()
-            .ok_or("Missing primary branding role")?,
-    ))
+    Ok(output.replace("currentColor", &hex(role("mark")?)))
 }
 fn renderer() -> Result<PathBuf> {
     let path = std::env::var_os("PATH").unwrap_or_default();
@@ -327,101 +356,334 @@ pub fn cached_png(text: &str, paths: &Paths, size: u32) -> Result<Vec<u8>> {
     }
     Ok(raw)
 }
-/// Braille rows of `variant` on a `columns` x `rows` cell grid, each with the row's position on
-/// the tertiary (0) -> secondary (1/2) -> primary (1) ramp. One raster with the roles painted as
-/// those greys gives both the shape and the ramp position: the full mark's overlays then mix to
-/// its in-between chamber steps, and the pearl counts as secondary.
-pub fn braille(
-    assets: &Path,
-    variant: &str,
-    columns: u32,
-    rows: u32,
-    paths: Option<&Paths>,
-) -> Result<Vec<(String, f64)>> {
-    let grey: Map<String, Value> = [
-        ("TERTIARY", "#000000"),
-        ("SECONDARY", "#808080"),
-        ("PRIMARY", "#ffffff"),
-        ("HIGHLIGHT", "#808080"),
-        ("AI_PRIMARY", "#ffffff"),
-        ("AI_SECONDARY", "#808080"),
-        ("ON_PRIMARY", "#808080"),
-    ]
-    .into_iter()
-    .map(|(key, value)| (key.into(), json!(value)))
-    .collect();
-    let text = paint_svg(
-        templates(assets)?[variant]
-            .as_str()
-            .ok_or("Missing branding variant")?,
-        &grey,
-    )?;
-    let side = (columns * 2).min(rows * 4);
-    let image = if let Some(paths) = paths {
-        image::load_from_memory(&cached_png(&text, paths, side)?)?.to_rgba8()
-    } else {
-        raster(&text, side)?
+/// Every shape in a flat number instead of its colour, without soft edges, to ask which one fills a spot.
+fn shape_map(template: &str) -> Result<(String, Vec<String>)> {
+    let document = roxmltree::Document::parse(template)?;
+    let mut output = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"{TEXT_VIEWBOX}\" shape-rendering=\"crispEdges\">"
+    );
+    let mut classes = Vec::new();
+    for node in document.root_element().children() {
+        let Some(class) = node.attribute("class") else {
+            continue;
+        };
+        classes.push(class.to_owned());
+        let fill = classes.len();
+        match node.tag_name().name() {
+            "circle" => output.push_str(&format!(
+                "<circle cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"#{fill:06x}\"/>",
+                node.attribute("cx").ok_or("Missing cx")?,
+                node.attribute("cy").ok_or("Missing cy")?,
+                node.attribute("r").ok_or("Missing r")?
+            )),
+            _ => output.push_str(&format!(
+                "<path d=\"{}\" fill=\"#{fill:06x}\" fill-rule=\"evenodd\"/>",
+                node.attribute("d").ok_or("Missing path")?
+            )),
+        }
+    }
+    output.push_str("</svg>");
+    Ok((output, classes))
+}
+fn cached(text: &str, paths: Option<&Paths>, size: u32) -> Result<image::RgbaImage> {
+    match paths {
+        Some(paths) => Ok(image::load_from_memory(&cached_png(text, paths, size)?)?.to_rgba8()),
+        None => raster(text, size),
+    }
+}
+/// A terminal cell of the text logo: which of its four quarters take `front`; the others show `back`, or nothing.
+#[derive(Clone, Copy, Default)]
+struct Cell {
+    quarters: u8,
+    front: Option<Rgb>,
+    back: Option<Rgb>,
+}
+const QUARTERS: [char; 16] = [
+    ' ', '▘', '▝', '▀', '▖', '▌', '▞', '▛', '▗', '▚', '▐', '▜', '▄', '▙', '▟', '█',
+];
+/// Side of one quarter in the shape map, in pixels (half a cell wide, and a cell is twice as high as wide).
+const QUARTER: u32 = 8;
+/// The shape (its number, 0 for none) that fills most of each quarter, where a shape in `keep` covers half of it.
+fn quarters(map: &image::RgbaImage, keep: impl Fn(usize) -> bool) -> Vec<Vec<usize>> {
+    let (width, height) = (TEXT_COLUMNS * 2, TEXT_ROWS * 2);
+    (0..height)
+        .map(|y| {
+            (0..width)
+                .map(|x| {
+                    let mut counts = std::collections::BTreeMap::<usize, u32>::new();
+                    for dy in 0..QUARTER * 2 {
+                        for dx in 0..QUARTER {
+                            let pixel = map[(x * QUARTER + dx, y * QUARTER * 2 + dy)];
+                            let shape = usize::from(pixel[2]);
+                            if pixel[3] > 127 && shape > 0 && keep(shape) {
+                                *counts.entry(shape).or_default() += 1;
+                            }
+                        }
+                    }
+                    if counts.values().sum::<u32>() * 2 < QUARTER * QUARTER * 2 {
+                        return 0;
+                    }
+                    // The first of equals, as in a plain count.
+                    counts
+                        .into_iter()
+                        .rev()
+                        .max_by_key(|(_, count)| *count)
+                        .map_or(0, |(shape, _)| shape)
+                })
+                .collect()
+        })
+        .collect()
+}
+fn median(mut values: Vec<Rgb>) -> [f64; 3] {
+    std::array::from_fn(|i| {
+        values.sort_by_key(|value| value[i]);
+        let half = values.len() / 2;
+        if values.len() % 2 == 1 {
+            f64::from(values[half][i])
+        } else {
+            (f64::from(values[half - 1][i]) + f64::from(values[half][i])) / 2.0
+        }
+    })
+}
+fn whole(color: [f64; 3]) -> Rgb {
+    color.map(|v| v.round_ties_even() as u8)
+}
+/// The best two colours for four filled quarters, and which quarters take the first.
+fn two_tone(colors: [Rgb; 4]) -> Cell {
+    let error = |group: &[Rgb], centre: [f64; 3]| -> f64 {
+        group
+            .iter()
+            .flat_map(|color| (0..3).map(move |i| (f64::from(color[i]) - centre[i]).powi(2)))
+            .sum()
     };
-    let (left, top) = ((columns * 2 - side) / 2, (rows * 4 - side) / 2);
-    let mut output = Vec::new();
-    for row in 0..rows {
-        let mut line = String::new();
-        let (mut sum, mut count) = (0.0, 0.0);
-        for column in 0..columns {
-            let mut bits = 0u32;
-            for (dx, dy, bit) in [
-                (0, 0, 0),
-                (0, 1, 1),
-                (0, 2, 2),
-                (1, 0, 3),
-                (1, 1, 4),
-                (1, 2, 5),
-                (0, 3, 6),
-                (1, 3, 7),
-            ] {
-                let (x, y) = (column * 2 + dx, row * 4 + dy);
-                if x < left || y < top || x - left >= side || y - top >= side {
-                    continue;
-                }
-                let pixel = image[(x - left, y - top)];
-                if pixel[3] >= 100 {
-                    bits |= 1 << bit;
-                    sum += f64::from(pixel[0]) / 255.0;
-                    count += 1.0;
+    let mut best: Option<(f64, Cell)> = None;
+    for bits in 0..8u8 {
+        let pick = |on: bool| -> Vec<Rgb> {
+            (0..4)
+                .filter(|k| (bits >> k & 1 == 1) == on)
+                .map(|k| colors[k])
+                .collect()
+        };
+        let (front, back) = (pick(true), pick(false));
+        let behind = median(back.clone());
+        let ahead = (!front.is_empty()).then(|| median(front.clone()));
+        let total = error(&back, behind) + ahead.map_or(0.0, |centre| error(&front, centre));
+        if best.is_none_or(|(least, _)| total < least - 1.0) {
+            best = Some((
+                total,
+                Cell {
+                    quarters: bits,
+                    front: ahead.map(whole),
+                    back: Some(whole(behind)),
+                },
+            ));
+        }
+    }
+    let cell = best.map(|(_, cell)| cell).unwrap_or_default();
+    if cell.quarters == 0 {
+        // One colour all over is a full block, so it shows without a background too.
+        return Cell {
+            quarters: 15,
+            front: cell.back,
+            back: None,
+        };
+    }
+    cell
+}
+/// The shell as quarter blocks in its own colours, for a terminal that shows no pictures.
+fn blocks(
+    assets: &Path,
+    roles: &Map<String, Value>,
+    paths: Option<&Paths>,
+) -> Result<Vec<Vec<Cell>>> {
+    let templates = templates(assets)?;
+    let template = templates["full"].as_str().ok_or("Missing branding")?;
+    let (map, classes) = shape_map(template)?;
+    let map = cached(&map, paths, TEXT_COLUMNS * 2 * QUARTER)?;
+    let painted = paint_svg(template, roles)?;
+    let picture = cached(&painted, paths, 512)?;
+    let document = roxmltree::Document::parse(&painted)?;
+    let fills: Vec<Option<Rgb>> = document
+        .root_element()
+        .children()
+        .filter(|node| node.attribute("class").is_some())
+        .map(|node| node.attribute("fill").and_then(|fill| rgb(fill).ok()))
+        .collect();
+    let pearl = |shape: usize| classes[shape - 1] == "pearl";
+    let mut shapes = quarters(&map, |_| true);
+    // No lonely points at the edge.
+    for _ in 0..2 {
+        let before = shapes.clone();
+        let filled = |y: usize, x: usize| {
+            before
+                .get(y)
+                .and_then(|row| row.get(x))
+                .is_some_and(|shape| *shape > 0)
+        };
+        for (y, row) in shapes.iter_mut().enumerate() {
+            for (x, shape) in row.iter_mut().enumerate() {
+                let near = [
+                    filled(y.wrapping_sub(1), x),
+                    filled(y + 1, x),
+                    filled(y, x.wrapping_sub(1)),
+                    filled(y, x + 1),
+                ];
+                if near.into_iter().filter(|on| *on).count() < 2 {
+                    *shape = 0;
                 }
             }
-            line.push(char::from_u32(0x2800 + bits).ok_or("Invalid braille logo")?);
         }
-        output.push((line, if count > 0.0 { sum / count } else { 0.5 }));
+    }
+    // The pearl is shaded, so its colour comes from the finished picture.
+    let scale = 512.0 / 64.0 * 62.0 / f64::from(TEXT_COLUMNS * 2);
+    let color = |y: usize, x: usize| -> Rgb {
+        let shape = shapes[y][x];
+        if !pearl(shape) {
+            return fills[shape - 1].unwrap_or_default();
+        }
+        let at = |v: f64| ((v * scale + 8.0) as u32).min(511);
+        let mut seen = Vec::new();
+        for py in at(y as f64 * 2.0)..at(y as f64 * 2.0 + 2.0) {
+            for px in at(x as f64)..at(x as f64 + 1.0) {
+                let pixel = picture[(px, py)];
+                if pixel[3] > 127 {
+                    seen.push([pixel[0], pixel[1], pixel[2]]);
+                }
+            }
+        }
+        if seen.is_empty() {
+            fills[shape - 1].unwrap_or_default()
+        } else {
+            whole(median(seen))
+        }
+    };
+    Ok((0..TEXT_ROWS as usize)
+        .map(|row| {
+            (0..TEXT_COLUMNS as usize)
+                .map(|column| {
+                    let spots: [(usize, usize); 4] =
+                        std::array::from_fn(|k| (row * 2 + k / 2, column * 2 + k % 2));
+                    let on: Vec<usize> = (0..4)
+                        .filter(|k| shapes[spots[*k].0][spots[*k].1] > 0)
+                        .collect();
+                    if on.len() == 4 {
+                        return two_tone(spots.map(|(y, x)| color(y, x)));
+                    }
+                    // An edge cell takes one colour and nothing behind it: the shape with the most quarters.
+                    let mut groups: Vec<(usize, Vec<Rgb>)> = Vec::new();
+                    for k in &on {
+                        let (y, x) = spots[*k];
+                        let shape = if pearl(shapes[y][x]) { 0 } else { shapes[y][x] };
+                        match groups.iter_mut().find(|(known, _)| *known == shape) {
+                            Some((_, colors)) => colors.push(color(y, x)),
+                            None => groups.push((shape, vec![color(y, x)])),
+                        }
+                    }
+                    let Some((_, colors)) = groups
+                        .into_iter()
+                        .rev()
+                        .max_by_key(|(_, colors)| colors.len())
+                    else {
+                        return Cell::default();
+                    };
+                    Cell {
+                        quarters: on.iter().map(|k| 1u8 << k).sum(),
+                        front: Some(whole(median(colors))),
+                        back: None,
+                    }
+                })
+                .collect()
+        })
+        .collect())
+}
+/// The text logo with the cells' own colours (truecolour SGR).
+pub fn text_logo(
+    assets: &Path,
+    roles: &Map<String, Value>,
+    paths: Option<&Paths>,
+) -> Result<String> {
+    let mut output = String::new();
+    for row in blocks(assets, roles, paths)? {
+        let mut current = (None, None);
+        for cell in row {
+            if (cell.front, cell.back) != current {
+                output.push_str("\x1b[0m");
+                if let Some([r, g, b]) = cell.front {
+                    output.push_str(&format!("\x1b[38;2;{r};{g};{b}m"));
+                }
+                if let Some([r, g, b]) = cell.back {
+                    output.push_str(&format!("\x1b[48;2;{r};{g};{b}m"));
+                }
+                current = (cell.front, cell.back);
+            }
+            output.push(QUARTERS[usize::from(cell.quarters)]);
+        }
+        output.push_str("\x1b[0m\n");
     }
     Ok(output)
 }
-/// Plain braille lines, or with `roles` each row in its live palette colour (truecolour SGR).
-pub fn text_logo(rows: &[(String, f64)], roles: Option<&Map<String, Value>>) -> Result<String> {
+/// The text logo without colours: only the faces in the light and the pearl, so the folds still show.
+pub fn plain_logo(assets: &Path, paths: Option<&Paths>) -> Result<String> {
+    let templates = templates(assets)?;
+    let (map, classes) = shape_map(templates["full"].as_str().ok_or("Missing branding")?)?;
+    let map = cached(&map, paths, TEXT_COLUMNS * 2 * QUARTER)?;
+    let shapes = quarters(&map, |shape| classes[shape - 1] != "shaded");
     let mut output = String::new();
-    for (line, t) in rows {
-        let Some(roles) = roles else {
-            output.push_str(line);
-            output.push('\n');
-            continue;
-        };
-        let role = |name: &str| -> Result<[f64; 3]> {
-            Ok(orient_core::colour::rgb(
-                roles[name].as_str().ok_or("Missing branding role")?,
-            )?)
-        };
-        let (a, b, t) = if *t < 0.5 {
-            (role("TERTIARY")?, role("SECONDARY")?, t * 2.0)
-        } else {
-            (role("SECONDARY")?, role("PRIMARY")?, t * 2.0 - 1.0)
-        };
-        let mix = |i: usize| ((a[i] + (b[i] - a[i]) * t) * 255.0).round() as u8;
-        output.push_str(&format!(
-            "\x1b[38;2;{};{};{}m{line}\x1b[0m\n",
-            mix(0),
-            mix(1),
-            mix(2)
-        ));
+    for rows in shapes.chunks(2) {
+        for column in 0..TEXT_COLUMNS as usize {
+            let bits: usize = (0..4)
+                .filter(|k| rows[k / 2][column * 2 + k % 2] > 0)
+                .map(|k| 1 << k)
+                .sum();
+            output.push(QUARTERS[bits]);
+        }
+        output.push('\n');
+    }
+    Ok(output)
+}
+/// The small mark beside the text menus, in braille: as in `plain_logo`, only what is in the light.
+pub fn small_logo(assets: &Path, paths: Option<&Paths>) -> Result<String> {
+    const COLUMNS: u32 = 12;
+    const ROWS: u32 = 3;
+    let templates = templates(assets)?;
+    let (map, classes) = shape_map(templates["full"].as_str().ok_or("Missing branding")?)?;
+    let side = ROWS * 4;
+    let scale = 24;
+    let map = cached(&map, paths, side * scale)?;
+    let left = (COLUMNS * 2 - side) / 2;
+    let lit = |x: u32, y: u32| {
+        x >= left
+            && x < left + side
+            && (0..scale * scale)
+                .filter(|i| {
+                    let pixel = map[((x - left) * scale + i % scale, y * scale + i / scale)];
+                    pixel[3] > 127 && pixel[2] > 0 && classes[usize::from(pixel[2]) - 1] != "shaded"
+                })
+                .count()
+                * 5
+                >= (scale * scale * 2) as usize
+    };
+    let mut output = String::new();
+    for row in 0..ROWS {
+        for column in 0..COLUMNS {
+            let bits: u32 = [
+                (0, 0),
+                (0, 1),
+                (0, 2),
+                (1, 0),
+                (1, 1),
+                (1, 2),
+                (0, 3),
+                (1, 3),
+            ]
+            .into_iter()
+            .enumerate()
+            .filter(|(_, (dx, dy))| lit(column * 2 + dx, row * 4 + dy))
+            .map(|(bit, _)| 1 << bit)
+            .sum();
+            output.push(char::from_u32(0x2800 + bits).ok_or("Invalid braille logo")?);
+        }
+        output.push('\n');
     }
     Ok(output)
 }
@@ -449,18 +711,17 @@ pub fn publish(colors: &Map<String, Value>, paths: &Paths, assets: &Path) -> Res
     for (variant, name) in asset_names() {
         atomic(&folder.join(name), render(&variant)?.as_bytes())?;
     }
-    let rows = braille(assets, "full", 36, 16, Some(paths))?;
     atomic(
         &folder.join("nacre-text.txt"),
-        text_logo(&rows, None)?.as_bytes(),
+        plain_logo(assets, Some(paths))?.as_bytes(),
     )?;
     atomic(
         &folder.join("nacre-text.ans"),
-        text_logo(&rows, Some(&roles))?.as_bytes(),
+        text_logo(assets, &roles, Some(paths))?.as_bytes(),
     )?;
     atomic(
         &folder.join("nacre-ai-text.txt"),
-        text_logo(&braille(assets, "ai-full", 12, 3, Some(paths))?, None)?.as_bytes(),
+        small_logo(assets, Some(paths))?.as_bytes(),
     )?;
     for app in std::iter::once("").chain(APPLICATIONS) {
         let name = if app.is_empty() {
@@ -468,7 +729,7 @@ pub fn publish(colors: &Map<String, Value>, paths: &Paths, assets: &Path) -> Res
         } else {
             format!("nacre-{app}")
         };
-        // App icons use the flat mark, like the bar and launcher logos (owner 2026-12-01).
+        // App icons are shown from 16 px up, so they use the plainer symbols.
         let variant = if app.is_empty() {
             "compact".into()
         } else {
@@ -610,8 +871,50 @@ pub fn prepare(colors: &Map<String, Value>, paths: &Paths, assets: &Path) -> Res
             512,
         )?;
     }
-    for (variant, columns, rows) in [("full", 36, 16), ("ai-full", 12, 3)] {
-        braille(assets, variant, columns, rows, Some(paths))?;
-    }
+    text_logo(assets, &roles, Some(paths))?;
+    small_logo(assets, Some(paths))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The same values as Bead's `fold_lights_shades_and_validates`: the shell and the published icons agree.
+    #[test]
+    fn faces_are_painted_like_beads_themed_images() -> Result<()> {
+        let colors: Map<String, Value> = serde_json::from_value(json!({
+            "surface": "141215", "onSurface": "f2edf0", "primary": "ff9e7b", "primaryVivid": "ec6631",
+            "secondary": "b0b4d8", "tertiary": "ceb9c7", "primaryFixed": "f7c9b7"
+        }))?;
+        let roles = role_colors(&colors)?;
+        for (token, expected) in [
+            ("@fold|primary|primaryVivid|0|0|primaryVivid@", "#ff9e7b"),
+            (
+                "@fold|primary|primaryVivid|0.5|0.42|primaryVivid@",
+                "#fab79d",
+            ),
+            (
+                "@fold|primary|primaryVivid|0.5|-0.22|primaryVivid@",
+                "#d8532e",
+            ),
+            ("@primary|onSurface|0.8@", "#f5ddd9"),
+        ] {
+            assert_eq!(paint_svg(token, &roles)?, expected, "{token}");
+        }
+        assert!(paint_svg("@nope@", &roles).is_err());
+        assert!(paint_svg("@fold|primary|primary|0@", &roles).is_err());
+        Ok(())
+    }
+    #[test]
+    fn a_cell_of_one_colour_is_a_full_block_without_a_background() {
+        let cell = two_tone([[10, 20, 30]; 4]);
+        assert_eq!(
+            (cell.quarters, cell.front, cell.back),
+            (15, Some([10, 20, 30]), None)
+        );
+        let cell = two_tone([[0, 0, 0], [200, 0, 0], [0, 0, 0], [200, 0, 0]]);
+        assert_eq!(cell.quarters.count_ones(), 2);
+        assert!(cell.front.is_some() && cell.back.is_some());
+    }
 }

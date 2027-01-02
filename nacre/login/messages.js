@@ -7,10 +7,5 @@ const english = {
     "login.text.power-off": "Power off",
     "login.text.restart": "Restart",
     "login.text.signing-in": "Signing in…",
-    "ui.brand-logo.name.nacre": "Nacre",
-    "ui.brand-logo.name.nacre-ai": "Nacre AI",
-    "ui.brand-logo.name.nacre-brain": "Nacre Brain",
-    "ui.brand-logo.name.nacre-colors": "Nacre Colors",
-    "ui.brand-logo.name.nacre-notifications": "Nacre Notifications",
-    "ui.brand-logo.name.nacre-settings": "Nacre Settings"
+    "ui.brand-logo.name.nacre": "Nacre"
 };

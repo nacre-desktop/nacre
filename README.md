@@ -1,4 +1,4 @@
-<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/branding/nacre-icon-dark.svg"><img src="assets/branding/nacre-icon-light.svg" width="96" alt="Nacre logo"></picture></p>
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/branding/nacre-dark.svg"><img src="assets/branding/nacre-light.svg" width="180" alt="Nacre icon"></picture></p>
 
 <h1 align="center">Nacre</h1>
 
@@ -120,9 +120,19 @@ More in [First boot](docs/first-boot.md) and the [keybinding cheat sheet](docs/k
 - [Troubleshooting](docs/troubleshooting.md), [Recovery](docs/recovery.md), [Compositor compatibility](docs/compatibility.md)
 - Developers: [architecture](docs/architecture/foundation.md), [build the shell](docs/development/product-shell-build.md), [CI](docs/development/ci.md), [specs](docs/specs/README.md)
 
-**The family:** [Lamella](https://github.com/nacre-desktop/lamella), the compositor (a fork of niri) ·
-[Bead](https://github.com/nacre-desktop/bead), the shell toolkit the UI is written with (Rust and Luau, MIT) ·
-[Orient](https://github.com/nacre-desktop/orient), the color engine that turns a wallpaper into a palette (MIT).
+## The family
+
+<table>
+<tr>
+<td align="center" width="20%"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/branding/nacre-dark.svg"><img src="assets/branding/nacre-light.svg" width="56" alt="Nacre icon"></picture><br><b>Nacre</b><br><sub>the desktop: bar, launcher, panels, settings</sub></td>
+<td align="center" width="20%"><a href="https://github.com/nacre-desktop/lamella"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/branding/lamella-dark.svg"><img src="assets/branding/lamella-light.svg" width="56" alt="Lamella icon"></picture><br><b>Lamella</b></a><br><sub>the compositor: windows, workspaces, stacks</sub></td>
+<td align="center" width="20%"><a href="https://github.com/nacre-desktop/bead"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/branding/bead-dark.svg"><img src="assets/branding/bead-light.svg" width="56" alt="Bead icon"></picture><br><b>Bead</b></a><br><sub>the framework its interface is built with</sub></td>
+<td align="center" width="20%"><a href="https://github.com/nacre-desktop/orient"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/branding/orient-dark.svg"><img src="assets/branding/orient-light.svg" width="56" alt="Orient icon"></picture><br><b>Orient</b></a><br><sub>the engine that turns a wallpaper into a palette</sub></td>
+<td align="center" width="20%"><a href="https://github.com/nacre-desktop/clasp"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/branding/clasp-dark.svg"><img src="assets/branding/clasp-light.svg" width="56" alt="Clasp icon"></picture><br><b>Clasp</b></a><br><sub>the lock and login screen</sub></td>
+</tr>
+</table>
+
+Lamella is a fork of [niri](https://github.com/niri-wm/niri). Each project also works without the others.
 
 <details>
 <summary>Repository layout</summary>
