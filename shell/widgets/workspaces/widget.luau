@@ -44,16 +44,15 @@ return {id="workspaces",title="Workspaces",icon="view_carousel",category="bar",d
             for i,stack in ipairs(stacks) do if stack.id==stack_current then cur=i end end
             -- The number the switcher shows ("Stack N"), else the stack's place in the list.
             local function stack_number(i) return tostring(stacks[i] and stacks[i].index or i) end
-            local current_stack_name,current_stack_aria="",""
+            local current_stack_name=""
             if stacks[cur] then
                 local current=stacks[cur]
-                -- As in the stack menu, the number is the stack's place, and a default name does not repeat its own. Stacks can
-                -- share a name, so the number always shows.
-                local named=current.name and not string.match(string.lower(current.name),"^stack%s*%d+$")
-                current_stack_name=stack_number(cur).." "..(named and current.name or ui.tr("bead.bar.stack"))
-                current_stack_aria=named and stack_number(cur).." "..current.name or ui.tr("bead.bar.stack-unnamed",{index=stack_number(cur)})
+                -- As in Lamella, a stack without a name of its own is called "Stack" and its place. No two share a name, and
+                -- the dashes show the place, so a name needs no number (owner 2027-01-02).
+                local named=current.name and not string.match(string.lower(current.name),"^stack%s*%d*$")
+                current_stack_name=named and current.name or ui.tr("bead.bar.stack-unnamed",{index=stack_number(cur)})
             end
-            local current_stack_label=show_stacks and ui.tr("bead.bar.stack-open",{stack=current_stack_aria}) or "Stack"
+            local current_stack_label=show_stacks and ui.tr("bead.bar.stack-open",{stack=current_stack_name}) or "Stack"
             local spacing=kit.tokens.spacing
             local stack_family=kit.tokens.fonts.sans
             local capsule_gap=spacing.xs/2

@@ -2030,7 +2030,7 @@ fn bar_names_the_current_stack_once_there_are_several() -> Result<()> {
     )]))?;
     settle_harness_animations(&mut h)?;
     let texts = bar_texts(&h);
-    assert!(texts.iter().any(|(text, _)| text == "2 Stack"), "{texts:?}");
+    assert!(texts.iter().any(|(text, _)| text == "Stack 2"), "{texts:?}");
     assert!(
         !texts.iter().any(|(text, _)| text == "stacks"),
         "no glyph: {texts:?}"
@@ -2045,7 +2045,7 @@ fn bar_names_the_current_stack_once_there_are_several() -> Result<()> {
         Value::Text("stack:3".into()),
     )]))?;
     settle_harness_animations(&mut h)?;
-    assert!(bar_texts(&h).iter().any(|(text, _)| text == "3 Stack"));
+    assert!(bar_texts(&h).iter().any(|(text, _)| text == "Stack 3"));
     assert_eq!(dashes(&h), [0, 0, 255]);
     Ok(())
 }
@@ -2538,7 +2538,7 @@ fn bar_status_states_render_every_attention_state() -> Result<()> {
             "do_not_disturb_on",
             "radio_button_checked",
             "0:42",
-            "1 Personal",
+            "Personal",
             "terminal",
             "11:02",
         ] {
@@ -3501,6 +3501,18 @@ fn stack_switcher_badge_and_bounded_rename_menu_render() -> Result<()> {
             )),
         "create action must render localized label"
     );
+    // Each row has the stack's name alone, or "Stack" and its place.
+    let rows: Vec<_> = create
+        .session
+        .view_nodes()
+        .iter()
+        .filter(|node| node.action.as_deref() == Some("stack.switch"))
+        .map(|node| node.id.clone())
+        .collect();
+    assert_eq!(rows.len(), 2);
+    for label in ["Very long personal research and writing desk", "Stack 2"] {
+        create.assert_accessible(label, accesskit::Role::Button)?;
+    }
     let create_button = create
         .session
         .view_nodes()

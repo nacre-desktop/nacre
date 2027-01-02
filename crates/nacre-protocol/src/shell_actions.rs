@@ -60,6 +60,51 @@ pub enum StackOperation {
         enabled: bool,
     },
 }
+/// "Stack 2", also typed as "stack2" or just "stack": what Lamella calls a stack without a name of its own, by its
+/// place. Nobody can give a stack such a name. The number in the stored name only tells such stacks apart.
+pub fn is_automatic_stack_name(name: &str) -> bool {
+    let name = name.trim().to_lowercase();
+    name.strip_prefix("stack").is_some_and(|number| {
+        number
+            .trim_start()
+            .bytes()
+            .all(|byte| byte.is_ascii_digit())
+    })
+}
+
+/// The name a stack gets when the user types `wanted`, or nothing. No two stacks have the same name: a second "Work"
+/// becomes "Work 2".
+pub fn stack_name<'a>(wanted: Option<&str>, others: impl IntoIterator<Item = &'a str>) -> String {
+    let key = |name: &str| {
+        let key = name.trim().to_lowercase();
+        if is_automatic_stack_name(&key) {
+            key.replace(char::is_whitespace, "")
+        } else {
+            key
+        }
+    };
+    let taken: Vec<_> = others.into_iter().map(key).collect();
+    let free = |name: &String| !taken.contains(&key(name));
+    let wanted = wanted.map(str::trim).filter(|name| !name.is_empty());
+    let Some(wanted) = wanted.filter(|name| !is_automatic_stack_name(name)) else {
+        let mut names = (2..).map(|number| format!("Stack {number}"));
+        return names.find(free).unwrap_or_default();
+    };
+    let wanted = wanted.to_owned();
+    if free(&wanted) {
+        return wanted;
+    }
+    let mut names = (2_u32..).map(|number| {
+        let number = number.to_string();
+        // Room for the number within the 64 bytes of a name.
+        let mut end = wanted.len().min(63 - number.len());
+        while !wanted.is_char_boundary(end) {
+            end -= 1;
+        }
+        format!("{} {number}", wanted[..end].trim_end())
+    });
+    names.find(free).unwrap_or_default()
+}
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StackAction {
@@ -277,6 +322,27 @@ pub(crate) fn exports() -> BTreeMap<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn stack_names_are_unique_and_leave_the_automatic_ones_alone() {
+        for name in ["Stack 2", "stack4", " STACK  12 ", "stack"] {
+            assert!(is_automatic_stack_name(name), "{name}");
+        }
+        for name in ["Stack four", "stack 2b", "Work", "my stack 2", "stacks", ""] {
+            assert!(!is_automatic_stack_name(name), "{name}");
+        }
+        let others = ["Work", "work 2", "Stack 2"];
+        assert_eq!(stack_name(Some("WORK"), others), "WORK 3");
+        assert_eq!(stack_name(Some(" Music "), others), "Music");
+        assert_eq!(stack_name(Some("stack7"), others), "Stack 3");
+        assert_eq!(stack_name(None, others), "Stack 3");
+        let long = "å".repeat(32);
+        let numbered = stack_name(Some(&long), [long.as_str()]);
+        assert!(
+            numbered.len() <= 64 && numbered.ends_with("å 2"),
+            "{numbered}"
+        );
+    }
+
     #[test]
     fn semantic_action_inputs_are_bounded() {
         assert!(WorkspaceActivate {

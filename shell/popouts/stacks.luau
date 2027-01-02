@@ -13,26 +13,25 @@ local W,PAD,GAP,ROW=300,12,2,30
 local INNER=W-2*PAD
 local selected=nil
 for _,group in ipairs(groups) do if group.id==current then selected=group;break end end
--- A default name ("Stack 2") has a number of its own; the row shows the stack's place, which Super+Ctrl+1 to 9 use.
-local function default_name(name) return name==nil or string.match(string.lower(name),"^stack%s*%d+$")~=nil end
-local function aria_of(group,i)
-    return not default_name(group.name) and tostring(group.index or i).." "..group.name or ui.tr("bead.bar.stack-unnamed",{index=group.index or i})
+-- A stack without a name of its own is called "Stack" and its place, which Super+Ctrl+1 to 9 use. The stored automatic name
+-- can have another number.
+local function name_of(group,i)
+    local named=group.name and not string.match(string.lower(group.name),"^stack%s*%d*$")
+    return named and group.name or ui.tr("bead.bar.stack-unnamed",{index=group.index or i})
 end
 -- A transparent action/stack row: text left, optional trailing glyph, optional caption line under the text.
 local function row(id,text,action,arg,opts)
     opts=opts or {}
     local h=opts.caption and 46 or ROW
     local inner=INNER-16
-    local number=opts.number and 24 or 0
-    local col={ui.Text{id="label",text=text,width=inner-number-(opts.glyph and (opts.number and 20 or 24) or 0),height=22,font_size=T.text.body*4/3,color="onSurface"}}
+    local col={ui.Text{id="label",text=text,width=inner-(opts.glyph and 24 or 0),height=22,font_size=T.text.body*4/3,color="onSurface"}}
     if opts.caption then col[#col+1]=ui.Text{id="caption",text=opts.caption,width=inner,height=16,font_size=T.text.caption*4/3,color="onSurfaceVariant"} end
-    local line={id="content",width=inner,height=h-8,align="center",gap=opts.number and 0 or T.spacing.xs}
-    if opts.number then line[#line+1]=ui.Text{id="number",text=opts.number,width=number,height=22,font_size=T.text.body*4/3,color="onSurface"} end
+    local line={id="content",width=inner,height=h-8,align="center",gap=T.spacing.xs}
     line[#line+1]=ui.Column(col)
     if opts.glyph then line[#line+1]=ui.Text{id="glyph",text=opts.glyph,family=T.fonts.icon,width=20,height=20,font_size=T.icons.medium*4/3,color="primary"} end
     local content=ui.Row(line)
     return kit.Button{id=id,width="fill",height=h,padding=4,padding_left=8,padding_right=8,fill=opts.selected and "surfaceContainerHigh" or "transparent",hover_fill=ui.alpha("onSurface",.06),
-        aria_label=opts.aria or text,on_activate=ui.action(action,arg),content}
+        aria_label=text,on_activate=ui.action(action,arg),content}
 end
 local body={}
 -- Heights are tracked by hand: a built node does not expose its `height`.
@@ -47,8 +46,8 @@ if editing then
 else
     local desks={id="desks",width="fill",gap=GAP,scroll=ui.bind("stack.scroll")}
     for i,group in ipairs(groups) do
-        desks[#desks+1]=row("group-"..tostring(group.id),default_name(group.name) and ui.tr("bead.bar.stack") or group.name,"stack.switch",group.id,
-            {number=tostring(group.index or i),aria=aria_of(group,i),selected=group.id==current,glyph=group.id==current and "check" or nil})
+        desks[#desks+1]=row("group-"..tostring(group.id),name_of(group,i),"stack.switch",group.id,
+            {selected=group.id==current,glyph=group.id==current and "check" or nil})
     end
     local desks_height=math.min(height_limit,#groups*ROW+math.max(#groups-1,0)*GAP)
     desks.height=desks_height

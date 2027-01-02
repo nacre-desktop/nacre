@@ -537,6 +537,23 @@ fn stack_popout_rebinds_output_and_tracks_later_topic_updates() {
             },
         })
     );
+    // An empty field gives the automatic name back.
+    install_editor(&mut runtime, "rename", "niri-stack:28", " ");
+    assert_eq!(
+        runtime.bar_route(
+            &UiEvent::Click { x: 0., y: 0. },
+            "stack-switcher-menu",
+            "stack.commit",
+            &bead::core::Value::Text(String::new())
+        ),
+        Some(crate::bar_routes::Route::StackAction {
+            output: "DP-2".into(),
+            action: nacre_protocol::shell_actions::StackOperation::Rename {
+                stack: "niri-stack:28".into(),
+                name: None
+            },
+        })
+    );
     assert_eq!(
         runtime.bar_route(
             &UiEvent::Click { x: 0., y: 0. },
