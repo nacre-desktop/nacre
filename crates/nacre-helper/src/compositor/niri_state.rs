@@ -545,6 +545,18 @@ fn add(values: &[&Value]) -> Result<Value> {
 mod tests {
     use super::*;
     #[test]
+    fn stacks_from_a_compositor_started_before_the_rename_are_understood() -> crate::Result<()> {
+        let rows = json!([{"id":7,"idx":1,"name":null,"output":"DP-1","is_active":true,"workspace_ids":[1]}]);
+        let mut new = State::new(Map::new());
+        let mut old = State::new(Map::new());
+        new.apply(&json!({"StacksChanged":{"stacks":rows}}))?;
+        old.apply(&json!({"CollectionsChanged":{"collections":rows}}))?;
+        new.apply(&json!({"StackActivated":{"id":7}}))?;
+        old.apply(&json!({"CollectionActivated":{"id":7}}))?;
+        assert_eq!(old.stacks, new.stacks);
+        Ok(())
+    }
+    #[test]
     fn all_frozen_python_event_results_and_snapshots() -> crate::Result<()> {
         let reference: Value = serde_json::from_str(include_str!(
             "../../tests/fixtures/niri-state-reference.json"

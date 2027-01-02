@@ -513,6 +513,46 @@ mod tests {
     use std::{fs, io::Read, os::unix::net::UnixListener, thread};
 
     #[test]
+    fn stacks_work_with_a_compositor_started_before_the_rename() -> crate::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("niri.sock");
+        let listener = UnixListener::bind(&path)?;
+        let old = thread::spawn(move || {
+            let mut heard = Vec::new();
+            for stream in listener.incoming() {
+                let mut stream = BufReader::new(stream.unwrap());
+                let mut line = String::new();
+                while stream.read_line(&mut line).unwrap_or(0) > 0 {
+                    let request = line.trim().to_owned();
+                    line.clear();
+                    let reply = match request.as_str() {
+                        "\"Collections\"" => r#"{"Ok":{"Collections":[{"id":7}]}}"#,
+                        value if value.contains("FocusCollection") => r#"{"Ok":"Handled"}"#,
+                        _ => r#"{"Err":"error parsing request"}"#,
+                    };
+                    writeln!(stream.get_mut(), "{reply}").unwrap();
+                    let done = request.contains("FocusCollection");
+                    heard.push(request);
+                    if done {
+                        return heard;
+                    }
+                }
+            }
+            heard
+        });
+        let mut transport = Connection::new(path);
+        assert_eq!(transport.stacks()?, [json!({"id":7})]);
+        transport.stack_action("FocusStack", json!({"reference":{"Id":7}}))?;
+        let heard = old.join().map_err(|_| "old compositor failed")?;
+        assert_eq!(heard.len(), 4, "{heard:?}");
+        assert_eq!(
+            serde_json::from_str::<Value>(&heard[3])?,
+            json!({"Action":{"FocusCollection":{"reference":{"Id":7}}}})
+        );
+        Ok(())
+    }
+
+    #[test]
     fn nacre_capabilities_require_complete_known_boolean_fields() {
         let active = json!({"NacreCapabilities": {
             "workspace_stacks": true,

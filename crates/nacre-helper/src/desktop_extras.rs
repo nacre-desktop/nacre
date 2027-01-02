@@ -1226,6 +1226,19 @@ mod tests {
         );
         assert_eq!(translated_stack_description("workspace"), "Focus workspace");
         assert_eq!(
+            translated_stack_description("stack-3"),
+            "Bring stack 3 to this screen"
+        );
+        assert_eq!(
+            translated_stack_description("stack-move-9"),
+            "Move the window to stack 9"
+        );
+        assert_eq!(
+            translated_stack_description("collection-view"),
+            "Show all stacks",
+            "a shortcut file from before the rename"
+        );
+        assert_eq!(
             translated_stack_description("ai-sidebar"),
             "Open the AI sidebar"
         );
