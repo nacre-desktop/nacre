@@ -37,33 +37,38 @@ class TerminalBrandingTests(unittest.TestCase):
             commands = home / "bin"
             commands.mkdir()
             (commands / "nacre-terminal-logo").write_text(
-                '#!/bin/sh\ntest "$1" = --prepare\n'
+                '#!/bin/sh\ntest "$1" = --prepare && printf "%s" "$TEXT_LOGO"\n'
             )
             (commands / "fastfetch").write_text(
-                '#!/bin/sh\ntest "$1" = --config && test "$2" = "$HOME/.config/nacre/terminal/fastfetch.jsonc" || exit 1\nprintf "NACRE_GREETING_OK\\n"\n'
+                '#!/bin/sh\ntest "$1" = --config && test "$2" = "$HOME/.config/nacre/terminal/fastfetch.jsonc" || exit 1\nprintf "NACRE_GREETING_OK%s\\n" "${3:+ $3=$4}"\n'
             )
             for path in commands.iterdir():
                 path.chmod(0o755)
-            result = subprocess.run(
-                [
-                    "fish",
-                    "--no-config",
-                    "-c",
-                    "function fish_greeting; echo CACHYOS_GREETING; end; source $argv[1]; fish_greeting",
-                    str(ROOT / "config/kitty/greeting.fish"),
-                ],
-                env={
-                    **os.environ,
-                    "HOME": str(home),
-                    "XDG_CONFIG_HOME": str(home / ".config"),
-                    "PATH": str(commands) + os.pathsep + os.environ["PATH"],
-                },
-                capture_output=True,
-                text=True,
-                timeout=10,
-            )
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(result.stdout.strip(), "NACRE_GREETING_OK")
+            for logo, expected in (
+                ("", "NACRE_GREETING_OK"),
+                ("TEXT LOGO", "NACRE_GREETING_OK --data-raw=TEXT LOGO"),
+            ):
+                result = subprocess.run(
+                    [
+                        "fish",
+                        "--no-config",
+                        "-c",
+                        "function fish_greeting; echo CACHYOS_GREETING; end; source $argv[1]; fish_greeting",
+                        str(ROOT / "config/kitty/greeting.fish"),
+                    ],
+                    env={
+                        **os.environ,
+                        "HOME": str(home),
+                        "XDG_CONFIG_HOME": str(home / ".config"),
+                        "PATH": str(commands) + os.pathsep + os.environ["PATH"],
+                        "TEXT_LOGO": logo,
+                    },
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), expected)
             after = {
                 path.relative_to(fish_config).as_posix(): path.read_bytes()
                 for path in fish_config.rglob("*")
