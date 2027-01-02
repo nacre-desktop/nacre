@@ -123,6 +123,9 @@ On **Lamella** only, for stacks (groups of workspaces; each screen shows one):
 | Super+Ctrl+Alt+Left / Right | Trade stacks with the previous or next screen |
 | Super+Ctrl+N | Create a stack |
 
+Super+Tab and Super+Shift+Tab each show their own view, and go back to the workspace
+when you press them again there. From one view, the other key takes you straight to the other.
+
 In the view of all stacks, Left and Right turn the row, Enter opens the middle
 stack, N adds one, Delete removes one (its windows move to the stack before it)
 and Escape goes back. You can also rename stacks and drag them there. On a
