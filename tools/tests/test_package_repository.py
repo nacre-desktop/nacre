@@ -77,7 +77,7 @@ class RepositoryTests(unittest.TestCase):
             json.dumps(
                 {
                     name: {"package": "nacre-session-" + name}
-                    for name in ("nacre-niri", "niri", "hyprland")
+                    for name in ("lamella", "niri", "hyprland")
                 }
             )
         )
@@ -151,7 +151,7 @@ class RepositoryTests(unittest.TestCase):
                             / "PKGBUILD"
                         ).read_bytes()
                     ).hexdigest()
-                    if name in ("nacre-niri", "clasp")
+                    if name in ("lamella", "clasp")
                     else self.recipe_digest
                 )
                 + "\n"
@@ -165,7 +165,7 @@ class RepositoryTests(unittest.TestCase):
                     else "clasp"
                     if name == "clasp"
                     else "niri"
-                    if name == "nacre-niri"
+                    if name == "lamella"
                     else "nacre"
                 )
                 / f"{name}-{version}-x86_64.pkg.tar.zst"
@@ -194,13 +194,13 @@ class RepositoryTests(unittest.TestCase):
         for name in (
             "nacre-ai",
             "nacre-brain",
-            "nacre-session-nacre-niri",
+            "nacre-session-lamella",
             "nacre-session-niri",
             "nacre-session-hyprland",
         ):
             self.archive(name, version + "-1", ("nacre=" + version,))
         if not list((self.artifacts / "niri").glob("*.pkg.tar.zst")):
-            self.archive("nacre-niri", "26.04.r3079.g1028c5b9-1", ("niri>=26.04",))
+            self.archive("lamella", "26.04.r3079.g1028c5b9-1", ("niri>=26.04",))
         if not list((self.artifacts / "orient").glob("*.pkg.tar.zst")):
             self.archive("orient", "0.1.0dev7-1")
         if not list((self.artifacts / "clasp").glob("*.pkg.tar.zst")):
@@ -426,13 +426,13 @@ class RepositoryTests(unittest.TestCase):
                 ):
                     self.assertTrue(repository.fetch_previous(self.base / "fetched"))
                 # The same recipe built again under its version: the published bytes stay.
-                fork = record["packages"]["nacre-niri"]
+                fork = record["packages"]["lamella"]
                 rebuilt = self.artifacts / "niri" / fork["filename"]
                 original = rebuilt.read_bytes()
 
                 def rebuild(dependency, build_info=""):
                     self.build_info = build_info
-                    path = self.archive("nacre-niri", fork["version"], (dependency,))
+                    path = self.archive("lamella", fork["version"], (dependency,))
                     self.assertNotEqual(repository.digest(path), fork["sha256"])
 
                 def publish(folder):
@@ -449,8 +449,8 @@ class RepositoryTests(unittest.TestCase):
                 self.make_packages(4)
                 rebuild("niri>=26.04", "builddate = 2\n")
                 kept = publish("kept")
-                self.assertEqual(kept["packages"]["nacre-niri"], fork)
-                self.assertEqual(kept["retained"]["nacre-niri"], [fork])
+                self.assertEqual(kept["packages"]["lamella"], fork)
+                self.assertEqual(kept["retained"]["lamella"], [fork])
                 self.assertEqual(
                     (
                         self.base / "kept/arch/dev/x86_64" / fork["filename"]
@@ -458,13 +458,13 @@ class RepositoryTests(unittest.TestCase):
                     original,
                 )
                 rebuild("niri>=27")
-                with self.assertRaisesRegex(ValueError, "was rebuilt: nacre-niri"):
+                with self.assertRaisesRegex(ValueError, "was rebuilt: lamella"):
                     publish("other-dependencies")
                 recipe = self.artifacts / "niri/PKGBUILD"
                 tested = recipe.read_text()
                 recipe.write_text(tested + "# changed\n")
                 rebuild("niri>=26.04")
-                with self.assertRaisesRegex(ValueError, "was rebuilt: nacre-niri"):
+                with self.assertRaisesRegex(ValueError, "was rebuilt: lamella"):
                     publish("other-recipe")
                 recipe.write_text(tested)
                 rebuilt.write_bytes(original)

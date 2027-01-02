@@ -27,15 +27,24 @@ TOOLKIT_ENVIRONMENT = {
     "XCURSOR_THEME": "breeze_cursors",
     "XCURSOR_SIZE": "24",
 }
-COLLECTION_BINDINGS = (
+STACK_BINDINGS = (
     "binds {\n"
-    '    Super+Ctrl+Tab repeat=false hotkey-overlay-title="Nacre:collection-next" { focus-collection-next; }\n'
-    '    Super+Ctrl+Shift+Tab repeat=false hotkey-overlay-title="Nacre:collection-previous" { focus-collection-previous; }\n'
-    '    Super+Shift+Tab repeat=false hotkey-overlay-title="Nacre:collection-view" { toggle-collections-view; }\n'
-    '    Super+Ctrl+N repeat=false hotkey-overlay-title="Nacre:collection-create" { create-collection; }\n'
-    '    Super+Ctrl+Shift+Page_Down repeat=false hotkey-overlay-title="Nacre:collection-move-next" { move-window-to-collection-next; }\n'
-    '    Super+Ctrl+Shift+Page_Up repeat=false hotkey-overlay-title="Nacre:collection-move-previous" { move-window-to-collection-previous; }\n'
-    "}\n"
+    '    Super+Ctrl+Tab repeat=false hotkey-overlay-title="Nacre:stack-next" { focus-stack-next; }\n'
+    '    Super+Ctrl+Shift+Tab repeat=false hotkey-overlay-title="Nacre:stack-previous" { focus-stack-previous; }\n'
+    '    Super+Shift+Tab repeat=false hotkey-overlay-title="Nacre:stack-view" { toggle-stacks-view; }\n'
+    '    Super+Ctrl+N repeat=false hotkey-overlay-title="Nacre:stack-create" { create-stack; }\n'
+    '    Super+Ctrl+Shift+Page_Down repeat=false hotkey-overlay-title="Nacre:stack-move-next" { move-window-to-stack-next; }\n'
+    '    Super+Ctrl+Shift+Page_Up repeat=false hotkey-overlay-title="Nacre:stack-move-previous" { move-window-to-stack-previous; }\n'
+    '    Super+Ctrl+R repeat=false hotkey-overlay-title="Nacre:stack-rotate-next" { rotate-stacks-next; }\n'
+    '    Super+Ctrl+Shift+R repeat=false hotkey-overlay-title="Nacre:stack-rotate-previous" { rotate-stacks-previous; }\n'
+    '    Super+Ctrl+Alt+Left repeat=false hotkey-overlay-title="Nacre:stack-swap-previous" { swap-stack-with-monitor-previous; }\n'
+    '    Super+Ctrl+Alt+Right repeat=false hotkey-overlay-title="Nacre:stack-swap-next" { swap-stack-with-monitor-next; }\n'
+    + "".join(
+        f'    Super+Ctrl+{number} repeat=false hotkey-overlay-title="Nacre:stack-{number}" {{ focus-stack {number}; }}\n'
+        f'    Super+Ctrl+Shift+{number} repeat=false hotkey-overlay-title="Nacre:stack-move-{number}" {{ move-window-to-stack {number}; }}\n'
+        for number in range(1, 10)
+    )
+    + "}\n"
 )
 SCRATCHPAD_PIN_BINDINGS = (
     '    Super+h repeat=false hotkey-overlay-title="Nacre:hide" { move-window-to-scratchpad; }\n'
@@ -141,7 +150,7 @@ def module(path, name):
     return value
 
 
-def nacre_niri_unsupported(text):
+def lamella_unsupported(text):
     """Return fork-specific audit metadata while preserving stock Niri's report."""
     document = json.loads(text)
     capabilities = {
@@ -375,19 +384,19 @@ def files(root, home, profile, keyboard, destination, common, *, validate_config
     entry += '\ninclude "custom.kdl"\n'
     source = add(config / "config.kdl", entry)
     add(
-        config / "nacre-niri.kdl",
-        "// Generated offline for the nacre-niri session; native feature flags default on.\n"
+        config / "lamella.kdl",
+        "// Generated offline for the lamella session; native feature flags default on.\n"
         "// Native actions and rules are inactive when their runtime capability is disabled.\n"
         'include "config.kdl"\n\nbinds {\n'
-        + COLLECTION_BINDINGS.removeprefix("binds {\n").removesuffix("}\n")
+        + STACK_BINDINGS.removeprefix("binds {\n").removesuffix("}\n")
         + SCRATCHPAD_PIN_BINDINGS
         + "}\n"
         + PINNED_WINDOW_RULES
         + edge_trigger_config(edge_trigger_delay(home), edge_trigger_distances(home)),
     )
     add(
-        config / "nacre-niri-unsupported.json",
-        nacre_niri_unsupported(generated["niri/unsupported.json"]),
+        config / "lamella-unsupported.json",
+        lamella_unsupported(generated["niri/unsupported.json"]),
     )
     # Validation is offline; never query, reload or restart the running compositor.
     if validate_config:
@@ -440,7 +449,7 @@ def files(root, home, profile, keyboard, destination, common, *, validate_config
 
 
 def validate(config, compositor="niri"):
-    binary = "/usr/bin/nacre-niri" if compositor == "nacre-niri" else "niri"
+    binary = "/usr/bin/lamella" if compositor == "lamella" else "niri"
     try:
         subprocess.run(
             [binary, "validate", "-c", str(config)],
@@ -458,7 +467,7 @@ def validate(config, compositor="niri"):
 
 
 def command(config, compositor="niri"):
-    if compositor not in ("niri", "nacre-niri"):
+    if compositor not in ("niri", "lamella"):
         raise ValueError("Unknown Niri session compositor: " + compositor)
     return [
         "uwsm",
@@ -469,7 +478,7 @@ def command(config, compositor="niri"):
         "-D",
         "niri",
         "--",
-        "/usr/bin/nacre-niri" if compositor == "nacre-niri" else "niri",
+        "/usr/bin/lamella" if compositor == "lamella" else "niri",
         "--session",
         "--config",
         str(config),
@@ -486,7 +495,7 @@ def without_custom(config, compositor, error):
         if kept == text:
             raise error
         plain.write_text(kept)
-        if config != base:  # The nacre-niri.kdl overlay includes config.kdl.
+        if config != base:  # The lamella.kdl overlay includes config.kdl.
             plain = config.with_name(config.stem + "-without-custom.kdl")
             plain.write_text(
                 config.read_text().replace(
@@ -507,12 +516,14 @@ def session(home=None, compositor="niri"):
     home = Path.home() if home is None else home
     config = home / ".config/nacre/niri/config.kdl"
     prepared = home / ".local/share/nacre/niri-on-pc/session"
-    if compositor == "nacre-niri" and (prepared / "source-revision").is_file():
+    if compositor == "lamella" and (prepared / "source-revision").is_file():
         config = prepared / "config/config.kdl"
-    if compositor == "nacre-niri":
-        overlay = config.with_name("nacre-niri.kdl")
-        if overlay.is_file():
-            config = overlay
+    if compositor == "lamella":
+        # A session set up before the rename has the overlay under its old name.
+        for name in ("lamella.kdl", "nacre-niri.kdl"):
+            if config.with_name(name).is_file():
+                config = config.with_name(name)
+                break
     if not config.is_file():
         raise RuntimeError(
             "Run nacre setup --compositor niri before choosing Nacre (niri)"
@@ -538,13 +549,13 @@ def session(home=None, compositor="niri"):
     environment["XDG_CURRENT_DESKTOP"] = "niri"
     # UWSM continues to expose the standard desktop identity and finalizes the
     # standard Niri session variables even though the selected executable differs.
-    environment["NACRE_NIRI_FORK"] = "0"
+    environment["NACRE_LAMELLA"] = "0"
     finalize_names = set(environment.get("UWSM_FINALIZE_VARNAMES", "").split())
     environment["UWSM_FINALIZE_VARNAMES"] = " ".join(
-        sorted(finalize_names | {"NACRE_NIRI_FORK"})
+        sorted(finalize_names | {"NACRE_LAMELLA"})
     )
-    if compositor == "nacre-niri":
-        environment["NACRE_NIRI_FORK"] = "1"
+    if compositor == "lamella":
+        environment["NACRE_LAMELLA"] = "1"
         wait_names = set(environment.get("UWSM_WAIT_VARNAMES", "").split())
         environment["UWSM_WAIT_VARNAMES"] = " ".join(
             sorted(wait_names | {"NIRI_SOCKET"})
@@ -558,7 +569,7 @@ def session(home=None, compositor="niri"):
                     "NIRI_SOCKET",
                     "NACRE_COMPOSITOR",
                     "NIRI_CONFIG",
-                    "NACRE_NIRI_FORK",
+                    "NACRE_LAMELLA",
                     "XCURSOR_SIZE",
                     "XCURSOR_THEME",
                 }

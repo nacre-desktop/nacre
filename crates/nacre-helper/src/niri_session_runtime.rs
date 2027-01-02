@@ -144,21 +144,22 @@ fn selected_niri_binary(
     environment: &BTreeMap<String, String>,
     versions: &mut impl Versions,
 ) -> Result<(PathBuf, bool)> {
-    if environment
-        .get("NACRE_NIRI_FORK")
-        .is_some_and(|value| value == "1")
+    // The second name is from sessions started before the rename (January 2027).
+    if ["NACRE_LAMELLA", "NACRE_NIRI_FORK"]
+        .iter()
+        .any(|name| environment.get(*name).is_some_and(|value| value == "1"))
     {
-        let binary = PathBuf::from("/usr/bin/nacre-niri");
+        let binary = PathBuf::from("/usr/bin/lamella");
         let version = versions.version(&binary)?;
-        if !crate::niri_identity::is_nacre_niri_version(&version) {
-            return Err("Selected nacre-niri binary failed version identity verification".into());
+        if !crate::niri_identity::is_lamella_version(&version) {
+            return Err("Selected lamella binary failed version identity verification".into());
         }
         return Ok((binary, true));
     }
     let binary = PathBuf::from("/usr/bin/niri");
     let native = versions
         .version(&binary)
-        .is_ok_and(|version| crate::niri_identity::is_nacre_niri_version(&version));
+        .is_ok_and(|version| crate::niri_identity::is_lamella_version(&version));
     Ok((binary, native))
 }
 fn active_capabilities(
@@ -364,7 +365,7 @@ fn prepare_configuration_inner(
         )?;
     }
     fs::write(
-        config.join("nacre-niri-unsupported.json"),
+        config.join("lamella-unsupported.json"),
         crate::compositor_config::native_unsupported_report(
             generated["niri/unsupported.json"]
                 .as_str()
@@ -414,8 +415,8 @@ window-rule {
     } else {
         // Native promotion keeps the layer surface and its compositor-owned policy;
         // no pending xdg window or pearl-specific decoration exclusions are needed.
-        r#"// Native nacre-niri promotes the existing layer surface in place.
-// B0200/B0209 prewarm opacity and blur workarounds are unnecessary on nacre-niri.
+        r#"// Native lamella promotes the existing layer surface in place.
+// B0200/B0209 prewarm opacity and blur workarounds are unnecessary on Lamella.
 // B0210's Widgets rule remains because Widgets is still an ordinary toplevel.
 window-rule {
     match app-id="^nacre-widgets$"
@@ -513,7 +514,7 @@ window-rule {
     ));
     let workspaces = workspace_declarations(&names, &desktop)?;
     fs::write(config.join("workspaces.kdl"), workspaces)?;
-    // Native collections are a separate compositor feature; they do not replace
+    // Native stacks are a separate compositor feature; they do not replace
     // Nacre's visitor workflows, monitor actions, or original-output ledger.
     let shortcuts = if desktop["monitorWorkspaceActions"] == true
         && desktop["niriWorkspaceMode"] == "fixed-all"
@@ -608,8 +609,8 @@ window-rule {
     }
     fs::write(config.join("config.kdl"), &text)?;
     fs::write(
-        config.join("nacre-niri.kdl"),
-        crate::compositor_config::collection_overlay(lip_hover_delay(&desktop), &desktop),
+        config.join("lamella.kdl"),
+        crate::compositor_config::stack_overlay(lip_hover_delay(&desktop), &desktop),
     )?;
     for file in fs::read_dir(&config)? {
         fs::set_permissions(file?.path(), fs::Permissions::from_mode(0o600))?;
@@ -628,7 +629,7 @@ window-rule {
         validate(&config.join("config.kdl"))?;
     }
     if options.validate_overlay {
-        validate(&config.join("nacre-niri.kdl"))?;
+        validate(&config.join("lamella.kdl"))?;
     }
     if options.stock {
         let marker = destination.join("stock-niri");
@@ -769,7 +770,7 @@ pub fn prepare(
             stock,
             validate_overlay: compositor
                 .file_name()
-                .is_some_and(|name| name == std::ffi::OsStr::new("nacre-niri")),
+                .is_some_and(|name| name == std::ffi::OsStr::new("lamella")),
         },
         |config| {
             let status = std::process::Command::new(compositor)
@@ -1056,13 +1057,13 @@ mod tests {
     }
     #[test]
     fn native_fork_identity_is_independent_of_feature_capabilities() {
-        assert!(crate::niri_identity::is_nacre_niri_version(
-            "niri 26.12.0 (nacre-niri)\n"
+        assert!(crate::niri_identity::is_lamella_version(
+            "niri 26.12.0 (lamella)\n"
         ));
-        assert!(!crate::niri_identity::is_nacre_niri_version(
+        assert!(!crate::niri_identity::is_lamella_version(
             "niri 26.12.0 (git abc123)\n"
         ));
-        assert!(!crate::niri_identity::is_nacre_niri_version("niri 26.12.0"));
+        assert!(!crate::niri_identity::is_lamella_version("niri 26.12.0"));
         assert_eq!(
             active_capabilities(&BTreeMap::new()),
             crate::compositor::niri_transport::NacreCapabilities::default()
@@ -1085,18 +1086,18 @@ mod tests {
                 Ok(self.0.into())
             }
         }
-        let fork = BTreeMap::from([("NACRE_NIRI_FORK".into(), "1".into())]);
+        let fork = BTreeMap::from([("NACRE_LAMELLA".into(), "1".into())]);
         let (binary, native) = selected_niri_binary(
             &fork,
-            &mut Version("niri 26.12.0 (nacre-niri)\n", "/usr/bin/nacre-niri"),
+            &mut Version("niri 26.12.0 (lamella)\n", "/usr/bin/lamella"),
         )?;
-        assert_eq!(binary, Path::new("/usr/bin/nacre-niri"));
+        assert_eq!(binary, Path::new("/usr/bin/lamella"));
         assert!(native);
         assert!(
-            selected_niri_binary(&fork, &mut Version("niri 26.12.0\n", "/usr/bin/nacre-niri"))
+            selected_niri_binary(&fork, &mut Version("niri 26.12.0\n", "/usr/bin/lamella"))
                 .is_err()
         );
-        let stock = BTreeMap::from([("NACRE_NIRI_FORK".into(), "0".into())]);
+        let stock = BTreeMap::from([("NACRE_LAMELLA".into(), "0".into())]);
         let (binary, native) =
             selected_niri_binary(&stock, &mut Version("niri 26.12.0\n", "/usr/bin/niri"))?;
         assert_eq!(binary, Path::new("/usr/bin/niri"));
@@ -1130,7 +1131,7 @@ mod tests {
                 let mut stream = stream.into_inner();
                 let widths = enabled;
                 let response = value!({"Ok":{"NacreCapabilities":{
-                    "workspace_collections":false,
+                    "workspace_stacks":false,
                     "proportional_x11_widths":widths,
                     "overview_hover":false,
                     "scratchpad":true,
@@ -1244,7 +1245,7 @@ mod tests {
         assert!(pearl_policy.contains("match app-id=\"^nacre-widgets$\""));
         let root = fs::read_to_string(destination.join("config/config.kdl"))?;
         assert!(root.contains("bead-pearls.kdl"));
-        let native_overlay = fs::read_to_string(destination.join("config/nacre-niri.kdl"))?;
+        let native_overlay = fs::read_to_string(destination.join("config/lamella.kdl"))?;
         for fork_only in [
             "force-close-window",
             "restore-last-hidden-window",
@@ -1330,7 +1331,7 @@ mod tests {
         fs::create_dir_all(&old_config)?;
         fs::write(
             old_config.join("bindings.kdl"),
-            "// Generated from compositor-contract.json; edit the neutral source.\nbinds {\n    // N0110 native collection bindings begin\n    Super+Ctrl+Alt+Tab { focus-collection-next; }\n    // N0110 native collection bindings end\n}\n",
+            "// Generated from compositor-contract.json; edit the neutral source.\nbinds {\n    // N0110 native stack bindings begin\n    Super+Ctrl+Alt+Tab { focus-stack-next; }\n    // N0110 native stack bindings end\n}\n",
         )?;
         let mut calls = 0;
         prepare_configuration_inner(
@@ -1369,7 +1370,7 @@ mod tests {
         let custom = home.path().join(".config/nacre/niri/custom.kdl");
         assert!(root.contains(&format!("include \"{}\"\n", custom.display())));
         let bindings = staged(&home, "bindings.kdl")?;
-        assert!(!bindings.contains("N0110 native collection bindings"));
+        assert!(!bindings.contains("N0110 native stack bindings"));
         assert!(!bindings.contains("    Super+Shift+S "));
         assert!(bindings.contains("    Print "));
         assert!(bindings.contains("// Overridden by custom.kdl: Super+Shift+S"));
@@ -1411,25 +1412,25 @@ mod tests {
     }
 
     #[test]
-    fn fork_overlay_keeps_collection_actions_out_of_stock_config() -> Result<()> {
+    fn fork_overlay_keeps_stack_actions_out_of_stock_config() -> Result<()> {
         let (home, calls) = prepare_with_custom(None, false)?;
         assert_eq!(calls, 1);
         let shared = staged(&home, "config.kdl")?;
         let bindings = staged(&home, "bindings.kdl")?;
         let shared_rules = staged(&home, "window-rules.kdl")?;
-        let overlay = staged(&home, "nacre-niri.kdl")?;
+        let overlay = staged(&home, "lamella.kdl")?;
         let native_report: Value =
-            serde_json::from_str(&staged(&home, "nacre-niri-unsupported.json")?)?;
+            serde_json::from_str(&staged(&home, "lamella-unsupported.json")?)?;
         let native_rows = native_report["unsupported"]
             .as_array()
             .ok_or("Missing native unsupported rows")?;
         for action in [
-            "focus-collection-next",
-            "focus-collection-previous",
-            "toggle-collections-view",
-            "create-collection",
-            "move-window-to-collection-next",
-            "move-window-to-collection-previous",
+            "focus-stack-next",
+            "focus-stack-previous",
+            "toggle-stacks-view",
+            "create-stack",
+            "move-window-to-stack-next",
+            "move-window-to-stack-previous",
         ] {
             assert!(!shared.contains(action), "stock config includes {action}");
             assert!(
@@ -1485,12 +1486,12 @@ mod tests {
         if let Some(binary) = std::env::var_os("NACRE_NIRI_BINARY") {
             let fork = std::process::Command::new(binary)
                 .args(["validate", "-c"])
-                .arg(home_path.join("stage/config/nacre-niri.kdl"))
+                .arg(home_path.join("stage/config/lamella.kdl"))
                 .env("HOME", home_path)
                 .output()?;
             assert!(
                 fork.status.success(),
-                "nacre-niri rejected prepared overlay: {}",
+                "lamella rejected prepared overlay: {}",
                 String::from_utf8_lossy(&fork.stderr)
             );
         }
@@ -1639,8 +1640,8 @@ mod tests {
                 // Session-only generated files are covered by focused tests;
                 // keep this legacy Nacre snapshot focused on its existing tree.
                 if name == "bead-pearls.kdl"
-                    || name == "nacre-niri.kdl"
-                    || name == "nacre-niri-unsupported.json"
+                    || name == "lamella.kdl"
+                    || name == "lamella-unsupported.json"
                 {
                     continue;
                 }

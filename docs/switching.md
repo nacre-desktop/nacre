@@ -9,7 +9,7 @@ different and what carries over.
 Nacre is a desktop, not a dotfiles set. The bar, launcher, panels, settings and
 notifications are one native program (the Bead shell, Rust + Luau), fed by a
 daemon that owns network, audio, power and settings state. Colors come from
-your wallpaper through Orient. The compositor underneath is nacre-niri by
+your wallpaper through Orient. The compositor underneath is Lamella by
 default, with stock niri and Hyprland as supported tiers that hide a few
 features.
 
@@ -17,8 +17,8 @@ features.
 
 | You run | Pick at setup | What changes |
 | --- | --- | --- |
-| Hyprland (Omarchy, caelestia) | **Hyprland** tier, or switch to **nacre-niri** | Hyprland keeps your window model. Workspace collections, edge cues and native panel motion need the fork and are hidden. |
-| niri (Noctalia on niri) | **nacre-niri** | Same niri, plus collections, edge triggers, hover overview, scratchpad and pinning. Your niri config keys still work. |
+| Hyprland (Omarchy, caelestia) | **Hyprland** tier, or switch to **Lamella** | Hyprland keeps your window model. Stacks, edge cues and native panel motion need the fork and are hidden. |
+| niri (Noctalia on niri) | **Lamella** | Same niri, plus stacks, edge triggers, hover overview, scratchpad and pinning. Your niri config keys still work. |
 | Stock niri, and you want to keep it | **niri** tier | Core shell. Fork-only features are hidden, not broken. |
 
 The full list is the [compatibility table](compatibility.md). You can prepare
@@ -29,9 +29,9 @@ the login screen.
 
 Nacre generates the compositor config and leaves you one file that always wins:
 
-- niri and nacre-niri: `~/.config/nacre/niri/custom.kdl`, included last. Put
-  binds, output settings and window rules there. `nacre-niri validate --config
-  ~/.config/nacre/niri/nacre-niri.kdl` checks the whole thing (stock niri:
+- niri and Lamella: `~/.config/nacre/niri/custom.kdl`, included last. Put
+  binds, output settings and window rules there. `lamella validate --config
+  ~/.config/nacre/niri/lamella.kdl` checks the whole thing (stock niri:
   `niri validate --config ~/.config/nacre/niri/config.kdl`).
 - Hyprland: `~/.config/nacre/shortcuts.lua` for binds, `keyboard.lua` for the
   keyboard. Unbind a combination before you rebind it.
@@ -97,7 +97,7 @@ shows exactly what would go if you leave.
 
 - No installer ISO; Arch and CachyOS only, through the signed repository.
 - Monitor mirroring is unavailable on every tier, niri and Hyprland.
-- Stock niri and Hyprland: collections, edge cues and native panel motion are
+- Stock niri and Hyprland: stacks, edge cues and native panel motion are
   hidden; see the [compatibility table](compatibility.md).
 - The login screen is an SDDM theme. Clasp, Nacre's lock screen, is built on
   Bead; its greetd greeter is still in development.

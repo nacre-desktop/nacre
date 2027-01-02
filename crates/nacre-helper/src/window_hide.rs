@@ -177,7 +177,7 @@ pub fn run(args: &[String]) -> Result<i32> {
                         4096,
                     )?;
                     if response != "Handled" {
-                        return Err("Nacre-Niri did not accept the window action".into());
+                        return Err("Lamella did not accept the window action".into());
                     }
                     Ok(())
                 } else {

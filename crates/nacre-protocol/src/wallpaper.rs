@@ -62,7 +62,7 @@ pub struct WallpaperActive {
     pub current: Option<ActiveWallpaper>,
     #[schemars(schema_with = "outputs_schema")]
     pub outputs: BTreeMap<String, ActiveWallpaper>,
-    /// Optional Nacre collection accent for the focused output. The base
+    /// Optional Nacre stack accent for the focused output. The base
     /// presentation remains in `current`; absent means keep the base palette.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(min = 7, max = 7), regex(pattern = "^#[0-9A-Fa-f]{6}$"))]

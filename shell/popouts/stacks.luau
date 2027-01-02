@@ -4,18 +4,19 @@ local ui=require("bead.ui")
 local kit=require("bead.kit")
 local T=kit.tokens
 local function get(name) return ui.resolve_for_check(ui.bind(name)) end
-local operation=get("collection.operation") or ""
+local operation=get("stack.operation") or ""
 local editing=operation~=""
-local groups=get("bar.collections") or {}
-local current=get("bar.collection.current") or ""
-local height_limit=get("bar.collection.height") or 260
+local groups=get("bar.stacks") or {}
+local current=get("bar.stack.current") or ""
+local height_limit=get("bar.stack.height") or 260
 local W,PAD,GAP,ROW=300,12,2,30
 local INNER=W-2*PAD
 local selected=nil
 for _,group in ipairs(groups) do if group.id==current then selected=group;break end end
 local function label_of(group,i)
-    if group.name then return group.name end
-    return ui.tr("bead.bar.collection-unnamed",{index=group.index or i})
+    -- The number is the one Super+Ctrl+1 to 9 and the view of all stacks use.
+    if group.name then return tostring(group.index or i).."  "..group.name end
+    return ui.tr("bead.bar.stack-unnamed",{index=group.index or i})
 end
 -- A transparent action/stack row: text left, optional trailing glyph, optional caption line under the text.
 local function row(id,text,action,arg,opts)
@@ -34,15 +35,15 @@ local body={}
 local heights={}
 local function add(node,h) body[#body+1]=node;heights[#heights+1]=h end
 if editing then
-    add(kit.TextInput{id="group-name",text=ui.bind("collection.draft"),placeholder=ui.tr("bead.bar.collection-stack-name"),
-        aria_label=ui.tr("bead.bar.collection-stack-name"),on_activate=ui.action("collection.commit")},40)
+    add(kit.TextInput{id="group-name",text=ui.bind("stack.draft"),placeholder=ui.tr("bead.bar.stack-name"),
+        aria_label=ui.tr("bead.bar.stack-name"),on_activate=ui.action("stack.commit")},40)
     add(ui.Row{id="editor-actions",width="fill",height=40,shrink=0,gap=T.spacing.xs,align="center",justify="end",
-        kit.Button{id="save-name",width=88,shrink=0,text=ui.tr("bead.bar.collection-save"),on_activate=ui.action("collection.commit")},
-        kit.Button{id="cancel-name",width=88,shrink=0,text=ui.tr("bead.bar.collection-cancel"),on_activate=ui.action("collection.cancel")}},40)
+        kit.Button{id="save-name",width=88,shrink=0,text=ui.tr("bead.bar.stack-save"),on_activate=ui.action("stack.commit")},
+        kit.Button{id="cancel-name",width=88,shrink=0,text=ui.tr("bead.bar.stack-cancel"),on_activate=ui.action("stack.cancel")}},40)
 else
-    local desks={id="desks",width="fill",gap=GAP,scroll=ui.bind("collection.scroll")}
+    local desks={id="desks",width="fill",gap=GAP,scroll=ui.bind("stack.scroll")}
     for i,group in ipairs(groups) do
-        desks[#desks+1]=row("group-"..tostring(group.id),label_of(group,i),"collection.switch",group.id,
+        desks[#desks+1]=row("group-"..tostring(group.id),label_of(group,i),"stack.switch",group.id,
             {selected=group.id==current,glyph=group.id==current and "check" or nil})
     end
     local desks_height=math.min(height_limit,#groups*ROW+math.max(#groups-1,0)*GAP)
@@ -51,25 +52,25 @@ else
     add(ui.Box{id="divider",width="fill",height=1,shrink=0,fill="outlineVariant"},1)
     if selected then
         -- The unnamed stack's hint lives on the row that fixes it.
-        add(row("rename-"..tostring(current),ui.tr("bead.bar.collection-rename"),"collection.begin-rename",current,
-            {caption=not selected.name and ui.tr("bead.bar.collection-name-required") or nil}),selected.name and ROW or 46)
+        add(row("rename-"..tostring(current),ui.tr("bead.bar.stack-rename"),"stack.begin-rename",current,
+            {caption=not selected.name and ui.tr("bead.bar.stack-name-required") or nil}),selected.name and ROW or 46)
     end
-    add(row("create",ui.tr("bead.bar.collection-create"),"collection.begin-create"),ROW)
+    add(row("create",ui.tr("bead.bar.stack-create"),"stack.begin-create"),ROW)
     if selected and selected.name then
         add(ui.Box{id="divider-wallpaper",width="fill",height=1,shrink=0,fill="outlineVariant"},1)
         for _,action in ipairs({
-            {"wallpaper","bead.bar.collection-set-wallpaper","collection.wallpaper.set"},
-            {"accent","bead.bar.collection-wallpaper-accent","collection.accent.use"},
-            {"base-accent","bead.bar.collection-base-accent","collection.accent.clear"},
+            {"wallpaper","bead.bar.stack-set-wallpaper","stack.wallpaper.set"},
+            {"accent","bead.bar.stack-wallpaper-accent","stack.accent.use"},
+            {"base-accent","bead.bar.stack-base-accent","stack.accent.clear"},
         }) do add(row("host-"..action[1],ui.tr(action[2]),action[3],current),ROW) end
-        if get("bar.collection.wallpapers.enabled")~=true then
-            add(ui.Text{id="wallpaper-setting-note",text=ui.tr("bead.bar.collection-wallpapers-disabled"),width=INNER,height=32,font_size=T.text.caption*4/3,color="onSurfaceVariant"},32)
+        if get("bar.stack.wallpapers.enabled")~=true then
+            add(ui.Text{id="wallpaper-setting-note",text=ui.tr("bead.bar.stack-wallpapers-disabled"),width=INNER,height=32,font_size=T.text.caption*4/3,color="onSurfaceVariant"},32)
         end
     end
 end
 local panel_height=2*PAD+(#heights-1)*GAP
 for _,h in ipairs(heights) do panel_height+=h end
-return kit.Panel{id="collection-switcher",edge=get("view.edge"),
+return kit.Panel{id="stack-switcher",edge=get("view.edge"),
     open=ui.bind("panel.open"),fade=false,reveal=true,
     width=W,height=panel_height,padding=PAD,gap=GAP,
     radius=T.radii.medium,fill="surface",

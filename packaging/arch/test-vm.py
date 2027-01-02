@@ -35,16 +35,18 @@ ENVIRONMENT = 'export XDG_RUNTIME_DIR=/run/user/$(id -u); eval "$(systemctl --us
 
 # The login entries a display manager lists, newest name first (r406 named niri's nacre-niri).
 ENTRIES = {
-    "nacre-niri": "nacre-niri-fork",  # shipped by the nacre-niri compositor package
+    "lamella": "lamella nacre-niri-fork",  # its name until January 2027
     "niri": "nacre-session-niri nacre-niri",
     "hyprland": "nacre-hyprland",
 }
+# An upgrade run starts on packages from before the rename, which only know nacre-niri.
+MSG = {"lamella": "$(command -v lamella || echo nacre-niri)"}
 # Nacre's own packages; setup installs clasp by name, so -Rns of the rest keeps it.
-PACKAGES = "'^(nacre($|-)|clasp$|orient$)'"
+PACKAGES = "'^((nacre|lamella)($|-)|clasp$|orient$)'"
 
 # A file setup seeds once and then leaves to the user (0101: kept when edited).
 USER_EDIT = {
-    "nacre-niri": ".config/nacre/niri/custom.kdl",
+    "lamella": ".config/nacre/niri/custom.kdl",
     "niri": ".config/nacre/niri/custom.kdl",
     "hyprland": ".config/nacre/hypridle.local.conf",
 }
@@ -249,7 +251,7 @@ def upgrade_source(value):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--tier", choices=("nacre-niri", "niri", "hyprland"), required=True
+        "--tier", choices=("lamella", "niri", "hyprland"), required=True
     )
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--packages", type=Path)
@@ -271,7 +273,7 @@ def main():
     if args.upgrade_from and not args.packages:
         parser.error("--upgrade-from needs --packages")
     if args.hw and (args.upgrade_from or args.tier == "niri"):
-        parser.error("--hw is a fresh nacre-niri or Hyprland run")
+        parser.error("--hw is a fresh lamella or Hyprland run")
     old = args.upgrade_from if isinstance(args.upgrade_from, str) else None
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=False)
@@ -457,7 +459,7 @@ def main():
         windows = (
             "hyprctl -j clients"
             if args.tier == "hyprland"
-            else args.tier + " msg --json windows"
+            else MSG.get(args.tier, args.tier) + " msg --json windows"
         )
         log = guest(
             ENVIRONMENT
@@ -575,7 +577,7 @@ systemctl --user is-active nacre-shell.service
         command = (
             "hyprctl -j monitors"
             if args.tier == "hyprland"
-            else args.tier + " msg --json outputs"
+            else MSG.get(args.tier, args.tier) + " msg --json outputs"
         )
         outputs = json.loads(guest(ENVIRONMENT + command))
         if not outputs:
@@ -655,18 +657,18 @@ systemctl --user is-active nacre-shell.service
                 timeout=60,
             )
         # An upgraded session (restart) still runs the old session files until `nacre update`.
-        if args.tier in ("nacre-niri", "hyprland") and not restart:
+        if args.tier in ("lamella", "hyprland") and not restart:
             # Session lock, on the VM keyboard: Super+L locks even with this harness's older
-            # ssh sessions open (hypridle's own logind session is one of them). On nacre-niri
+            # ssh sessions open (hypridle's own logind session is one of them). On Lamella
             # (Clasp C0043 F/A/B') an IPC quit and bound keys also do nothing, and the password
             # still unlocks with the bound Super+T and Super+G pressed mid-entry (r3122
             # forwarded binds into it). C/D/E: grabs at lock time, a VT switch and an output
             # coming back must not uncover a magenta marker window (checked with grim).
             guest("echo tester:lockpw42 | sudo chpasswd")
-            niri = args.tier == "nacre-niri"
+            niri = args.tier == "lamella"
             windows = (
                 ENVIRONMENT
-                + "nacre-niri msg --json windows | python -c "
+                + "lamella msg --json windows | python -c "
                 + shlex.quote(
                     "import json,sys; print(sorted(w['id'] for w in json.load(sys.stdin)))"
                 )
@@ -676,17 +678,17 @@ systemctl --user is-active nacre-shell.service
                 # The floating Welcome tour would hide most of the marker; Nacre's kitty config is translucent.
                 guest(
                     ENVIRONMENT
-                    + "nacre-niri msg action close-window; nacre-niri msg action spawn -- "
+                    + "lamella msg action close-window; lamella msg action spawn -- "
                     + MARKER
                     + "; sleep 4"
                 )
                 if not shown():
                     raise RuntimeError("The marker window is not on screen")
-                before, owner = guest(windows), guest("pgrep -o -x nacre-niri")
+                before, owner = guest(windows), guest("pgrep -o -x lamella")
                 # C (also below): a pending color pick is cancelled at lock time.
                 guest(
                     ENVIRONMENT
-                    + "setsid -f nacre-niri msg pick-color </dev/null >/tmp/pick 2>&1;"
+                    + "setsid -f lamella msg pick-color </dev/null >/tmp/pick 2>&1;"
                     " sleep 1; [ ! -s /tmp/pick ]"
                 )
             elif strict:
@@ -704,8 +706,7 @@ systemctl --user is-active nacre-shell.service
                 if "No color was picked" not in guest("cat /tmp/pick"):
                     raise RuntimeError("A color pick outlived the lock")
                 guest(
-                    ENVIRONMENT
-                    + "nacre-niri msg action quit --skip-confirmation || true"
+                    ENVIRONMENT + "lamella msg action quit --skip-confirmation || true"
                 )
                 # E: a VT switch away and back keeps the lock.
                 keys("ctrl alt f2")
@@ -726,7 +727,7 @@ systemctl --user is-active nacre-shell.service
             # match has no sender filter, so an emitted signal stands in for a suspend.
             prepare = "busctl emit /org/freedesktop/login1 org.freedesktop.login1.Manager PrepareForSleep b "
             if niri:  # C: the screenshot UI open at lock time is closed, not drawn over the lock.
-                guest(ENVIRONMENT + "nacre-niri msg action screenshot; sleep 2")
+                guest(ENVIRONMENT + "lamella msg action screenshot; sleep 2")
             lock(
                 lambda: guest(prepare + "true; sleep 2; " + prepare + "false"),
                 "The sleep signal",
@@ -738,12 +739,12 @@ systemctl --user is-active nacre-shell.service
                 keys("ret")  # would save a screenshot if its UI were still open
                 if guest("sleep 2; ls -A ~/Pictures/Screenshots 2>/dev/null || true"):
                     raise RuntimeError("The screenshot UI outlived the lock")
-            if niri and guest("pgrep -o -x nacre-niri || true") != owner:
+            if niri and guest("pgrep -o -x lamella || true") != owner:
                 raise RuntimeError("An IPC quit ended the locked session")
             if niri and guest(windows) != before:
                 raise RuntimeError("A bound key acted while the session was locked")
             if niri:  # D: lock with the only output off; turning it on shows the lock.
-                output = "nacre-niri msg output $(nacre-niri msg --json outputs | jq -r 'keys[0]') "
+                output = "lamella msg output $(lamella msg --json outputs | jq -r 'keys[0]') "
                 guest(ENVIRONMENT + output + "off; sleep 2")
                 lock(lambda: keys("meta_l l"), "Super+L with no output")
                 guest(ENVIRONMENT + output + "on; sleep 3")
@@ -757,7 +758,7 @@ systemctl --user is-active nacre-shell.service
                 scopes = "systemctl --user list-units --no-legend 'nacre-lock-*'"
                 if "nacre-lock-" not in guest(ENVIRONMENT + scopes):
                     raise RuntimeError("The lock is not in its own scope")
-                # The idle unit Nacre itself restarts (power_policy.rs): its own on nacre-niri.
+                # The idle unit Nacre itself restarts (power_policy.rs): its own on Lamella.
                 idle = "nacre-niri-lock" if niri else "hypridle"
                 for unit in (idle, "nacre-daemon"):
                     guest(
@@ -900,7 +901,12 @@ printf '%s\\n' 'Server = https://mirror.osbeck.com/archlinux/$repo/os/$arch' 'Se
             )
             guest("sudo pacman-key --list-keys " + FINGERPRINT)  # from nacre-keyring
             finish("setup")
-            setup = f"printf 'y\\n' | nacre setup --non-interactive --profile default --layout us --compositor {args.tier} --yes --install-deps"
+            compositor = args.tier
+            if compositor == "lamella":
+                compositor = guest(
+                    "pacman -Si lamella >/dev/null 2>&1 && echo lamella || echo nacre-niri"
+                ).strip()
+            setup = f"printf 'y\\n' | nacre setup --non-interactive --profile default --layout us --compositor {compositor} --yes --install-deps"
             guest(setup, timeout=600)
 
             def managed_files():

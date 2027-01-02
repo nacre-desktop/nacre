@@ -5,7 +5,7 @@ Nacre is GPL-3.0-licensed, and contributions are accepted under the same [licens
 ## Where things go
 
 - Bugs and feature requests: open an issue here with the template. Questions go to [Discussions](https://github.com/nacre-desktop/nacre/discussions).
-- Compositor behavior on nacre-niri (collections, edge cues, overview, lock): this repository's issues too; code changes go to [nacre-niri](https://github.com/nacre-desktop/nacre-niri).
+- Compositor behavior on Lamella (stacks, edge cues, overview, lock): this repository's issues too; code changes go to [Lamella](https://github.com/nacre-desktop/lamella).
 - Framework code (rendering, input, Luau UI runtime): [Bead](https://github.com/nacre-desktop/bead). Palette generation: [Orient](https://github.com/nacre-desktop/orient).
 - Vulnerabilities: privately, as described in [SECURITY.md](SECURITY.md).
 

@@ -2,7 +2,19 @@
 
 ## Unreleased
 
-On nacre-niri, Super+Tab shows the current stack only; the others are in the view of all
+Nacre's compositor is now called Lamella; it was nacre-niri. An upgrade replaces the package
+and keeps your settings, and the session at the login screen is "Nacre (Lamella)". Your own
+shortcuts stay in `~/.config/nacre/niri/custom.kdl`.
+
+Stacks, once also called collections and desks, work across screens. Super+Ctrl+1 to 9 brings
+a stack to this screen and trades if another screen shows it, Super+Ctrl+Shift+1 to 9 sends the
+window to a stack, Super+Ctrl+R rotates the stacks around the screens, and Super+Ctrl+Alt+Left
+or Right trades with the next screen. When you plug in the same screens again, their stacks
+come back, with a button to undo it. In the view of all stacks you can rename stacks, drag them
+and turn the row with the trackpad: two fingers sideways over the middle stack slide its
+windows, two fingers anywhere else or three fingers turn the row.
+
+On Lamella, Super+Tab shows the current stack only; the others are in the view of all
 stacks, Super+Shift+Tab. After a login, a named stack no longer takes the place of a main
 stack that has no name. Holding an arrow key in the view of all stacks turns them in one even
 movement instead of jumping.
@@ -17,7 +29,7 @@ AI chats, AI tasks and the sign-in window open with Nacre's terminal settings, s
 longer draw a second title bar. The AI panel also lists chats you started yourself in your
 home folder, including those from before you installed Nacre.
 
-On niri and nacre-niri, a two-finger tap or press on the touchpad right-clicks. Tap to click
+On niri and Lamella, a two-finger tap or press on the touchpad right-clicks. Tap to click
 and ignoring the touchpad while typing now start on, as Settings already showed.
 
 The D-Bus library no longer has a deadlock that could stop Nacre from answering other
@@ -100,7 +112,7 @@ dashboard navigation is independent; data and samplers stay shared. Optional AI
 conversations move between views with draft and ownership recovery. Pearl grips,
 pop-out controls and Super+Ctrl+D support the feature; Settings can disable it.
 
-On nacre-niri, Super+Shift+Tab shows all stacks at once. Rotate them with the arrow keys
+On Lamella, Super+Shift+Tab shows all stacks at once. Rotate them with the arrow keys
 or the mouse wheel, open one with Enter, add one with N and remove one with Delete; its
 windows move to the stack before it. Super+Tab is unchanged.
 

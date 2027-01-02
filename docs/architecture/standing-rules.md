@@ -11,7 +11,7 @@ benchmarks, long builds, memory captures, installed files or desktop configurati
   state and outside connections, one settings writer, UIs are views. Heavy/risky
   work uses bounded workers that exit when idle. Headless bead-services live in
   the daemon, outside the view.
-- Owner decision 2026-11-10: Bead is Nacre’s product shell, running on nacre-niri.
+- Owner decision 2026-11-10: Bead is Nacre’s product shell, running on Lamella.
   Failure recovery uses a known-good Bead copy. The separate SDDM greeter remains
   QML, as does hyprlock. Further IME/screen-reader work remains deferred to release.
 - Pages/panels load on first open and release about 2 seconds after closing.

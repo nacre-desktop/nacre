@@ -139,11 +139,11 @@ injects it into a clean stock-Arch chroot. No replacement Orient archive is
 rebuilt under that version. A manual `use_released_orient=false` run is available
 for dependency development; that run cannot publish to the binary repository.
 The Niri fork remains a separately built compositor package. The optional
-`nacre-session-nacre-niri` split is a dependency bundle for Nacre's setup/launch
+`nacre-session-lamella` split is a dependency bundle for Nacre's setup/launch
 support; the compositor package owns the sole public Wayland entry. Core also
 ships a managed UWSM desktop template under `/usr/share/nacre/uwsm` that launches
 the compositor package's session wrapper, so it works with source-installed Nacre.
-Packaged installs can also launch via `nacre session nacre-niri`; this split does
+Packaged installs can also launch via `nacre session lamella`; this split does
 not create a duplicate login chooser entry.
 
 `Publish tested Arch repository` admits only successful package runs from this
@@ -160,7 +160,7 @@ and succeed on repeat setup. This checks package-manager behavior as well as
 archive contents. Hardware login/unlock/display/screen-sharing acceptance is
 still separate from this headless proof.
 
-nacre-niri and Clasp keep their version while their pins stay, but every build
+Lamella and Clasp keep their version while their pins stay, but every build
 produces different bytes. When the recipe and dependencies are unchanged, the
 snapshot carries the archive that is already public; any other rebuild under a
 published version is refused.
@@ -243,24 +243,24 @@ AUR registration is currently paused. Binary distribution can proceed independen
 through a signed pacman repository. Never copy another account's authentication
 to publish.
 
-## Tier 1 nacre-niri
+## Tier 1 Lamella
 
-The niri component builds `nacre-niri` from the exact fork revision pinned in
+The niri component builds `lamella` from the exact fork revision pinned in
 `packaging/arch/niri/recipe.py`. It stages the fork's own `packaging/arch/PKGBUILD`
 and its session wrapper/desktop file, setting only its supported `_commit`
 override. There is no separate Nacre compositor recipe or hover patch.
 
 ```sh
-python packaging/arch/niri/recipe.py --output /tmp/nacre-niri-build/PKGBUILD
-cd /tmp/nacre-niri-build
+python packaging/arch/niri/recipe.py --output /tmp/lamella-build/PKGBUILD
+cd /tmp/lamella-build
 makepkg --printsrcinfo > .SRCINFO
 extra-x86_64-build
 namcap PKGBUILD ./*.pkg.tar.zst
 ```
 
-The fork installs `/usr/bin/nacre-niri` beside stock `/usr/bin/niri` and depends
+The fork installs `/usr/bin/lamella` beside stock `/usr/bin/niri` and depends
 on stock `niri>=26.04`; it neither provides nor conflicts with `niri`. Setup
-recommends `nacre-niri` with `nacre-session-nacre-niri`. Stock Niri and Hyprland
+recommends `lamella` with `nacre-session-lamella`. Stock Niri and Hyprland
 remain selectable, including combinations. Native hover/overview metadata comes
 from the fork; stock sessions use the existing protocol fallback.
 

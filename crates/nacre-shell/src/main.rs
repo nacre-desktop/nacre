@@ -848,8 +848,8 @@ fn start(
             views.insert("peek-session".into(), session_peek);
             views.insert("session".into(), session);
             views.insert(
-                "collections".into(),
-                popouts::collection_switcher(
+                "stacks".into(),
+                popouts::stack_switcher(
                     client.clone(),
                     palette.clone(),
                     colors.clone(),

@@ -202,13 +202,13 @@ class VMGateTests(unittest.TestCase):
                 ["bash", "-ec", script], capture_output=True, text=True, check=True
             )
             self.assertEqual(ran.stdout.split("\n")[0], "nacre session " + tier)
-        fork = vm.login_profile("nacre-niri")
-        self.assertIn("in nacre-niri-fork;", fork)
+        fork = vm.login_profile("lamella")
+        self.assertIn("in lamella nacre-niri-fork;", fork)
         self.assertNotIn("nacre session", fork)
 
     def test_package_removal_covers_clasp(self):
         pattern = vm.PACKAGES.strip("'")
-        names = ["nacre", "nacre-niri", "nacre-session-niri", "clasp", "orient"]
+        names = ["nacre", "lamella", "nacre-session-niri", "clasp", "orient"]
         self.assertTrue(all(re.search(pattern, name) for name in names))
         self.assertFalse(re.search(pattern, "claspx") or re.search(pattern, "nacres"))
 

@@ -1418,7 +1418,7 @@ fn session_policy_uses_private_bus_shared_transport_and_existing_cli_records() -
     assert!(hotplug.elapsed() >= Duration::from_millis(300));
     let record: Value = serde_json::from_slice(&fs::read(&latest)?)?;
     assert_eq!(record["monitors"][0]["width"], 1600);
-    assert_eq!(source.sockets.lock().unwrap().len(), 3);
+    assert_eq!(source.sockets.lock().unwrap().len(), 4);
     let output = command(home.path(), &source_path, &endpoint)
         .args(["session-watch", "watch"])
         .output()?;
@@ -1606,9 +1606,9 @@ fn native_niri_event_clients_share_daemon_stream_and_shutdown_without_a_timer() 
     drop(replacement);
     fs::remove_file(&source_path)?;
     fs::rename(&original, &source_path)?;
-    // One live event stream, one persistent request connection, and the rejected
-    // collection-stream negotiation probe, regardless of consumer count.
-    assert_eq!(source.sockets.lock().unwrap().len(), 3);
+    // One live event stream, one persistent request connection, and the two rejected
+    // stack-stream negotiation probes, regardless of consumer count.
+    assert_eq!(source.sockets.lock().unwrap().len(), 4);
     assert_eq!(source.event_sockets.lock().unwrap().len(), 1);
     let control = first.control()?;
     let (finished, result) = std::sync::mpsc::channel();

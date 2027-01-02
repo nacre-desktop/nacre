@@ -12,7 +12,7 @@ pub fn select(environment: &BTreeMap<String, String>) -> Result<&'static str> {
     if !explicit.is_empty() {
         return match explicit.as_str() {
             "hyprland" => Ok("hyprland"),
-            "niri" | "nacre-niri" => Ok("niri"),
+            "niri" | "lamella" | "nacre-niri" => Ok("niri"),
             _ => Err(Error {
                 kind: "ValueError",
                 message: "Unknown NACRE_COMPOSITOR backend".into(),
@@ -629,7 +629,7 @@ mod tests {
         assert_eq!(
             select(&BTreeMap::from([(
                 "NACRE_COMPOSITOR".into(),
-                "nacre-niri".into()
+                "lamella".into()
             )]))?,
             "niri"
         );

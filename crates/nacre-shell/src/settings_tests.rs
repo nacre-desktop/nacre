@@ -136,14 +136,14 @@ fn every_settings_page_renders_without_visible_translation_keys() {
 }
 
 #[test]
-fn capability_gates_collection_wallpapers_and_niri_workspace_preferences() {
+fn capability_gates_stack_wallpapers_and_niri_workspace_preferences() {
     for (flag, present) in [(false, false), (true, true)] {
         let (settings, _) = fixture_with(
             json!({}),
             &[(
                 "capabilities",
                 json!({"flags": {
-                    "workspaceCollections": flag,
+                    "workspaceStacks": flag,
                     "niriWorkspaces": flag
                 }}),
             )],

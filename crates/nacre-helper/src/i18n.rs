@@ -35,6 +35,9 @@ pub use nacre_i18n::pseudo;
 pub fn tr(identifier: &str, fallback: &str) -> String {
     nacre_i18n::translate(english(), &language(), identifier, fallback, &Value::Null)
 }
+pub fn tr_with(identifier: &str, fallback: &str, params: &Value) -> String {
+    nacre_i18n::translate(english(), &language(), identifier, fallback, params)
+}
 /// The catalog text of an identifier from data (a manifest), or `None` when it has none.
 pub fn catalog_text(identifier: &str) -> Option<String> {
     let text = nacre_i18n::translate(english(), &language(), identifier, "", &Value::Null);

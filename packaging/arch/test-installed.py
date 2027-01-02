@@ -17,7 +17,7 @@ import tempfile
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument(
-    "--compositor", choices=("nacre-niri", "hyprland", "niri", "both"), required=True
+    "--compositor", choices=("lamella", "hyprland", "niri", "both"), required=True
 )
 backend = parser.parse_args().compositor
 home = Path.home()
@@ -172,7 +172,7 @@ base = (
     "--profile",
     "default",
     "--compositor",
-    backend if backend in {"nacre-niri", "hyprland"} else "niri",
+    backend if backend in {"lamella", "hyprland"} else "niri",
     "--layout",
     "no",
     *(("--with", "ai") if ai_installed else ()),
@@ -243,11 +243,11 @@ assert not any(
     for path in directory.iterdir()
 ), "Package setup must not enable foundation units"
 print("Native daemon/controller aliases and manual-only vendor units are prepared.")
-if backend in {"nacre-niri", "niri", "both"}:
+if backend in {"lamella", "niri", "both"}:
     sys.path.insert(0, "/usr/share/nacre/tools")
     from package_niri import validate, command
 
-    niri_compositor = "nacre-niri" if backend == "nacre-niri" else "niri"
+    niri_compositor = "lamella" if backend == "lamella" else "niri"
     validate(home / ".config/nacre/niri/config.kdl", compositor=niri_compositor)
     launch = command(home / ".config/nacre/niri/config.kdl", compositor=niri_compositor)
     parsed = subprocess.run(
@@ -258,16 +258,12 @@ if backend in {"nacre-niri", "niri", "both"}:
         parsed.stdout + parsed.stderr
     )
     session_name = (
-        "nacre-niri-fork.desktop"
-        if backend == "nacre-niri"
-        else "nacre-session-niri.desktop"
+        "lamella.desktop" if backend == "lamella" else "nacre-session-niri.desktop"
     )
     assert Path("/usr/share/wayland-sessions", session_name).is_file()
-    if backend == "nacre-niri":
-        assert Path("/usr/bin/nacre-niri").is_file()
-        assert (
-            run("pacman", "-Qoq", "/usr/bin/nacre-niri").stdout.strip() == "nacre-niri"
-        )
+    if backend == "lamella":
+        assert Path("/usr/bin/lamella").is_file()
+        assert run("pacman", "-Qoq", "/usr/bin/lamella").stdout.strip() == "lamella"
     assert (home / ".config/systemd/user/nacre-niri.target").is_file()
     appearance = (home / ".config/nacre/niri/desktop.kdl").read_text()
     assert "focus-ring { width 3; }" in appearance

@@ -49,7 +49,7 @@ def families(root):
         "nacre-ai",
         "nacre-brain",
         "nacre-keyring",
-        "nacre-niri",
+        "lamella",
         "orient",
     )
     return {*names, *(definition["package"] for definition in sessions.values())}
@@ -91,7 +91,7 @@ def verify_artifacts(root, artifacts):
     clasp_recipe = artifacts / "clasp/PKGBUILD"
     if not clasp_recipe.read_text().startswith(f"CLASP_COMMIT={clasp.SOURCE}\n"):
         raise ValueError("Clasp recipe must pin the reviewed source")
-    recipes = {"nacre-niri": fork_recipe, "clasp": clasp_recipe}
+    recipes = {"lamella": fork_recipe, "clasp": clasp_recipe}
     paths = {}
     records = {}
     for directory in ("nacre", "orient", "niri", "clasp"):
@@ -144,7 +144,7 @@ def verify_artifacts(root, artifacts):
         or records["nacre-keyring"]["version"] != core["version"]
     ):
         raise ValueError("Core must depend on the nacre-keyring of its own cut")
-    for name in expected - {"clasp", "nacre", "nacre-keyring", "orient", "nacre-niri"}:
+    for name in expected - {"clasp", "nacre", "nacre-keyring", "orient", "lamella"}:
         if (
             "nacre=" + core["version"].rsplit("-", 1)[0]
             not in records[name]["dependencies"]
@@ -312,7 +312,7 @@ def published_archive(name, record, current, rebuilt, previous):
         raise ValueError("Retained package checksum changed")
     run("gpg", "--batch", "--verify", str(archive) + ".sig", str(archive))
     if (
-        name not in ("nacre-niri", "clasp")
+        name not in ("lamella", "clasp")
         or record["filename"] != current["filename"]
         or record["dependencies"] != current["dependencies"]
         or len(recipe(archive)) != 1

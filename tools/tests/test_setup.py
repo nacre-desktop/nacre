@@ -1248,7 +1248,7 @@ class PackageSetupTests(unittest.TestCase):
             json.dumps(
                 {
                     "revision": "fixture",
-                    "compositors": ["hyprland", "niri", "nacre-niri"],
+                    "compositors": ["hyprland", "niri", "lamella"],
                     "vendor_user_units": True,
                 }
             )
@@ -1330,7 +1330,7 @@ class PackageSetupTests(unittest.TestCase):
             ):
                 self.assertEqual(
                     setup.supported_compositors(root),
-                    ["nacre-niri", "hyprland", "niri"],
+                    ["lamella", "hyprland", "niri"],
                 )
                 record = releases.deploy_package(
                     root, profile, {"layout": "no"}, "niri"
@@ -1552,21 +1552,21 @@ class PackageSetupTests(unittest.TestCase):
                 self.assertIn("niri>=26.04", requested)
                 self.assertIn("orient", requested)
                 self.assertFalse(any("hyprland" in value for value in requested))
-                setup.missing_packages(root, profile, "nacre-niri")
+                setup.missing_packages(root, profile, "lamella")
                 requested = query.call_args.args[0]
-                self.assertIn("nacre-session-nacre-niri", requested)
-                self.assertIn("nacre-niri", requested)
+                self.assertIn("nacre-session-lamella", requested)
+                self.assertIn("lamella", requested)
                 self.assertFalse(
                     any("nacre-session-niri" == value for value in requested)
                 )
-                setup.missing_packages(root, profile, ["nacre-niri", "niri"])
+                setup.missing_packages(root, profile, ["lamella", "niri"])
                 requested = query.call_args.args[0]
-                self.assertIn("nacre-session-nacre-niri", requested)
+                self.assertIn("nacre-session-lamella", requested)
                 self.assertIn("nacre-session-niri", requested)
                 self.assertIn("niri>=26.04", requested)
-                setup.missing_packages(root, profile, ["nacre-niri", "hyprland"])
+                setup.missing_packages(root, profile, ["lamella", "hyprland"])
                 requested = query.call_args.args[0]
-                self.assertIn("nacre-session-nacre-niri", requested)
+                self.assertIn("nacre-session-lamella", requested)
                 self.assertIn("nacre-session-hyprland", requested)
                 setup.missing_packages(root, profile, ["hyprland", "niri"])
                 self.assertIn("nacre-session-hyprland", query.call_args.args[0])
@@ -1648,17 +1648,17 @@ class PackageSetupTests(unittest.TestCase):
 
     def test_setup_default_prefers_recorded_compositor(self):
         for recorded, desktop, choices, expected in (
-            ("nacre-niri", "niri", ["niri", "nacre-niri"], "nacre-niri"),
+            ("lamella", "niri", ["niri", "lamella"], "lamella"),
             (
-                ["nacre-niri", "hyprland"],
+                ["lamella", "hyprland"],
                 "niri",
-                ["hyprland", "nacre-niri"],
-                "nacre-niri",
+                ["hyprland", "lamella"],
+                "lamella",
             ),
             (["gone", "niri"], "hyprland", ["hyprland", "niri"], "niri"),
-            (None, "niri", ["niri", "nacre-niri"], "niri"),
-            ("gone", "niri", ["niri", "nacre-niri"], "niri"),
-            ("dangling", "niri", ["niri", "nacre-niri"], "niri"),
+            (None, "niri", ["niri", "lamella"], "niri"),
+            ("gone", "niri", ["niri", "lamella"], "niri"),
+            ("dangling", "niri", ["niri", "lamella"], "niri"),
         ):
             with (
                 self.subTest(recorded=recorded),
@@ -1702,7 +1702,7 @@ class PackageSetupTests(unittest.TestCase):
                     self.assertEqual(
                         setup.selection(args, root, home, False)[2], expected
                     )
-                    if recorded == ["nacre-niri", "hyprland"]:
+                    if recorded == ["lamella", "hyprland"]:
                         # Enter at the prompt keeps the second prepared session.
                         self.assertEqual(args.additional_compositors, ["hyprland"])
 
@@ -2336,7 +2336,7 @@ class ArchPackageLayoutTests(unittest.TestCase):
                 "brain",
                 "keyring",
                 "session-niri",
-                "session-nacre-niri",
+                "session-lamella",
                 "session-hyprland",
             ):
                 destination = base / component
@@ -2558,11 +2558,11 @@ class ArchPackageLayoutTests(unittest.TestCase):
             self.assertIn(Path("usr/share/licenses/nacre/emoji-LICENSE.txt"), owned)
             self.assertIn(Path("usr/share/nacre/nacre/shell-tools/nacre-helper"), owned)
             self.assertIn(
-                Path("usr/share/nacre/config/uwsm/sessions/nacre-niri-managed.desktop"),
+                Path("usr/share/nacre/config/uwsm/sessions/lamella-managed.desktop"),
                 owned,
             )
             self.assertNotIn(
-                Path("usr/share/wayland-sessions/nacre-session-nacre-niri.desktop"),
+                Path("usr/share/wayland-sessions/nacre-session-lamella.desktop"),
                 owned,
             )
             self.assertIn(Path("usr/lib/nacre/nacre-helper"), owned)
@@ -2583,15 +2583,14 @@ class ArchPackageLayoutTests(unittest.TestCase):
             )
             self.assertTrue(
                 (
-                    base
-                    / "core/usr/share/nacre/uwsm/sessions/nacre-niri-managed.desktop"
+                    base / "core/usr/share/nacre/uwsm/sessions/lamella-managed.desktop"
                 ).is_symlink()
             )
             fork_entry = (
-                base / "core/usr/share/nacre/uwsm/sessions/nacre-niri-managed.desktop"
+                base / "core/usr/share/nacre/uwsm/sessions/lamella-managed.desktop"
             ).read_text()
-            self.assertIn("Exec=nacre-niri-session", fork_entry)
-            self.assertIn("TryExec=nacre-niri-session", fork_entry)
+            self.assertIn("Exec=lamella-session", fork_entry)
+            self.assertIn("TryExec=lamella-session", fork_entry)
             self.assertEqual(
                 (base / "core/usr/share/nacre/nacre/shell-tools/nacre-helper")
                 .stat()

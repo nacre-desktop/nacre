@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "CollectionAction",
+  "title": "StackAction",
   "type": "object",
   "properties": {
     "output": {
@@ -9,7 +9,7 @@
       "maxLength": 128
     },
     "action": {
-      "$ref": "#/$defs/CollectionOperation"
+      "$ref": "#/$defs/StackOperation"
     }
   },
   "additionalProperties": false,
@@ -18,7 +18,7 @@
     "action"
   ],
   "$defs": {
-    "CollectionOperation": {
+    "StackOperation": {
       "oneOf": [
         {
           "type": "object",
@@ -27,7 +27,7 @@
               "type": "string",
               "const": "activate"
             },
-            "collection": {
+            "stack": {
               "type": "string",
               "minLength": 17,
               "maxLength": 40
@@ -36,7 +36,7 @@
           "additionalProperties": false,
           "required": [
             "operation",
-            "collection"
+            "stack"
           ]
         },
         {
@@ -67,7 +67,7 @@
               "type": "string",
               "const": "rename"
             },
-            "collection": {
+            "stack": {
               "type": "string",
               "minLength": 17,
               "maxLength": 40
@@ -84,7 +84,7 @@
           "additionalProperties": false,
           "required": [
             "operation",
-            "collection"
+            "stack"
           ]
         },
         {
@@ -94,7 +94,7 @@
               "type": "string",
               "const": "set_wallpaper"
             },
-            "collection": {
+            "stack": {
               "type": "string",
               "minLength": 17,
               "maxLength": 40
@@ -103,7 +103,7 @@
           "additionalProperties": false,
           "required": [
             "operation",
-            "collection"
+            "stack"
           ]
         },
         {
@@ -113,7 +113,7 @@
               "type": "string",
               "const": "set_accent"
             },
-            "collection": {
+            "stack": {
               "type": "string",
               "minLength": 17,
               "maxLength": 40
@@ -125,7 +125,7 @@
           "additionalProperties": false,
           "required": [
             "operation",
-            "collection",
+            "stack",
             "enabled"
           ]
         }

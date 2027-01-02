@@ -18,9 +18,7 @@ fn bar_action_goldens_decode_into_the_published_request_types() {
                     "workspace.scroll" => serde_json::from_value::<WorkspaceScroll>(p)
                         .unwrap()
                         .validate(),
-                    "collection.action" => serde_json::from_value::<CollectionAction>(p)
-                        .unwrap()
-                        .validate(),
+                    "stack.action" => serde_json::from_value::<StackAction>(p).unwrap().validate(),
                     "window.focus" => serde_json::from_value::<WindowFocus>(p).unwrap().validate(),
                     "session.request" => serde_json::from_value::<SessionRequest>(p)
                         .unwrap()

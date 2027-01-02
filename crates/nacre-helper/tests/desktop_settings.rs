@@ -30,7 +30,7 @@ fn frozen_validation_defaults_and_preset_scope() {
 }
 
 #[test]
-fn collection_wallpapers_is_an_off_by_default_independent_toggle() {
+fn stack_wallpapers_is_an_off_by_default_independent_toggle() {
     assert_eq!(settings::defaults()["collectionWallpapers"], json!(false));
     assert!(!settings::preset_keys().contains(&"collectionWallpapers".to_owned()));
     assert_eq!(

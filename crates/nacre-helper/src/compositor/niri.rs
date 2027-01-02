@@ -137,14 +137,14 @@ impl Backend {
         let root = niri_bindings::loader(&self.paths, &self.environment);
         Ok(niri_bindings::source_files(&root, &self.paths.home))
     }
-    pub fn collection_action(&mut self, action: &str, arguments: Value) -> Result<()> {
-        self.actions.transport.collection_action(action, arguments)
+    pub fn stack_action(&mut self, action: &str, arguments: Value) -> Result<()> {
+        self.actions.transport.stack_action(action, arguments)
     }
     pub fn focus_output(&mut self, output: &str) -> Result<()> {
         self.actions.transport.focus_output(output)
     }
-    pub fn collections(&mut self) -> Result<Vec<Value>> {
-        self.actions.transport.collections()
+    pub fn stacks(&mut self) -> Result<Vec<Value>> {
+        self.actions.transport.stacks()
     }
 
     pub fn capture_bindings(&self, path: &Path, kind: &str) -> Result<Value> {
@@ -206,9 +206,8 @@ impl Backend {
             .transport
             .nacre_capabilities(Duration::from_millis(500));
         // Startup capability probes can precede ConfigLoaded. The stream's own
-        // negotiation handles collection support and falls back for older peers.
-        let socket =
-            niri_events::EventSocket::connect_collections(Path::new(self.session_id()), hover)?;
+        // negotiation handles stack support and falls back for older peers.
+        let socket = niri_events::EventSocket::connect_stacks(Path::new(self.session_id()), hover)?;
         niri_events::Events::new_with_capabilities(
             socket,
             niri_transport::Connection::new(self.session_id()),
@@ -351,7 +350,7 @@ mod tests {
             let mut request = String::new();
             stream.read_line(&mut request)?;
             assert_eq!(request, "\"NacreCapabilities\"\n");
-            writeln!(stream.get_mut(), "{{\"Ok\":{{\"NacreCapabilities\":{{\"workspace_collections\":false,\"proportional_x11_widths\":false,\"overview_hover\":false,\"scratchpad\":true,\"window_pinning\":true,\"edge_triggers\":false,\"force_close\":true,\"monitor_workspace_actions\":false,\"window_restore\":true}}}}}}")
+            writeln!(stream.get_mut(), "{{\"Ok\":{{\"NacreCapabilities\":{{\"workspace_stacks\":false,\"proportional_x11_widths\":false,\"overview_hover\":false,\"scratchpad\":true,\"window_pinning\":true,\"edge_triggers\":false,\"force_close\":true,\"monitor_workspace_actions\":false,\"window_restore\":true}}}}}}")
         });
         let capabilities = capabilities_for_socket(&socket);
         assert_eq!(capabilities["windowForceKill"], false);
@@ -365,8 +364,7 @@ mod tests {
         Ok(())
     }
     #[test]
-    fn collection_stream_is_negotiated_when_startup_probe_precedes_config_loaded(
-    ) -> crate::Result<()> {
+    fn stack_stream_is_negotiated_when_startup_probe_precedes_config_loaded() -> crate::Result<()> {
         use std::{
             io::{BufRead, BufReader, Write},
             os::unix::net::UnixListener,
@@ -378,7 +376,7 @@ mod tests {
         let listener = UnixListener::bind(&socket)?;
         let peer = thread::spawn(move || -> std::io::Result<()> {
             // The startup capability probe runs before ConfigLoaded and reports
-            // collections disabled.
+            // stacks disabled.
             let (stream, _) = listener.accept()?;
             stream.set_read_timeout(Some(Duration::from_secs(2)))?;
             let mut probe = BufReader::new(stream);
@@ -389,35 +387,32 @@ mod tests {
                 probe.get_mut(),
                 "{}",
                 serde_json::json!({"Ok":{"NacreCapabilities":{
-                    "workspace_collections":false,"proportional_x11_widths":false,"overview_hover":false,
+                    "workspace_stacks":false,"proportional_x11_widths":false,"overview_hover":false,
                     "scratchpad":false,"window_pinning":false,"edge_triggers":false,"edge_trigger_cues":false,
                     "force_close":false,"monitor_workspace_actions":false,"window_restore":false
                 }}})
             )?;
 
             // The richer stream is still requested. Simulate a peer that lacks
-            // the combined hover variant but supports collection events.
+            // the combined hover variant but supports stack events.
             let (stream, _) = listener.accept()?;
             stream.set_read_timeout(Some(Duration::from_secs(2)))?;
             let mut combined = BufReader::new(stream);
             request.clear();
             combined.read_line(&mut request)?;
-            assert_eq!(
-                request.trim(),
-                "\"NacreOverviewHoverStreamWithCollections\""
-            );
+            assert_eq!(request.trim(), "\"NacreOverviewHoverStreamWithStacks\"");
             writeln!(combined.get_mut(), "{{\"Err\":\"unsupported\"}}")?;
             drop(combined);
 
             let (stream, _) = listener.accept()?;
             stream.set_read_timeout(Some(Duration::from_secs(2)))?;
-            let mut collections = BufReader::new(stream);
+            let mut stacks = BufReader::new(stream);
             request.clear();
-            collections.read_line(&mut request)?;
-            assert_eq!(request.trim(), "\"EventStreamWithCollections\"");
-            writeln!(collections.get_mut(), "{{\"Ok\":\"Handled\"}}")?;
+            stacks.read_line(&mut request)?;
+            assert_eq!(request.trim(), "\"EventStreamWithStacks\"");
+            writeln!(stacks.get_mut(), "{{\"Ok\":\"Handled\"}}")?;
             for event in [
-                serde_json::json!({"CollectionsChanged":{"collections":[
+                serde_json::json!({"StacksChanged":{"stacks":[
                     {"id":17,"idx":1,"name":"work","output":"DP-1","is_active":true,"workspace_ids":[4]},
                     {"id":28,"idx":1,"name":"mail","output":"eDP-1","is_active":true,"workspace_ids":[8]}
                 ]}}),
@@ -426,9 +421,9 @@ mod tests {
                 serde_json::json!({"ConfigLoaded":{"failed":false}}),
                 serde_json::json!({"ConfigLoaded":{"failed":false}}),
             ] {
-                writeln!(collections.get_mut(), "{event}")?;
+                writeln!(stacks.get_mut(), "{event}")?;
             }
-            drop(collections);
+            drop(stacks);
 
             // Events refreshes outputs on workspace changes and reads edge-cue
             // capabilities, outputs and native capabilities on each reload.
@@ -441,7 +436,7 @@ mod tests {
                 (
                     "NacreCapabilities",
                     serde_json::json!({
-                        "workspace_collections":false,"proportional_x11_widths":false,"overview_hover":false,
+                        "workspace_stacks":false,"proportional_x11_widths":false,"overview_hover":false,
                         "scratchpad":false,"window_pinning":false,"edge_triggers":false,"edge_trigger_cues":false,
                         "force_close":false,"monitor_workspace_actions":false,"window_restore":false
                     }),
@@ -450,7 +445,7 @@ mod tests {
                 (
                     "NacreCapabilities",
                     serde_json::json!({
-                        "workspace_collections":false,"proportional_x11_widths":false,"overview_hover":false,
+                        "workspace_stacks":false,"proportional_x11_widths":false,"overview_hover":false,
                         "scratchpad":false,"window_pinning":false,"edge_triggers":false,"edge_trigger_cues":false,
                         "force_close":false,"monitor_workspace_actions":false,"window_restore":false
                     }),
@@ -458,7 +453,7 @@ mod tests {
                 (
                     "NacreCapabilities",
                     serde_json::json!({
-                        "workspace_collections":true,"proportional_x11_widths":false,"overview_hover":false,
+                        "workspace_stacks":true,"proportional_x11_widths":false,"overview_hover":false,
                         "scratchpad":false,"window_pinning":false,"edge_triggers":false,"edge_trigger_cues":false,
                         "force_close":false,"monitor_workspace_actions":false,"window_restore":false
                     }),
@@ -467,7 +462,7 @@ mod tests {
                 (
                     "NacreCapabilities",
                     serde_json::json!({
-                        "workspace_collections":true,"proportional_x11_widths":false,"overview_hover":false,
+                        "workspace_stacks":true,"proportional_x11_widths":false,"overview_hover":false,
                         "scratchpad":false,"window_pinning":false,"edge_triggers":false,"edge_trigger_cues":false,
                         "force_close":false,"monitor_workspace_actions":false,"window_restore":false
                     }),
@@ -490,29 +485,23 @@ mod tests {
         let mut events = backend.events()?;
         let initial_snapshot = events.next_value()?;
         assert!(initial_snapshot["capabilities"]
-            .get("workspaceCollections")
+            .get("workspaceStacks")
             .is_none());
-        assert!(initial_snapshot.get("collections").is_none());
+        assert!(initial_snapshot.get("stacks").is_none());
         let _queued_change = events.next_value()?;
         let disabled_snapshot = events.next_value()?;
         assert!(disabled_snapshot["capabilities"]
-            .get("workspaceCollections")
+            .get("workspaceStacks")
             .is_none());
-        assert!(disabled_snapshot.get("collections").is_none());
+        assert!(disabled_snapshot.get("stacks").is_none());
         let _disabled_change = events.next_value()?;
         let restored_snapshot = events.next_value()?;
-        assert_eq!(
-            restored_snapshot["capabilities"]["workspaceCollections"],
-            true
-        );
-        assert_eq!(
-            restored_snapshot["collections"].as_array().unwrap().len(),
-            2
-        );
-        assert_eq!(restored_snapshot["collections"][0]["output"], "DP-1");
-        assert_eq!(restored_snapshot["collections"][1]["output"], "eDP-1");
+        assert_eq!(restored_snapshot["capabilities"]["workspaceStacks"], true);
+        assert_eq!(restored_snapshot["stacks"].as_array().unwrap().len(), 2);
+        assert_eq!(restored_snapshot["stacks"][0]["output"], "DP-1");
+        assert_eq!(restored_snapshot["stacks"][1]["output"], "eDP-1");
         peer.join()
-            .map_err(|_| "Niri late collection fixture panicked")??;
+            .map_err(|_| "Niri late stack fixture panicked")??;
         Ok(())
     }
     #[test]
@@ -546,7 +535,7 @@ mod tests {
         assert_eq!(advertised, implemented);
     }
     #[test]
-    fn nacre_niri_advertised_capabilities_match_reviewed_probe_snapshot() {
+    fn lamella_advertised_capabilities_match_reviewed_probe_snapshot() {
         // Snapshot only: when a bit changes, verify its implementation in crates/nacre-shell/src/backends/niri.rs.
         let capabilities = capabilities_with_native(niri_transport::NacreCapabilities {
             scratchpad: true,

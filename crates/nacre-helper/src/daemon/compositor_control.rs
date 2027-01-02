@@ -88,9 +88,9 @@ enum WorkspaceIndexPlan {
     Create,
 }
 
-fn ensure_collection_name_available(rows: &[Value], name: Option<&str>) -> Result<()> {
+fn ensure_stack_name_available(rows: &[Value], name: Option<&str>) -> Result<()> {
     if name.is_some_and(|name| rows.iter().any(|row| row["name"].as_str() == Some(name))) {
-        Err("A collection with that name already exists".into())
+        Err("A stack with that name already exists".into())
     } else {
         Ok(())
     }
@@ -151,22 +151,22 @@ pub struct Control {
     environment: BTreeMap<String, String>,
 }
 impl Control {
-    pub async fn collection_action(
+    pub async fn stack_action(
         &self,
         output: String,
-        action: nacre_protocol::shell_actions::CollectionOperation,
+        action: nacre_protocol::shell_actions::StackOperation,
     ) -> Result<()> {
         self.with(move |backend| {
             let crate::compositor::backend::Backend::Niri(niri) = backend else {
-                return Err("Workspace collections require Nacre-Niri".into());
+                return Err("Workspace stacks require Lamella".into());
             };
             if !niri
                 .actions
                 .transport
                 .nacre_capabilities(std::time::Duration::from_millis(500))
-                .workspace_collections
+                .workspace_stacks
             {
-                return Err("Workspace collections are unavailable".into());
+                return Err("Workspace stacks are unavailable".into());
             }
             let outputs = niri.actions.transport.response(
                 "Outputs",
@@ -179,45 +179,40 @@ impl Control {
             {
                 return Err("Output disappeared".into());
             }
-            let before_collections = niri.collections()?;
-            use nacre_protocol::shell_actions::CollectionOperation;
+            let before_stacks = niri.stacks()?;
+            use nacre_protocol::shell_actions::StackOperation;
             match action {
-                CollectionOperation::Activate { collection } => {
-                    let id = collection
-                        .strip_prefix("niri-collection:")
+                StackOperation::Activate { stack } => {
+                    let id = stack
+                        .strip_prefix("niri-stack:")
                         .and_then(|id| id.parse::<u64>().ok())
-                        .ok_or("Invalid collection ID")?;
-                    if !before_collections
+                        .ok_or("Invalid stack ID")?;
+                    if !before_stacks
                         .iter()
                         .any(|row| row["id"].as_u64() == Some(id))
                     {
-                        return Err("Collection disappeared".into());
+                        return Err("Stack disappeared".into());
                     }
                     niri.focus_output(&output)?;
-                    niri.collection_action(
-                        "FocusCollection",
-                        serde_json::json!({"reference":{"Id":id}}),
-                    )?;
-                    let after = niri.collections()?;
+                    niri.stack_action("FocusStack", serde_json::json!({"reference":{"Id":id}}))?;
+                    let after = niri.stacks()?;
                     if !after.iter().any(|row| {
                         row["id"].as_u64() == Some(id)
                             && row["output"].as_str() == Some(output.as_str())
                     }) {
-                        return Err(
-                            "Collection switch was not applied to the selected output".into()
-                        );
+                        return Err("Stack switch was not applied to the selected output".into());
                     }
                 }
-                CollectionOperation::Create { name } => {
+                StackOperation::Create { name } => {
                     let name = name.map(|name| name.trim().to_owned());
-                    ensure_collection_name_available(&before_collections, name.as_deref())?;
-                    let previous_ids: std::collections::BTreeSet<u64> = before_collections
+                    ensure_stack_name_available(&before_stacks, name.as_deref())?;
+                    let previous_ids: std::collections::BTreeSet<u64> = before_stacks
                         .iter()
                         .filter_map(|row| row["id"].as_u64())
                         .collect();
                     niri.focus_output(&output)?;
-                    niri.collection_action("CreateCollection", serde_json::json!({"name":name}))?;
-                    let after = niri.collections()?;
+                    niri.stack_action("CreateStack", serde_json::json!({"name":name}))?;
+                    let after = niri.stacks()?;
                     if !after.iter().any(|row| {
                         row["id"]
                             .as_u64()
@@ -227,39 +222,37 @@ impl Control {
                                 .as_ref()
                                 .is_none_or(|name| row["name"].as_str() == Some(name.as_str()))
                     }) {
-                        return Err(
-                            "Collection creation was not applied to the selected output".into()
-                        );
+                        return Err("Stack creation was not applied to the selected output".into());
                     }
                 }
-                CollectionOperation::Rename { collection, name } => {
-                    let id = collection
-                        .strip_prefix("niri-collection:")
+                StackOperation::Rename { stack, name } => {
+                    let id = stack
+                        .strip_prefix("niri-stack:")
                         .and_then(|id| id.parse::<u64>().ok())
-                        .ok_or("Invalid collection ID")?;
+                        .ok_or("Invalid stack ID")?;
                     let name = name.map(|name| name.trim().to_owned());
-                    if !before_collections
+                    if !before_stacks
                         .iter()
                         .any(|row| row["id"].as_u64() == Some(id))
                     {
-                        return Err("Collection disappeared".into());
+                        return Err("Stack disappeared".into());
                     }
-                    niri.collection_action(
-                        "SetCollectionName",
+                    niri.stack_action(
+                        "SetStackName",
                         serde_json::json!({"reference":{"Id":id},"name":name}),
                     )?;
-                    let after = niri.collections()?;
+                    let after = niri.stacks()?;
                     if !after.iter().any(|row| {
                         row["id"].as_u64() == Some(id) && row["name"].as_str() == name.as_deref()
                     }) {
-                        return Err("Collection rename was not applied".into());
+                        return Err("Stack rename was not applied".into());
                     }
                 }
-                CollectionOperation::SetWallpaper { .. } => {
+                StackOperation::SetWallpaper { .. } => {
                     return Err("Wallpaper profiles are handled by the wallpaper service".into());
                 }
-                CollectionOperation::SetAccent { .. } => {
-                    return Err("Collection accents are handled by the wallpaper service".into());
+                StackOperation::SetAccent { .. } => {
+                    return Err("Stack accents are handled by the wallpaper service".into());
                 }
             }
             Ok(())
@@ -469,14 +462,14 @@ mod shell_action_tests {
     }
 
     #[test]
-    fn duplicate_collection_create_is_rejected_before_output_focus() {
+    fn duplicate_stack_create_is_rejected_before_output_focus() {
         let rows = vec![
             json!({"id":1,"name":"work"}),
             json!({"id":2,"name":"studio"}),
         ];
-        assert!(ensure_collection_name_available(&rows, Some("work")).is_err());
-        assert!(ensure_collection_name_available(&rows, Some("new desk")).is_ok());
-        assert!(ensure_collection_name_available(&rows, None).is_ok());
+        assert!(ensure_stack_name_available(&rows, Some("work")).is_err());
+        assert!(ensure_stack_name_available(&rows, Some("new desk")).is_ok());
+        assert!(ensure_stack_name_available(&rows, None).is_ok());
     }
 
     #[test]

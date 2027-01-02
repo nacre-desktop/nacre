@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Nacre (Lamella)
+Comment=Nacre with stacks of workspaces, on the Lamella compositor
+Exec=lamella-session
+TryExec=lamella-session
+Type=Application
+DesktopNames=niri;lamella

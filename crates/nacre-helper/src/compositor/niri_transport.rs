@@ -40,7 +40,7 @@ pub struct Connection {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct NacreCapabilities {
-    pub workspace_collections: bool,
+    pub workspace_stacks: bool,
     pub proportional_x11_widths: bool,
     pub overview_hover: bool,
     pub scratchpad: bool,
@@ -77,7 +77,10 @@ impl NacreCapabilities {
             .and_then(Value::as_bool)
             .unwrap_or(false);
         Some(Self {
-            workspace_collections: features.get("workspace_collections")?.as_bool()?,
+            workspace_stacks: features
+                .get("workspace_stacks")
+                .or_else(|| features.get("workspace_collections"))?
+                .as_bool()?,
             proportional_x11_widths: features.get("proportional_x11_widths")?.as_bool()?,
             overview_hover: features.get("overview_hover")?.as_bool()?,
             scratchpad,
@@ -372,24 +375,25 @@ impl Connection {
         }
         Ok(result)
     }
-    /// Nacre-Niri collection actions are additive IPC variants unknown to the
+    /// Lamella stack actions are additive IPC variants unknown to the
     /// stock `niri-ipc` crate pinned by Nacre. Keep the raw wire boundary narrow.
-    pub fn collection_action(&mut self, action: &str, arguments: Value) -> Result<()> {
+    pub fn stack_action(&mut self, action: &str, arguments: Value) -> Result<()> {
         if !matches!(
             action,
-            "FocusMonitor" | "FocusCollection" | "CreateCollection" | "SetCollectionName"
+            "FocusMonitor" | "FocusStack" | "CreateStack" | "SetStackName"
         ) || !arguments.is_object()
         {
-            return Err(invalid("Invalid collection action"));
+            return Err(invalid("Invalid stack action"));
         }
-        let mut actions = serde_json::Map::new();
-        actions.insert(action.to_owned(), arguments);
-        let response =
-            self.request_value(&json!({"Action":actions}), Duration::from_secs(5), 4096)?;
+        let response = self.request_stacks(|name| {
+            let mut actions = serde_json::Map::new();
+            actions.insert(name(action), arguments.clone());
+            json!({"Action":actions})
+        })?;
         if response == "Handled" {
             Ok(())
         } else {
-            Err(invalid("Unexpected collection action reply"))
+            Err(invalid("Unexpected stack action reply"))
         }
     }
     /// Focuses `output`, unless it has the focus: the compositor's `FocusMonitor` also puts the pointer in the middle of
@@ -403,19 +407,32 @@ impl Connection {
         if focused["FocusedOutput"]["name"].as_str() == Some(output) {
             return Ok(());
         }
-        self.collection_action("FocusMonitor", json!({"output":output}))
+        self.stack_action("FocusMonitor", json!({"output":output}))
     }
-    pub fn collections(&mut self) -> Result<Vec<Value>> {
-        let response = self.request_value(
-            &Value::String("Collections".into()),
-            Duration::from_secs(5),
-            4 * 1024 * 1024,
-        )?;
-        response["Collections"]
+    /// A request that names stacks. Until January 2027 they were called collections, and the
+    /// compositor of a session started before an upgrade knows them only by that name.
+    fn request_stacks(
+        &mut self,
+        request: impl Fn(&dyn Fn(&str) -> String) -> Value,
+    ) -> Result<Value> {
+        let (timeout, maximum) = (Duration::from_secs(5), 4 * 1024 * 1024);
+        self.request_value(&request(&str::to_owned), timeout, maximum)
+            .or_else(|error| {
+                let old = |name: &str| name.replace("Stack", "Collection");
+                self.request_value(&request(&old), timeout, maximum)
+                    .map_err(|_| error)
+            })
+    }
+    pub fn stacks(&mut self) -> Result<Vec<Value>> {
+        let mut response = self.request_stacks(|name| Value::String(name("Stacks")))?;
+        if let Some(old) = response.get_mut("Collections") {
+            response = json!({"Stacks":old.take()});
+        }
+        response["Stacks"]
             .as_array()
             .filter(|rows| rows.iter().all(Value::is_object))
             .cloned()
-            .ok_or_else(|| invalid("Unexpected collections reply"))
+            .ok_or_else(|| invalid("Unexpected stacks reply"))
     }
 }
 fn remaining(deadline: Instant) -> Result<Duration> {
@@ -498,7 +515,7 @@ mod tests {
     #[test]
     fn nacre_capabilities_require_complete_known_boolean_fields() {
         let active = json!({"NacreCapabilities": {
-            "workspace_collections": true,
+            "workspace_stacks": true,
             "proportional_x11_widths": false,
             "overview_hover": true,
             "scratchpad": true,
@@ -516,7 +533,7 @@ mod tests {
         assert_eq!(
             NacreCapabilities::parse(&active),
             Some(NacreCapabilities {
-                workspace_collections: true,
+                workspace_stacks: true,
                 proportional_x11_widths: false,
                 overview_hover: true,
                 scratchpad: true,
@@ -534,7 +551,7 @@ mod tests {
         );
         assert_eq!(
             NacreCapabilities::parse(&json!({"NacreCapabilities": {
-                "workspace_collections": false,
+                "workspace_stacks": false,
                 "proportional_x11_widths": false,
                 "overview_hover": false
             }})),
@@ -542,7 +559,7 @@ mod tests {
         );
         assert_eq!(
             NacreCapabilities::parse(&json!({"NacreCapabilities": {
-                "workspace_collections": false,
+                "workspace_stacks": false,
                 "proportional_x11_widths": true,
                 "overview_hover": false,
                 "scratchpad": true,
@@ -557,7 +574,7 @@ mod tests {
         );
         assert_eq!(
             NacreCapabilities::parse(&json!({"NacreCapabilities": {
-                "workspace_collections": false,
+                "workspace_stacks": false,
                 "proportional_x11_widths": false,
                 "overview_hover": false,
                 "scratchpad": "yes"
@@ -566,7 +583,7 @@ mod tests {
         );
         assert_eq!(
             NacreCapabilities::parse(&json!({"NacreCapabilities": {
-                "workspace_collections": true,
+                "workspace_stacks": true,
                 "proportional_x11_widths": true,
                 "overview_hover": true,
                 "edge_triggers": "true"
@@ -575,7 +592,7 @@ mod tests {
         );
         assert_eq!(
             NacreCapabilities::parse(&json!({"NacreCapabilities": {
-                "workspace_collections": true,
+                "workspace_stacks": true,
                 "proportional_x11_widths": true,
                 "overview_hover": true,
                 "edge_triggers": true,
@@ -592,7 +609,7 @@ mod tests {
         );
         assert_eq!(
             NacreCapabilities::parse(&json!({"NacreCapabilities": {
-                "workspace_collections": true,
+                "workspace_stacks": true,
                 "overview_hover": true
             }})),
             None

@@ -1,49 +1,54 @@
-/// Returns whether the first line identifies the Nacre Niri fork.
+/// Returns whether the first line identifies Lamella.
 ///
-/// Fork versions may report either `(nacre-niri)` or append a hexadecimal
-/// source revision of up to 40 characters.
-pub fn is_nacre_niri_version(version: &str) -> bool {
-    let Some(line) = version.lines().next().map(str::trim_end) else {
+/// Its versions end in either `(lamella)` or `(lamella REVISION)`, with a hexadecimal source
+/// revision of up to 40 characters. Until January 2027 it was called nacre-niri, and a session
+/// started before an upgrade still says so.
+pub fn is_lamella_version(version: &str) -> bool {
+    let Some(identity) = version
+        .lines()
+        .next()
+        .and_then(|line| line.trim_end().strip_suffix(')'))
+    else {
         return false;
     };
-    if line.ends_with("(nacre-niri)") {
-        return true;
-    }
-    let Some(identity) = line.strip_suffix(')') else {
-        return false;
-    };
-    let Some((prefix, revision)) = identity.rsplit_once(" (nacre-niri ") else {
-        return false;
-    };
-    !prefix.is_empty()
-        && !revision.is_empty()
-        && revision.len() <= 40
-        && revision.bytes().all(|byte| byte.is_ascii_hexdigit())
+    ["lamella", "nacre-niri"].into_iter().any(|name| {
+        let Some((prefix, revision)) = identity.rsplit_once(&format!(" ({name}")) else {
+            return false;
+        };
+        !prefix.is_empty()
+            && (revision.is_empty()
+                || revision.strip_prefix(' ').is_some_and(|revision| {
+                    (1..=40).contains(&revision.len())
+                        && revision.bytes().all(|byte| byte.is_ascii_hexdigit())
+                }))
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::is_nacre_niri_version;
+    use super::is_lamella_version;
 
     #[test]
     fn recognizes_supported_fork_identity_forms() {
-        assert!(is_nacre_niri_version("niri 26.04 (nacre-niri)"));
-        assert!(is_nacre_niri_version(
-            "niri 26.04 (nacre-niri c2b6349ed7d996d523c3a8fc74be64a2262c0f67)"
+        assert!(is_lamella_version("niri 26.04 (lamella)"));
+        assert!(is_lamella_version(
+            "niri 26.04 (lamella c2b6349ed7d996d523c3a8fc74be64a2262c0f67)"
         ));
-        assert!(is_nacre_niri_version("niri 26.04 (nacre-niri c2b6349)\n"));
+        assert!(is_lamella_version("niri 26.04 (lamella c2b6349)\n"));
     }
 
     #[test]
     fn rejects_stock_and_malformed_identities() {
-        assert!(!is_nacre_niri_version("niri 26.04 (8ed0da4)"));
-        assert!(!is_nacre_niri_version("niri 26.04 (nacre-niri abcxyz)"));
-        assert!(!is_nacre_niri_version(&format!(
-            "niri 26.04 (nacre-niri {})",
+        assert!(is_lamella_version("nacre-niri 26.04 (nacre-niri c2b6349)"));
+        assert!(!is_lamella_version("niri 26.04 (8ed0da4)"));
+        assert!(!is_lamella_version("niri 26.04 (lamellar)"));
+        assert!(!is_lamella_version("niri 26.04 (lamella abcxyz)"));
+        assert!(!is_lamella_version(&format!(
+            "niri 26.04 (lamella {})",
             "a".repeat(41)
         )));
-        assert!(is_nacre_niri_version(
-            "niri 26.04 (nacre-niri)\nadditional output"
+        assert!(is_lamella_version(
+            "niri 26.04 (lamella)\nadditional output"
         ));
     }
 }

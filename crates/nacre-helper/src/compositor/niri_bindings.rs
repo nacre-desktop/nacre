@@ -17,7 +17,9 @@ fn error(message: impl ToString) -> Error {
 }
 
 fn is_niri_process(comm: &str) -> bool {
-    comm.starts_with("niri") || comm.starts_with("nacre-niri")
+    ["niri", "lamella", "nacre-niri"]
+        .iter()
+        .any(|name| comm.starts_with(name))
 }
 
 fn action_label(name: &str, args: &[Value]) -> String {
@@ -356,8 +358,8 @@ pub fn inventory(root: &Path, home: &Path) -> Result<(Vec<PathBuf>, Value)> {
 mod tests {
     use super::*;
     #[test]
-    fn nacre_niri_process_is_accepted_and_labels_actions() -> crate::Result<()> {
-        assert!(is_niri_process("nacre-niri"));
+    fn lamella_process_is_accepted_and_labels_actions() -> crate::Result<()> {
+        assert!(is_niri_process("lamella"));
         assert!(is_niri_process("niri"));
         assert!(!is_niri_process("other"));
         let rows = parse("binds { Mod+3 { focus-workspace 3; }; Mod+Shift+3 { move-window-to-workspace 3; }; Mod+Left { focus-window-left; }; Mod+K { spawn \"nacrectl\" \"ui\" \"nacre\" \"menu\" \"learn.shortcuts\"; }; }")?;
@@ -438,7 +440,7 @@ mod tests {
     }
 
     #[test]
-    fn generated_nacre_niri_overlay_reads_generated_config_includes_and_custom_binds(
+    fn generated_lamella_overlay_reads_generated_config_includes_and_custom_binds(
     ) -> crate::Result<()> {
         struct ChildGuard(std::process::Child);
         impl Drop for ChildGuard {
@@ -504,9 +506,9 @@ mod tests {
         ));
         fs::write(session.join("config.kdl"), root)?;
         fs::write(&custom, "binds { Super+Space hotkey-overlay-title=\"Custom launcher\" { close-window; }; Super+K hotkey-overlay-title=\"Custom action\" { close-window; }; }\n")?;
-        // This is the actual Tier 1 loader: nacre-niri's overlay includes the
+        // This is the actual Tier 1 loader: Lamella's overlay includes the
         // generated session root, which in turn includes bindings and custom.kdl.
-        let overlay = session.join("nacre-niri.kdl");
+        let overlay = session.join("lamella.kdl");
         fs::write(
             &overlay,
             "include \"config.kdl\"\nbinds { Super+Alt+H hotkey-overlay-title=\"Nacre:restore-current\" { restore-current-workspace-hidden-windows; }; }\n",
@@ -514,7 +516,7 @@ mod tests {
         let child_script = home.path().join("set-comm.py");
         fs::write(
             &child_script,
-            "import ctypes, time\nctypes.CDLL(None).prctl(15, b'nacre-niri')\ntime.sleep(30)\n",
+            "import ctypes, time\nctypes.CDLL(None).prctl(15, b'lamella')\ntime.sleep(30)\n",
         )?;
         let mut child = ChildGuard(
             std::process::Command::new("python")
@@ -528,7 +530,7 @@ mod tests {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
         while std::time::Instant::now() < deadline
             && fs::read_to_string(format!("/proc/{}/comm", child.0.id()))
-                .is_ok_and(|comm| comm.trim() != "nacre-niri")
+                .is_ok_and(|comm| comm.trim() != "lamella")
         {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
@@ -546,7 +548,7 @@ mod tests {
         ]);
         let active = loader(&paths, &environment);
         drop(listener);
-        assert_eq!(comm.trim(), "nacre-niri");
+        assert_eq!(comm.trim(), "lamella");
         assert!(argv_has_overlay);
         child.0.kill()?;
         child.0.wait()?;

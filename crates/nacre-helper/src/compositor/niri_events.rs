@@ -75,20 +75,22 @@ impl EventSocket {
             MAX_BYTES,
         )
     }
-    pub fn connect_collections(path: &Path, hover: bool) -> Result<Self> {
-        Self::connect_collections_with(|| UnixStream::connect(path).map_err(io_error), hover)
+    pub fn connect_stacks(path: &Path, hover: bool) -> Result<Self> {
+        Self::connect_stacks_with(|| UnixStream::connect(path).map_err(io_error), hover)
     }
-    fn connect_collections_with(
-        open: impl FnMut() -> Result<UnixStream>,
-        hover: bool,
-    ) -> Result<Self> {
+    fn connect_stacks_with(open: impl FnMut() -> Result<UnixStream>, hover: bool) -> Result<Self> {
         let mut requests = Vec::new();
+        if hover {
+            requests.push("NacreOverviewHoverStreamWithStacks");
+        }
+        requests.push("EventStreamWithStacks");
+        // The name of stacks until January 2027, in sessions started before an upgrade.
         if hover {
             requests.push("NacreOverviewHoverStreamWithCollections");
         }
         requests.push("EventStreamWithCollections");
         if hover {
-            // Keep hover support when a peer implements it without collections.
+            // Keep hover support when a peer implements it without stacks.
             requests.push("NacreOverviewHoverStream");
         }
         requests.push("EventStream");
@@ -387,7 +389,7 @@ impl<T: Outputs> Events<T> {
                 self.state.outputs = outputs;
             }
             if event.get("ConfigLoaded").is_some() {
-                // Gate publication below without discarding subscribed collection state.
+                // Gate publication below without discarding subscribed stack state.
                 self.native_capabilities = self.outputs.nacre_capabilities();
             }
             if self.state.ready.len() == 2
@@ -396,14 +398,14 @@ impl<T: Outputs> Events<T> {
                 && normalized["type"] != "other"
             {
                 let mut snapshot = self.state.snapshot()?;
-                let collections = snapshot["capabilities"]["workspaceCollections"].clone();
+                let stacks = snapshot["capabilities"]["workspaceStacks"].clone();
                 snapshot["capabilities"] =
                     super::niri::capabilities_with_native(self.native_capabilities);
-                if self.native_capabilities.workspace_collections && !collections.is_null() {
-                    snapshot["capabilities"]["workspaceCollections"] = collections;
+                if self.native_capabilities.workspace_stacks && !stacks.is_null() {
+                    snapshot["capabilities"]["workspaceStacks"] = stacks;
                 } else if let Some(snapshot) = snapshot.as_object_mut() {
-                    snapshot.remove("collections");
-                    snapshot.remove("activeCollection");
+                    snapshot.remove("stacks");
+                    snapshot.remove("activeStack");
                 }
                 if self.edge_trigger_cues == Some(true) {
                     snapshot["capabilities"]["edge_trigger_cues"] = json!(true);
@@ -594,8 +596,7 @@ mod tests {
     fn standalone_event_snapshots_project_live_native_capabilities() -> crate::Result<()> {
         let (client, mut server) = UnixStream::pair()?;
         server.write_all(
-            (crate::json::encode(&json!({"CollectionsChanged":{"collections":[]}}))? + "\n")
-                .as_bytes(),
+            (crate::json::encode(&json!({"StacksChanged":{"stacks":[]}}))? + "\n").as_bytes(),
         )?;
         server.write_all(
             (crate::json::encode(&json!({"WorkspacesChanged":{"workspaces":[
@@ -616,8 +617,7 @@ mod tests {
         // An already queued topology notification must not advertise a capability disabled
         // by the preceding reload.
         server.write_all(
-            (crate::json::encode(&json!({"CollectionsChanged":{"collections":[]}}))? + "\n")
-                .as_bytes(),
+            (crate::json::encode(&json!({"StacksChanged":{"stacks":[]}}))? + "\n").as_bytes(),
         )?;
         let outputs = FixtureOutputs {
             values: vec![
@@ -627,7 +627,7 @@ mod tests {
             cue_capabilities: vec![],
         };
         let capabilities = niri_transport::NacreCapabilities {
-            workspace_collections: true,
+            workspace_stacks: true,
             scratchpad: true,
             window_pinning: true,
             force_close: true,
@@ -643,7 +643,7 @@ mod tests {
         assert_eq!(snapshot["capabilities"]["windowForceKill"], false);
         assert_eq!(snapshot["capabilities"]["windowForceCloseWayland"], true);
         assert_eq!(snapshot["capabilities"]["windowRestore"], true);
-        assert_eq!(snapshot["capabilities"]["workspaceCollections"], true);
+        assert_eq!(snapshot["capabilities"]["workspaceStacks"], true);
         let _window_event = events.next_value()?;
         let after_reload = events.next_value()?;
         assert_eq!(after_reload["type"], "snapshot");
@@ -651,18 +651,18 @@ mod tests {
             "windowForceCloseWayland",
             "windowRestore",
             "monitorWorkspaceActions",
-            "workspaceCollections",
+            "workspaceStacks",
         ] {
             assert!(after_reload["capabilities"].get(key).is_none());
         }
-        assert!(after_reload.get("collections").is_none());
+        assert!(after_reload.get("stacks").is_none());
         let _configuration_event = events.next_value()?;
         let after_queued_notification = events.next_value()?;
         assert_eq!(after_queued_notification["type"], "snapshot");
         assert!(after_queued_notification["capabilities"]
-            .get("workspaceCollections")
+            .get("workspaceStacks")
             .is_none());
-        assert!(after_queued_notification.get("collections").is_none());
+        assert!(after_queued_notification.get("stacks").is_none());
         drop(server);
         Ok(())
     }
@@ -819,20 +819,19 @@ mod tests {
         Ok(())
     }
     #[test]
-    fn collection_stream_negotiates_combined_hover_and_reads_collection_events() -> crate::Result<()>
-    {
+    fn stack_stream_negotiates_combined_hover_and_reads_stack_events() -> crate::Result<()> {
         let mut clients = VecDeque::new();
         let mut peers = Vec::new();
         for reply in [
             "{\"Err\":\"combined stream unavailable\"}\n",
-            "{\"Ok\":\"Handled\"}\n{\"CollectionsChanged\":{\"collections\":[{\"id\":17,\"idx\":1,\"name\":\"work\",\"output\":\"DP-1\",\"is_active\":true,\"workspace_ids\":[4]}]}}\n",
+            "{\"Ok\":\"Handled\"}\n{\"StacksChanged\":{\"stacks\":[{\"id\":17,\"idx\":1,\"name\":\"work\",\"output\":\"DP-1\",\"is_active\":true,\"workspace_ids\":[4]}]}}\n",
         ] {
             let (client, mut server) = UnixStream::pair()?;
             server.write_all(reply.as_bytes())?;
             clients.push_back(client);
             peers.push(server);
         }
-        let mut socket = EventSocket::connect_collections_with(
+        let mut socket = EventSocket::connect_stacks_with(
             || {
                 clients
                     .pop_front()
@@ -841,10 +840,7 @@ mod tests {
             true,
         )?;
         let first = socket.next_event()?;
-        assert_eq!(
-            first["CollectionsChanged"]["collections"][0]["name"],
-            "work"
-        );
+        assert_eq!(first["StacksChanged"]["stacks"][0]["name"], "work");
         drop(socket);
         let mut wires = Vec::new();
         for mut peer in peers {
@@ -855,21 +851,23 @@ mod tests {
         }
         assert_eq!(
             serde_json::from_str::<Value>(wires[0].trim())?,
-            json!("NacreOverviewHoverStreamWithCollections")
+            json!("NacreOverviewHoverStreamWithStacks")
         );
         assert_eq!(
             serde_json::from_str::<Value>(wires[1].lines().next().ok_or("missing request")?)?,
-            json!("EventStreamWithCollections")
+            json!("EventStreamWithStacks")
         );
         Ok(())
     }
     #[test]
-    fn collection_stream_falls_back_to_legacy_hover_before_stock() -> crate::Result<()> {
+    fn stack_stream_falls_back_to_legacy_hover_before_stock() -> crate::Result<()> {
         let mut clients = VecDeque::new();
         let mut peers = Vec::new();
         for reply in [
             "{\"Err\":\"combined stream unavailable\"}\n",
-            "{\"Err\":\"collection stream unavailable\"}\n",
+            "{\"Err\":\"stack stream unavailable\"}\n",
+            "{\"Err\":\"old combined stream unavailable\"}\n",
+            "{\"Err\":\"old stack stream unavailable\"}\n",
             "{\"Ok\":\"Handled\"}\n\"ready\"\n",
         ] {
             let (client, mut server) = UnixStream::pair()?;
@@ -877,7 +875,7 @@ mod tests {
             clients.push_back(client);
             peers.push(server);
         }
-        let mut socket = EventSocket::connect_collections_with(
+        let mut socket = EventSocket::connect_stacks_with(
             || {
                 clients
                     .pop_front()
@@ -896,14 +894,22 @@ mod tests {
         }
         assert_eq!(
             serde_json::from_str::<Value>(wires[0].trim())?,
-            json!("NacreOverviewHoverStreamWithCollections")
+            json!("NacreOverviewHoverStreamWithStacks")
         );
         assert_eq!(
             serde_json::from_str::<Value>(wires[1].trim())?,
-            json!("EventStreamWithCollections")
+            json!("EventStreamWithStacks")
         );
         assert_eq!(
             serde_json::from_str::<Value>(wires[2].trim())?,
+            json!("NacreOverviewHoverStreamWithCollections")
+        );
+        assert_eq!(
+            serde_json::from_str::<Value>(wires[3].trim())?,
+            json!("EventStreamWithCollections")
+        );
+        assert_eq!(
+            serde_json::from_str::<Value>(wires[4].trim())?,
             json!("NacreOverviewHoverStream")
         );
         Ok(())
