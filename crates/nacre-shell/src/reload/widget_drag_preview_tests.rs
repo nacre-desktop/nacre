@@ -1100,6 +1100,93 @@ fn real_bar_runtime_configured(file: std::path::PathBuf, popouts: bool) -> Runti
 }
 
 #[test]
+fn a_bar_drag_ends_when_its_widget_changes_on_the_way() {
+    let title =
+        |text: &str| BTreeMap::from([("bead.focused_title".to_owned(), Value::Text(text.into()))]);
+    for (case, change) in [
+        ("nothing", None),
+        ("lost", None),
+        ("lost and never released", None),
+        (
+            "other window",
+            Some(title("Another window with a much longer title")),
+        ),
+        ("no window", Some(title(""))),
+        (
+            "hidden",
+            Some(BTreeMap::from([(
+                "widgets.layout".to_owned(),
+                Value::list(vec![
+                    serde_json::json!({"version":1,"preset":"Nacre default","hosts":{"top_bar":{"mode":"content","tiles":60,"regions":{"left":{"start":0,"span":60},"centre":{"start":0,"span":60},"right":{"start":0,"span":60}},"instances":[]}}}),
+                ]),
+            )])),
+        ),
+    ] {
+        let dir = std::env::temp_dir().join(format!("widget-drag-lost-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut runtime = real_bar_runtime(dir.join("widgets.json"));
+        runtime.wakeup = Some(std::sync::Arc::new(|_| {}));
+        let bounds = runtime
+            .session
+            .view_nodes()
+            .iter()
+            .find(|node| {
+                node.drag_action.as_deref() == Some("widgets.drag") && node.id.contains("title")
+            })
+            .map(|node| bead::ui::rect(&node.draw))
+            .expect("the title can be dragged");
+        let (x, y) = (bounds.x + bounds.w / 2., bounds.y + bounds.h / 2.);
+        let stage = |runtime: &mut Runtime, event| {
+            if runtime.stage(event).unwrap().is_some() {
+                runtime.commit();
+            }
+            match runtime
+                .widget_drag_model
+                .as_ref()
+                .and_then(|model| model.get("widgets.drag.phase"))
+            {
+                Some(Value::Text(phase)) => phase.to_string(),
+                _ => String::new(),
+            }
+        };
+        stage(&mut runtime, UiEvent::Click { x, y });
+        assert_eq!(
+            stage(&mut runtime, UiEvent::Drag { x: x + 8., y }),
+            "dragging",
+            "{case}"
+        );
+        assert_eq!(
+            stage(&mut runtime, UiEvent::Drag { x: x + 30., y }),
+            "dragging",
+            "{case}"
+        );
+        if let Some(change) = change {
+            stage(&mut runtime, UiEvent::Model(change));
+        }
+        stage(
+            &mut runtime,
+            UiEvent::Drag {
+                x: x + 40.,
+                y: y + 300.,
+            },
+        );
+        if case.starts_with("lost") {
+            runtime.session.finish_transfer();
+        }
+        let end = stage(
+            &mut runtime,
+            match case {
+                "lost and never released" => UiEvent::Click { x: 1., y: 1. },
+                _ => UiEvent::Release,
+            },
+        );
+        assert_ne!(end, "dragging", "{case}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
 fn bar_press_prepares_the_exact_drag_source_without_starting_the_gesture() {
     let dir = std::env::temp_dir().join(format!("widget-drag-prepare-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

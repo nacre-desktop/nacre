@@ -608,9 +608,16 @@ window-rule {
         ));
     }
     fs::write(config.join("config.kdl"), &text)?;
+    // The daemon writes the look of stack names once Lamella says it knows the setting. First, so
+    // that custom.kdl wins.
+    let stack_names = paths.config.join("niri/stack-names.kdl");
     fs::write(
         config.join("lamella.kdl"),
-        crate::compositor_config::stack_overlay(lip_hover_delay(&desktop), &desktop),
+        format!(
+            "include optional=true {}\n{}",
+            json::encode(&stack_names.to_string_lossy())?,
+            crate::compositor_config::stack_overlay(lip_hover_delay(&desktop), &desktop)
+        ),
     )?;
     for file in fs::read_dir(&config)? {
         fs::set_permissions(file?.path(), fs::Permissions::from_mode(0o600))?;
@@ -1247,6 +1254,7 @@ mod tests {
         assert!(root.contains("bead-pearls.kdl"));
         let native_overlay = fs::read_to_string(destination.join("config/lamella.kdl"))?;
         for fork_only in [
+            "niri/stack-names.kdl",
             "force-close-window",
             "restore-last-hidden-window",
             "restore-current-workspace-hidden-windows",
@@ -1464,7 +1472,13 @@ mod tests {
                 && row["nacreNiriCapability"] == capability
                 && row["stockNiriUnsupported"] == true));
         }
-        assert!(overlay.starts_with("include \"config.kdl\""));
+        // Before the config, so that custom.kdl wins; niri itself refuses this setting.
+        assert!(overlay.starts_with("include optional=true \""), "{overlay}");
+        let (names, config) = (
+            overlay.find("stack-names.kdl"),
+            overlay.find("include \"config.kdl\""),
+        );
+        assert!(names.is_some() && names < config, "{overlay}");
         assert!(overlay.contains("Super+Ctrl+Tab"));
         assert!(overlay.contains("Super+Ctrl+Shift+Tab"));
         assert!(overlay.contains("Super+Ctrl+N"));

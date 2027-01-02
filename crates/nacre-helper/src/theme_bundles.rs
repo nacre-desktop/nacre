@@ -446,6 +446,9 @@ pub fn apply_with(
         outputs.push(paths.state.join(name));
     }
     outputs.push(publisher.backend.config_path("palette")?);
+    if publisher.backend.name() == "niri" {
+        outputs.push(publisher.backend.config_path("stack-names")?);
+    }
     outputs.sort();
     outputs.dedup();
     let saved = outputs

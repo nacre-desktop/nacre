@@ -387,6 +387,9 @@ def files(root, home, profile, keyboard, destination, common, *, validate_config
         config / "lamella.kdl",
         "// Generated offline for the lamella session; native feature flags default on.\n"
         "// Native actions and rules are inactive when their runtime capability is disabled.\n"
+        # The daemon writes the look of stack names once Lamella says it knows the setting.
+        # First, so that custom.kdl wins.
+        'include optional=true "stack-names.kdl"\n'
         'include "config.kdl"\n\nbinds {\n'
         + STACK_BINDINGS.removeprefix("binds {\n").removesuffix("}\n")
         + SCRATCHPAD_PIN_BINDINGS

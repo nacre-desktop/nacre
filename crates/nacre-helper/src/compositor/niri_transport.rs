@@ -55,6 +55,8 @@ pub struct NacreCapabilities {
     pub keyboard_lock_state: bool,
     /// NN0041 / D6: sticky inner monitor edges with push-to-cross (`inner-edge-push` config).
     pub inner_edge_push: bool,
+    /// Lamella NN0056: the config can set the look of stack names.
+    pub stack_names: bool,
 }
 impl NacreCapabilities {
     fn parse(response: &Value) -> Option<Self> {
@@ -115,6 +117,10 @@ impl NacreCapabilities {
                 .unwrap_or(false),
             inner_edge_push: features
                 .get("inner_edge_push")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            stack_names: features
+                .get("stack_names")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
             keyboard_lock_state: features
@@ -568,7 +574,8 @@ mod tests {
             "launch_workspace": true,
             "cursor_shake": true,
             "keyboard_lock_state": true,
-            "inner_edge_push": true
+            "inner_edge_push": true,
+            "stack_names": true
         }});
         assert_eq!(
             NacreCapabilities::parse(&active),
@@ -587,6 +594,7 @@ mod tests {
                 cursor_shake: true,
                 keyboard_lock_state: true,
                 inner_edge_push: true,
+                stack_names: true,
             })
         );
         assert_eq!(

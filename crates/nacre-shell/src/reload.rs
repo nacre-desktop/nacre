@@ -2171,6 +2171,24 @@ impl Runtime {
         }
         Ok(())
     }
+    /// Ends a bar drag whose source is gone. A pointer release means nothing to the session once it
+    /// has let go of the source, and without this the widget stays hidden and the remove area open.
+    fn lost_widget_drag(&self) -> Option<(String, String, bead::core::Value)> {
+        let dragging = self.bar
+            && self.session.transfer_source().is_none()
+            && self.widget_drag_model.as_ref().is_some_and(|model| {
+                matches!(model.get("widgets.drag.phase"),
+                    Some(bead::core::Value::Text(phase)) if phase == "dragging")
+            });
+        let epoch = self.widget_drag_controller.as_ref()?.drag_epoch();
+        dragging.then(|| {
+            (
+                String::new(),
+                "widgets.drag".to_owned(),
+                bead::core::Value::list(vec![serde_json::json!({"phase":"cancel","epoch":epoch})]),
+            )
+        })
+    }
     fn refresh_widget_write_scene(&mut self) -> Result<Option<Scene>, Box<dyn Error>> {
         let Some(values) = self.widget_drag_model.as_ref().cloned() else {
             return self.finish_scene(None);
@@ -7253,7 +7271,9 @@ impl SceneSource for Runtime {
             UiEvent::Action { name, argument } | UiEvent::MotionAction { name, argument } => {
                 Some((String::new(), name.clone(), argument.clone()))
             }
-            UiEvent::Click { x, y } => self.session.press_action_at(*x, *y),
+            UiEvent::Click { x, y } => self
+                .lost_widget_drag()
+                .or_else(|| self.session.press_action_at(*x, *y)),
             UiEvent::Release => self
                 .session
                 .transfer_action(self.pointer_at.0, self.pointer_at.1, "drop")
@@ -7261,6 +7281,7 @@ impl SceneSource for Runtime {
                     self.session
                         .transfer_action(self.pointer_at.0, self.pointer_at.1, "cancel")
                 })
+                .or_else(|| self.lost_widget_drag())
                 .or_else(|| self.session.release_action()),
             UiEvent::ContextMenu { x, y }
             | UiEvent::SecondaryClick { x, y }
