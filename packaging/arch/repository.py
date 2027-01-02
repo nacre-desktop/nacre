@@ -17,6 +17,9 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[2]
+# Names that renamed packages were published under. Their archives are not carried into new cuts;
+# the GitHub release of each old cut keeps them.
+RETIRED = {"nacre-niri", "nacre-session-nacre-niri"}
 SERVER = "https://nacre-desktop.github.io/nacre/arch/dev/x86_64/"
 
 
@@ -259,6 +262,8 @@ def fetch_previous(destination):
         raise ValueError("Repository signing identity changed")
     names = families(ROOT)
     for name, records in previous["retained"].items():
+        if name in RETIRED:
+            continue
         if name not in names or len(records) > 3:
             raise ValueError("Unexpected retained package family")
         for record in records:

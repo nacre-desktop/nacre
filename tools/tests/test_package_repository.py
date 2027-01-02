@@ -414,6 +414,15 @@ class RepositoryTests(unittest.TestCase):
                 (self.root / "packaging/keys/nacre-repo.fingerprint").write_text(
                     fingerprint + "\n"
                 )
+                # Packages published under a name from before a rename stay behind.
+                manifest = served / "release.json"
+                public = json.loads(manifest.read_text())
+                public["retained"]["nacre-niri"] = [
+                    {"filename": "nacre-niri-26.04-1-x86_64.pkg.tar.zst", "sha256": ""}
+                ]
+                manifest.write_text(json.dumps(public))
+                Path(str(manifest) + ".sig").unlink()
+                repository.sign(manifest, fingerprint)
                 with (
                     patch.object(repository, "ROOT", self.root),
                     patch.object(
