@@ -1,7 +1,6 @@
 {
   "bead.bar.active-window": "Bead top bar: accessible name of the title area that shows the focused window title.",
   "bead.bar.audio-hint": "Bead top bar: accessible name of the audio icon when no panel is available; click toggles mute, scrolling changes the volume.",
-  "bead.bar.stack": "Stack switcher: row label of a stack without a name of its own, shown after its number.",
   "bead.bar.stack-base-accent": "Stack switcher: action label that restores the base accent for this named stack.",
   "bead.bar.stack-cancel": "Stack switcher: button that discards the current stack name edit.",
   "bead.bar.stack-create": "Stack switcher: button that starts creating a named stack.",

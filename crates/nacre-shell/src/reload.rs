@@ -4411,12 +4411,14 @@ impl Runtime {
                     Some(bead::core::Value::Text(name)) => name.trim().to_owned(),
                     _ => return None,
                 };
-                if name.is_empty() || name.len() > 64 || name.chars().any(char::is_control) {
+                if name.len() > 64 || name.chars().any(char::is_control) {
                     return None;
                 }
+                // Without a name it is called "Stack" and its place.
+                let name = (!name.is_empty()).then_some(name);
                 let action = match self.session.stores.get("stack.operation") {
                     Some(bead::core::Value::Text(operation)) if operation == "create" => {
-                        nacre_protocol::shell_actions::StackOperation::Create { name: Some(name) }
+                        nacre_protocol::shell_actions::StackOperation::Create { name }
                     }
                     Some(bead::core::Value::Text(operation)) if operation == "rename" => {
                         let Some(bead::core::Value::Text(target)) =
@@ -4426,7 +4428,7 @@ impl Runtime {
                         };
                         nacre_protocol::shell_actions::StackOperation::Rename {
                             stack: target.clone(),
-                            name: Some(name),
+                            name,
                         }
                     }
                     _ => return None,
@@ -9088,6 +9090,9 @@ impl SceneSource for Runtime {
                             .iter()
                             .find(|row| row["id"].as_str() == Some(target.as_str()))
                             .and_then(|row| row["name"].as_str())
+                            .filter(|name| {
+                                !nacre_protocol::shell_actions::is_automatic_stack_name(name)
+                            })
                             .unwrap_or("")
                             .to_owned(),
                         _ => String::new(),

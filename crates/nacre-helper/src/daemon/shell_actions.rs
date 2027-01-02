@@ -2,8 +2,9 @@
 use super::hub::{failure, Shared};
 use nacre_protocol::{
     shell_actions::{
-        SessionAction, SessionRequest, StackAction, StackOperation, WindowFocus, WorkspaceActivate,
-        WorkspaceDirection, WorkspaceScroll, WorkspaceTarget,
+        is_automatic_stack_name, stack_name, SessionAction, SessionRequest, StackAction,
+        StackOperation, WindowFocus, WorkspaceActivate, WorkspaceDirection, WorkspaceScroll,
+        WorkspaceTarget,
     },
     ErrorCode, Failure, Method,
 };
@@ -105,6 +106,24 @@ fn window(snapshot: &Value, request: &WindowFocus) -> Result<(String, Value), Fa
         .cloned()
         .unwrap_or_else(|| json!(request.window));
     Ok((owner.to_owned(), target))
+}
+/// The new name of a stack, or none when it keeps the one it has.
+fn renamed_stack(stacks: &Value, row: &Value, wanted: Option<&str>) -> Option<String> {
+    let old = row["name"].as_str().filter(|name| !name.trim().is_empty());
+    let wanted = wanted
+        .map(str::trim)
+        .filter(|name| !name.is_empty() && !is_automatic_stack_name(name));
+    if wanted.is_none() && old.is_none_or(is_automatic_stack_name)
+        || wanted.is_some() && wanted == old
+    {
+        return None;
+    }
+    let others = stacks.as_array().into_iter().flatten();
+    let others = others.filter(|other| other["id"] != row["id"]);
+    Some(stack_name(
+        wanted,
+        others.filter_map(|other| other["name"].as_str()),
+    ))
 }
 fn native(value: &Value) -> Value {
     value
@@ -280,19 +299,14 @@ pub async fn compositor(hub: Shared, method: &str, params: Value) -> Result<Valu
                         .as_str()
                         .filter(|name| !name.trim().is_empty())
                         .map(str::to_owned);
-                    let shared = snapshot["stacks"].as_array().is_some_and(|rows| {
-                        rows.iter().any(|other| {
-                            other["id"] != row["id"]
-                                && other["name"].as_str() == old_name.as_deref()
-                        })
-                    });
+                    let Some(name) = renamed_stack(&snapshot["stacks"], row, name.as_deref())
+                    else {
+                        return Ok(nacre_protocol::shell_actions::success(true));
+                    };
                     let previous_profiles = if let Some(old_name) = old_name.as_deref() {
                         Some(
                             super::active_wallpaper::rename_stack_wallpaper(
-                                &paths,
-                                old_name,
-                                name.as_deref(),
-                                shared,
+                                &paths, old_name, &name,
                             )
                             .map_err(|_| action_error())?,
                         )
@@ -304,7 +318,7 @@ pub async fn compositor(hub: Shared, method: &str, params: Value) -> Result<Valu
                             request.output,
                             StackOperation::Rename {
                                 stack,
-                                name: name.clone(),
+                                name: Some(name),
                             },
                         )
                         .await
@@ -399,6 +413,25 @@ async fn run_command(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_renamed_stack_keeps_its_own_name_apart_from_the_others() {
+        let stacks = json!([
+            {"id":"niri-stack:1","name":null},
+            {"id":"niri-stack:2","name":"Work"},
+            {"id":"niri-stack:3","name":"Stack 2"}
+        ]);
+        let rename = |row: usize, name: Option<&str>| renamed_stack(&stacks, &stacks[row], name);
+        assert_eq!(rename(0, Some(" work ")).as_deref(), Some("work 2"));
+        assert_eq!(rename(1, Some("Music")).as_deref(), Some("Music"));
+        // Without a name of its own it gets a stored one, so that it stays while it is empty.
+        assert_eq!(rename(1, None).as_deref(), Some("Stack 3"));
+        assert_eq!(rename(1, Some("stack4")).as_deref(), Some("Stack 3"));
+        // Nothing to do.
+        assert_eq!(rename(1, Some("Work")), None);
+        assert_eq!(rename(0, Some("Stack 4")), None);
+        assert_eq!(rename(2, Some("")), None);
+    }
+
     #[test]
     fn window_focus_is_output_agnostic_with_an_optional_guard() {
         let state = json!({"outputs":{"A":{},"B":{}},"windows":{"w1":{"id":"w1","windowId":"niri-window:1","outputId":"A"},"w2":{"id":"w2","outputId":null}}});

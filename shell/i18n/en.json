@@ -1,7 +1,6 @@
 {
   "bead.bar.active-window": "Active window",
   "bead.bar.audio-hint": "Audio: click mute, scroll volume",
-  "bead.bar.stack": "Stack",
   "bead.bar.stack-base-accent": "Use the base accent for this stack",
   "bead.bar.stack-cancel": "Cancel",
   "bead.bar.stack-create": "Create stack",

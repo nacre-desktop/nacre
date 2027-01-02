@@ -130,39 +130,24 @@ pub fn set_stack_accent(hub: &Shared, paths: &Paths, name: &str, enabled: bool) 
     Producer::default().refresh(hub, paths)
 }
 
-/// Move a stack's wallpaper to its new name. `shared` means that another stack still has the old name, and so
-/// keeps the wallpaper.
-pub fn rename_stack_wallpaper(
-    paths: &Paths,
-    previous: &str,
-    next: Option<&str>,
-    shared: bool,
-) -> Result<Value> {
+/// Move a stack's wallpaper to its new name.
+pub fn rename_stack_wallpaper(paths: &Paths, previous: &str, next: &str) -> Result<Value> {
     let path = crate::state::settings_path_in(paths, "collection-wallpapers")?;
     let mut document = stack_wallpapers(paths)?;
     let before = document.clone();
     let wallpapers = document["wallpapers"]
         .as_object_mut()
         .ok_or("Invalid stack wallpaper settings")?;
-    if let Some(next) = next {
-        let next = next.trim();
-        if next.is_empty() || next.len() > 64 || next.chars().any(char::is_control) {
-            return Err("Invalid stack wallpaper key".into());
-        }
-        // Stacks can share a name, and then they share its wallpaper.
-        if next != previous && wallpapers.contains_key(next) {
-            return Ok(before);
-        }
-        let profile = if shared {
-            wallpapers.get(previous).cloned()
-        } else {
-            wallpapers.remove(previous)
-        };
-        if let Some(profile) = profile {
-            wallpapers.insert(next.to_owned(), profile);
-        }
-    } else if !shared {
-        wallpapers.remove(previous);
+    let next = next.trim();
+    if next.is_empty() || next.len() > 64 || next.chars().any(char::is_control) {
+        return Err("Invalid stack wallpaper key".into());
+    }
+    // Kept for a stack that had this name before.
+    if next != previous && wallpapers.contains_key(next) {
+        return Ok(before);
+    }
+    if let Some(profile) = wallpapers.remove(previous) {
+        wallpapers.insert(next.to_owned(), profile);
     }
     crate::state::write(&path, &document)?;
     Ok(before)
@@ -2580,22 +2565,13 @@ mod tests {
         set_stack_accent(&hub, &paths, "work", true)?;
         set_stack_wallpaper(&hub, &paths, "studio", &pair)?;
         let before = stack_wallpapers(&paths)?;
-        rename_stack_wallpaper(&paths, "work", Some("studio"), false)?;
-        rename_stack_wallpaper(&paths, "missing-profile", Some("studio"), false)?;
+        rename_stack_wallpaper(&paths, "work", "studio")?;
+        rename_stack_wallpaper(&paths, "missing-profile", "studio")?;
         assert_eq!(
             stack_wallpapers(&paths)?["wallpapers"],
             before["wallpapers"]
         );
-        // Another stack with the old name keeps its wallpaper.
-        let unshared = rename_stack_wallpaper(&paths, "work", Some("research"), true)?;
-        let both = stack_wallpapers(&paths)?;
-        assert_eq!(both["wallpapers"]["work"], both["wallpapers"]["research"]);
-        assert_eq!(both["wallpapers"]["work"], before["wallpapers"]["work"]);
-        rename_stack_wallpaper(&paths, "work", None, true)?;
-        assert_eq!(stack_wallpapers(&paths)?, both);
-        restore_stack_wallpapers(&paths, &unshared)?;
-        let failed_rename_snapshot =
-            rename_stack_wallpaper(&paths, "work", Some("research"), false)?;
+        let failed_rename_snapshot = rename_stack_wallpaper(&paths, "work", "research")?;
         rollback_stack_wallpapers(&hub, &paths, &failed_rename_snapshot)?;
         let rolled_back: WallpaperActive =
             serde_json::from_value(hub.borrow().snapshot(TOPIC).unwrap())?;
@@ -2609,7 +2585,7 @@ mod tests {
             before["wallpapers"]
         );
 
-        rename_stack_wallpaper(&paths, "work", Some("research"), false)?;
+        rename_stack_wallpaper(&paths, "work", "research")?;
         hub.borrow_mut().publish(
             "compositor",
             json!({
@@ -2630,10 +2606,6 @@ mod tests {
         assert!(after["wallpapers"].get("work").is_none());
         assert!(after["wallpapers"].get("research").is_some());
         assert!(after["wallpapers"].get("studio").is_some());
-        rename_stack_wallpaper(&paths, "research", None, false)?;
-        assert!(stack_wallpapers(&paths)?["wallpapers"]
-            .get("research")
-            .is_none());
         Ok(())
     }
 

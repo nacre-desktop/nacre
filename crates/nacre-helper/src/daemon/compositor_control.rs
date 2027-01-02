@@ -88,10 +88,6 @@ enum WorkspaceIndexPlan {
     Create,
 }
 
-fn stack_name_is_taken(rows: &[Value], name: Option<&str>) -> bool {
-    name.is_some_and(|name| rows.iter().any(|row| row["name"].as_str() == Some(name)))
-}
-
 fn workspace_index_plan(
     rows: &[Value],
     output: &str,
@@ -200,30 +196,20 @@ impl Control {
                     }
                 }
                 StackOperation::Create { name } => {
-                    let name = name.map(|name| name.trim().to_owned());
+                    use nacre_protocol::shell_actions::{is_automatic_stack_name, stack_name};
+                    // Lamella names a stack without a name of its own itself. Creating one by a name that exists would
+                    // show that stack.
+                    let others = before_stacks.iter().filter_map(|row| row["name"].as_str());
+                    let name = name
+                        .filter(|name| !name.trim().is_empty() && !is_automatic_stack_name(name))
+                        .map(|name| stack_name(Some(&name), others));
                     let previous_ids: std::collections::BTreeSet<u64> = before_stacks
                         .iter()
                         .filter_map(|row| row["id"].as_u64())
                         .collect();
                     niri.focus_output(&output)?;
-                    // Creating a stack by a name that exists shows that stack. Stacks can share a
-                    // name, so such a stack gets its name afterwards.
-                    let taken = stack_name_is_taken(&before_stacks, name.as_deref());
-                    let initial = name.as_ref().filter(|_| !taken);
-                    niri.stack_action("CreateStack", serde_json::json!({"name":initial}))?;
-                    let mut after = niri.stacks()?;
-                    if taken {
-                        let id = after
-                            .iter()
-                            .filter_map(|row| row["id"].as_u64())
-                            .find(|id| !previous_ids.contains(id))
-                            .ok_or("Stack creation was not applied to the selected output")?;
-                        niri.stack_action(
-                            "SetStackName",
-                            serde_json::json!({"reference":{"Id":id},"name":name}),
-                        )?;
-                        after = niri.stacks()?;
-                    }
+                    niri.stack_action("CreateStack", serde_json::json!({"name":name}))?;
+                    let after = niri.stacks()?;
                     if !after.iter().any(|row| {
                         row["id"]
                             .as_u64()
@@ -470,17 +456,6 @@ mod shell_action_tests {
         assert!(scroll_target(&rows, "DP-1", &json!(0), &json!(5), true).is_err());
         assert!(scroll_target(&rows, "DP-1", &json!(0), &json!(1), false).is_err());
         assert!(scroll_target(&rows, "DP-1", &json!(0), &Value::Null, true).is_err());
-    }
-
-    #[test]
-    fn duplicate_stack_create_is_rejected_before_output_focus() {
-        let rows = vec![
-            json!({"id":1,"name":"work"}),
-            json!({"id":2,"name":"studio"}),
-        ];
-        assert!(stack_name_is_taken(&rows, Some("work")));
-        assert!(!stack_name_is_taken(&rows, Some("new desk")));
-        assert!(!stack_name_is_taken(&rows, None));
     }
 
     #[test]
