@@ -47,7 +47,9 @@ return {id="workspaces",title="Workspaces",icon="view_carousel",category="bar",d
             local current_stack_name=""
             if stacks[cur] then
                 local current=stacks[cur]
-                current_stack_name=current.name or ui.tr("bead.bar.stack-unnamed",{index=stack_number(cur)})
+                -- A default name shows the stack's place instead of its own number, as in the stack menu.
+                local named=current.name and not string.match(string.lower(current.name),"^stack%s*%d+$")
+                current_stack_name=named and current.name or ui.tr("bead.bar.stack-unnamed",{index=stack_number(cur)})
             end
             local current_stack_label=show_stacks and ui.tr("bead.bar.stack-open",{stack=current_stack_name}) or "Stack"
             local spacing=kit.tokens.spacing

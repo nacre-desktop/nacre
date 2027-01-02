@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-SOURCE = "52956e3f47e4ae8e3b86d45b8efe0fe210559956"  # lamella r3163 (r3156 plus: the name Lamella, and stacks across screens)
+SOURCE = "43cfc2f494c353eaa10d67dace7a4da176403586"  # lamella r3166 (r3163 plus: new stacks stay, get the declared workspaces and show their number)
 URL = "https://github.com/nacre-desktop/lamella.git"
 FILES = ("PKGBUILD", "lamella-session", "lamella.desktop", "lamella.install")
 
