@@ -2230,7 +2230,10 @@ fn passive_workspace_ghost_has_stack_defaults_and_accepts_projection() {
         })
         .collect();
     // The default style names the current stack (desk-b) and draws no circles.
-    assert!(texts.contains(&"B") && !texts.contains(&"A"), "{texts:?}");
+    assert!(
+        texts.contains(&"2 B") && !texts.contains(&"1 A"),
+        "{texts:?}"
+    );
     let count = |part: &str| {
         scene
             .layers

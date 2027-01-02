@@ -19,8 +19,8 @@ return {
     active_height=28, active_radius=14, app_font=14, hint_icon=16,
     -- D2 stack: the current stack's name over one dash per stack; the stack circles below are the other Stack style (Settings > Panels > Top bar).
     strand_overlap=4, strand_pad=3,
-    cap_height=28, cap_radius=14, cap_font=12, cap_pad_left=8, cap_pad_right=8, cap_chars=12,
-    stack_name_font=14, stack_number_gap=5, stack_name_top=1.5, stack_dot=4, stack_dash=12, stack_dot_gap=3, stack_dash_height=3, stack_dash_top=23,
+    cap_height=28, cap_radius=14, cap_font=12, cap_pad_left=8, cap_pad_right=8, cap_chars=14,
+    stack_name_font=14, stack_name_top=1.5, stack_dot=4, stack_dash=12, stack_dot_gap=3, stack_dash_height=3, stack_dash_top=23,
     -- Calm left island (locked 2026-11-17): one pearl size, larger numbers, app icons in every occupied pearl.
     -- Workspace pearls (Inlay, owner pick 2026-12-12): the radial pearl recipe pulled toward the wallpaper's accents.
     pearl_current=24, pearl_occupied=18, pearl_empty=18, pearl_current_border=1, pearl_empty_border=1.5,
