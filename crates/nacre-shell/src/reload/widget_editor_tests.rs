@@ -505,7 +505,7 @@ fn the_owner_layout_migrates_pixel_identically() {
     // the bar draws them in one shared pill, so geometry and pixels stay as they were.
     let expected = [
         ("launcher", 15., 32.),
-        ("workspaces", 59., 10.),
+        ("workspaces", 52., 10.),
         ("title", 928., 65.),
         ("updates", 1581., 38.),
         ("sound", 1619., 38.),
@@ -545,7 +545,7 @@ fn the_owner_layout_migrates_pixel_identically() {
     });
     assert_eq!(
         (actual, hash),
-        (expected.to_vec(), 16803656751042783673),
+        (expected.to_vec(), 711572735988098235),
         "N0237 bar geometry and pixels"
     );
 }

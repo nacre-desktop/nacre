@@ -1,5 +1,7 @@
 # N0413 — Branding assets (logo "current refined")
 
+Replaced on 2027-01-02 by [N0457](0457-folded-icons.md).
+
 Status: done 2026-11-13. The owner picked "current refined" (r2, Platform lead's logo set of 2026-11-13). This unit lands it as repository branding only; nothing is installed or rendered by the product.
 
 | File (`assets/branding/`) | Size | Notes |

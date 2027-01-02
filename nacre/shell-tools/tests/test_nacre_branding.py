@@ -5,11 +5,13 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from xml.etree import ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
+from PIL import ImageChops
 import native_branding as brand
 
 
@@ -22,48 +24,61 @@ class NacreBrandingTests(unittest.TestCase):
                 brand.paint_svg(template, roles), brand.svg(False, colors, variant)
             )
 
-    def test_master_is_the_exact_approved_archive_artwork(self):
+    def test_master_is_the_exact_approved_artwork(self):
         self.assertEqual(
             hashlib.sha256(brand.MASTER.read_bytes()).hexdigest(),
-            "15edf5ad565d24f89c2b643afd66ef930956903f8fd283431cee56389f97e476",
+            "f807febd98df2055898e7ec86bf9bc870552af66eec0c9b616cd3f517d5fa12f",
         )
         master = ET.fromstring(brand.MASTER.read_text())
         symbolic = ET.fromstring(brand.templates()["symbolic"])
-        chambers = [
-            n
-            for n in master
-            if n.tag.endswith("path") and n.get("fill", "").startswith("@")
-        ]
-        self.assertEqual(len(chambers), 8)
-        self.assertEqual(symbolic[0].get("d"), " ".join(n.get("d") for n in chambers))
-        self.assertEqual(symbolic[1].get("r"), "3.14")
+        kinds = [node.get("class") for node in master if node.get("class")]
+        self.assertEqual(kinds, ["shaded", "lit"] * 4 + ["pearl", "pearl"])
+        self.assertEqual(len(symbolic), len(kinds))
+        self.assertEqual(
+            [node.get("fill-opacity") for node in symbolic],
+            [".5" if kind == "shaded" else None for kind in kinds],
+        )
         self.assertFalse(
             any(n.tag.endswith(("script", "animate", "image")) for n in master.iter())
         )
 
-    def test_compact_roles_clear_graphics_contrast_in_light_dark_and_neutral(self):
+    def test_every_copy_of_the_artwork_is_current(self):
+        result = subprocess.run(
+            [sys.executable, str(ROOT.parents[1] / "tools/generate_branding.py")]
+            + ["--check"],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual((result.returncode, result.stdout), (0, ""), result.stderr)
+
+    def test_folds_stay_apart_in_light_dark_pale_and_grey(self):
         for bg, fg in [
             ("101014", "f4f1ef"),
             ("fff3df", "161310"),
             ("777777", "ffffff"),
         ]:
-            colors = dict(
-                surface=bg,
-                frame=bg,
-                onSurface=fg,
-                primary="818181",
-                secondary="fefeee",
-                tertiary="222233",
-                primaryFixed="ffffff",
-            )
-            roles = brand.role_colors(colors)
-            for role in ("PRIMARY", "SECONDARY", "TERTIARY"):
-                a, b = sorted((brand.luminance(roles[role]), brand.luminance(bg)))
+            for accent in ("818181", "fefeee", "222233", "ec6631", "ace4be"):
+                colors = dict(
+                    surface=bg,
+                    frame=bg,
+                    onSurface=fg,
+                    primary=accent,
+                    secondary="b0b4d8",
+                    tertiary="ceb9c7",
+                    primaryFixed="ffffff",
+                )
+                roles = brand.role_colors(colors)
+                a, b = sorted((brand.luminance(roles["mark"]), brand.luminance(bg)))
                 self.assertGreaterEqual((b + 0.05) / (a + 0.05), 3.4)
-            for role in ("AI_PRIMARY", "AI_SECONDARY"):
-                a, b = sorted((brand.luminance(roles[role]), brand.luminance(bg)))
-                self.assertGreaterEqual((b + 0.05) / (a + 0.05), 4.5)
-            self.assertNotIn("@", brand.svg(False, colors, "compact"))
+                art = ET.fromstring(brand.svg(False, colors, "compact"))
+                faces = [
+                    brand.luminance(node.get("fill"))
+                    for node in art
+                    if node.get("class") in ("lit", "shaded")
+                ]
+                for shaded, lit in zip(faces[::2], faces[1::2], strict=True):
+                    self.assertGreater((lit + 0.05) / (shaded + 0.05), 1.3)
+                self.assertNotIn("@", brand.svg(False, colors, "compact"))
 
     @unittest.skipUnless(
         shutil.which("rsvg-convert"), "Native SVG rasterizer unavailable"
@@ -127,43 +142,47 @@ class NacreBrandingTests(unittest.TestCase):
                 "frame",
                 "onSurface",
             )
-        ] + [True]
+        ]
         with tempfile.TemporaryDirectory() as folder:
             script = Path(folder) / "binding.js"
-            for application in ("", *brand.APPLICATIONS):
-                for compact in (True, False):
-                    variant = (application + "-" if application else "") + (
-                        "compact" if compact else "full"
-                    )
-                    flags = [application == app for app in brand.APPLICATIONS]
-                    script.write_text(
-                        source
-                        + "\nprocess.stdout.write(colored(..."
-                        + json.dumps([*args[:-1], compact, *flags])
-                        + "));"
-                    )
-                    result = subprocess.check_output([*command, str(script)], text=True)
-                    self.assertEqual(result, brand.svg(False, colors, variant))
+            script.write_text(
+                source + "\nprocess.stdout.write(colored(..." + json.dumps(args) + "));"
+            )
+            result = subprocess.check_output([*command, str(script)], text=True)
+            self.assertEqual(result, brand.svg(False, colors, "full"))
 
-    def test_ai_mark_adds_only_role_colored_letters_under_the_right_lip(self):
-        regular = ET.fromstring(brand.templates()["compact"])
-        ai = ET.fromstring(brand.templates()["ai-compact"])
-        self.assertEqual(
-            [ET.tostring(node).strip() for node in regular],
-            [ET.tostring(node).strip() for node in list(ai)[:-1]],
-        )
-        self.assertEqual(ai[-1].get("aria-label"), "AI")
-        self.assertEqual(
-            [node.get("fill") for node in ai[-1]],
-            ["@AI_PRIMARY@", "@AI_SECONDARY@"],
-        )
+    def test_app_symbols_sit_under_the_lip_and_leave_the_shell_alone(self):
+        templates = brand.templates()
+        shells = set()
+        for app in brand.APPLICATIONS:
+            for variant in ("full", "compact"):
+                art = ET.fromstring(templates[f"{app}-{variant}"])
+                symbol = [n for n in art if n.get("class") == "symbol"]
+                self.assertTrue(symbol, app)
+                shells.add(
+                    tuple(
+                        n.get("d") for n in art if n.get("class") in ("lit", "shaded")
+                    )
+                )
+        self.assertEqual(len(shells), 1)
         colors = dict(primary="ce5483", secondary="7ea4da", frame="12121a")
-        normal = brand.raster(brand.svg(False, colors, "compact"), 580)
-        labeled = brand.raster(brand.svg(False, colors, "ai-compact"), 580)
-        # The shell geometry is untouched; the empty lower-right area gains ink.
-        self.assertEqual(
-            normal.crop((0, 0, 580, 320)).tobytes(),
-            labeled.crop((0, 0, 580, 320)).tobytes(),
-        )
-        self.assertIsNone(normal.crop((390, 330, 560, 460)).getbbox())
-        self.assertIsNotNone(labeled.crop((390, 330, 560, 460)).getbbox())
+
+        def part(source, wanted):
+            art = ET.fromstring(source)
+            for node in list(art):
+                kind = node.get("class")
+                if kind and (kind == "symbol") != wanted:
+                    art.remove(node)
+            image = brand.raster(ET.tostring(art, encoding="unicode"), 320)
+            return image.getchannel("A").point(lambda alpha: 255 * (alpha > 127))
+
+        for app in brand.APPLICATIONS:
+            for variant in ("full", "compact"):
+                source = brand.svg(False, colors, f"{app}-{variant}")
+                symbol, shell = part(source, True), part(source, False)
+                self.assertIsNone(
+                    ImageChops.multiply(symbol, shell).getbbox(), f"{app} {variant}"
+                )
+                left, top, _, _ = symbol.getbbox()
+                self.assertGreater(left, 160, f"{app} {variant}")
+                self.assertGreater(top, 120, f"{app} {variant}")

@@ -296,19 +296,7 @@ pub fn call(module: &str, operation: &str, request: &Request) -> Result<Value> {
                 .optional_path(1, "home")?
                 .map(|p| Paths::for_home(&p))
                 .transpose()?;
-            Ok(json!(branding::text_logo(
-                &branding::braille(
-                    &assets,
-                    request
-                        .value(0, "variant")
-                        .and_then(Value::as_str)
-                        .unwrap_or("full"),
-                    36,
-                    16,
-                    paths.as_ref()
-                )?,
-                None
-            )?))
+            Ok(json!(branding::plain_logo(&assets, paths.as_ref())?))
         }
         ("file-icons", "family") => {
             Ok(json!(crate::file_icons::family(request.text(0, "color")?)?))

@@ -10,8 +10,18 @@ ROOT = Path(__file__).resolve().parents[3]
 __file__ = str(ROOT / "tools/generate_branding.py")
 MASTER = ROOT / "nacre/shell-tools/branding/nacre-master.svg"
 GEOMETRY = MASTER
-VIEWBOX = "2.8 3 58 58"
-APPLICATIONS = ("ai", "brain", "settings", "colors", "notifications")
+VIEWBOX = "0 0 64 64"
+APPLICATIONS = (
+    "ai",
+    "brain",
+    "settings",
+    "colors",
+    "notifications",
+    "widgets",
+    "dashboard",
+    "control",
+    "chat",
+)
 
 
 def templates():
