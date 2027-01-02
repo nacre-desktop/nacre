@@ -45,7 +45,10 @@ def recorded_compositors():
         if current.is_file()
         else {}
     )
-    return [c for c in record.get("compositors") or [record.get("compositor")] if c]
+    names = [c for c in record.get("compositors") or [record.get("compositor")] if c]
+    import package_sessions
+
+    return list(package_sessions.backends(names)) if names else []
 
 
 def _ignore_snapshot_locks(directory, names):
