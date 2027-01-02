@@ -1175,7 +1175,7 @@ fn welcome_shortcut_rows(bindings: &Value) -> Result<Vec<Value>> {
         } else if *action == "pin" {
             detail = crate::i18n::tr(
                 "welcome.shortcut.pin.detail",
-                "Keep the floating window above workspaces while switching workspaces or collections.",
+                "Keep the floating window above workspaces while switching workspaces or stacks.",
             );
         } else if *action == "put-away" {
             let mut parts =

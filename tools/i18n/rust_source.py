@@ -238,7 +238,7 @@ def messages(source):
             or index in wrapper_calls
         ):
             continue
-        if token.text != "tr" and token.text not in wrappers:
+        if token.text not in ("tr", "tr_with") and token.text not in wrappers:
             continue
         parts, _ = arguments(stream, index + 1)
         if token.text in wrappers:
