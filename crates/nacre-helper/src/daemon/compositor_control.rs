@@ -88,12 +88,8 @@ enum WorkspaceIndexPlan {
     Create,
 }
 
-fn ensure_stack_name_available(rows: &[Value], name: Option<&str>) -> Result<()> {
-    if name.is_some_and(|name| rows.iter().any(|row| row["name"].as_str() == Some(name))) {
-        Err("A stack with that name already exists".into())
-    } else {
-        Ok(())
-    }
+fn stack_name_is_taken(rows: &[Value], name: Option<&str>) -> bool {
+    name.is_some_and(|name| rows.iter().any(|row| row["name"].as_str() == Some(name)))
 }
 
 fn workspace_index_plan(
@@ -205,14 +201,29 @@ impl Control {
                 }
                 StackOperation::Create { name } => {
                     let name = name.map(|name| name.trim().to_owned());
-                    ensure_stack_name_available(&before_stacks, name.as_deref())?;
                     let previous_ids: std::collections::BTreeSet<u64> = before_stacks
                         .iter()
                         .filter_map(|row| row["id"].as_u64())
                         .collect();
                     niri.focus_output(&output)?;
-                    niri.stack_action("CreateStack", serde_json::json!({"name":name}))?;
-                    let after = niri.stacks()?;
+                    // Creating a stack by a name that exists shows that stack. Stacks can share a
+                    // name, so such a stack gets its name afterwards.
+                    let taken = stack_name_is_taken(&before_stacks, name.as_deref());
+                    let initial = name.as_ref().filter(|_| !taken);
+                    niri.stack_action("CreateStack", serde_json::json!({"name":initial}))?;
+                    let mut after = niri.stacks()?;
+                    if taken {
+                        let id = after
+                            .iter()
+                            .filter_map(|row| row["id"].as_u64())
+                            .find(|id| !previous_ids.contains(id))
+                            .ok_or("Stack creation was not applied to the selected output")?;
+                        niri.stack_action(
+                            "SetStackName",
+                            serde_json::json!({"reference":{"Id":id},"name":name}),
+                        )?;
+                        after = niri.stacks()?;
+                    }
                     if !after.iter().any(|row| {
                         row["id"]
                             .as_u64()
@@ -467,9 +478,9 @@ mod shell_action_tests {
             json!({"id":1,"name":"work"}),
             json!({"id":2,"name":"studio"}),
         ];
-        assert!(ensure_stack_name_available(&rows, Some("work")).is_err());
-        assert!(ensure_stack_name_available(&rows, Some("new desk")).is_ok());
-        assert!(ensure_stack_name_available(&rows, None).is_ok());
+        assert!(stack_name_is_taken(&rows, Some("work")));
+        assert!(!stack_name_is_taken(&rows, Some("new desk")));
+        assert!(!stack_name_is_taken(&rows, None));
     }
 
     #[test]

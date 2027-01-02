@@ -44,14 +44,16 @@ return {id="workspaces",title="Workspaces",icon="view_carousel",category="bar",d
             for i,stack in ipairs(stacks) do if stack.id==stack_current then cur=i end end
             -- The number the switcher shows ("Stack N"), else the stack's place in the list.
             local function stack_number(i) return tostring(stacks[i] and stacks[i].index or i) end
-            local current_stack_name=""
+            local current_stack_name,current_stack_aria="",""
             if stacks[cur] then
                 local current=stacks[cur]
-                -- A default name shows the stack's place instead of its own number, as in the stack menu.
+                -- As in the stack menu, the number is the stack's place, and a default name does not repeat its own. Stacks can
+                -- share a name, so the number always shows.
                 local named=current.name and not string.match(string.lower(current.name),"^stack%s*%d+$")
-                current_stack_name=named and current.name or ui.tr("bead.bar.stack-unnamed",{index=stack_number(cur)})
+                current_stack_name=named and current.name or ui.tr("bead.bar.stack")
+                current_stack_aria=named and stack_number(cur).." "..current.name or ui.tr("bead.bar.stack-unnamed",{index=stack_number(cur)})
             end
-            local current_stack_label=show_stacks and ui.tr("bead.bar.stack-open",{stack=current_stack_name}) or "Stack"
+            local current_stack_label=show_stacks and ui.tr("bead.bar.stack-open",{stack=current_stack_aria}) or "Stack"
             local spacing=kit.tokens.spacing
             local stack_family=kit.tokens.fonts.sans
             local capsule_gap=spacing.xs/2
@@ -76,7 +78,11 @@ return {id="workspaces",title="Workspaces",icon="view_carousel",category="bar",d
             local cap_name=cap_style and measure.ellipsize(current_stack_name,math.ceil(ui.text_width(string.rep("n",t.cap_chars),title_family,t.stack_name_font)),title_family,t.stack_name_font) or ""
             local cap_name_width=cap_style and math.ceil(ui.text_width(cap_name,title_family,t.stack_name_font,500)) or 0
             local marks_width=(last-first)*(t.stack_dot+t.stack_dot_gap)+t.stack_dash
-            if cap_style then cap_name_width=math.max(cap_name_width,marks_width) end
+            local cap_number=cap_style and stack_number(cur) or ""
+            local cap_number_width=cap_style and math.ceil(ui.text_width(cap_number,title_family,t.stack_name_font,500)) or 0
+            local cap_text_width=cap_number_width+t.stack_number_gap+cap_name_width
+            local cap_name_text_width=cap_name_width
+            if cap_style then cap_name_width=math.max(cap_text_width,marks_width) end
             local stack_control_width=cap_style and t.cap_pad_left+cap_name_width+t.cap_pad_right or fanned and (last-first+1)*t.stack_slot+more_width+2*t.strand_pad or t.cap_height+(last-first)*(t.stack_circle-t.strand_overlap)
             -- The control's trailing pad plus the capsule gap puts the current pearl 6 px after the strand.
             local stack_width=show_stacks and stack_control_width+2*capsule_gap+1 or 0
@@ -171,7 +177,8 @@ return {id="workspaces",title="Workspaces",icon="view_carousel",category="bar",d
             local stack_control=show_stacks and (fanned and ui.Row{id="stack-fan",width=stack_control_width,height=t.cap_height,padding_left=t.strand_pad,radius=t.cap_radius,fill="surfaceContainerHighest",shrink=0,table.unpack(fan_buttons)} or kit.Button{id="stack-badge",width=stack_control_width,height=t.cap_height,padding=0,radius=t.cap_radius,shrink=0,
                     fill="transparent",hover_fill=ui.alpha("onSurface",cap_style and .06 or .03),aria_label=cap_style and current_stack_label or ui.tr("bead.bar.stack-position",{index=stack_number(cur),count=tostring(#stacks)}),on_activate=c.popouts and ui.action(cap_style and "stack.switcher.open" or "stack.fan") or nil,
                     cap_style and ui.Box{id="stack-content",position="absolute",left=0,top=0,width=stack_control_width,height=t.cap_height,
-                        centered_text{id="stack-name",position="absolute",left=t.cap_pad_left,top=t.stack_name_top,text=cap_name,width=cap_name_width,font_size=t.stack_name_font,font_weight=500,family=title_family,text_align="center",color=t.title_ink},
+                        centered_text{id="stack-name-number",position="absolute",left=t.cap_pad_left+(cap_name_width-cap_text_width)/2,top=t.stack_name_top,text=cap_number,width=cap_number_width,font_size=t.stack_name_font,font_weight=500,family=title_family,text_align="center",color=ui.alpha(t.title_ink,.65)},
+                        centered_text{id="stack-name",position="absolute",left=t.cap_pad_left+(cap_name_width-cap_text_width)/2+cap_number_width+t.stack_number_gap,top=t.stack_name_top,text=cap_name,width=cap_name_text_width,font_size=t.stack_name_font,font_weight=500,family=title_family,text_align="center",color=t.title_ink},
                         table.unpack(marks)}
                     or ui.Box{id="stack-circles",position="absolute",left=0,top=0,width=stack_control_width,height=t.cap_height,table.unpack(circles)}})
                 or nil

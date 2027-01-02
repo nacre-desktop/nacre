@@ -280,12 +280,19 @@ pub async fn compositor(hub: Shared, method: &str, params: Value) -> Result<Valu
                         .as_str()
                         .filter(|name| !name.trim().is_empty())
                         .map(str::to_owned);
+                    let shared = snapshot["stacks"].as_array().is_some_and(|rows| {
+                        rows.iter().any(|other| {
+                            other["id"] != row["id"]
+                                && other["name"].as_str() == old_name.as_deref()
+                        })
+                    });
                     let previous_profiles = if let Some(old_name) = old_name.as_deref() {
                         Some(
                             super::active_wallpaper::rename_stack_wallpaper(
                                 &paths,
                                 old_name,
                                 name.as_deref(),
+                                shared,
                             )
                             .map_err(|_| action_error())?,
                         )
