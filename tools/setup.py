@@ -144,7 +144,12 @@ def selection(args, root, home, interactive):
         if interactive
         else detected
     )
-    selected = [name.strip().lower() for name in compositor.split(",")]
+    import package_sessions
+
+    selected = [
+        package_sessions.RENAMED.get(name, name)
+        for name in (part.strip().lower() for part in compositor.split(","))
+    ]
     compositor, *from_prompt = selected
     if any(name not in choices for name in selected):
         raise ValueError(

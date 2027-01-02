@@ -1656,6 +1656,8 @@ class PackageSetupTests(unittest.TestCase):
                 "lamella",
             ),
             (["gone", "niri"], "hyprland", ["hyprland", "niri"], "niri"),
+            # A setup from before the rename recorded Lamella's old name.
+            (["nacre-niri"], "niri", ["lamella", "niri", "hyprland"], "lamella"),
             (None, "niri", ["niri", "lamella"], "niri"),
             ("gone", "niri", ["niri", "lamella"], "niri"),
             ("dangling", "niri", ["niri", "lamella"], "niri"),
