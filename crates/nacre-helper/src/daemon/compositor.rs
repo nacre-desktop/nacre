@@ -475,10 +475,18 @@ async fn niri(
             let backend::Backend::Niri(backend) = backend else {
                 return Err("Expected niri request transport".into());
             };
-            Ok(backend
+            let capabilities = backend
                 .actions
                 .transport
-                .nacre_capabilities(Duration::from_millis(500)))
+                .nacre_capabilities(Duration::from_millis(500));
+            if capabilities.stack_names {
+                if let Err(error) =
+                    crate::classic_state::publish_stack_names(&backend.paths, backend)
+                {
+                    tracing::warn!(%error, "Stack names keep Lamella's own colors");
+                }
+            }
+            Ok(capabilities)
         })
         .await?;
     let mut native_capabilities = capabilities;

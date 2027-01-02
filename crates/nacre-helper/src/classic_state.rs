@@ -1788,7 +1788,44 @@ pub(crate) fn publish_compositor_palette_with(
     }
     let text = render_template(assets, backend.name(), "compositor-palette", &values)?;
     atomic_write(&backend.config_path("palette")?, &text)?;
+    if backend.name() == "niri" {
+        let names = backend.config_path("stack-names")?;
+        if names.is_file() {
+            atomic_write(&names, &stack_names(colors)?)?;
+        }
+    }
     Ok(text)
+}
+
+/// The look of the stack names in Lamella's view of all stacks: that of the name in the top bar.
+/// It is a file of its own that only `lamella.kdl` includes, as niri refuses this setting.
+fn stack_names(colors: &Map<String, Value>) -> Result<String> {
+    let color = |role: &str| {
+        colors
+            .get(role)
+            .and_then(Value::as_str)
+            .map(|value| value.trim_start_matches('#'))
+            .filter(|value| value.len() == 6 && value.bytes().all(|b| b.is_ascii_hexdigit()))
+            .ok_or_else(|| format!("Invalid palette role {role}"))
+    };
+    Ok(format!(
+        "// Generated from the palette: the look of the stack name in the top bar.\n\
+         overview {{\n    stack-names {{\n        color \"#{}\"\n        \
+         background \"#{}\"\n        font \"IBM Plex Sans\"\n    }}\n}}\n",
+        color("primary")?,
+        color("surface")?
+    ))
+}
+
+/// Write the look of stack names once the running compositor says that it knows the setting. An
+/// older Lamella can still run after an update, and would refuse its whole config over it.
+pub(crate) fn publish_stack_names(
+    paths: &Paths,
+    backend: &crate::compositor::niri::Backend,
+) -> Result<()> {
+    let scheme = state::read(&paths.state.join("scheme.json"), json!({}))?;
+    let colors = validated_colors(&scheme, &paths.assets())?;
+    atomic_write(&backend.config_path("stack-names")?, &stack_names(&colors)?)
 }
 
 #[cfg(test)]
@@ -1872,6 +1909,46 @@ pub(crate) mod tests {
             let before = encoded(colours)?;
             assert_eq!(encoded(&validated_colors(&data, &assets)?)?, before);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn stack_names_look_like_the_one_in_the_bar_in_every_palette() -> Result<()> {
+        let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../nacre/shell-tools");
+        for (name, data) in shipped_palettes()? {
+            let colors = validated_colors(&data, &assets)?;
+            let text = stack_names(&colors)?;
+            for (node, role) in [("color", "primary"), ("background", "surface")] {
+                let value = colors[role].as_str().unwrap().trim_start_matches('#');
+                assert!(
+                    text.contains(&format!("{node} \"#{value}\"")),
+                    "{name}: {text}"
+                );
+            }
+        }
+        assert!(stack_names(&Map::new()).is_err());
+        Ok(())
+    }
+
+    /// An older Lamella refuses its whole config over the setting, so the palette never creates
+    /// the file. Once it is there, it follows the palette.
+    #[test]
+    fn stack_names_follow_the_palette_only_where_they_are_known() -> Result<()> {
+        let home = tempfile::tempdir()?;
+        let paths = Paths::new(home.path());
+        fs::create_dir_all(paths.config.join("niri"))?;
+        let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../nacre/shell-tools");
+        let backend = crate::compositor::backend::Backend::Niri(
+            crate::compositor::niri::Backend::new(paths.clone(), Default::default()),
+        );
+        let file = backend.config_path("stack-names")?;
+        let (_, data) = shipped_palettes()?.remove(0);
+        let colors = validated_colors(&data, &assets)?;
+        publish_compositor_palette_with(&assets, &backend, &colors, &json!({}))?;
+        assert!(!file.exists());
+        fs::write(&file, "old")?;
+        publish_compositor_palette_with(&assets, &backend, &colors, &json!({}))?;
+        assert_eq!(fs::read_to_string(&file)?, stack_names(&colors)?);
         Ok(())
     }
 

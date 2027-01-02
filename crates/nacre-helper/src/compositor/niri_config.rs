@@ -62,7 +62,7 @@ pub fn config_path(
     kind: &str,
     desktop_override: Option<&std::path::Path>,
 ) -> Result<std::path::PathBuf> {
-    if !["palette", "desktop", "monitor", "profile"].contains(&kind) {
+    if !["palette", "stack-names", "desktop", "monitor", "profile"].contains(&kind) {
         return Err(invalid("Unknown compositor configuration"));
     }
     if kind == "desktop" {

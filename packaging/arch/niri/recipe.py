@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-SOURCE = "3602053a3d4a4605f396d7b7f9ff39d9feaa4d52"  # lamella r3180 (r3174 plus: hidden stacks have the size of their screen from login, unique names, dashes for the place)
+SOURCE = "3a3a0d8b1d81ed065b3006e806b91dbaa0ca4a22"  # lamella r3182 (r3180 plus: stack names can take the colours and font of a bar)
 URL = "https://github.com/nacre-desktop/lamella.git"
 FILES = ("PKGBUILD", "lamella-session", "lamella.desktop", "lamella.install")
 
