@@ -918,12 +918,6 @@ fn stack_bar(
 }
 
 /// The fanned stack control's numerals, left to right (spec 0253): one per stack.
-fn stack_name_number(h: &Harness) -> Option<String> {
-    let texts = bar_texts(h);
-    let name = texts.iter().position(|(text, _)| text == "Stack")?;
-    Some(texts[name.checked_sub(1)?].0.clone())
-}
-
 fn stack_numbers(h: &Harness) -> Vec<String> {
     let mut numbers: Vec<_> = h
         .scene()
@@ -2036,8 +2030,7 @@ fn bar_names_the_current_stack_once_there_are_several() -> Result<()> {
     )]))?;
     settle_harness_animations(&mut h)?;
     let texts = bar_texts(&h);
-    assert!(texts.iter().any(|(text, _)| text == "Stack"), "{texts:?}");
-    assert_eq!(stack_name_number(&h).as_deref(), Some("2"));
+    assert!(texts.iter().any(|(text, _)| text == "2 Stack"), "{texts:?}");
     assert!(
         !texts.iter().any(|(text, _)| text == "stacks"),
         "no glyph: {texts:?}"
@@ -2052,7 +2045,7 @@ fn bar_names_the_current_stack_once_there_are_several() -> Result<()> {
         Value::Text("stack:3".into()),
     )]))?;
     settle_harness_animations(&mut h)?;
-    assert_eq!(stack_name_number(&h).as_deref(), Some("3"));
+    assert!(bar_texts(&h).iter().any(|(text, _)| text == "3 Stack"));
     assert_eq!(dashes(&h), [0, 0, 255]);
     Ok(())
 }
@@ -2545,7 +2538,7 @@ fn bar_status_states_render_every_attention_state() -> Result<()> {
             "do_not_disturb_on",
             "radio_button_checked",
             "0:42",
-            "Personal",
+            "1 Personal",
             "terminal",
             "11:02",
         ] {

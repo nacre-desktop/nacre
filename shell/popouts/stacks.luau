@@ -27,7 +27,7 @@ local function row(id,text,action,arg,opts)
     local col={ui.Text{id="label",text=text,width=inner-number-(opts.glyph and (opts.number and 20 or 24) or 0),height=22,font_size=T.text.body*4/3,color="onSurface"}}
     if opts.caption then col[#col+1]=ui.Text{id="caption",text=opts.caption,width=inner,height=16,font_size=T.text.caption*4/3,color="onSurfaceVariant"} end
     local line={id="content",width=inner,height=h-8,align="center",gap=opts.number and 0 or T.spacing.xs}
-    if opts.number then line[#line+1]=ui.Text{id="number",text=opts.number,width=number,height=22,font_size=T.text.body*4/3,color="onSurfaceVariant"} end
+    if opts.number then line[#line+1]=ui.Text{id="number",text=opts.number,width=number,height=22,font_size=T.text.body*4/3,color="onSurface"} end
     line[#line+1]=ui.Column(col)
     if opts.glyph then line[#line+1]=ui.Text{id="glyph",text=opts.glyph,family=T.fonts.icon,width=20,height=20,font_size=T.icons.medium*4/3,color="primary"} end
     local content=ui.Row(line)
