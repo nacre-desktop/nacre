@@ -1306,7 +1306,7 @@ fn write_generation(path: &Path) -> Result<()> {
     crate::files::replace(path, newest.to_string().as_bytes())
 }
 
-pub fn activate(hub: Shared, params: Value) -> std::result::Result<Value, Failure> {
+fn activate(hub: Shared, params: Value) -> std::result::Result<Value, Failure> {
     let (request, state) = activation_state(&hub, params)?;
     if request.id.is_some() {
         return Err(failure(
@@ -1331,7 +1331,7 @@ pub fn activate(hub: Shared, params: Value) -> std::result::Result<Value, Failur
 }
 
 pub async fn activate_request(hub: Shared, params: Value) -> std::result::Result<Value, Failure> {
-    let (request, state) = activation_state(&hub, params)?;
+    let (request, state) = activation_state(&hub, params.clone())?;
     if let Some(id) = request.id {
         let paths = crate::paths::Paths::environment()
             .map_err(|_| failure(ErrorCode::Unavailable, "Wallpaper is unavailable", true))?;
@@ -1418,7 +1418,8 @@ pub async fn activate_request(hub: Shared, params: Value) -> std::result::Result
         });
         return Ok(serde_json::to_value(state.current).expect("finite wallpaper pair"));
     }
-    Ok(serde_json::to_value(state.current).expect("finite wallpaper pair"))
+    // A confirmation names its output, whose stack may have a wallpaper of its own.
+    activate(hub, params)
 }
 
 pub async fn catalogue(
@@ -2531,12 +2532,14 @@ mod tests {
         state.validate().map_err(|error| error.to_string())?;
         hub.borrow_mut()
             .publish(TOPIC, serde_json::to_value(&state)?)?;
-        let targeted = activate(
+        // The daemon's own entry point: a stack's wallpaper was never drawn while it answered with the general one.
+        let runtime = tokio::runtime::Builder::new_current_thread().build()?;
+        let targeted = runtime.block_on(activate_request(
             hub.clone(),
             json!({"revision":state.revision,"output":"DP-1"}),
-        )?;
+        ))?;
         assert_eq!(targeted["path"], profile.path);
-        let legacy = activate(hub, json!({"revision":state.revision}))?;
+        let legacy = runtime.block_on(activate_request(hub, json!({"revision":state.revision})))?;
         assert_eq!(legacy["path"], state.current.unwrap().path);
         let _ = home;
         Ok(())

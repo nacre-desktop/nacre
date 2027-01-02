@@ -25,6 +25,9 @@ menu, or scroll on it to switch; picking a stack in the menu leaves the pointer 
 The circles are still a choice in Settings > Top bar > Stack style. Menus and labels say
 "stack" instead of "desk", and one without a name is "Stack 1", "Stack 2" and so on.
 
+A stack can show its own wallpaper again. Inside tmux, the terminal greeting shows Nacre's logo
+as text instead of the distribution's.
+
 AI chats, AI tasks and the sign-in window open with Nacre's terminal settings, so they no
 longer draw a second title bar. The AI panel also lists chats you started yourself in your
 home folder, including those from before you installed Nacre.
